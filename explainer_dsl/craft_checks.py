@@ -79,6 +79,8 @@ def check_palette_contrast(palette: Mapping[str, str], span: Span) -> list[Diagn
         ("grey", "surface", MIN_BODY_CONTRAST),
         ("accent_dark", "surface", MIN_BODY_CONTRAST),
         ("accent", "surface", MIN_CONTRAST_RATIO),
+        ("ink", "accent", MIN_CONTRAST_RATIO),
+        ("flag", "ink", MIN_BODY_CONTRAST),
     )
     for fg_key, bg_key, floor in pairs:
         if fg_key in palette and bg_key in palette:
@@ -178,7 +180,12 @@ def check_deck_craft(
     digests = {e.path: e.sha256 for e in deck.evidence.values()}
     for beat in deck.beats:
         if beat.card.get("plate") or (beat.kind == "proof" and not swiss):
-            surface = digests.get(beat.card.get("media"), beat.card.get("media"))
+            # A crop reframes the whole plate. A loupe alone leaves most of the frame as it was.
+            surface = (digests.get(beat.card.get("media"), beat.card.get("media")), tuple(beat.card.get("crop", ())))
+        elif beat.card.get("surface"):
+            surface = beat.card["surface"]
+        elif swiss and beat.kind == "stamp":
+            surface = "ink"
         elif beat.kind in DATAVIZ_KINDS or beat.kind in {"flag", "stamp"}:
             surface = beat.kind
         elif swiss:

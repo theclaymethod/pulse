@@ -22,6 +22,9 @@ MARKS = {"ok": "●", "warn": "◐", "bad": "✕", "off": "·"}
 draw = Multi()
 
 
+PLATE_LENS = 0.4
+
+
 def esc(text) -> str:
     return html.escape(str(text))
 
@@ -52,7 +55,10 @@ def media(spec: dict, moves: list, side: str = "") -> str:
     uri, width, height = still(spec["media"], float(spec.get("start", 0)))
     style = "width:100%"
     if spec.get("crop"):
-        x, y, span = spec["crop"]
+        if spec.get("plate"):
+            x, y, span = (part * edge for part, edge in zip(spec["crop"], (width, height, width)))
+        else:
+            x, y, span = spec["crop"]
         style = f"width:{width / span * 100:.2f}%;margin-left:{-x / span * 100:.2f}%;margin-top:{-y / span * 100:.2f}%"
     extras, attrs = "", ""
     for name, args in moves:
@@ -93,6 +99,9 @@ class Page(Handler):
     def render_show(self, card):
         beat = self.deck.beats[len(self.sections)]
         self.sections.append({"beat": beat, "card": card, "moves": [], "say": "", "wipe": self.wipe})
+        if card.get("plate") and card.get("loupe"):
+            x, y, zoom = card["loupe"]
+            self.camera_loupe(origin=[x, y], at=[x, y], zoom=zoom, size=PLATE_LENS)
 
     def camera_loupe(self, **args):
         self.sections[-1]["moves"].append(("loupe", args))

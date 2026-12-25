@@ -27,16 +27,17 @@ ALL_TARGETS = ("square", "reel", "landscape", "essay", "sheet")
 DEFAULT_TARGET = {"1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
-def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None) -> tuple[DeckIR, str]:
+def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
+                 fit_tempo: bool = False) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
-    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style)
+    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style, fit_tempo=fit_tempo)
     return deck, render(warnings, source, str(path)) if warnings else ""
 
 
 def manifest(deck: DeckIR, built=None, eval_receipt: EvalReceipt | None = None) -> dict:
     data = {
-        "deck": deck.hash, "title": deck.title, "seconds": deck.seconds, "wpm": deck.wpm,
+        "deck": deck.hash, "title": deck.title, "seconds": deck.seconds, "wpm": deck.wpm, "tempo": deck.tempo,
         "evidence_share": round(deck.evidence_share, 3),
         "beats": [{"id": b.id, "kind": b.kind, "start": b.start, "seconds": round(b.seconds, 2), "grounded": b.grounded,
                    "evidence": b.evidence, "claims": b.claims} for b in deck.beats],
@@ -70,7 +71,7 @@ def manifest(deck: DeckIR, built=None, eval_receipt: EvalReceipt | None = None) 
 
 def summary(deck: DeckIR) -> str:
     grounded = sum(b.grounded for b in deck.beats)
-    return (f"ok=1 deck={deck.hash} beats={len(deck.beats)} est_seconds={deck.seconds:.1f} wpm={deck.wpm} "
+    return (f"ok=1 deck={deck.hash} beats={len(deck.beats)} est_seconds={deck.seconds:.1f} wpm={deck.wpm} tempo={deck.tempo:g}x "
             f"evidence={grounded}/{len(deck.beats)} claims_caveated={len(deck.claims)} effects={','.join(sorted(deck.effects))}")
 
 
@@ -94,8 +95,9 @@ def build(
     style: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
+    fit_tempo: bool = False,
 ):
-    deck, warnings = compile_file(path, engine, profile, style)
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
     built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval)
@@ -134,8 +136,9 @@ def build_all(
     style: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
+    fit_tempo: bool = False,
 ):
-    deck, warnings = compile_file(path, engine, profile, style)
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
@@ -242,6 +245,10 @@ def main(argv=None) -> int:
 
     commands.choices["check"].add_argument("--profile", choices=["v10", "v11"])
     commands.choices["check"].add_argument("--voice", choices=list(VOICE_CHOICES))
+    for cmd_name in ("check", "build", "render"):
+        commands.choices[cmd_name].add_argument(
+            "--auto-tempo", dest="fit_tempo", action="store_true",
+            help="replace the deck's qwen3 tempo with the 1.35x..2.05x value that best fits 220-245 wpm and every line budget")
     for cmd_name in ("build", "render"):
         make = commands.choices[cmd_name]
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
@@ -300,6 +307,7 @@ def main(argv=None) -> int:
                     profile=args.profile, style=args.style,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
+                    fit_tempo=args.fit_tempo,
                 )
                 if warnings:
                     print(warnings, file=sys.stderr)
@@ -316,6 +324,7 @@ def main(argv=None) -> int:
                 profile=args.profile, style=args.style,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
+                fit_tempo=args.fit_tempo,
             )
             if warnings:
                 print(warnings, file=sys.stderr)
@@ -397,7 +406,8 @@ def main(argv=None) -> int:
             return 0 if built.ok else 1
 
         deck, warnings = compile_file(
-            args.file, getattr(args, "voice", None), getattr(args, "profile", None), getattr(args, "style", None)
+            args.file, getattr(args, "voice", None), getattr(args, "profile", None), getattr(args, "style", None),
+            getattr(args, "fit_tempo", False)
         )
         if warnings:
             print(warnings, file=sys.stderr)

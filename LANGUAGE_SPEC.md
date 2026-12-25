@@ -132,15 +132,15 @@ Three families. Each one turns a prose rule into a check.
 |---|---|---|
 | `Text<Words <= n>` | On-card text is a label. Caps per field: hook 6, headline 5, callout 8, flag 10, and so on | `E0201` |
 | `Text<Chars <= 30>` | A code line fits the card | `E0201` |
-| `Beat<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically | `E0202` |
-| `WPM<220..310>` | Speech rate implied by `voice ... @ tempo` | `E0203` |
+| `Beat<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically. Swiss cards stretch to fit Qwen3 narration, so there the budget is a `W0608` warning and only a line past 3.8 s is an error | `E0202` |
+| `WPM<220..310>` | Speech rate implied by `voice ... @ tempo`. Qwen3 takes `Tempo<1.25x..2.1x>` and warns with `W0607` when the deck leaves the WPM range | `E0203` |
 | `Explainer<Sec in lo..hi>` | Whole-deck budget from the header | `E0204` |
 | `Aspect<1:1 \| 9:16 \| 16:9>` | | `E0205` |
 | `List<lo..hi>` | Rank takes 3 to 4 bars, stamp 3 to 5 items | `E0206` |
 
 Interpolated values count toward word caps after expansion. The lexer rejects an em dash and the banned cyan anywhere in the file, comments included (`E0001`).
 
-Two clocks, kept apart on purpose. `Beat<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Beat never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). After a render the video handler compares the measured wpm with the range and warns if it drifted.
+Two clocks, kept apart on purpose. `Beat<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Beat never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). Qwen3 has its own model: 0.129 s per syllable plus 0.284 s per stressed word at 1x, fitted to 70 measured lines (`explainer_dsl/timing.py`). After a render the video handler compares the measured wpm with the range and warns if it drifted.
 
 ### 3.2 Provenance types
 

@@ -168,7 +168,7 @@ class Parser:
             self.skip_breaks()
             while self.tok.kind != "}":
                 name = self.expect("id", "a property name")
-                if name.text in ("media", "clip") and self.tok.kind == ":":
+                if name.text in ("media", "clip", "crop", "loupe", "surface") and self.tok.kind == ":":
                     self.next()
                 props.append(s.Prop(name.text, self.items(), name.span))
                 if self.tok.kind not in ("nl", ";", "}"):
@@ -182,7 +182,7 @@ class Parser:
         while True:
             if self.tok.kind == "->":
                 found.append(s.Arrow(self.next().span))
-            elif self.tok.kind in ("str", "num", "id", "(", "-"):
+            elif self.tok.kind in ("str", "num", "id", "(", "[", "-"):
                 found.append(self.expr())
             else:
                 return tuple(found)
@@ -227,6 +227,13 @@ class Parser:
             close = self.expect(")")
             span = token.span.to(close.span)
             return parts[0] if len(parts) == 1 else s.Tup(tuple(parts), span)
+        if token.kind == "[":
+            self.next()
+            parts = [self.expr()]
+            while self.tok.kind == ",":
+                self.next()
+                parts.append(self.expr())
+            return s.Tup(tuple(parts), token.span.to(self.expect("]").span))
         if token.kind == "id":
             self.next()
             if self.tok.kind == "(" and self.tok.span.line == token.span.line and self.tok.span.col == token.span.end:

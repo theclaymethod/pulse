@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from .diagnostics import Span
@@ -18,6 +19,8 @@ VOICE_GRACE = 0.4
 EVIDENCE_SHARE = 1 / 3
 DEFAULT_BUDGET = (6.0, 32.0)
 MAX_HOLD_SECONDS = 3.5
+# The Swiss renderer cuts here, just under video-eval's static hold ceiling, even mid-sentence.
+MAX_VOICED_SECONDS = 3.4
 
 # seconds range, word caps per text field. Mirrors fast-explainer v2 templates.
 KINDS: dict[str, dict] = {
@@ -49,6 +52,15 @@ ALL_KINDS: dict[str, dict] = {**KINDS, **DATAVIZ_KINDS}
 
 def swiss_minimum(kind: str) -> float:
     return 1.4 if kind == "hook" else 2.0 if kind in DATAVIZ_KINDS else 1.6
+
+
+def grid_seconds(speech: float) -> float:
+    return math.ceil((speech + SNAP) / GRID - 1e-6) * GRID
+
+
+def swiss_beat_seconds(kind: str, speech: float) -> float:
+    """Length of a voiced beat. The checker and the renderer share this clock."""
+    return min(max(swiss_minimum(kind), grid_seconds(speech)), MAX_VOICED_SECONDS)
 
 
 @dataclass(frozen=True)

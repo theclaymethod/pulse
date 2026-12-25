@@ -13,17 +13,20 @@ from .audio import cached_qwen_seconds
 from .craft_checks import check_deck_craft
 from .diagnostics import BeatError, Diagnostic, Span
 from .effects import HANDLERS, op
-from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE, GRID, KINDS,
-                 PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence, swiss_minimum)
+from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
+                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR,
+                 DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
 from .parser import parse
 from .styles import STYLES
+from .timing import auto_tempo, deck_wpm, qwen_seconds, words
 
-# Median tempo-normalized speech rate across eleven Qwen3 pitch decks.
-QWEN_WPM = 148
+QWEN_TEMPO_RANGE = (1.25, 2.1)
 QWEN_NAMES = {"qwen3", "qwen", "qwen3-tts", "v3"}
 STILLS = (".png", ".jpg", ".jpeg", ".webp")
 CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
+SURFACES = ("ink", "accent")
+PLATE_ZOOM = (1.2, 6.0)
 COMMON_PROPS = ("say", "for", "enter")
 PROPS = {
     "hook": ("kicker",),
@@ -34,7 +37,7 @@ PROPS = {
     "flow": ("title",),
     "code": ("line", "highlight", "title"),
     "timeline": ("active", "title"),
-    "callout": ("stat", "source"),
+    "callout": ("stat", "source", "surface"),
     "matrix": ("cols", "row"),
     "flag": ("label", "caveat", "choices", "chosen"),
     "stamp": ("item",),
@@ -63,6 +66,11 @@ NUMERAL_OPT_OUTS = (
     re.compile(r"\b[EW]\d{4}\b"),
     re.compile(r"\b(?:H\.?26[45]|HTTP/\d(?:\.\d)?|MP[34]|AV1|VP9|Base64|ES\d+|WebGL\d*|CSS\d+|HTML\d+)\b", re.I),
     re.compile(r"\b(?:1:1|9:16|16:9|4:3|3:2)\b"),
+    # Identifiers that contain digits but measure nothing: HTTP status classes, part
+    # names such as "15-key" or "64-bit", and operator applications such as "PLUS 2 2".
+    re.compile(r"\b[1-5]xx\b"),
+    re.compile(r"\b\d+-(?:key|bit|pin|note|tone|digit|way)\b"),
+    re.compile(r"\b[A-Z]{2,}(?: \d{1,3}){2,}(?![\w%]|[.,]\d)"),
 )
 BARE_NUMERAL = re.compile(r"(?<![A-Za-z0-9_])(?:[$€£~+]|(?<!\w)-)?\d[\d,]*(?:\.\d+)?(?:[%xX]|[A-Za-z]+)?")
 
@@ -73,10 +81,6 @@ def find_bare_numerals(raw: str) -> list[tuple[str, int, int]]:
     for pattern in NUMERAL_OPT_OUTS:
         masked = pattern.sub(lambda m: " " * len(m.group(0)), masked)
     return [(m.group(0), m.start(), m.end()) for m in BARE_NUMERAL.finditer(masked)]
-
-
-def words(text: str) -> int:
-    return len(re.findall(r"[A-Za-z0-9][\w.'²%+/-]*", str(text)))
 
 
 def spoken_seconds(text: str, pace: int) -> float:
@@ -190,6 +194,7 @@ class Checker:
         self.pending: list[tuple[str, Span, str]] = []
         self.caveats: dict[str, Span] = {}
         self.beat: BeatIR | None = None
+        self.voiced: list[tuple[BeatIR, Span]] = []
 
     def err(self, code, message, span, label="", help=""):
         self.diags.append(Diagnostic(code, message, span, label, help))
@@ -528,7 +533,7 @@ class Checker:
             "label": text,
         }
 
-    def lower(self, node: s.Beat, index: int, pace: int) -> BeatIR | None:
+    def lower(self, node: s.Beat, index: int) -> BeatIR | None:
         if node.kind not in ALL_KINDS:
             close = [kind for kind in ALL_KINDS if kind[0] == node.kind[0]]
             self.err("E0101", f"unknown beat kind `{node.kind}`", node.span, "not a card template",
@@ -541,7 +546,7 @@ class Checker:
         props: dict[str, list[s.Prop]] = {}
         allowed = PROPS[node.kind] + COMMON_PROPS
         if node.kind in ("proof", "hook", "callout"):
-            allowed += ("media", "clip")
+            allowed += ("media", "clip", "crop", "loupe")
         for prop in node.props:
             if prop.name not in allowed:
                 self.err("E0103", f"`{node.kind}` has no property `{prop.name}`", prop.span, "unknown property",
@@ -588,6 +593,10 @@ class Checker:
                     if found.kind != expected:
                         self.err("E0302", f"expected {expected} evidence for {plate.name}", target.span)
                     card.update(media=found.path, plate=plate.name)
+            self.frame_plate(card, one("crop"), one("loupe"))
+        elif node.kind != "proof":
+            for name in {"crop", "loupe"} & props.keys():
+                self.err("E0104", f"`{name}` on `{node.kind}` needs `media:` or `clip:`", props[name][0].span)
         match node.kind:
             case "hook":
                 if head("s", 'hook "Thesis"'):
@@ -617,14 +626,14 @@ class Checker:
                     if found:
                         card["media"] = found.path
                 label("badge")
-                if (prop := one("crop")) and (at := self.coords(prop.items[0], 3, "crop")):
+                if not plate and (prop := one("crop")) and (at := self.coords(prop.items[0], 3, "crop")):
                     card["crop"] = at
                 for name in ("start", "speed"):
                     if (prop := one(name)) and (value := self.number(prop.items[0])):
                         card[name] = value.value
                 if (prop := one("pan")) and (at := self.coords(prop.items[0], 2, "pan")):
                     camera.append(op("Camera", "pan", to=at, side=""))
-                if prop := one("loupe", None):
+                if not plate and (prop := one("loupe", None)):
                     lens = self.loupe(prop)
                     if lens:
                         camera.append(op("Camera", "loupe", **lens))
@@ -693,6 +702,10 @@ class Checker:
                     value = self.ground(prop.items[0], self.number(prop.items[0]), "stat")
                     if value:
                         card["stat"] = value.shown
+                if (prop := one("surface")) and (surface := self.word(prop.items[0], SURFACES, "surface")):
+                    if plate:
+                        self.err("E0105", "`surface` colors a callout without media", prop.span, "the plate already fills this card")
+                    card["surface"] = surface
                 label("source")
             case "matrix":
                 if head("s?", 'matrix "Title" { cols "A" "B"; row "Label" ok bad }') and items:
@@ -1002,19 +1015,7 @@ class Checker:
             self.err("E0102", "`say` already sets the length of this beat", held.span, "remove `for`")
         elif say:
             beat.say = self.text(say.items[0], None, "say", check_numerals=False)
-            speech = spoken_seconds(beat.say, pace)
-            limit = high + VOICE_GRACE
-            if speech > limit:
-                keep = math.floor(limit * pace / 60)
-                self.err("E0202", f"voice line runs about {speech:.1f}s, {node.kind} allows {limit:g}s", say.items[0].span,
-                         f"Beat<Sec in {low}..{high}>", f"cut it to {keep} words or fewer; it has {words(beat.say)}")
-            if self.qwen:
-                measured = cached_qwen_seconds(self.voice, self.tempo, beat.say)
-                if measured and measured > limit and speech <= limit:
-                    self.warn("W0608", f"cached qwen3 line runs {measured:.2f}s, exceeding {limit:g}s",
-                              say.span, "Narration may overlap", "shorten this line or increase the tempo")
-                speech = measured or speech
-            beat.seconds = max(low, math.ceil((speech + SNAP) / GRID - 1e-6) * GRID)
+            self.voiced.append((beat, say.items[0].span))
         elif held:
             value = self.number(held.items[0])
             if value and (value.unit != "s" or not low <= value.value <= high):
@@ -1033,6 +1034,55 @@ class Checker:
         beat.claims = sorted(set(beat.claims))
         beat.grounded = bool(beat.evidence) and not beat.claims
         return beat
+
+    def frame_plate(self, card: dict, crop: s.Prop | None, loupe: s.Prop | None):
+        """Check `crop: [x, y, w, h]` and `loupe: [x, y, zoom]`, both in fractions of the source media."""
+        x, y, w, h = 0.0, 0.0, 1.0, 1.0
+        if crop and (rect := self.coords(crop.items[0], 4, "crop")):
+            x, y, w, h = rect
+            if min(x, y) < 0 or min(w, h) < 0.05 or max(x + w, y + h) > 1 + 1e-9:
+                self.err("E0105", "crop is [x, y, w, h] in fractions of the media", crop.span,
+                         "each edge must stay within 0 to 1", "for example crop: [0.25, 0.5, 0.5, 0.4]")
+                return
+            card["crop"] = rect
+        if loupe and (lens := self.coords(loupe.items[0], 3, "loupe")):
+            at_x, at_y, zoom = lens
+            low, high = PLATE_ZOOM
+            if not (x <= at_x <= x + w and y <= at_y <= y + h):
+                self.err("E0105", "loupe [x, y, zoom] must point inside the visible media", loupe.span,
+                         f"visible x {x:g} to {x + w:g}, y {y:g} to {y + h:g}")
+            elif not low <= zoom <= high:
+                self.err("E0105", f"loupe zoom {zoom:g} is outside {low:g} to {high:g}", loupe.span)
+            else:
+                card["loupe"] = lens
+
+    def line_limit(self, kind: str) -> float:
+        """Longest narration a card should carry: its pacing budget, or the renderer's cut if that comes first."""
+        limit = ALL_KINDS[kind]["seconds"][1] + VOICE_GRACE
+        return min(limit, MAX_VOICED_SECONDS - SNAP) if self.qwen and self.swiss else limit
+
+    def clock_voice(self, beat: BeatIR, span: Span, pace: int):
+        """Set a voiced beat's length from its narration and report lines that outrun the card."""
+        low, high = ALL_KINDS[beat.kind]["seconds"]
+        limit = self.line_limit(beat.kind)
+        modeled = self.qwen and self.swiss
+        speech = qwen_seconds(beat.say, self.tempo) if modeled else spoken_seconds(beat.say, pace)
+        # A Swiss card stretches with its voice line, so only the renderer's cut is a hard stop.
+        hard_limit = MAX_VOICED_SECONDS + VOICE_GRACE if modeled else limit
+        if speech > hard_limit:
+            have = words(beat.say)
+            self.err("E0202", f"voice line runs about {speech:.1f}s, {beat.kind} allows {hard_limit:g}s", span,
+                     f"Beat<Sec in {low}..{high}>",
+                     f"cut it to {math.floor(have * hard_limit / speech)} words or fewer; it has {have}")
+        if self.qwen:
+            measured = cached_qwen_seconds(self.voice, self.tempo, beat.say)
+            speech = measured or qwen_seconds(beat.say, self.tempo)
+            if speech > limit:
+                cut = self.swiss and speech > MAX_VOICED_SECONDS - SNAP
+                self.warn("W0608", f"{'cached' if measured else 'estimated'} qwen3 line runs {speech:.2f}s, exceeding {limit:g}s",
+                          span, "Narration overlaps the next beat" if cut else f"Over the {beat.kind} pacing budget",
+                          "shorten this line, or raise the tempo (try --auto-tempo)")
+        beat.seconds = swiss_beat_seconds(beat.kind, speech) if self.swiss else max(low, grid_seconds(speech))
 
     def loupe(self, prop: s.Prop) -> dict | None:
         items = prop.items
@@ -1069,7 +1119,8 @@ class Checker:
 
     # deck
 
-    def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None) -> DeckIR:
+    def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
+             fit_tempo: bool = False) -> DeckIR:
         aspect = node.aspect or "1:1"
         if aspect not in ASPECTS:
             self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(ASPECTS)}>")
@@ -1086,23 +1137,24 @@ class Checker:
                 voice = stmt.name
                 if stmt.tempo:
                     tempo = stmt.tempo.value
-                    qwen = (engine or voice).lower() in QWEN_NAMES
-                    wpm = round((QWEN_WPM if qwen else SPEECH_WPM_PER_TEMPO) * tempo)
-                    # Keep slower legacy Qwen decks buildable, with a speed warning below.
-                    too_slow = tempo < 1.25 if qwen else wpm < WPM_RANGE[0]
-                    if stmt.tempo.unit != "x" or too_slow or wpm > WPM_RANGE[1]:
-                        self.err("E0203", f"tempo {stmt.tempo.value:g}{stmt.tempo.unit} speaks at about {wpm} wpm",
-                                 stmt.tempo.span, f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>",
-                                 "try 1.65x for qwen3" if qwen else "pick a tempo from 1.25x to 1.75x")
+                    shown = f"tempo {tempo:g}{stmt.tempo.unit}"
+                    if (engine or voice).lower() in QWEN_NAMES:
+                        slow, fast = QWEN_TEMPO_RANGE
+                        if stmt.tempo.unit != "x" or not slow <= tempo <= fast:
+                            self.err("E0203", f"{shown} is outside the qwen3 range", stmt.tempo.span,
+                                     f"Tempo<{slow:g}x..{fast:g}x>", "try 1.9x, or let --auto-tempo pick")
+                    else:
+                        wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
+                        if stmt.tempo.unit != "x" or not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
+                            self.err("E0203", f"{shown} speaks at about {wpm} wpm", stmt.tempo.span,
+                                     f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>", "pick a tempo from 1.25x to 1.75x")
             elif isinstance(stmt, s.Music):
                 music = stmt.name
         self.qwen = (engine or voice).lower() in QWEN_NAMES
-        self.voice, self.tempo = voice, tempo
-        wpm = round((QWEN_WPM if self.qwen else SPEECH_WPM_PER_TEMPO) * tempo)
-        pace = max(1, wpm if self.qwen else round(PACE_WPM * tempo / PACE_TEMPO))
-        if self.qwen and not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
-            self.warn("W0607", f"qwen3 estimates {wpm} wpm at {tempo:g}x", node.title.span,
-                      "Target 220 to 310 wpm", "try voice qwen3 @ 1.65x")
+        self.voice = voice
+        self.swiss = style is not None or profile is not None or any(
+            stmt.kind in DATAVIZ_KINDS or any(prop.name in ("media", "clip") for prop in stmt.props)
+            for stmt in node.stmts if isinstance(stmt, s.Beat))
         beats: list[BeatIR] = []
         nodes: list[s.Beat] = []
         for stmt in node.stmts:
@@ -1119,10 +1171,26 @@ class Checker:
             elif isinstance(stmt, s.Publish):
                 publish.append(stmt.card_id.value)
             elif isinstance(stmt, s.Beat):
-                beat = self.lower(stmt, len(beats), pace)
+                beat = self.lower(stmt, len(beats))
                 if beat:
                     beats.append(beat)
                     nodes.append(stmt)
+
+        if fit_tempo and not self.qwen:
+            self.warn("W0609", f"--auto-tempo only models qwen3, so {voice} keeps {tempo:g}x", node.title.span,
+                      "Tempo unchanged", "add --voice qwen3")
+        elif fit_tempo and self.voiced:
+            tempo = auto_tempo([(beat.kind, beat.say, self.line_limit(beat.kind)) for beat, _ in self.voiced])
+        self.tempo = tempo
+        pace = max(1, round(PACE_WPM * tempo / PACE_TEMPO))
+        for beat, span in self.voiced:
+            self.clock_voice(beat, span, pace)
+        wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
+        if self.qwen and self.voiced:
+            wpm = deck_wpm([(beat.say, beat.seconds) for beat, _ in self.voiced])
+            if not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
+                self.warn("W0607", f"qwen3 narration runs {wpm} wpm at {tempo:g}x", node.title.span,
+                          f"Target {WPM_RANGE[0]} to {WPM_RANGE[1]} wpm", "try --auto-tempo")
 
         for claim, span, slot in self.pending:
             if claim not in self.caveats:
@@ -1134,12 +1202,9 @@ class Checker:
             if name not in self.used:
                 self.warn("W0306", f"`{name}` is declared but never shown", span, "unused", "show it in a beat or delete it")
 
-        swiss = style is not None or profile is not None or any(b.kind in DATAVIZ_KINDS or b.card.get("plate") for b in beats)
         self.narrative(node, beats)
         clock = 0.0
         for beat in beats:
-            if swiss and beat.say:
-                beat.seconds = max(swiss_minimum(beat.kind), beat.seconds)
             beat.start = round(clock, 3)
             clock += beat.seconds
         if beats and not budget[0] <= clock <= budget[1]:
@@ -1168,7 +1233,7 @@ class Checker:
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
         palette = STYLES[style].colors if style else None
-        self.diags.extend(check_deck_craft(deck, swiss=swiss, palette=palette))
+        self.diags.extend(check_deck_craft(deck, swiss=self.swiss, palette=palette))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):
@@ -1205,12 +1270,13 @@ class Checker:
 
 
 def check(source: str, base: Path | str = ".", handlers: dict | None = None, *,
-          engine: str | None = None, profile: str | None = None, style: str | None = None) -> tuple[DeckIR, list[Diagnostic]]:
+          engine: str | None = None, profile: str | None = None, style: str | None = None,
+          fit_tempo: bool = False) -> tuple[DeckIR, list[Diagnostic]]:
     program = parse(source)
     if not program.deck:
         raise BeatError([Diagnostic("E0002", "file has no deck", Span(1, 1, 2), "", 'start with: deck "Title" { ... }')])
     checker = Checker(Path(base), handlers)
-    deck = checker.deck(program.deck, engine, profile, style)
+    deck = checker.deck(program.deck, engine, profile, style, fit_tempo)
     if any(d.severity == "error" for d in checker.diags):
         raise BeatError(checker.diags)
     return deck, checker.diags

@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .diagnostics import Span
+
+ASPECTS = ("1:1", "9:16", "16:9")
+WPM_RANGE = (220, 310)
+DEFAULT_TEMPO = 1.65
+# Measured from renderer receipts: 289 wpm at 1.65x, 316 wpm at 1.75x, silences trimmed.
+SPEECH_WPM_PER_TEMPO = 177
+# The renderer's own conservative clock for budgeting a beat before speech exists.
+PACE_WPM = 255
+PACE_TEMPO = 1.75
+SNAP = 0.08
+GRID = 0.1
+VOICE_GRACE = 0.4
+EVIDENCE_SHARE = 1 / 3
+DEFAULT_BUDGET = (6.0, 32.0)
+
+# seconds range, word caps per text field. Mirrors fast-explainer v2 templates.
+KINDS: dict[str, dict] = {
+    "hook": {"seconds": (1.2, 1.6), "caps": {"text": 6, "kicker": 3}},
+    "delta": {"seconds": (1.6, 2.2), "caps": {"sub": 3, "chip": 3}},
+    "proof": {"seconds": (2.0, 2.8), "caps": {"headline": 5, "badge": 2}},
+    "split": {"seconds": (2.0, 2.8), "caps": {}},
+    "rank": {"seconds": (1.8, 2.4), "caps": {"title": 4}},
+    "flow": {"seconds": (1.8, 2.2), "caps": {"title": 3}},
+    "code": {"seconds": (1.8, 2.6), "caps": {"title": 3}},
+    "timeline": {"seconds": (1.8, 2.4), "caps": {"title": 3}},
+    "callout": {"seconds": (1.4, 2.2), "caps": {"text": 8, "source": 3}},
+    "matrix": {"seconds": (1.8, 2.4), "caps": {"title": 4}},
+    "flag": {"seconds": (1.4, 2.0), "caps": {"text": 10, "label": 1}},
+    "stamp": {"seconds": (1.5, 2.0), "caps": {"title": 3}},
+}
+
+
+@dataclass(frozen=True)
+class Evidence:
+    name: str
+    kind: str
+    path: str
+    sha256: str
+    span: Span
+
+
+@dataclass(frozen=True)
+class OpCall:
+    effect: str
+    op: str
+    args: dict
+
+
+@dataclass
+class BeatIR:
+    index: int
+    kind: str
+    card: dict
+    say: str | None
+    seconds: float
+    start: float
+    span: Span
+    evidence: list[str] = field(default_factory=list)
+    claims: list[str] = field(default_factory=list)
+    grounded: bool = False
+    ops: list[OpCall] = field(default_factory=list)
+    id: str = ""
+
+
+@dataclass
+class DeckIR:
+    title: str
+    aspect: str
+    voice: str
+    tempo: float
+    wpm: int
+    pace: int
+    beats: list[BeatIR]
+    evidence: dict[str, Evidence]
+    claims: dict[str, dict]
+    publish: list[str]
+    emits: list[str]
+    seconds: float
+    effects: set[str]
+    hash: str = ""
+
+    @property
+    def ops(self) -> list[OpCall]:
+        program = [OpCall("Render", "target", {"aspect": self.aspect})]
+        for beat in self.beats:
+            program += beat.ops
+        program += [OpCall("Publish", "drop", {"card_id": card}) for card in self.publish]
+        return program
+
+    @property
+    def evidence_share(self) -> float:
+        return sum(b.grounded for b in self.beats) / len(self.beats) if self.beats else 0.0

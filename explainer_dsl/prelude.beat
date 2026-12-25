@@ -1,0 +1,23 @@
+// The four effects every deck may perform. Handlers decide what they mean.
+// A deck says what is shown and proven. It never says how pixels are made.
+
+effect Voice {
+  speak(text: Spoken) -> Duration
+}
+
+effect Camera {
+  cut()
+  wipe()
+  loupe(origin: Point, at: Point, zoom: Number, size: Number)
+  pan(to: Point, side: Side)
+  box(rect: Rect, label: Text)
+}
+
+effect Render {
+  target(aspect: Aspect) -> Aspect
+  show(card: Card)
+}
+
+effect Publish {
+  drop(card_id: Text)
+}

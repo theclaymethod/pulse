@@ -1,0 +1,14 @@
+{
+ "tests": {
+  "total": 77,
+  "passed": 77
+ },
+ "caught": {
+  "budget": 17,
+  "provenance": 11,
+  "story": 6
+ },
+ "bad_programs": {
+  "caught": 36
+ }
+}

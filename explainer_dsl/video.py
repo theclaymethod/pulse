@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .checker import spoken_seconds
+from .effects import SIGNATURES, Handler, register
+from .geometry import reproject_proof
+from .ir import WPM_RANGE
+
+
+@dataclass
+class Built:
+    target: str
+    path: Path
+    ok: bool
+    receipt: dict = field(default_factory=dict)
+    files: dict = field(default_factory=dict)
+    log: str = ""
+    measured: list = field(default_factory=list)
+
+
+def renderer_path() -> str | None:
+    override = os.environ.get("BEAT_FAST_EXPLAINER")
+    if override:
+        return override
+    local = Path.home() / ".local/bin/fast-explainer"
+    return str(local) if local.exists() else shutil.which("fast-explainer")
+
+
+class Video(Handler):
+    """Handles a deck by lowering it to a fast-explainer v2 JSON deck and rendering it."""
+
+    aspect: str | None = None
+    handles = frozenset(SIGNATURES)
+
+    def __init__(self, out: Path, engine: str | None = None, render: bool = True):
+        self.out, self.engine, self.render = Path(out), engine, render
+
+    def begin(self, deck):
+        super().begin(deck)
+        self.cards: list[dict] = []
+        self.wipe = False
+        self.drops: list[str] = []
+        self.resolved = self.aspect or deck.aspect
+
+    def render_target(self, aspect):
+        self.resolved = self.aspect or aspect
+        return self.resolved
+
+    def camera_cut(self):
+        self.wipe = False
+
+    def camera_wipe(self):
+        self.wipe = True
+
+    def render_show(self, card):
+        shown = copy.deepcopy(card)
+        if self.wipe:
+            shown["enter"] = "wipe"
+        self.cards.append(shown)
+
+    def camera_loupe(self, origin, at, zoom, size):
+        self.cards[-1]["loupe"] = {"from": origin, "at": at, "size": size, "zoom": zoom}
+
+    def camera_pan(self, to, side):
+        (self.cards[-1][side] if side else self.cards[-1])["pan_to"] = to
+
+    def camera_box(self, rect, label):
+        self.cards[-1]["box"] = {"rect": rect, "label": label}
+
+    def voice_speak(self, text):
+        self.cards[-1]["voice"] = text
+        return spoken_seconds(text, self.deck.pace)
+
+    def publish_drop(self, card_id):
+        self.drops.append(card_id)
+
+    def lowered(self) -> dict:
+        cards = [reproject_proof(card, self.resolved) for card in self.cards]
+        return {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
+
+    def finish(self) -> Built:
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        deck_json = self.out.with_suffix(".deck.json")
+        deck_json.write_text(json.dumps(self.lowered(), indent=1))
+        built = Built(self.name, self.out, True, files={"deck": deck_json})
+        if not self.render:
+            return built
+        binary = renderer_path()
+        if not binary:
+            return Built(self.name, self.out, False, files=built.files, log="fast-explainer is not installed")
+        command = [binary, "render", str(deck_json), "-o", str(self.out), "--aspect", self.resolved, "-v"]
+        if self.engine:
+            command += ["--voice", self.engine]
+        result = subprocess.run(command, capture_output=True, text=True)
+        timing = re.findall(r"^\s*\d+\s+(\w+)\s+([\d.]+)s\s+([\d.]+)s", result.stdout, re.M)
+        built.measured = [{"kind": kind, "start": float(start), "seconds": float(length)} for kind, start, length in timing]
+        receipt = result.stdout[result.stdout.rfind("ok="):] if "ok=" in result.stdout else ""
+        built.log = (receipt + result.stderr).strip()
+        for token in receipt.split():
+            key, _, value = token.partition("=")
+            if value:
+                built.receipt[key] = value
+        built.ok = result.returncode == 0 and built.receipt.get("ok") == "1"
+        measured = int(built.receipt.get("wpm", 0))
+        if measured and not WPM_RANGE[0] <= measured <= WPM_RANGE[1]:
+            built.log += f"\nwarning: measured wpm={measured} is outside WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>; adjust `voice ... @ tempo`"
+        if built.receipt.get("contact"):
+            built.files["contact"] = Path(built.receipt["contact"])
+        return built
+
+
+@register
+class Square(Video):
+    name, aspect, summary = "square", "1:1", "1080x1080 voiced MP4"
+
+
+@register
+class Reel(Video):
+    name, aspect, summary = "reel", "9:16", "1080x1920 voiced MP4"
+
+
+@register
+class Landscape(Video):
+    name, aspect, summary = "landscape", "16:9", "1920x1080 voiced MP4"
+
+
+@register
+class Wide(Landscape):
+    name, aspect, summary = "wide", "16:9", "1920x1080 voiced MP4 (alias)"

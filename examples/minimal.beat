@@ -1,0 +1,9 @@
+deck "Smallest honest deck" {
+  use diag = file("evidence/diagnostics.png")
+  use m    = metrics("evidence/metrics.json")
+
+  hook "Typed explainers *work*" { say "This deck passed the typechecker." }
+  proof diag "Real compiler *output*" { badge "Real"; say "This capture is real compiler output." }
+  callout "Tests *passing*" { stat m.tests.passed; source "pytest"; say "Every test in the suite passes." }
+  stamp "Compiled" { item "Parsed" DONE; item "Checked" DONE; item "Rendered" LIVE; say "Parsed, checked and rendered." }
+}

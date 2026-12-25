@@ -1,0 +1,353 @@
+# Beat: a typed language for visual explanation
+
+Research memo and language spec for `CTX-PROD-236`. Written Dec 24, 2026, alongside a working prototype in this folder.
+
+**The idea in one line:** an explainer video has no compiler, so bad ones ship. Beat gives it one. A deck with an ungrounded number, an overlong headline, a voice line that overruns its card, or no ending is a compile error with a line number, not a bad video.
+
+**What exists today:** a parser, a static typechecker with 25 diagnostic codes, an effect-handler runtime, and five handlers. One `.beat` file compiles to a `fast-explainer` v2 deck and renders a real 1080x1080 Kokoro video (`ok=1`), a 9:16 reel, a static interactive essay and a contact-sheet PDF. 77 tests pass. Proof: `explainer_dsl_proof.png`.
+
+---
+
+## 1. Research: what to steal, and from where
+
+### 1.1 Your bookmarks
+
+I searched the local X bookmark snapshot in `~/dev/bookmarks/.local-real/snapshot/d1` (3,682 saved posts and links). The video and language threads you saved point the same way:
+
+| Saved | What it says | What Beat takes |
+|---|---|---|
+| [fframes recreation post](https://x.com/neogoose_btw/status/2107587250481717336), Oct 6 | A video is a Rust function from frame to SVG tree | A deck is a program, and the host type system should do work |
+| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes), Apr 16, plus two HyperFrames how-to articles | HTML with `data-start`, `data-duration`, linted before render | Declarative timeline, and a lint step that fails before pixels |
+| [Raea post](https://x.com/shinyobjectz_/status/2118157793635225739), Nov | "HTML and Playwright is a dumb long term solution for video rendering" | Do not marry one renderer. Keep the backend swappable |
+| [Loop Engineering and The Missing Compiler](https://x.com/i/article/2068806007963123712) | A compiler pushes back, cannot be argued with, and gives a public repeatable verdict. Most work has none | This is the thesis. Explainers are work with no compiler |
+| [Structural Backpressure Beats Smarter Agents](https://reubenbrooks.dev/blog/structural-backpressure-beats-smarter-agents/) | Put the invariant in the structure, not in the prompt | The `fast-explainer` writing rules move from SKILL.md prose into types |
+| [Ship Your Interpreter](https://www.basis.ai/blog/ship-your-interpreters/), [Don't Vibe, Prove](https://ngrislain.github.io/projects/2026-3-12-dont-vibe--prove/), [quint](https://github.com/quint-co/quint) | Small languages with checkable semantics are how you trust agent output | A small language an agent writes and a checker it cannot sweet-talk |
+| [The best structure for product demo videos](https://x.com/Nexaabyraj/status/2066861747806650811) | Hook, demo, end result, call to action | The narrative typestate: cold open, evidence, resolution |
+| [/show-me](https://x.com/i/article/2087315210667429888) | Agents should converse visually, not in walls of prose | The audience: agents explaining their own work to you |
+| manim in Rust, [manimgx](https://github.com/academa-labs/manimgx), Remotion packs | Animation engines keep getting faster and more agent-friendly | Engines are plentiful. A checker for what is said is the gap |
+
+Blood is not in the snapshot (its newest entry is Nov 11), so that part comes from the live web.
+
+### 1.2 fframes
+
+[fframes](https://github.com/dmtrKovalenko/fframes) is a Rust framework: implement a `Video` trait with `FPS`, `WIDTH`, `HEIGHT`, `duration()`, and a `render_frame(frame, ctx)` that returns an SVG tree built with the `svgr!` macro. Motion comes from `frame.animate(timeline!(at 0., animate A => B, Easing::Linear, ...))`. Its README claims rendering over 30x faster than Remotion and targets agent iteration with a native preview.
+
+Steal:
+- **A frame is a pure function of time.** Beat keeps this: a deck lowers to a flat, deterministic program with no hidden state.
+- **A `timeline!` sublanguage** that is declarative inside an imperative host.
+- **The host type system catches mistakes before render.** fframes gets Rust's types for free but they are about pixels (a transform is a transform). Beat's types are about the explanation.
+
+Leave: frame-level control. An explainer at 2.5x has no use for per-frame SVG. Beat's unit is the beat, 1.2 to 2.8 seconds, not the frame.
+
+### 1.3 HyperFrames
+
+[HyperFrames](https://github.com/heygen-com/hyperframes) ("Write HTML. Render video. Built for agents.") authors a composition as an HTML page. Elements carry `data-start`, `data-duration`, `data-track-index`; one paused GSAP timeline per composition is registered on `window.__timelines`; a headless browser seeks and captures frame by frame. Compositions take variables through `data-composition-variables`. A lint step catches a missing `data-duration`, audio that overruns the composition, and timeline ids the renderer cannot find.
+
+Steal:
+- **Declarative timing as data**, readable by an agent without running anything.
+- **Lint before render.** HyperFrames lints structure. Beat extends the same move to meaning: evidence, claims, story shape.
+- **Parameterized compositions.** Beat's `use` and `let` are typed versions of composition variables.
+
+Leave: HTML as the source language. HTML can say anything, so it can promise nothing. `fast-explainer` already uses HTML as a render target, which is the right place for it.
+
+### 1.4 Blood
+
+[Blood](https://github.com/jkindrix/blood) is a one-person research compiler, self-hosting (103K lines), that asks what happens when five ideas share one systems language. The README is candid about status, which I have mirrored in section 9.
+
+| Blood idea | Origin | Status in Blood | What Beat does with it |
+|---|---|---|---|
+| Algebraic effects: `effect Counter { op tick() -> i32 }`, `perform`, `with H handle { ... }` | Koka | Partial, no multi-shot resume | The core of Beat. A deck performs `Voice`, `Camera`, `Render`, `Publish`. A handler decides if that means an MP4, a web page or a PDF |
+| Undeclared effect is a compile error | Koka | Working | `emit target` is rejected when the target's handler leaves an effect unhandled (`E0501`) |
+| Linear and affine types | | Working | A claim is a linear resource: used, then discharged by exactly one caveat. The deck itself is a typestate that is consumed from open to closed |
+| Generational references: stale reference detected | Vale | Partial | Evidence pins: `file("x.png", sha "ab12")` fails when the artifact changed after the proof was written (`E0304`) |
+| Content-addressed definitions | Unison | Partial | Every evidence file is hashed, every beat gets an id derived from its content and its evidence bytes |
+| Multiple dispatch | Julia | Partial, compile time only | Card drawing dispatches on (beat kind, handler) |
+
+The name fits too. Blood is named after regulations "written in blood", rules that exist because something failed. Every Beat type below is a rule from the `fast-explainer` skill that exists because a bad explainer shipped.
+
+### 1.5 The synthesis
+
+fframes and HyperFrames answer "how do I make frames from code". Neither can tell you the video is wrong. Blood shows how to split what a program does from how the world answers it. Put together:
+
+> **An explanation is a typed, effectful program. The types say what must be true of it. The effects say what it does. The handler says what that looks like.**
+
+---
+
+## 2. The language at a glance
+
+```beat
+deck "Beat ships" : Explainer<1:1, 12s..30s> {
+  voice af_heart @ 1.65x
+  emit square, reel, essay, sheet
+
+  use diag     = file("evidence/diagnostics.png")
+  use m        = metrics("evidence/metrics.json")
+  let speedup  = claim(3x)
+
+  hook "Explainers that *typecheck*" { kicker "Beat v0"; say "Explainers now fail at compile time." }
+  proof diag "Bad claims *fail to compile*" { badge "Real"; loupe (0.50, 0.74) -> (0.66, 0.34) zoom 2 size 0.52; say "Here the compiler rejects an unverified claim." }
+  callout "Bad decks caught *before render*" { stat m.bad_programs.caught; say "Every bad deck was caught before rendering." }
+  callout "Authoring feels *faster*" { stat speedup; say "Writing decks feels about three times faster." }
+  flag "Speedup is a *guess*, not measured." { caveat speedup; say "Honest caveat, that speedup is a guess." }
+  stamp "Shipped Dec 24" { item "Parser" DONE; item "Typechecker" DONE; item "Four handlers" DONE; say "Parser, typechecker and four handlers shipped." }
+
+  publish "CTX-PROD-236"
+}
+```
+
+The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line and the deck stops compiling.
+
+### Grammar
+
+```
+program   := effect* deck
+effect    := "effect" Name "{" (op "(" (name ":" Type),* ")" ("->" Type)?)* "}"
+deck      := "deck" String (":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
+stmt      := "voice" name ("@" Number)?
+           | "emit" name ("," name)*
+           | "use" name "=" ("file" | "metrics") "(" String ("," "sha" String)? ")"
+           | "let" name "=" expr
+           | "publish" String
+           | beat
+beat      := kind item* ("{" prop (";" | newline) ... "}")?
+prop      := name item*
+item      := expr | "->"
+expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("." name)*
+           | "claim" "(" expr ")" | "round" "(" expr ("," expr)? ")" | "(" expr ("," expr)* ")"
+```
+
+One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
+
+Beat kinds are the twelve `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+
+---
+
+## 3. The type system
+
+Three families. Each one turns a prose rule into a check.
+
+### 3.1 Budget types (refinements)
+
+| Type | Meaning | Code |
+|---|---|---|
+| `Text<Words <= n>` | On-card text is a label. Caps per field: hook 6, headline 5, callout 8, flag 10, and so on | `E0201` |
+| `Text<Chars <= 30>` | A code line fits the card | `E0201` |
+| `Beat<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically | `E0202` |
+| `WPM<220..310>` | Speech rate implied by `voice ... @ tempo` | `E0203` |
+| `Explainer<Sec in lo..hi>` | Whole-deck budget from the header | `E0204` |
+| `Aspect<1:1 \| 9:16 \| 16:9>` | | `E0205` |
+| `List<lo..hi>` | Rank takes 3 to 4 bars, stamp 3 to 5 items | `E0206` |
+
+Interpolated values count toward word caps after expansion. The lexer rejects an em dash and the banned cyan anywhere in the file, comments included (`E0001`).
+
+Two clocks, kept apart on purpose. `Beat<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Beat never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). After a render the video handler compares the measured wpm with the range and warns if it drifted.
+
+### 3.2 Provenance types
+
+Every number has one of three provenances:
+
+```
+Number<Literal>      a constant typed into the source
+Number<Verified>     read from metrics("file.json") at compile time
+Claim<Unverified>    wrapped in claim(...)
+```
+
+Join rule for arithmetic: `Unverified` wins, then `Verified`, then `Literal`. So `m.css.before - m.css.after` is `Verified`, and anything computed from a claim is a claim. Units ride along: `KB - ms` is `E0305`.
+
+Media has one type, `Evidence<Image | Video>`, and one constructor, `file("path")`, which must resolve to a real file at compile time. The file is hashed with SHA-256.
+
+**Evidence slots** (`proof` media, `split` sides, `delta` before and after, `rank` bar values, `callout` stat, and any `{interpolation}`) accept only:
+
+1. `Evidence<Verified>` or `Number<Verified>`, or
+2. a `Claim<Unverified>` that is discharged by a `flag` with `caveat name`.
+
+Everything else is a type error:
+
+| Mistake | Code |
+|---|---|
+| Bare literal in an evidence slot: `delta 29.3 -> 25.5` | `E0301` |
+| Claim with no caveat | `E0301` |
+| A path string where evidence is required: `proof "shot.png"` | `E0301` |
+| Evidence file missing, or not an image or clip | `E0302` |
+| Metric path missing, or not a number | `E0303` |
+| Evidence bytes changed since the pin | `E0304` |
+| Caveat twice, or caveat of a non-claim | `E0307` |
+| Evidence declared and never shown | `W0306` |
+
+Claims are **linear**: one `let x = claim(...)`, any number of uses, exactly one discharge. A beat that shows a caveated claim does not count as evidence.
+
+### 3.3 Narrative types (typestate)
+
+The deck is a value that moves through three states and must end in the last one:
+
+```
+Deck<Open>  --hook-->  Deck<Body>  --stamp | flag with chosen-->  Deck<Closed>
+```
+
+| Rule | Code |
+|---|---|
+| The first beat is a `hook`, the cold open, at `t = 0.0s` | `E0401` |
+| At least one third of beats are grounded in verified evidence | `E0402` |
+| The deck ends in a resolution: `stamp` (what shipped) or a decided `flag` | `E0403` |
+| No second cold open, no beat after the resolution | `E0404` |
+
+---
+
+## 4. Effects and handlers
+
+The prelude is written in Beat and parsed by the same parser (`explainer_dsl/prelude.beat`):
+
+```beat
+effect Voice   { speak(text: Spoken) -> Duration }
+effect Camera  { cut()  wipe()  loupe(origin: Point, at: Point, zoom: Number, size: Number)
+                 pan(to: Point, side: Side)  box(rect: Rect, label: Text) }
+effect Render  { target(aspect: Aspect) -> Aspect   show(card: Card) }
+effect Publish { drop(card_id: Text) }
+```
+
+A checked deck lowers to a flat effect program. `beat trace file.beat` prints it:
+
+```
+  0.0s  Render.target(aspect='1:1')
+  0.0s  Camera.cut()
+  0.0s  Render.show(card=<card>)
+  0.0s  Voice.speak(text='This deck passed the typechecker.')
+  1.4s  Camera.cut()
+  ...
+```
+
+The card passed to `show` holds content only. Camera moves and speech are separate operations, which is what lets a handler reinterpret them:
+
+| Handler | `Voice.speak` | `Camera.loupe` | `Camera.wipe` | Output |
+|---|---|---|---|---|
+| `square` | Kokoro voice line, sets card length | animated loupe | wipe transition | 1080x1080 MP4 |
+| `reel` | same | same | same | 1080x1920 MP4 |
+| `wide` | same | same | same | 1920x1080 MP4 |
+| `essay` | a paragraph of prose | a lens you steer with the pointer | a chapter rule | static interactive HTML |
+| `sheet` | a caption | a boxed detail region | nothing | contact-sheet PDF |
+| `dry` | resumes with an estimated duration | no-op | no-op | effect trace |
+
+Rules, all enforced:
+- Each operation call is checked against the prelude signature when it is built.
+- A handler that claims an effect must implement every operation of it, or registration fails.
+- `emit target` with an effect the target does not handle is `E0501`. Running such a handler raises before any output.
+- A deck that fails the typechecker never reaches a handler.
+
+**Multiple dispatch.** Card drawing is one multimethod keyed on (beat kind, handler class), most specific handler first. `essay` and `sheet` share ten of twelve methods; `(proof, Sheet)` overrides `(proof, Page)` because print has no hover.
+
+**Content addressing.** Each beat id is a hash of its kind, its operations and the SHA-256 of its evidence, with paths left out. Moving a file keeps the id. Changing one pixel changes it. `out/*.manifest.json` records the ids, evidence hashes, discharged claims and the render receipt.
+
+---
+
+## 5. Diagnostics
+
+Every error has a code, a line and column, a caret under the offending text, the expected type, and a fix.
+
+```
+error[E0301]: unverified claim `speedup` used as stat with no caveat
+  --> bad_claim.beat:19:45
+   |
+19 | ... eels *faster*" { stat speedup; say "Writing decks feels about three times faster." }
+   |                           ^^^^^^^ Claim<Unverified>, expected Number<Verified>
+   = help: measure it and read it from metrics(...), or add `flag "..." { caveat speedup }`
+```
+
+A failed `use` poisons its name so one missing file produces one error, not one per use.
+
+---
+
+## 6. The prototype
+
+```
+explainer_dsl/
+  lexer.py        tokens, banned tokens
+  parser.py       recursive descent, syntax tree in syntax.py
+  checker.py      the three type families, lowering to effect operations
+  ir.py           budgets per kind, BeatIR, DeckIR
+  effects.py      prelude signatures, handler protocol, multimethod, dry handler
+  prelude.beat    the four effects, in Beat
+  video.py        square, reel, wide: lower to fast-explainer v2 JSON, render
+  pages.py        essay and sheet
+  cli.py          beat check | trace | build | targets
+examples/         beat_ships.beat, bad_claim.beat, minimal.beat, evidence/
+tests/            77 tests
+tools/build_proof.py   regenerates evidence, all four targets and the proof sheet
+```
+
+Standard library only, apart from pytest for the tests.
+
+```
+bin/beat check  examples/beat_ships.beat
+bin/beat trace  examples/minimal.beat
+bin/beat build  examples/beat_ships.beat --target square -o out/ships.mp4
+bin/beat build  examples/beat_ships.beat --target essay
+bin/beat targets
+.venv/bin/python -m pytest -q
+.venv/bin/python tools/build_proof.py
+```
+
+### Verified results, Dec 24
+
+| Check | Result |
+|---|---|
+| Test suite | 77 passed |
+| Bad programs rejected by tests | 36 (budget and syntax 17, provenance 11, narrative 6, effects 2) |
+| `beat_ships.beat` to square | `ok=1`, 1080x1080 at 60, 16.7 s, 10 cards, Kokoro `af_heart`, -14.0 LUFS, 301 wpm, decode 0, black 0 |
+| Same file to reel | `ok=1`, 1080x1920 at 60, 16.7 s |
+| Same file to essay | one self-contained HTML file |
+| Same file to sheet | PDF printed by Chrome |
+| `bad_claim.beat` | rejected with exactly `E0302`, `E0201`, `E0301` at lines 8, 14, 19 |
+| Lowered JSON | accepted by `fast-explainer validate` |
+| Budget table | a test asserts it equals `render_deck.TEMPLATES` |
+
+---
+
+## 7. What is real and what is not
+
+Following Blood's example, a status table instead of a pitch.
+
+| Feature | Status | Detail |
+|---|---|---|
+| Parser, line and column diagnostics | Working | Only the first syntax error is reported |
+| Budget types | Working | All seven |
+| Provenance types | Working | Three-point lattice, units, pins, linear claims |
+| Narrative typestate | Working | Fixed shape. The share is 1/3 and not yet configurable |
+| Effects | Partial | Declared in the prelude and checked. One-shot, no resume into deck code, because decks have no control flow yet. Users cannot declare new effects or handlers in Beat; handlers are Python classes |
+| Multiple dispatch | Partial | Used for card drawing in the page handlers only |
+| Content addressing | Partial | Ids and manifest exist. Nothing caches on them yet; the renderer's own voice cache is keyed by text |
+| Compute language | Small | Arithmetic, units, `round`, interpolation. No functions, loops or conditionals |
+| `Publish.drop` | Recorded only | Handlers write the drop target to the manifest. Nothing is sent |
+| Numerals inside strings | Unchecked | `"60fps shaders"` in a headline is not provenance-tracked. Only `{interpolated}` values are |
+| Camera coordinates | Leaky | Loupe points are fractions of the framed media, and framing differs by aspect, so a loupe tuned for 1:1 lands elsewhere at 9:16 |
+| Clip crops | Stills only | `crop` on a video proof is not lowered correctly |
+| "Verified" | Means bound, not true | The checker proves a number came from a file that exists. It cannot prove the file is honest |
+
+That last row is the important limit. Beat makes fabrication a deliberate act (you would have to forge a metrics file) instead of an accident (typing a number that felt right). It does not make it impossible.
+
+---
+
+## 8. Where this goes
+
+In rough order of value:
+
+1. **Evidence with a recipe.** `use m = metrics("m.json") from run("pytest -q")` so the compiler can re-derive the number and `Verified` starts to mean reproduced. This is the Unison idea taken seriously.
+2. **A numeral lint.** `Text<NoBareNumerals>` in strict mode closes the string loophole.
+3. **Media-relative camera.** Loupe and box in media coordinates, with each handler reprojecting, so one source really is aspect-proof.
+4. **Handlers in Beat.** `handler Essay for Voice, Camera { speak(text) { emit paragraph(text); resume(0s) } }`. This needs functions and resumable continuations, and it is the step that makes Beat a language and not a checked config format.
+5. **Motifs.** `motif before_after(a: Evidence, b: Evidence) -> Beat*` for reusable two or three beat patterns, typed by the narrative states they consume and produce.
+6. **A real fframes or Raea backend.** The effect boundary is already the right seam. A handler that emits a Rust `Video` impl would test whether it holds.
+7. **Agent loop.** Diagnostics are already shaped for an agent: code, span, expected type, fix. Measure how many attempts an agent needs to reach `ok=1` with and without the checker. That number is the real test of the thesis, and it is not measured yet.
+
+## 9. Open questions for you
+
+- **Name.** I used Beat because the unit of the language is the beat and every budget is about time. Prism and Scribe are free if you prefer.
+- **How strict should `E0402` be?** One third is the skill's rule. Metric-backed callouts count toward it today, which the skill's wording ("proof or split with real media") does not strictly allow.
+- **Is the essay a first-class target or a demo?** If first-class, prose needs its own budget types, since `say` lines tuned for 2.5x speech read as terse on a page.
+
+## Sources
+
+- fframes: https://github.com/dmtrKovalenko/fframes
+- HyperFrames: https://github.com/heygen-com/hyperframes and https://www.heygen.com/docs/hyperframes-overview
+- Blood: https://github.com/jkindrix/blood
+- Bookmarks cited in 1.1, from the local snapshot
+- `fast-explainer` v2: `~/dev/explainer-cards/README.md`, `render_deck.py`

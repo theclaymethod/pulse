@@ -7,6 +7,12 @@ import time
 from pathlib import Path
 
 from . import pages, publish, video  # noqa: F401  (registers handlers)
+from .asr_gate import (
+    DEFAULT_MAX_WER,
+    DEFAULT_MIN_NUMERIC_RECALL,
+    extract_reference_script,
+    run_asr_gate,
+)
 from .audio import MUSIC_CHOICES, VOICE_CHOICES
 from .checker import check
 from .diagnostics import BeatError, render
@@ -64,6 +70,8 @@ def manifest(deck: DeckIR, built=None, eval_receipt: EvalReceipt | None = None) 
             "failed_review": eval_receipt.failed_review,
             "report": str(eval_receipt.report_path) if eval_receipt.report_path else None,
         }
+        if eval_receipt.asr is not None:
+            data["video_eval"]["asr_gate"] = eval_receipt.asr.to_dict()
     return data
 
 
@@ -263,6 +271,19 @@ def main(argv=None) -> int:
     ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
     ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")
     ev.add_argument("--json", dest="as_json", action="store_true", help="print raw video-eval JSON receipt")
+    ev.add_argument("--no-asr", dest="run_asr", action="store_false", default=None, help="skip local Whisper ASR round-trip gate")
+    ev.add_argument("--asr", dest="run_asr", action="store_true", help="force local Whisper ASR round-trip gate")
+
+    asr = commands.add_parser("asr", help="run local Whisper ASR round-trip gate (WER <= 5%%, numeric recall == 100%%)")
+    asr.add_argument("file", type=Path, help="synthesized .wav or rendered .mp4 file")
+    asr.add_argument("--deck", type=Path, help=".beat or .deck.json file supplying reference narration")
+    asr.add_argument("--text", help="explicit reference narration string")
+    asr.add_argument("--backend", help="preferred local Whisper backend (mlx-whisper, whisper-cli, faster-whisper, whisper)")
+    asr.add_argument("--model", help="local Whisper model override")
+    asr.add_argument("--max-wer", type=float, default=DEFAULT_MAX_WER, help="maximum allowed WER fraction (default 0.05)")
+    asr.add_argument("--min-numeric-recall", type=float, default=DEFAULT_MIN_NUMERIC_RECALL, help="minimum numeric entity recall (default 1.0)")
+    asr.add_argument("--require-backend", action="store_true", help="fail if no local Whisper binary is installed")
+    asr.add_argument("--json", dest="as_json", action="store_true", help="print raw ASR gate JSON receipt")
 
     watcher = commands.add_parser("watch", help="auto-recheck and rebuild HTML essay preview on save")
     watcher.add_argument("file", type=Path)
@@ -370,12 +391,51 @@ def main(argv=None) -> int:
                         print(rec.summary_line())
                 return 0 if all(r.ok for r in receipts) else 1
 
-            receipt = evaluate_video(args.file, deck=args.deck, output=args.out, strict=args.strict)
+            eval_kwargs = {"deck": args.deck, "output": args.out, "strict": args.strict}
+            if args.run_asr is not None:
+                eval_kwargs["run_asr"] = args.run_asr
+            receipt = evaluate_video(args.file, **eval_kwargs)
             if args.as_json:
                 print(json.dumps(receipt.raw if receipt.raw else {"error": receipt.error}, indent=2))
             else:
                 print(receipt.summary_line())
+                if receipt.asr and receipt.asr.errors:
+                    for err in receipt.asr.errors:
+                        print(f"error: {err}", file=sys.stderr)
+                elif receipt.asr and receipt.asr.warnings:
+                    for warn in receipt.asr.warnings:
+                        print(f"warning: {warn}", file=sys.stderr)
             return 0 if receipt.ok else 1
+
+        if args.command == "asr":
+            ref_text = args.text
+            if ref_text is None and args.deck is not None:
+                ref_text = extract_reference_script(args.deck)
+            elif ref_text is None:
+                sibling = args.file.with_suffix(".deck.json")
+                if sibling.is_file():
+                    ref_text = extract_reference_script(sibling)
+                else:
+                    print("error: provide --deck <file.beat|.deck.json> or --text <reference>", file=sys.stderr)
+                    return 1
+            res = run_asr_gate(
+                args.file,
+                ref_text,
+                preferred_backend=args.backend,
+                model=args.model,
+                max_wer=args.max_wer,
+                min_numeric_recall=args.min_numeric_recall,
+                require_backend=args.require_backend,
+            )
+            if args.as_json:
+                print(json.dumps(res.to_dict(), indent=2))
+            else:
+                print(res.summary_line())
+                for err in res.errors:
+                    print(f"error: {err}", file=sys.stderr)
+                for warn in res.warnings:
+                    print(f"warning: {warn}", file=sys.stderr)
+            return 0 if res.ok else 1
 
         if args.command == "watch":
             return watch(args.file, args.out, interval=args.interval, once=args.once)

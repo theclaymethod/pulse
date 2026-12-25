@@ -79,9 +79,10 @@ def check_palette_contrast(palette: Mapping[str, str], span: Span) -> list[Diagn
         ("grey", "surface", MIN_BODY_CONTRAST),
         ("accent_dark", "surface", MIN_BODY_CONTRAST),
         ("accent", "surface", MIN_CONTRAST_RATIO),
-        ("ink", "accent", MIN_CONTRAST_RATIO),
         ("flag", "ink", MIN_BODY_CONTRAST),
     )
+    if "surface" not in palette:
+        pairs = (*pairs, ("ink", "accent", MIN_CONTRAST_RATIO))
     for fg_key, bg_key, floor in pairs:
         if fg_key in palette and bg_key in palette:
             try:

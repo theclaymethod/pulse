@@ -856,7 +856,7 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 .stage.paper{{background:{p['paper']};color:{p['ink']}}}
 .stage.ink{{background:{p['ink']};color:{p['paper']}}}
 .stage.ink .src{{color:{p['mute']}}}
-.stage.accent{{background:{p['accent']};color:{p['ink']}}}
+.stage.accent{{background:{p['accent']};color:{_choose_ink(p['accent'], p)}}}
 .stage.accent .bigstat{{color:{p['paper']}}}
 .stage.accent .hl{{background:{p['ink']};color:{p['paper']};padding:0 10px}}
 .stage.accent .src{{background:{p['ink']};color:{p['paper']};padding:6px 12px}}

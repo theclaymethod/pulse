@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import shutil
@@ -17,6 +18,14 @@ import subprocess
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+
+from .asr_gate import (
+    DEFAULT_MAX_WER,
+    DEFAULT_MIN_NUMERIC_RECALL,
+    ASRGateResult,
+    run_asr_gate,
+)
+from .tts_normalize import normalize_for_tts
 
 SR = 48000
 VOICE_CACHE = Path.home() / ".cache/fast-explainer/voice"
@@ -337,14 +346,45 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
     return cache / f"{key}.wav"
 
 
-def cached_qwen_seconds(voice: str, tempo: float, text: str) -> float | None:
+def cached_qwen_seconds(voice: str, tempo: float, text: str, *, normalize: bool = True) -> float | None:
     speaker = QWEN3_DEFAULT_SPEAKER if voice.lower() in _RESERVED_VOICE_TOKENS else voice
-    path = _voice_path(VOICE_CACHE, VoiceProfile("qwen3", speaker), tempo, text)
+    spoken = normalize_for_tts(text) if normalize else text
+    path = _voice_path(VOICE_CACHE, VoiceProfile("qwen3", speaker), tempo, spoken)
     try:
         with wave.open(str(path)) as audio:
             return audio.getnframes() / audio.getframerate()
     except (OSError, EOFError, wave.Error):
         return None
+
+
+def verify_cards_asr(
+    cards: list[dict],
+    *,
+    max_wer: float = DEFAULT_MAX_WER,
+    min_numeric_recall: float = DEFAULT_MIN_NUMERIC_RECALL,
+    preferred_backend: str | None = None,
+    model: str | None = None,
+    transcriber=None,
+) -> list[ASRGateResult]:
+    """Run the local ASR round-trip gate on each voiced card's synthesized WAV."""
+    results: list[ASRGateResult] = []
+    for card in cards:
+        wav_path = card.get("_voice_wav")
+        ref_text = card.get("voice")
+        if not wav_path or not ref_text:
+            continue
+        res = run_asr_gate(
+            Path(wav_path),
+            str(ref_text),
+            preferred_backend=preferred_backend,
+            model=model,
+            max_wer=max_wer,
+            min_numeric_recall=min_numeric_recall,
+            transcriber=transcriber,
+        )
+        card["_asr"] = res.to_dict()
+        results.append(res)
+    return results
 
 
 def synth_voices(
@@ -355,33 +395,46 @@ def synth_voices(
     work: Path,
     *,
     cache_dir: Path | None = None,
+    normalize: bool = True,
+    asr_gate: bool = False,
+    max_wer: float = DEFAULT_MAX_WER,
+    min_numeric_recall: float = DEFAULT_MIN_NUMERIC_RECALL,
+    asr_transcriber=None,
 ) -> str:
-    """Synthesize voice narration for all voiced cards and attach `_voice_wav` / `_voice_seconds`."""
+    """Synthesize voice narration for all voiced cards and attach `_voice_wav` / `_voice_seconds`.
+
+    Applies `normalize_for_tts` ONLY to the TTS synthesis payload (`_voice_spoken`)
+    so on-screen card text and `card["voice"]` stay untouched.
+    """
     voiced = [c for c in cards if c.get("voice")]
     if not voiced:
         return "none"
     profile = resolve_voice_profile(voice_name=voice_name, engine=engine)
     cache = cache_dir or VOICE_CACHE
     cache.mkdir(parents=True, exist_ok=True)
-    todo: list[tuple[dict, Path]] = []
+    work.mkdir(parents=True, exist_ok=True)
+    todo: list[tuple[dict, Path, str]] = []
     for card in voiced:
-        wav = _voice_path(cache, profile, tempo, card["voice"])
+        raw_text = str(card["voice"])
+        spoken_text = normalize_for_tts(raw_text) if normalize else raw_text
+        card["_voice_spoken"] = spoken_text
+        wav = _voice_path(cache, profile, tempo, spoken_text)
         key = wav.stem
         card["_voice_wav"] = str(wav)
         if not wav.exists():
             ext = "aiff" if profile.engine == "say" else "wav"
-            todo.append((card, work / f"raw_{key}.{ext}"))
+            todo.append((card, work / f"raw_{key}.{ext}", spoken_text))
     if todo:
         if profile.engine in ("qwen3", "chatterbox"):
-            jobs = [{"text": c["voice"], "out": str(raw)} for c, raw in todo]
+            jobs = [{"text": spoken, "out": str(raw)} for _, raw, spoken in todo]
             _mlx_synth_batch(jobs, profile.engine, profile.voice, ref_audio=profile.ref_audio)
         elif profile.engine == "kokoro":
-            jobs = [{"text": c["voice"], "out": str(raw), "voice": profile.voice} for c, raw in todo]
+            jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for _, raw, spoken in todo]
             _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))
         else:
-            for card, raw in todo:
-                _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, card["voice"]])
-        for card, raw in todo:
+            for _, raw, spoken in todo:
+                _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, spoken])
+        for card, raw, _ in todo:
             _run([
                 "ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
                 f"silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.06:stop_threshold=-45dB,"
@@ -391,6 +444,13 @@ def synth_voices(
     for card in voiced:
         with wave.open(card["_voice_wav"]) as clip:
             card["_voice_seconds"] = clip.getnframes() / SR
+    if asr_gate or os.environ.get("BEAT_ASR_GATE") == "1":
+        verify_cards_asr(
+            voiced,
+            max_wer=max_wer,
+            min_numeric_recall=min_numeric_recall,
+            transcriber=asr_transcriber,
+        )
     return profile.label
 
 

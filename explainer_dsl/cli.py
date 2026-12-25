@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from . import pages, publish, video  # noqa: F401  (registers handlers)
+from .audio import MUSIC_CHOICES, VOICE_CHOICES
 from .checker import check
 from .diagnostics import BeatError, render
 from .effects import HANDLERS, run
@@ -87,6 +88,7 @@ def build(
     out: Path | None,
     engine: str | None = None,
     *,
+    music: str | None = None,
     profile: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
@@ -95,7 +97,7 @@ def build(
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
     cls = HANDLERS[target]
-    handler = cls(out, engine=engine, profile=profile) if issubclass(cls, video.Video) else cls(out)
+    handler = cls(out, engine=engine, profile=profile, music=music) if issubclass(cls, video.Video) else cls(out)
     built = run(deck, handler)
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
@@ -115,6 +117,7 @@ def build_all(
     out: Path | None = None,
     engine: str | None = None,
     *,
+    music: str | None = None,
     profile: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
@@ -124,7 +127,7 @@ def build_all(
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
         cls = HANDLERS[target]
-        handler = cls(target_out, engine=engine, profile=profile) if issubclass(cls, video.Video) else cls(target_out)
+        handler = cls(target_out, engine=engine, profile=profile, music=music) if issubclass(cls, video.Video) else cls(target_out)
         built = run(deck, handler)
         eval_receipt = None
         if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
@@ -202,13 +205,14 @@ def publish_deck(
     execute: bool = False,
     auto_build: bool = False,
     engine: str | None = None,
+    music: str | None = None,
     runner=None,
 ):
     deck, warnings = compile_file(path)
     chosen_target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     chosen_artifact = artifact or _target_out(path, chosen_target, None, multi=False)
     if artifact is None and (auto_build or (execute and not chosen_artifact.is_file())):
-        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine)
+        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine, music=music)
         if not built_target.ok:
             return deck, built_target, warnings
     kwargs = {"drop_url": drop_url, "artifact": chosen_artifact, "text": text, "execute": execute}
@@ -237,7 +241,8 @@ def main(argv=None) -> int:
         make = commands.choices[cmd_name]
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
         make.add_argument("-o", "--out", type=Path)
-        make.add_argument("--voice", choices=["kokoro", "say"], help="speech engine for video targets")
+        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (ranked: qwen3/v3 > v2 > v1, + chatterbox/v4)")
+        make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
@@ -264,7 +269,8 @@ def main(argv=None) -> int:
     pub.add_argument("--file", dest="artifact", type=Path, help="explicit artifact file to upload")
     pub.add_argument("--text", help="custom caption text for the drop")
     pub.add_argument("--build", dest="auto_build", action="store_true", help="build the target before publishing")
-    pub.add_argument("--voice", choices=["kokoro", "say"], help="speech engine when building")
+    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (ranked: qwen3/v3 > v2 > v1, + chatterbox/v4)")
+    pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
     commands.add_parser("targets", help="list handlers and the effects they handle")
@@ -282,6 +288,7 @@ def main(argv=None) -> int:
                     args.file,
                     args.out,
                     args.voice,
+                    music=args.music,
                     profile=args.profile,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
@@ -297,6 +304,7 @@ def main(argv=None) -> int:
                 args.target,
                 args.out,
                 args.voice,
+                music=args.music,
                 profile=args.profile,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
@@ -372,6 +380,7 @@ def main(argv=None) -> int:
                 execute=args.execute,
                 auto_build=args.auto_build,
                 engine=args.voice,
+                music=args.music,
             )
             if warnings:
                 print(warnings, file=sys.stderr)

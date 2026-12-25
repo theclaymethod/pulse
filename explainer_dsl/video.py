@@ -41,8 +41,15 @@ class Video(Handler):
     aspect: str | None = None
     handles = frozenset(SIGNATURES)
 
-    def __init__(self, out: Path, engine: str | None = None, render: bool = True, profile: str | None = None):
-        self.out, self.engine, self.render, self.profile = Path(out), engine, render, profile
+    def __init__(
+        self,
+        out: Path,
+        engine: str | None = None,
+        render: bool = True,
+        profile: str | None = None,
+        music: str | None = None,
+    ):
+        self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
     def begin(self, deck):
         super().begin(deck)
@@ -85,7 +92,11 @@ class Video(Handler):
 
     def lowered(self) -> dict:
         cards = [reproject_proof(card, self.resolved) for card in self.cards]
-        return {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
+        data = {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
+        chosen_music = self.music or self.deck.music
+        if chosen_music is not None:
+            data["music"] = chosen_music
+        return data
 
     def finish(self) -> Built:
         self.out.parent.mkdir(parents=True, exist_ok=True)
@@ -103,6 +114,7 @@ class Video(Handler):
                 aspect=self.resolved,
                 engine=self.engine,
                 profile=self.profile or "v11",
+                music=self.music or self.deck.music,
             )
             built.ok = bool(result["ok"])
             built.receipt = result["receipt"]

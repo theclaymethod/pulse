@@ -95,6 +95,7 @@ class DeckIR:
     seconds: float
     effects: set[str]
     hash: str = ""
+    music: str | None = None
 
     @property
     def ops(self) -> list[OpCall]:

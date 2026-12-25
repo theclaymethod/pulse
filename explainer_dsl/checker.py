@@ -1047,7 +1047,7 @@ class Checker:
                 self.err("E0204", "deck budget is written in seconds, low..high", low.span.to(high.span), "for example 10s..30s")
             else:
                 budget = (low.value, high.value)
-        voice, tempo, emits, publish = "af_heart", DEFAULT_TEMPO, [], []
+        voice, tempo, music, emits, publish = "af_heart", DEFAULT_TEMPO, None, [], []
         for stmt in node.stmts:
             if isinstance(stmt, s.Voice):
                 voice = stmt.name
@@ -1058,6 +1058,8 @@ class Checker:
                         self.err("E0203", f"tempo {stmt.tempo.value:g}{stmt.tempo.unit} speaks at about {wpm} wpm",
                                  stmt.tempo.span, f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>",
                                  "pick a tempo from 1.25x to 1.75x; the viewer adds their own 2.5x")
+            elif isinstance(stmt, s.Music):
+                music = stmt.name
         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
         pace = round(PACE_WPM * tempo / PACE_TEMPO)
         beats: list[BeatIR] = []
@@ -1113,7 +1115,7 @@ class Checker:
         evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, MetricsV))}
         deck = DeckIR(node.title.value, aspect if aspect in ASPECTS else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
-                      publish, emits, round(clock, 2), effects)
+                      publish, emits, round(clock, 2), effects, music=music)
         by_path = {e.path: f"sha256:{e.sha256}" for e in evidence.values()}
         for beat in beats:
             body = json.dumps([beat.kind, beat.say, [[c.effect, c.op, c.args] for c in beat.ops]], sort_keys=True)

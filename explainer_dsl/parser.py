@@ -130,13 +130,22 @@ class Parser:
     def statement(self):
         head = self.expect("id", "a statement")
         if head.text == "voice":
-            name = self.expect("id", "a voice name")
+            if self.tok.kind == "str":
+                name = self.next()
+            else:
+                name = self.expect("id", "a voice name")
             tempo = None
             if self.tok.kind == "@":
                 self.next()
                 number = self.expect("num", "a tempo such as 1.65x")
                 tempo = s.Num(number.value, number.unit, number.span)
             return s.Voice(name.text, tempo, head.span.to(name.span))
+        if head.text == "music":
+            if self.tok.kind == "str":
+                name = self.next()
+            else:
+                name = self.expect("id", "a music bed preset (m3, m1, m2, or none)")
+            return s.Music(name.text, head.span.to(name.span))
         if head.text in ("use", "let"):
             name = self.expect("id", "a name")
             self.expect("=")

@@ -19,13 +19,19 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .audio import (
+    SR,
+    build_soundtrack as _audio_build_soundtrack,
+    loudness as _loudness,
+    normalize as _normalize,
+    synth_voices as _audio_synth_voices,
+)
 from .craft_checks import PALETTE, contrast_ratio
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
 from .ir import DATAVIZ_KINDS
 
 FPS = 60
 GRID = 6
-SR = 48000
 SNAP = 0.08
 LEAD = 0.08
 CHROME_CANDIDATES = (
@@ -939,187 +945,18 @@ def _run(cmd: list, stdin: str | None = None):
     return res
 
 
-def _kokoro_ready() -> bool:
-    py = EXPLAINER_CARDS_HOME / ".venv/bin/python"
-    return py.exists() and (EXPLAINER_CARDS_HOME / "models/kokoro-v1.0.onnx").exists() and (EXPLAINER_CARDS_HOME / "kokoro_tts.py").exists()
-
-
 def _synth_voices(cards: list[dict], voice_name: str, tempo: float, engine: str | None, work: Path) -> str:
-    voiced = [c for c in cards if c.get("voice")]
-    if not voiced:
-        return "none"
-    chosen = engine or ("kokoro" if _kokoro_ready() else "say")
-    if chosen == "kokoro" and not _kokoro_ready():
-        chosen = "say"
-    VOICE_CACHE.mkdir(parents=True, exist_ok=True)
-    todo = []
-    for card in voiced:
-        key = hashlib.sha1(json.dumps([chosen, voice_name, 150, tempo, card["voice"]]).encode()).hexdigest()
-        wav = VOICE_CACHE / f"{key}.wav"
-        card["_voice_wav"] = str(wav)
-        if not wav.exists():
-            raw = work / f"raw_{key}.{'wav' if chosen == 'kokoro' else 'aiff'}"
-            todo.append((card, raw))
-    if todo:
-        if chosen == "kokoro":
-            jobs = [{"text": c["voice"], "out": str(raw), "voice": voice_name} for c, raw in todo]
-            _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))
-        else:
-            for card, raw in todo:
-                _run(["say", "-v", "Samantha", "-r", "150", "-o", raw, card["voice"]])
-        for card, raw in todo:
-            _run([
-                "ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
-                f"silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.06:stop_threshold=-45dB,"
-                f"atempo={tempo},afade=t=in:d=0.004",
-                "-ar", SR, "-ac", "1", card["_voice_wav"],
-            ])
-    for card in voiced:
-        with wave.open(card["_voice_wav"]) as clip:
-            card["_voice_seconds"] = clip.getnframes() / SR
-    return f"{chosen}:{voice_name}"
+    return _audio_synth_voices(cards, voice_name, tempo, engine, work)
 
 
-def _tone(freq: float, seconds: float, decay: float, harmonics=((1, 1.0),), attack: float = 0.002) -> list[float]:
-    count = int(seconds * SR)
-    ramp = max(1, int(attack * SR))
-    return [
-        sum(g * math.sin(2 * math.pi * freq * h * i / SR) for h, g in harmonics)
-        * math.exp(-decay * i / SR) * min(1.0, i / ramp) * min(1.0, (count - i) / 96)
-        for i in range(count)
-    ]
-
-
-def _kick(seconds: float = 0.2, punch: float = 1.0) -> list[float]:
-    count = int(seconds * SR)
-    out = []
-    for i in range(count):
-        t = i / SR
-        phase = 2 * math.pi * (48 * t + (130 / 30) * (1 - math.exp(-30 * t)))
-        out.append(math.sin(phase) * math.exp(-t * 16 / punch) * min(1.0, i / 48) * min(1.0, (count - i) / 200))
-    return out
-
-
-def _noise(seconds: float, decay: float, rng: random.Random, dark: float = 0.0) -> list[float]:
-    count = int(seconds * SR)
-    out, prev, smooth = [], 0.0, 0.0
-    for i in range(count):
-        white = rng.uniform(-1, 1)
-        smooth += (1 - dark) * (white - smooth)
-        sample = smooth if dark else white - prev
-        prev = white
-        out.append(sample * math.exp(-decay * i / SR) * min(1.0, i / 24) * min(1.0, (count - i) / 96))
-    return out
-
-
-def _midi(note: int) -> float:
-    return 440.0 * 2 ** ((note - 69) / 12)
-
-
-def _loudness(path: Path) -> tuple[float, float]:
-    res = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a", "-af", "ebur128=peak=true", "-f", "null", "-"],
-        capture_output=True, text=True,
-    )
-    summary = res.stderr.split("Summary:")[-1]
-    lufs = float(re.search(r"I:\s+(-?[\d.]+) LUFS", summary).group(1))
-    peak = float(re.search(r"Peak:\s+(-?[\d.]+) dBFS", summary).group(1))
-    return lufs, peak
-
-
-def _normalize(source: Path, out: Path, target_lufs: float):
-    gain = 0.0
-    for _ in range(5):
-        _run([
-            "ffmpeg", "-v", "error", "-y", "-i", source, "-af",
-            f"volume={gain:.2f}dB,alimiter=limit=0.80:level=false:attack=2:release=40",
-            "-ar", SR, out,
-        ])
-        measured, _ = _loudness(out)
-        if abs(measured - target_lufs) < 0.08:
-            break
-        gain += target_lufs - measured
-
-
-def _build_soundtrack(timeline: list[dict], total_frames: int, work: Path, target_lufs: float = -14.0) -> Path:
-    rng = random.Random(24)
-    total = total_frames / FPS
-    count = int(round(total * SR))
-    left, right = [0.0] * count, [0.0] * count
-
-    def put(sound: list[float], at: float, gain: float = 1.0, pan: float = 0.0):
-        start = int(round(at * SR))
-        gl, gr = gain * math.sqrt(0.5 * (1 - pan)), gain * math.sqrt(0.5 * (1 + pan))
-        for i, val in enumerate(sound[: max(0, count - start)]):
-            left[start + i] += val * gl
-            right[start + i] += val * gr
-
-    thump = _kick()
-    hat = _noise(0.03, 150, rng)
-    clap = _noise(0.08, 52, rng, dark=0.55)
-    bass_line = [45, 45, 48, 43, 50, 45, 52, 47]
-    step = GRID * 2 / FPS
-    for idx in range(int(total / step)):
-        at = idx * step
-        put(hat, at, 0.14, pan=0.22 if idx % 2 else -0.22)
-        if idx % 4 == 2:
-            put(clap, at, 0.28)
-    for n, e in enumerate(timeline):
-        at = e["start"] / FPS
-        put(thump, at, 0.90)
-        put(_tone(_midi(bass_line[n % len(bass_line)]), 0.18, 9.0, ((1, 1.0), (2, 0.3)), 0.004), at, 0.48)
-        for cue in e["cues"]:
-            when = at + cue[0]
-            if cue[1] == "land":
-                put(_tone(_midi(84), 0.24, 12.0, ((1, 1.0), (2, 0.35))), when, 0.28)
-            elif cue[1] == "tick":
-                put(_tone(_midi(78), 0.05, 70.0, ((1, 1.0), (2.2, 0.35)), 0.001), when, 0.24)
-            elif cue[1] == "boom":
-                put(_kick(0.36, 2.0), when, 0.65)
-            elif cue[1] == "stamp":
-                put(_tone(_midi(76 + 2 * (cue[2] % 5)), 0.16, 16.0), when, 0.28)
-                put(thump, when, 0.50)
-            elif cue[1] == "chord":
-                for note in (57, 64, 69, 76):
-                    put(_tone(_midi(note), min(0.55, max(0.15, total - when)), 5.0), when, 0.18)
-    # Crisp closing tick near end so trailing silence is always < 0.12s
-    put(_tone(_midi(81), 0.14, 14.0), max(0.0, total - 0.16), 0.35)
-
-    fade = int(0.05 * SR)
-    raw = work / "bed_raw.wav"
-    buf = bytearray()
-    for i in range(count):
-        gain = 0.85 * min(1.0, (count - i) / max(1, fade))
-        buf += struct.pack("<hh", int(math.tanh(left[i] * 1.1) * gain * 32767), int(math.tanh(right[i] * 1.1) * gain * 32767))
-    with wave.open(str(raw), "wb") as out:
-        out.setnchannels(2)
-        out.setsampwidth(2)
-        out.setframerate(SR)
-        out.writeframes(bytes(buf))
-
-    bed = work / "bed.wav"
-    clips = [e for e in timeline if e["card"].get("_voice_wav")]
-    if not clips:
-        _normalize(raw, bed, target_lufs)
-        return bed
-
-    pulse = work / "pulse.wav"
-    said_raw = work / "voice_raw.wav"
-    said = work / "voice.wav"
-    mixed = work / "mix_raw.wav"
-    _normalize(raw, pulse, -25.0)
-    inputs, graph = [], []
-    for k, e in enumerate(clips):
-        inputs += ["-i", e["card"]["_voice_wav"]]
-        delay_ms = round(e["start"] / FPS * 1000)
-        graph.append(f"[{k}:a]adelay={delay_ms}:all=1[a{k}]")
-    labels = "".join(f"[a{k}]" for k in range(len(clips)))
-    graph.append(f"{labels}amix=inputs={len(clips)}:normalize=0,apad=whole_dur={total},pan=stereo|c0=c0|c1=c0[v]")
-    _run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-t", total, "-ar", SR, said_raw])
-    _normalize(said_raw, said, target_lufs)
-    _run(["ffmpeg", "-v", "error", "-y", "-i", said, "-i", pulse, "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0[m]", "-map", "[m]", "-ar", SR, mixed])
-    _normalize(mixed, bed, target_lufs)
-    return bed
+def _build_soundtrack(
+    timeline: list[dict],
+    total_frames: int,
+    work: Path,
+    target_lufs: float = -14.0,
+    music: str | None = None,
+) -> tuple[Path, str]:
+    return _audio_build_soundtrack(timeline, total_frames, work, fps=FPS, music=music, target_lufs=target_lufs)
 
 
 def render_v11_video(
@@ -1129,6 +966,7 @@ def render_v11_video(
     aspect: str,
     engine: str | None = None,
     profile: str = "v11",
+    music: str | None = None,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1141,6 +979,7 @@ def render_v11_video(
     voice_cfg = lowered_deck.get("voice", {})
     voice_name = voice_cfg.get("name", "af_heart")
     tempo = float(voice_cfg.get("tempo", 1.65))
+    chosen_music = music if music is not None else lowered_deck.get("music")
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1226,7 +1065,7 @@ def render_v11_video(
 
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{e['segment']}'\n" for e in timeline))
-        bed = _build_soundtrack(timeline, total_frames, work, target_lufs=-14.0)
+        bed, music_label = _build_soundtrack(timeline, total_frames, work, target_lufs=-14.0, music=chosen_music)
 
         _run([
             "ffmpeg", "-v", "error", "-y",
@@ -1267,6 +1106,7 @@ def render_v11_video(
                 "audio": f"lufs:{lufs:.1f}",
                 "peak": f"{peak:.1f}",
                 "voice": voice_label,
+                "music": music_label,
                 "profile": profile,
                 "checks": "decode:0",
                 "render_s": f"{elapsed}",
@@ -1274,6 +1114,6 @@ def render_v11_video(
             "log": (
                 f"ok=1 mp4={out_path} contact={contact} profile={profile} "
                 f"video={w}x{h}@{FPS} seconds={total_frames / FPS:.2f} cards={len(timeline)} "
-                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} checks=decode:0 black:0 render_s={elapsed}"
+                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} checks=decode:0 black:0 render_s={elapsed}"
             ),
         }

@@ -10,6 +10,8 @@ import pytest
 
 from explainer_dsl.audio import (
     SR,
+    VOICE_CHOICES,
+    VOICE_PACK_HOME,
     build_soundtrack,
     ducking_filter_graph,
     generate_m1_pulse,
@@ -18,6 +20,7 @@ from explainer_dsl.audio import (
     loudness,
     resolve_music_profile,
     resolve_voice_profile,
+    voice_pack_ref_path,
     bun_path,
 )
 from explainer_dsl.checker import check
@@ -184,3 +187,52 @@ def test_build_soundtrack_ducks_and_hits_target_lufs(tmp_path: Path):
     lufs, peak = loudness(out_wav)
     assert -14.6 <= lufs <= -13.4, f"expected ~-14.0 LUFS, got {lufs}"
     assert peak <= 0.0, f"expected non-clipping peak, got {peak}"
+
+
+@pytest.mark.parametrize(
+    "requested,expected_voice",
+    [
+        ("ainthony", "ainthony"),
+        ("daimon", "daimon"),
+        ("damon", "daimon"),
+        ("matt-daimon", "daimon"),
+        ("herzog", "herzog"),
+        ("herzogpt", "herzog"),
+        ("herzog307", "herzog"),
+    ],
+)
+def test_voice_pack_voices_resolve_with_reference_wav(requested: str, expected_voice: str):
+    assert requested in VOICE_CHOICES
+    prof = resolve_voice_profile(requested, mlx_ok=True, kokoro_ok=True)
+    assert prof.engine == "chatterbox"
+    assert prof.voice == expected_voice
+    assert prof.fallback_from is None
+    assert prof.ref_audio is not None
+    assert Path(prof.ref_audio).is_file()
+    assert prof.label == f"chatterbox:{expected_voice}"
+
+
+@pytest.mark.parametrize("voice_name", ["ainthony", "daimon", "herzog"])
+def test_voice_pack_voices_fallback_when_ref_or_mlx_missing(tmp_path: Path, voice_name: str):
+    # Missing reference.wav falls back cleanly to Kokoro am_michael.
+    fb_missing_ref = resolve_voice_profile(voice_name, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
+    assert fb_missing_ref.engine == "kokoro"
+    assert fb_missing_ref.voice == "am_michael"
+    assert fb_missing_ref.fallback_from == voice_name
+    assert f"fallback:{voice_name}" in fb_missing_ref.label
+
+    # Missing mlx-audio falls back cleanly to Kokoro am_michael or macOS say.
+    fb_no_mlx = resolve_voice_profile(voice_name, mlx_ok=False, kokoro_ok=True)
+    assert fb_no_mlx.engine == "kokoro"
+    assert fb_no_mlx.fallback_from == voice_name
+
+    fb_no_any = resolve_voice_profile(voice_name, mlx_ok=False, kokoro_ok=False)
+    assert fb_no_any.engine == "say"
+    assert fb_no_any.fallback_from == voice_name
+
+
+def test_voice_pack_manifest_and_refs_present():
+    assert VOICE_PACK_HOME.is_dir()
+    for name in ("ainthony", "daimon", "herzog"):
+        ref = voice_pack_ref_path(name)
+        assert ref is not None and ref.is_file(), f"missing reference wav for {name}: {ref}"

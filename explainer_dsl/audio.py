@@ -22,6 +22,7 @@ SR = 48000
 VOICE_CACHE = Path.home() / ".cache/fast-explainer/voice"
 MLX_AUDIO_PYTHON = Path.home() / ".venvs/mlx-audio/bin/python"
 EXPLAINER_CARDS_HOME = Path.home() / "dev/explainer-cards"
+VOICE_PACK_HOME = Path.home() / "dev/voice-pack"
 M3_SCRIPT = Path(__file__).parent / "dsp/m3_xspace.mjs"
 
 VOICE_RANK = ("qwen3", "am_michael", "af_heart", "chatterbox")
@@ -32,7 +33,61 @@ QWEN3_DEFAULT_SPEAKER = "Ryan"
 QWEN3_DEFAULT_INSTRUCT = "crisp, energetic tech-explainer narrator"
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
 
-VOICE_CHOICES = ("qwen3", "chatterbox", "kokoro", "say", "v3", "v4", "v2", "v1")
+VOICE_PACK_ALIASES = {
+    "ainthony": "ainthony",
+    "daimon": "daimon",
+    "damon": "daimon",
+    "matt-daimon": "daimon",
+    "herzog": "herzog",
+    "herzogpt": "herzog",
+    "herzog307": "herzog",
+}
+
+
+def _discover_voice_pack_aliases(pack_home: Path | None = None) -> dict[str, str]:
+    root = pack_home or VOICE_PACK_HOME
+    aliases = dict(VOICE_PACK_ALIASES)
+    manifest = root / "manifest.json"
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text())
+            for name, meta in (data.get("voices") or {}).items():
+                key = str(name).strip().lower()
+                if key:
+                    aliases[key] = key
+                    for alias in meta.get("aliases") or ():
+                        a = str(alias).strip().lower()
+                        if a:
+                            aliases[a] = key
+        except (OSError, json.JSONDecodeError):
+            pass
+    return aliases
+
+
+def voice_pack_ref_path(voice_name: str, pack_home: Path | None = None) -> Path | None:
+    root = pack_home or VOICE_PACK_HOME
+    canonical = _discover_voice_pack_aliases(root).get(voice_name.strip().lower())
+    if not canonical:
+        return None
+    manifest = root / "manifest.json"
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text())
+            rel = ((data.get("voices") or {}).get(canonical) or {}).get("reference_wav")
+            if rel:
+                return root / rel
+        except (OSError, json.JSONDecodeError):
+            pass
+    return root / "voices" / canonical / "reference.wav"
+
+
+VOICE_CHOICES = tuple(
+    dict.fromkeys((
+        "qwen3", "chatterbox", "kokoro", "say", "v3", "v4", "v2", "v1",
+        "ainthony", "daimon", "damon", "herzog", "herzogpt", "herzog307",
+        *sorted(_discover_voice_pack_aliases().keys()),
+    ))
+)
 MUSIC_CHOICES = ("m3", "m1", "m2", "xspace", "pulse", "felt", "none")
 
 _ENGINE_ALIASES = {
@@ -77,6 +132,7 @@ class VoiceProfile:
     engine: str
     voice: str
     fallback_from: str | None = None
+    ref_audio: str | None = None
 
     @property
     def label(self) -> str:
@@ -128,17 +184,28 @@ def resolve_voice_profile(
     *,
     mlx_ok: bool | None = None,
     kokoro_ok: bool | None = None,
+    voice_pack_home: Path | None = None,
 ) -> VoiceProfile:
     """Resolve requested voice/engine against ranked local backends with graceful fallback.
 
-    Ranked defaults: V3 (qwen3) > V2 (kokoro am_michael) > V1 (kokoro af_heart), plus V4 (chatterbox).
+    Ranked defaults: V3 (qwen3) > V2 (kokoro am_michael) > V1 (kokoro af_heart), plus V4 (chatterbox)
+    and cloned reference voices from ~/dev/voice-pack (ainthony, daimon, herzog).
     """
     mlx_available = mlx_audio_ready() if mlx_ok is None else mlx_ok
     kokoro_available = kokoro_ready() if kokoro_ok is None else kokoro_ok
+    pack_home = voice_pack_home or VOICE_PACK_HOME
+    pack_aliases = _discover_voice_pack_aliases(pack_home)
 
     raw_engine = (engine or "").strip().lower()
     raw_voice = (voice_name or "").strip()
     raw_voice_l = raw_voice.lower()
+
+    pack_voice = pack_aliases.get(raw_engine) or pack_aliases.get(raw_voice_l)
+    if pack_voice and (raw_engine in pack_aliases or (not raw_engine and raw_voice_l in pack_aliases)):
+        ref_path = voice_pack_ref_path(pack_voice, pack_home)
+        if not mlx_available or ref_path is None or not ref_path.is_file():
+            return _fallback_to_kokoro_or_say(pack_voice, kokoro_ok=kokoro_available)
+        return VoiceProfile(engine="chatterbox", voice=pack_voice, ref_audio=str(ref_path))
 
     if raw_engine:
         canonical = _ENGINE_ALIASES.get(raw_engine)
@@ -192,7 +259,14 @@ def resolve_music_profile(music: str | None = None, *, bun_available: bool | Non
     return MusicProfile(preset=canonical)
 
 
-def _mlx_synth_batch(jobs: list[dict], engine: str, speaker: str, python_path: Path | None = None):
+def _mlx_synth_batch(
+    jobs: list[dict],
+    engine: str,
+    speaker: str,
+    python_path: Path | None = None,
+    *,
+    ref_audio: str | None = None,
+):
     py = python_path or MLX_AUDIO_PYTHON
     if engine == "qwen3":
         script = r"""
@@ -234,13 +308,18 @@ from mlx_audio.tts.utils import load_model
 
 payload = json.load(sys.stdin)
 model = load_model(payload["model_id"])
+gen_kwargs = {}
+if payload.get("ref_audio"):
+    gen_kwargs["ref_audio"] = payload["ref_audio"]
 for job in payload["jobs"]:
-    outs = list(model.generate(text=job["text"]))
+    outs = list(model.generate(text=job["text"], **gen_kwargs))
     audio = np.concatenate([np.array(r.audio, dtype=np.float32).reshape(-1) for r in outs])
     sr = int(outs[0].sample_rate)
     sf.write(job["out"], audio, sr)
 """
         payload = {"model_id": CHATTERBOX_MODEL_ID, "jobs": jobs}
+        if ref_audio:
+            payload["ref_audio"] = ref_audio
     else:
         raise ValueError(f"unsupported mlx engine: {engine}")
     _run([py, "-c", script], stdin=json.dumps(payload))
@@ -269,6 +348,8 @@ def synth_voices(
             key_parts.append(QWEN3_MODEL_ID)
         elif profile.engine == "chatterbox":
             key_parts.append(CHATTERBOX_MODEL_ID)
+            if profile.ref_audio:
+                key_parts.append(profile.ref_audio)
         key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
         wav = cache / f"{key}.wav"
         card["_voice_wav"] = str(wav)
@@ -278,7 +359,7 @@ def synth_voices(
     if todo:
         if profile.engine in ("qwen3", "chatterbox"):
             jobs = [{"text": c["voice"], "out": str(raw)} for c, raw in todo]
-            _mlx_synth_batch(jobs, profile.engine, profile.voice)
+            _mlx_synth_batch(jobs, profile.engine, profile.voice, ref_audio=profile.ref_audio)
         elif profile.engine == "kokoro":
             jobs = [{"text": c["voice"], "out": str(raw), "voice": profile.voice} for c, raw in todo]
             _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))

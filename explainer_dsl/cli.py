@@ -10,6 +10,7 @@ from . import pages, publish, video  # noqa: F401  (registers handlers)
 from .checker import check
 from .diagnostics import BeatError, render
 from .effects import HANDLERS, run
+from .eval_runner import EvalReceipt, evaluate_video
 from .ir import DeckIR
 
 SUFFIX = {
@@ -31,7 +32,7 @@ def compile_file(path: Path) -> tuple[DeckIR, str]:
     return deck, render(warnings, source, str(path)) if warnings else ""
 
 
-def manifest(deck: DeckIR, built=None) -> dict:
+def manifest(deck: DeckIR, built=None, eval_receipt: EvalReceipt | None = None) -> dict:
     data = {
         "deck": deck.hash, "title": deck.title, "seconds": deck.seconds, "wpm": deck.wpm,
         "evidence_share": round(deck.evidence_share, 3),
@@ -47,6 +48,21 @@ def manifest(deck: DeckIR, built=None) -> dict:
         if getattr(built, "measured", None):
             data["measured"] = built.measured
         data["files"] = {name: str(path) for name, path in built.files.items()}
+    if eval_receipt:
+        data["video_eval"] = {
+            "score": eval_receipt.score,
+            "ok": eval_receipt.ok,
+            "aspect": eval_receipt.aspect,
+            "fps": eval_receipt.fps,
+            "decode_errors": eval_receipt.decode_errors,
+            "black_frames": eval_receipt.black_frames,
+            "cyan_pixels": eval_receipt.cyan_pixels,
+            "lufs": eval_receipt.lufs,
+            "true_peak_dbtp": eval_receipt.true_peak_dbtp,
+            "failed_checks": eval_receipt.failed_checks,
+            "failed_review": eval_receipt.failed_review,
+            "report": str(eval_receipt.report_path) if eval_receipt.report_path else None,
+        }
     return data
 
 
@@ -65,26 +81,61 @@ def _target_out(path: Path, target: str, out: Path | None, multi: bool) -> Path:
     return out
 
 
-def build(path: Path, target: str | None, out: Path | None, engine: str | None = None):
+def build(
+    path: Path,
+    target: str | None,
+    out: Path | None,
+    engine: str | None = None,
+    *,
+    profile: str | None = None,
+    run_eval: bool = False,
+    strict_eval: bool = False,
+):
     deck, warnings = compile_file(path)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
     cls = HANDLERS[target]
-    handler = cls(out, engine=engine) if issubclass(cls, video.Video) else cls(out)
+    handler = cls(out, engine=engine, profile=profile) if issubclass(cls, video.Video) else cls(out)
     built = run(deck, handler)
-    out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built), indent=1))
+    eval_receipt = None
+    if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
+        eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
+        built.receipt["video_eval_score"] = str(eval_receipt.score)
+        built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
+        if strict_eval and not eval_receipt.ok:
+            built.ok = False
+        if eval_receipt.report_path:
+            built.files["eval"] = eval_receipt.report_path
+    out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, eval_receipt), indent=1))
     return deck, built, warnings
 
 
-def build_all(path: Path, out: Path | None = None, engine: str | None = None):
+def build_all(
+    path: Path,
+    out: Path | None = None,
+    engine: str | None = None,
+    *,
+    profile: str | None = None,
+    run_eval: bool = False,
+    strict_eval: bool = False,
+):
     deck, warnings = compile_file(path)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
         cls = HANDLERS[target]
-        handler = cls(target_out, engine=engine) if issubclass(cls, video.Video) else cls(target_out)
+        handler = cls(target_out, engine=engine, profile=profile) if issubclass(cls, video.Video) else cls(target_out)
         built = run(deck, handler)
-        target_out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built), indent=1))
+        eval_receipt = None
+        if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
+            eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
+            built.receipt["video_eval_score"] = str(eval_receipt.score)
+            built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
+            if strict_eval and not eval_receipt.ok:
+                built.ok = False
+            if eval_receipt.report_path:
+                built.files["eval"] = eval_receipt.report_path
+        target_out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, eval_receipt), indent=1))
         results.append(built)
     return deck, results, warnings
 
@@ -173,14 +224,32 @@ def publish_deck(
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, text in (("check", "typecheck a deck"), ("trace", "print the effect trace"), ("build", "typecheck, then run a handler")):
+    for name, text in (
+        ("check", "typecheck a deck"),
+        ("trace", "print the effect trace"),
+        ("build", "typecheck, then run a handler"),
+        ("render", "alias for build"),
+    ):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("file", type=Path)
 
-    make = commands.choices["build"]
-    make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
-    make.add_argument("-o", "--out", type=Path)
-    make.add_argument("--voice", choices=["kokoro", "say"], help="speech engine for video targets")
+    for cmd_name in ("build", "render"):
+        make = commands.choices[cmd_name]
+        make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
+        make.add_argument("-o", "--out", type=Path)
+        make.add_argument("--voice", choices=["kokoro", "say"], help="speech engine for video targets")
+        make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
+        make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
+        make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
+
+    ev = commands.add_parser("eval", help="score a rendered MP4 (or build+score a .beat deck) with video-eval")
+    ev.add_argument("file", type=Path, help="rendered .mp4 file or .beat source")
+    ev.add_argument("--deck", type=Path, help="optional .beat source when evaluating an .mp4")
+    ev.add_argument("--target", choices=["square", "reel", "landscape", "all"], help="target when given a .beat file")
+    ev.add_argument("-o", "--out", type=Path, help="optional output path for JSON report or built video")
+    ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
+    ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")
+    ev.add_argument("--json", dest="as_json", action="store_true", help="print raw video-eval JSON receipt")
 
     watcher = commands.add_parser("watch", help="auto-recheck and rebuild HTML essay preview on save")
     watcher.add_argument("file", type=Path)
@@ -207,21 +276,88 @@ def main(argv=None) -> int:
         return 0
 
     try:
-        if args.command == "build":
+        if args.command in ("build", "render"):
             if args.target == "all":
-                deck, results, warnings = build_all(args.file, args.out, args.voice)
+                deck, results, warnings = build_all(
+                    args.file,
+                    args.out,
+                    args.voice,
+                    profile=args.profile,
+                    run_eval=args.run_eval,
+                    strict_eval=args.strict_eval,
+                )
                 if warnings:
                     print(warnings, file=sys.stderr)
                 print(summary(deck))
                 for built in results:
                     print(built.log if built.receipt or not built.ok else f"ok=1 {built.target}={built.path}")
                 return 0 if all(b.ok for b in results) else 1
-            deck, built, warnings = build(args.file, args.target, args.out, args.voice)
+            deck, built, warnings = build(
+                args.file,
+                args.target,
+                args.out,
+                args.voice,
+                profile=args.profile,
+                run_eval=args.run_eval,
+                strict_eval=args.strict_eval,
+            )
             if warnings:
                 print(warnings, file=sys.stderr)
             print(summary(deck))
             print(built.log if built.receipt or not built.ok else f"ok=1 {built.target}={built.path}")
             return 0 if built.ok else 1
+
+        if args.command == "eval":
+            if args.file.suffix.lower() == ".beat":
+                targets = ("square", "reel", "landscape") if args.target == "all" else (args.target,)
+                receipts: list[EvalReceipt] = []
+                for tgt in targets:
+                    _, built, warnings = build(
+                        args.file,
+                        tgt,
+                        args.out if len(targets) == 1 else None,
+                        profile=args.profile,
+                        run_eval=True,
+                        strict_eval=args.strict,
+                    )
+                    if warnings:
+                        print(warnings, file=sys.stderr)
+                    if not built.path.is_file():
+                        print(built.log, file=sys.stderr)
+                        return 1
+                    report = built.files.get("eval")
+                    if report and Path(report).is_file():
+                        data = json.loads(Path(report).read_text())
+                        rec = EvalReceipt(
+                            video=built.path,
+                            score=int(data.get("score", 0)),
+                            ok=(int(data.get("score", 0)) == 100) if args.strict else built.ok,
+                            aspect=str(data.get("stream", {}).get("aspect", "")),
+                            fps=float(data.get("stream", {}).get("fps", 0.0)),
+                            decode_errors=int(data.get("picture", {}).get("decode_errors", 0)),
+                            black_frames=int(data.get("picture", {}).get("black_frames", 0)),
+                            cyan_pixels=int(data.get("picture", {}).get("cyan_pixels", 0)),
+                            lufs=(data.get("audio") or {}).get("lufs"),
+                            true_peak_dbtp=(data.get("audio") or {}).get("true_peak_dbtp"),
+                            failed_checks=[k for k, v in data.get("checks", {}).items() if not v],
+                            failed_review=[k for k, v in data.get("review", {}).items() if not v],
+                            raw=data,
+                            report_path=Path(report),
+                        )
+                        receipts.append(rec)
+                if args.as_json:
+                    print(json.dumps([r.raw for r in receipts] if len(receipts) > 1 else receipts[0].raw, indent=2))
+                else:
+                    for rec in receipts:
+                        print(rec.summary_line())
+                return 0 if all(r.ok for r in receipts) else 1
+
+            receipt = evaluate_video(args.file, deck=args.deck, output=args.out, strict=args.strict)
+            if args.as_json:
+                print(json.dumps(receipt.raw if receipt.raw else {"error": receipt.error}, indent=2))
+            else:
+                print(receipt.summary_line())
+            return 0 if receipt.ok else 1
 
         if args.command == "watch":
             return watch(args.file, args.out, interval=args.interval, once=args.once)

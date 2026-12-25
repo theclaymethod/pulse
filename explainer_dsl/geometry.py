@@ -14,6 +14,58 @@ ASPECT_DIMS: dict[str, tuple[int, int]] = {
     "16:9": (1920, 1080),
 }
 
+# Fractional edge guard bands enforced by video-eval (top, bottom, left, right).
+VIDEO_EVAL_ZONES: dict[str, tuple[float, float, float, float]] = {
+    "1:1": (0.04, 0.04, 0.04, 0.04),
+    "9:16": (0.10, 0.16, 0.04, 0.04),
+    "16:9": (0.04, 0.04, 0.04, 0.04),
+}
+
+# Aspect-aware safe padding in pixels.
+# v10 reproduces the original Beat v1.0 uniform 72px portrait margin (baseline before hill-climb).
+# v11 enforces phone-safe 9:16 top/bottom clearance (>=11.5% top, >=17.5% bottom) and >=6% edges everywhere.
+SAFE_MARGINS: dict[str, dict[str, dict[str, int]]] = {
+    "v10": {
+        "1:1": {"top": 72, "bottom": 76, "left": 72, "right": 72},
+        "9:16": {"top": 72, "bottom": 76, "left": 72, "right": 72},
+        "16:9": {"top": 84, "bottom": 88, "left": 120, "right": 120},
+    },
+    "v11": {
+        "1:1": {"top": 72, "bottom": 72, "left": 72, "right": 72},
+        "9:16": {"top": 224, "bottom": 344, "left": 72, "right": 72},
+        "16:9": {"top": 72, "bottom": 72, "left": 112, "right": 112},
+    },
+}
+
+
+def safe_margins(aspect: str, profile: str = "v11") -> dict[str, int]:
+    """Return pixel margins {top, bottom, left, right} for `aspect` under layout `profile`."""
+    if profile not in SAFE_MARGINS:
+        raise ValueError(f"unknown layout profile {profile!r}")
+    if aspect not in ASPECT_DIMS:
+        raise ValueError(f"unknown aspect {aspect!r}")
+    return dict(SAFE_MARGINS[profile][aspect])
+
+
+def safe_box(aspect: str, profile: str = "v11") -> tuple[int, int, int, int]:
+    """Return (x, y, width, height) of the content-safe frame for `aspect`."""
+    w, h = ASPECT_DIMS[aspect]
+    m = safe_margins(aspect, profile)
+    return (m["left"], m["top"], w - m["left"] - m["right"], h - m["top"] - m["bottom"])
+
+
+def margin_violations(aspect: str, margins: dict[str, int]) -> list[str]:
+    """Return any edges where `margins` encroach into video-eval's safe zones."""
+    w, h = ASPECT_DIMS[aspect]
+    top_f, bot_f, left_f, right_f = VIDEO_EVAL_ZONES[aspect]
+    checks = (
+        ("top", margins["top"], math.ceil(h * top_f)),
+        ("bottom", margins["bottom"], math.ceil(h * bot_f)),
+        ("left", margins["left"], math.ceil(w * left_f)),
+        ("right", margins["right"], math.ceil(w * right_f)),
+    )
+    return [side for side, actual, needed in checks if actual < needed]
+
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))

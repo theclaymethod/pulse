@@ -10,9 +10,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .checker import spoken_seconds
+from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .geometry import reproject_proof
-from .ir import WPM_RANGE
+from .ir import DATAVIZ_KINDS, WPM_RANGE
 
 
 @dataclass
@@ -40,8 +41,8 @@ class Video(Handler):
     aspect: str | None = None
     handles = frozenset(SIGNATURES)
 
-    def __init__(self, out: Path, engine: str | None = None, render: bool = True):
-        self.out, self.engine, self.render = Path(out), engine, render
+    def __init__(self, out: Path, engine: str | None = None, render: bool = True, profile: str | None = None):
+        self.out, self.engine, self.render, self.profile = Path(out), engine, render, profile
 
     def begin(self, deck):
         super().begin(deck)
@@ -89,9 +90,26 @@ class Video(Handler):
     def finish(self) -> Built:
         self.out.parent.mkdir(parents=True, exist_ok=True)
         deck_json = self.out.with_suffix(".deck.json")
-        deck_json.write_text(json.dumps(self.lowered(), indent=1))
+        lowered = self.lowered()
+        deck_json.write_text(json.dumps(lowered, indent=1))
         built = Built(self.name, self.out, True, files={"deck": deck_json})
         if not self.render:
+            return built
+        uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
+        if uses_dataviz or self.profile is not None:
+            result = render_v11_video(
+                lowered,
+                self.out,
+                aspect=self.resolved,
+                engine=self.engine,
+                profile=self.profile or "v11",
+            )
+            built.ok = bool(result["ok"])
+            built.receipt = result["receipt"]
+            built.measured = result["measured"]
+            built.log = result["log"]
+            if result.get("contact"):
+                built.files["contact"] = result["contact"]
             return built
         binary = renderer_path()
         if not binary:

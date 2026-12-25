@@ -1,7 +1,7 @@
 [project]
 name = "explainer-dsl"
-version = "1.0.0"
-description = "Beat: a typed language for fast visual explanation, compiled to fast-explainer v2 decks."
+version = "1.1.0"
+description = "Beat: a typed language for fast visual explanation with verified data-viz primitives and closed-loop video-eval."
 requires-python = ">=3.11"
 
 [project.scripts]

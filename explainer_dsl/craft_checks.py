@@ -1,0 +1,215 @@
+"""Static pre-render craft checks that catch video-eval failures before rendering."""
+from __future__ import annotations
+
+import re
+
+from .diagnostics import Diagnostic, Span
+from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
+from .ir import ASPECTS, DATAVIZ_KINDS, MAX_HOLD_SECONDS, DeckIR
+
+# Default Swiss-editorial palette shared across Beat v1.1 data-viz & cards.
+PALETTE = {
+    "paper": "#f2f0ea",
+    "ink": "#1d1d1b",
+    "grey": "#57554e",
+    "mute": "#c9c6bc",
+    "rule": "#d6d2c7",
+    "accent": "#e5431f",
+    "accent_dark": "#b83113",
+    "flag": "#ffd21f",
+    "ok": "#1f8f55",
+    "warn": "#b97700",
+    "white": "#ffffff",
+}
+
+BANNED_CYAN = "#00" + "ffff"
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+MIN_CONTRAST_RATIO = 3.0
+MIN_BODY_CONTRAST = 4.5
+MIN_FONT_FLOOR_PX = 20.0
+MAX_CHANGES_PER_10S = 30.0
+
+
+def _channel_linear(byte: int) -> float:
+    x = byte / 255.0
+    return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+
+
+def relative_luminance(hex_color: str) -> float:
+    """Compute WCAG 2.1 relative luminance matching video-eval's contrast metric."""
+    cleaned = hex_color.strip().lower()
+    if not HEX_RE.match(cleaned):
+        raise ValueError(f"expected #rrggbb hex color, got {hex_color!r}")
+    r = _channel_linear(int(cleaned[1:3], 16))
+    g = _channel_linear(int(cleaned[3:5], 16))
+    b = _channel_linear(int(cleaned[5:7], 16))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """Return WCAG contrast ratio (>= 1.0) between two #rrggbb hex colors."""
+    l1 = relative_luminance(fg)
+    l2 = relative_luminance(bg)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_palette_contrast(palette: dict[str, str], span: Span) -> list[Diagnostic]:
+    """Verify palette has zero banned cyan and passes video-eval + WCAG legibility floors."""
+    diags: list[Diagnostic] = []
+    for name, color in palette.items():
+        if color.strip().lower() == BANNED_CYAN:
+            diags.append(Diagnostic(
+                "E0604",
+                f"palette color `{name}` uses banned {BANNED_CYAN}",
+                span,
+                "Color<NoBannedCyan>",
+                "replace with a Swiss-editorial palette color",
+            ))
+    pairs = (
+        ("ink", "paper", MIN_BODY_CONTRAST),
+        ("grey", "paper", MIN_BODY_CONTRAST),
+        ("paper", "ink", MIN_BODY_CONTRAST),
+        ("ink", "flag", MIN_BODY_CONTRAST),
+        ("accent", "paper", MIN_CONTRAST_RATIO),
+        ("ok", "paper", MIN_CONTRAST_RATIO),
+    )
+    for fg_key, bg_key, floor in pairs:
+        if fg_key in palette and bg_key in palette:
+            try:
+                ratio = contrast_ratio(palette[fg_key], palette[bg_key])
+            except ValueError:
+                continue
+            if ratio < floor:
+                diags.append(Diagnostic(
+                    "E0604",
+                    f"low contrast {ratio:.2f}:1 between `{fg_key}` ({palette[fg_key]}) and `{bg_key}` ({palette[bg_key]})",
+                    span,
+                    f"Contrast >= {floor:.1f}:1",
+                    "darken foreground or lighten background to prevent video-eval contrast deductions",
+                ))
+    return diags
+
+
+def estimate_min_font_px(card: dict, aspect: str, profile: str = "v11") -> float:
+    """Estimate the smallest rendered label font size (px) for a data-viz card at `aspect`."""
+    kind = card.get("type")
+    if kind not in DATAVIZ_KINDS:
+        return 32.0
+    _, _, sw, sh = safe_box(aspect, profile)
+    if kind == "bar_compare":
+        rows = card.get("rows", [])
+        if not rows:
+            return 32.0
+        longest = max(len(r["label"]) for r in rows)
+        label_col_w = sw * (0.28 if aspect != "16:9" else 0.24)
+        by_width = label_col_w / max(1, longest * 0.56)
+        by_height = (sh * 0.56) / max(1, len(rows)) * 0.42
+        return round(min(36.0, by_width, by_height), 1)
+    if kind == "pareto_scatter":
+        pts = card.get("points", [])
+        if not pts:
+            return 28.0
+        longest = max(len(p["label"]) for p in pts)
+        return round(min(28.0, (sw * 0.34) / max(1, longest * 0.54)), 1)
+    if kind == "spark_trend":
+        pts = card.get("points", [])
+        if not pts:
+            return 28.0
+        longest = max(len(p["label"]) for p in pts)
+        slot_w = (sw * 0.86) / max(1, len(pts))
+        return round(min(28.0, slot_w / max(1, longest * 0.55)), 1)
+    if kind == "waterfall_delta":
+        bars = 2 + len(card.get("steps", []))
+        labels = [card.get("base", {}).get("label", ""), card.get("total", {}).get("label", "")]
+        labels += [st["label"] for st in card.get("steps", [])]
+        longest = max((len(x) for x in labels), default=4)
+        slot_w = (sw * 0.90) / max(1, bars)
+        return round(min(28.0, slot_w / max(1, longest * 0.52)), 1)
+    if kind == "matrix_heatmap":
+        cols = card.get("cols", [])
+        rows = card.get("rows", [])
+        if not cols or not rows:
+            return 28.0
+        col_w = (sw * 0.72) / max(1, len(cols))
+        longest_col = max(len(c) for c in cols)
+        longest_row = max(len(r["label"]) for r in rows)
+        by_col = col_w / max(1, longest_col * 0.56)
+        by_row = (sw * 0.26) / max(1, longest_row * 0.56)
+        return round(min(30.0, by_col, by_row), 1)
+    return 28.0
+
+
+def check_deck_craft(
+    deck: DeckIR,
+    *,
+    profile: str = "v11",
+    palette: dict[str, str] | None = None,
+    aspects: tuple[str, ...] = ASPECTS,
+) -> list[Diagnostic]:
+    """Run static pre-render checks mirroring video-eval: holds, cadence, margins, contrast, font floor."""
+    diags: list[Diagnostic] = []
+    if not deck.beats:
+        return diags
+    anchor = deck.beats[0].span
+
+    # 1. Static hold & dead-zone ceiling (mirrors video-eval holds > 3.5s)
+    for beat in deck.beats:
+        if beat.seconds > MAX_HOLD_SECONDS + 1e-6:
+            diags.append(Diagnostic(
+                "E0601",
+                f"beat `{beat.kind}` runs {beat.seconds:.1f}s, exceeding {MAX_HOLD_SECONDS:g}s static hold ceiling",
+                beat.span,
+                f"Beat<Sec <= {MAX_HOLD_SECONDS:g}s>",
+                "shorten the spoken line or split into two beats to avoid video-eval hold deductions",
+            ))
+
+    # 2. Cadence / flicker ceiling (mirrors video-eval changes_per_10s <= 30)
+    if deck.seconds >= 2.0:
+        est_changes = len(deck.beats) * 1.4
+        rate = est_changes * 10.0 / deck.seconds
+        if rate > MAX_CHANGES_PER_10S:
+            diags.append(Diagnostic(
+                "W0602",
+                f"estimated cadence {rate:.1f} changes/10s risks flicker ceiling ({MAX_CHANGES_PER_10S:g}/10s)",
+                anchor,
+                "Cadence <= 30/10s",
+                "lengthen short beats slightly or reduce cut density",
+                severity="warning",
+            ))
+
+    # 3. Safe-margin check for layout profile across target aspects
+    for aspect in aspects:
+        if aspect not in ASPECT_DIMS:
+            continue
+        margins = safe_margins(aspect, profile)
+        bad_edges = margin_violations(aspect, margins)
+        if bad_edges:
+            diags.append(Diagnostic(
+                "E0603",
+                f"layout profile `{profile}` breaches video-eval {aspect} safe margins on {', '.join(bad_edges)}",
+                anchor,
+                f"SafeMargins<{aspect}>",
+                "switch to layout profile `v11` (portrait top >= 10%, bottom >= 16%, sides >= 4%)",
+            ))
+
+    # 4. Contrast & banned-cyan check on active palette
+    diags.extend(check_palette_contrast(palette or PALETTE, anchor))
+
+    # 5. Phone-first font-floor check on data-viz primitives across all target aspects
+    for beat in deck.beats:
+        if beat.kind not in DATAVIZ_KINDS:
+            continue
+        for aspect in aspects:
+            min_px = estimate_min_font_px(beat.card, aspect, profile)
+            if min_px < MIN_FONT_FLOOR_PX:
+                diags.append(Diagnostic(
+                    "E0605",
+                    f"`{beat.kind}` label font drops to ~{min_px:.0f}px on {aspect}, below {MIN_FONT_FLOOR_PX:.0f}px floor",
+                    beat.span,
+                    f"FontFloor >= {MIN_FONT_FLOOR_PX:.0f}px",
+                    "shorten row, column or point labels so phone viewers can read every value",
+                ))
+                break
+
+    return diags

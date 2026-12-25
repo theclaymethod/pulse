@@ -178,7 +178,7 @@ class Parser:
 
     def expr(self) -> s.Expr:
         left = self.term()
-        while self.tok.kind in ("+", "-"):
+        while not isinstance(left, s.Str) and self.tok.kind in ("+", "-"):
             op = self.next()
             right = self.term()
             left = s.Bin(op.text, left, right, left.span.to(right.span))
@@ -202,8 +202,11 @@ class Parser:
             return s.Num(token.value, token.unit, token.span)
         if token.kind == "-":
             self.next()
-            number = self.expect("num", "a number")
-            return s.Num(-number.value, number.unit, token.span.to(number.span))
+            if self.tok.kind == "num":
+                number = self.next()
+                return s.Num(-number.value, number.unit, token.span.to(number.span))
+            operand = self.primary()
+            return s.Bin("-", s.Num(0.0, "", token.span), operand, token.span.to(operand.span))
         if token.kind == "(":
             self.next()
             parts = [self.expr()]

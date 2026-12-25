@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import math
@@ -8,10 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import syntax as s
+from .craft_checks import check_deck_craft
 from .diagnostics import BeatError, Diagnostic, Span
 from .effects import HANDLERS, op
-from .ir import (ASPECTS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE, GRID, KINDS, PACE_TEMPO, PACE_WPM, SNAP,
-                 SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence)
+from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE, GRID, KINDS,
+                 PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence)
 from .parser import parse
 
 STILLS = (".png", ".jpg", ".jpeg", ".webp")
@@ -31,8 +33,14 @@ PROPS = {
     "matrix": ("cols", "row"),
     "flag": ("label", "caveat", "choices", "chosen"),
     "stamp": ("item",),
+    "bar_compare": ("unit", "bounds", "row", "winner", "delta", "source"),
+    "pareto_scatter": ("x_axis", "y_axis", "optimize", "point", "source"),
+    "spark_trend": ("unit", "bounds", "point", "inflect", "delta", "source"),
+    "waterfall_delta": ("unit", "base", "step", "total", "source"),
+    "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
-REPEATABLE = {"bar", "line", "row", "item"}
+REPEATABLE = {"bar", "line", "row", "item", "point", "step"}
+CSV_NUM_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)([%A-Za-z]*)$")
 INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
 MONTHS = (
     r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
@@ -102,6 +110,62 @@ class MetricsV:
     evidence: Evidence
     data: object
     path: tuple[str, ...] = ()
+
+
+def _load_csv_metrics(path: Path) -> dict:
+    """Parse a CSV file into a nested dict keyed by row identifier (and row_N) for dot-path lookup."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames:
+            raise ValueError("empty CSV")
+        key_col = reader.fieldnames[0]
+        table: dict[str, dict] = {}
+        for idx, raw_row in enumerate(reader):
+            row_dict: dict[str, object] = {}
+            for col, raw_val in raw_row.items():
+                if col is None:
+                    continue
+                col_key = col.strip()
+                val = (raw_val or "").strip()
+                match = CSV_NUM_RE.match(val)
+                if match:
+                    num = float(match.group(1))
+                    unit = match.group(2)
+                    row_dict[col_key] = {"value": num, "unit": unit} if unit else num
+                else:
+                    row_dict[col_key] = val
+            raw_id = (raw_row.get(key_col) or f"row_{idx}").strip()
+            slug = re.sub(r"[^A-Za-z0-9_]+", "_", raw_id).strip("_")
+            if raw_id:
+                table[raw_id] = row_dict
+            if slug and slug not in table:
+                table[slug] = row_dict
+            if slug.lower() and slug.lower() not in table:
+                table[slug.lower()] = row_dict
+            table[f"row_{idx}"] = row_dict
+        if not table:
+            raise ValueError("CSV has no data rows")
+        return table
+
+
+def _pareto_frontier_indices(points: list[dict], opt_x: str, opt_y: str) -> set[int]:
+    """Return indices of non-dominated points under (opt_x, opt_y) in {'min', 'max'}."""
+    frontier: set[int] = set()
+    for i, p in enumerate(points):
+        dominated = False
+        for j, q in enumerate(points):
+            if i == j:
+                continue
+            bx = (q["x"] <= p["x"]) if opt_x == "min" else (q["x"] >= p["x"])
+            by = (q["y"] <= p["y"]) if opt_y == "min" else (q["y"] >= p["y"])
+            sx = (q["x"] < p["x"]) if opt_x == "min" else (q["x"] > p["x"])
+            sy = (q["y"] < p["y"]) if opt_y == "min" else (q["y"] > p["y"])
+            if bx and by and (sx or sy):
+                dominated = True
+                break
+        if not dominated:
+            frontier.add(i)
+    return frontier
 
 
 def join(a: NumV, b: NumV) -> str:
@@ -218,10 +282,38 @@ class Checker:
             inner = self.number(node.args[0])
             places = self.number(node.args[1]) if len(node.args) > 1 else NumV(0)
             return inner and places and NumV(round(inner.value, int(places.value)), inner.unit, inner.prov, inner.claims, inner.sources)
-        if node.name in ("file", "metrics"):
+        if node.name == "abs" and len(node.args) == 1:
+            inner = self.number(node.args[0])
+            return inner and NumV(abs(inner.value), inner.unit, inner.prov, inner.claims, inner.sources)
+        if node.name in ("min", "max") and len(node.args) >= 2:
+            vals = [self.number(arg) for arg in node.args]
+            if any(v is None for v in vals):
+                return None
+            units = {v.unit for v in vals if v.unit}
+            if len(units) > 1:
+                self.err("E0305", f"unit mismatch in `{node.name}`: {', '.join(sorted(units))}", node.span)
+                return None
+            chosen = min(vals, key=lambda v: v.value) if node.name == "min" else max(vals, key=lambda v: v.value)
+            prov = "unverified" if any(v.prov == "unverified" for v in vals) else "verified" if any(v.prov == "verified" for v in vals) else "const"
+            claims = frozenset().union(*(v.claims for v in vals))
+            sources = frozenset().union(*(v.sources for v in vals))
+            return NumV(chosen.value, next(iter(units), ""), prov, claims, sources)
+        if node.name == "pct" and len(node.args) == 2:
+            before, after = self.number(node.args[0]), self.number(node.args[1])
+            if before is None or after is None:
+                return None
+            if before.value == 0:
+                self.err("E0105", "division by zero in `pct`", node.args[0].span, "baseline is zero")
+                return None
+            if before.unit and after.unit and before.unit != after.unit:
+                self.err("E0305", f"unit mismatch in `pct`: {before.unit} vs {after.unit}", node.span)
+                return None
+            return NumV(round((after.value - before.value) / abs(before.value) * 100.0, 1), "%",
+                        join(before, after), before.claims | after.claims, before.sources | after.sources)
+        if node.name in ("file", "metrics", "table"):
             self.err("E0105", f"`{node.name}(...)` only binds evidence in a `use` statement", node.span)
         else:
-            self.err("E0101", f"unknown function `{node.name}`", node.span, "", "functions: claim, round")
+            self.err("E0101", f"unknown function `{node.name}`", node.span, "", "functions: claim, round, abs, min, max, pct")
         return None
 
     def ground(self, node: s.Expr, value: NumV | None, slot: str) -> NumV | None:
@@ -231,6 +323,26 @@ class Checker:
         if value.prov == "const":
             self.err("E0301", f"ungrounded number in {slot}", node.span, f"{value.type}, expected Number<Verified>",
                      "read it from metrics(\"file.json\"), or mark it `let x = claim(...)` and caveat it in a flag")
+        elif value.prov == "unverified":
+            for claim in sorted(value.claims):
+                self.pending.append((claim, node.span, slot))
+            self.beat.claims += sorted(value.claims)
+        else:
+            self.beat.evidence += sorted(value.sources)
+        return value
+
+    def ground_dataviz(self, node: s.Expr, value: NumV | None, slot: str) -> NumV | None:
+        """Every plotted value, axis bound, and delta in a data-viz primitive must trace to verified JSON/CSV evidence."""
+        if value is None:
+            return None
+        if value.prov == "const":
+            self.err(
+                "E0308",
+                f"unverified literal `{value.shown}` in {slot}",
+                node.span,
+                "ChartValue<Literal>, expected Number<Verified>",
+                'bind it from metrics("file.json") or table("file.csv"), or declare `let x = claim(...)` and caveat it in a flag',
+            )
         elif value.prov == "unverified":
             for claim in sorted(value.claims):
                 self.pending.append((claim, node.span, slot))
@@ -279,8 +391,8 @@ class Checker:
             return
         self.env[node.name] = None
         source = node.source
-        if not (isinstance(source, s.Call) and source.name in ("file", "metrics") and source.args and isinstance(source.args[0], s.Str)):
-            self.err("E0105", "`use` binds evidence", node.source.span, "expected file(\"path\") or metrics(\"path.json\")")
+        if not (isinstance(source, s.Call) and source.name in ("file", "metrics", "table") and source.args and isinstance(source.args[0], s.Str)):
+            self.err("E0105", "`use` binds evidence", node.source.span, 'expected file("path"), metrics("path.json") or table("path.csv")')
             return
         target = source.args[0]
         path = (self.base / target.value).resolve()
@@ -294,13 +406,21 @@ class Checker:
                      f"file is now sha256 {digest[:12]}", "review the new artifact, then update the pin")
             return
         suffix = path.suffix.lower()
-        if source.name == "metrics":
-            try:
-                data = json.loads(path.read_text())
-            except ValueError:
-                self.err("E0303", f"metrics file is not valid JSON: {target.value}", target.span)
-                return
-            self.env[node.name] = MetricsV(Evidence(node.name, "metrics", str(path), digest, node.span), data)
+        if source.name in ("metrics", "table"):
+            if suffix == ".csv":
+                try:
+                    data = _load_csv_metrics(path)
+                except ValueError:
+                    self.err("E0303", f"CSV evidence file is empty or invalid: {target.value}", target.span)
+                    return
+                self.env[node.name] = MetricsV(Evidence(node.name, "table", str(path), digest, node.span), data)
+            else:
+                try:
+                    data = json.loads(path.read_text())
+                except ValueError:
+                    self.err("E0303", f"metrics file is not valid JSON: {target.value}", target.span)
+                    return
+                self.env[node.name] = MetricsV(Evidence(node.name, "metrics", str(path), digest, node.span), data)
         elif suffix in STILLS + CLIPS:
             kind = "image" if suffix in STILLS else "video"
             self.env[node.name] = FileV(Evidence(node.name, kind, str(path), digest, node.span))
@@ -362,13 +482,53 @@ class Checker:
             self.err("E0206", f"{field} needs {low} to {high} entries, found {len(nodes)}", owner, f"List<{low}..{high}>")
         return [self.text(node, cap, f"{field} entry") for node in nodes]
 
-    def lower(self, node: s.Beat, index: int, pace: int) -> BeatIR | None:
-        if node.kind not in KINDS:
-            close = [kind for kind in KINDS if kind[0] == node.kind[0]]
-            self.err("E0101", f"unknown beat kind `{node.kind}`", node.span, "not a card template",
-                     f"did you mean `{close[0]}`?" if close else f"kinds: {' '.join(KINDS)}")
+    def verified_pair(self, node, slot: str, same_unit: bool = True) -> tuple[NumV, NumV] | None:
+        items = node.items if isinstance(node, s.Tup) else ()
+        if len(items) != 2:
+            self.err("E0105", f"{slot} takes (low, high)", node.span, "expected 2 verified numbers")
             return None
-        spec = KINDS[node.kind]
+        lo = self.ground_dataviz(items[0], self.number(items[0]), f"{slot} first")
+        hi = self.ground_dataviz(items[1], self.number(items[1]), f"{slot} second")
+        if lo is None or hi is None:
+            return None
+        if same_unit and lo.unit and hi.unit and lo.unit != hi.unit:
+            self.err("E0305", f"unit mismatch in {slot}: {lo.unit} vs {hi.unit}", node.span)
+            return None
+        return lo, hi
+
+    def dataviz_delta(self, prop: s.Prop, label_cap: int) -> dict | None:
+        items = prop.items
+        if len(items) != 4 or not isinstance(items[1], s.Arrow):
+            self.err("E0105", 'delta is written: delta before -> after "Label"', prop.span)
+            return None
+        before = self.ground_dataviz(items[0], self.number(items[0]), "delta before")
+        after = self.ground_dataviz(items[2], self.number(items[2]), "delta after")
+        text = self.text(items[3], label_cap, "delta label")
+        if before is None or after is None:
+            return None
+        if before.unit and after.unit and before.unit != after.unit:
+            self.err("E0305", f"unit mismatch: {before.unit} -> {after.unit}", items[0].span.to(items[2].span))
+            return None
+        diff = after.value - before.value
+        pct = round(diff / abs(before.value) * 100.0, 1) if before.value != 0 else 0.0
+        ratio = round(before.value / after.value, 2) if after.value != 0 else 0.0
+        return {
+            "before": before.value,
+            "after": after.value,
+            "diff": round(diff, 4),
+            "pct": pct,
+            "ratio": ratio,
+            "unit": after.unit or before.unit,
+            "label": text,
+        }
+
+    def lower(self, node: s.Beat, index: int, pace: int) -> BeatIR | None:
+        if node.kind not in ALL_KINDS:
+            close = [kind for kind in ALL_KINDS if kind[0] == node.kind[0]]
+            self.err("E0101", f"unknown beat kind `{node.kind}`", node.span, "not a card template",
+                     f"did you mean `{close[0]}`?" if close else f"kinds: {' '.join(ALL_KINDS)}")
+            return None
+        spec = ALL_KINDS[node.kind]
         caps = spec["caps"]
         beat = self.beat = BeatIR(index, node.kind, {"type": node.kind}, None, 0.0, 0.0, node.span)
         card = beat.card
@@ -549,6 +709,262 @@ class Checker:
                         continue
                     state = self.word(entry.items[1], ("LIVE", "DONE"), "state")
                     card["items"].append({"text": self.text(entry.items[0], 3, "item"), "state": state})
+            case "bar_compare":
+                if head("s", 'bar_compare "Title" { row "Label" value ... }'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                label("unit", check_numerals=False)
+                label("source")
+                rows = props.get("row", [])
+                if not 2 <= len(rows) <= 6:
+                    self.err("E0206", f"bar_compare needs 2 to 6 rows, found {len(rows)}", node.span, "List<2..6>")
+                card["rows"] = []
+                inferred_unit = ""
+                for row in rows:
+                    if len(row.items) != 2:
+                        self.err("E0105", 'bar_compare row is written: row "Label" value', row.span)
+                        continue
+                    val = self.ground_dataviz(row.items[1], self.number(row.items[1]), "bar_compare value")
+                    if val and val.unit and not inferred_unit:
+                        inferred_unit = val.unit
+                    card["rows"].append({
+                        "label": self.text(row.items[0], 3, "row label"),
+                        "value": val.value if val else 0.0,
+                        "shown": val.shown if val else "0",
+                    })
+                if "unit" not in card and inferred_unit:
+                    card["unit"] = inferred_unit
+                card["winner"] = "max"
+                if (prop := one("winner")) and (won := self.word(prop.items[0], ("max", "min"), "winner")):
+                    card["winner"] = won
+                if prop := one("bounds"):
+                    pair = self.verified_pair(prop.items[0], "bar_compare bounds")
+                    if pair:
+                        lo, hi = pair
+                        if lo.value >= hi.value:
+                            self.err("E0105", "bounds must satisfy min < max", prop.items[0].span)
+                        else:
+                            card["bounds"] = [lo.value, hi.value]
+                if prop := one("delta", None):
+                    delta_obj = self.dataviz_delta(prop, caps["delta_label"])
+                    if delta_obj:
+                        card["delta"] = delta_obj
+            case "pareto_scatter":
+                if head("s", 'pareto_scatter "Title" { x_axis ...; y_axis ...; point ... }'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                label("source")
+                x_prop = one("x_axis", 2)
+                y_prop = one("y_axis", 2)
+                if not x_prop:
+                    self.err("E0104", 'pareto_scatter needs `x_axis "Label" (min, max)`', node.span)
+                if not y_prop:
+                    self.err("E0104", 'pareto_scatter needs `y_axis "Label" (min, max)`', node.span)
+                x_bounds = y_bounds = None
+                if x_prop:
+                    x_label = self.text(x_prop.items[0], caps["x_label"], "x_axis label")
+                    x_pair = self.verified_pair(x_prop.items[1], "x_axis bounds")
+                    if x_pair:
+                        if x_pair[0].value >= x_pair[1].value:
+                            self.err("E0105", "x_axis bounds must satisfy min < max", x_prop.items[1].span)
+                        else:
+                            x_bounds = [x_pair[0].value, x_pair[1].value]
+                    card["x_axis"] = {"label": x_label, "bounds": x_bounds or [0.0, 1.0], "unit": x_pair[1].unit if x_pair else ""}
+                if y_prop:
+                    y_label = self.text(y_prop.items[0], caps["y_label"], "y_axis label")
+                    y_pair = self.verified_pair(y_prop.items[1], "y_axis bounds")
+                    if y_pair:
+                        if y_pair[0].value >= y_pair[1].value:
+                            self.err("E0105", "y_axis bounds must satisfy min < max", y_prop.items[1].span)
+                        else:
+                            y_bounds = [y_pair[0].value, y_pair[1].value]
+                    card["y_axis"] = {"label": y_label, "bounds": y_bounds or [0.0, 1.0], "unit": y_pair[1].unit if y_pair else ""}
+                opt_x, opt_y = "min", "max"
+                if prop := one("optimize"):
+                    tup = prop.items[0]
+                    if isinstance(tup, s.Tup) and len(tup.items) == 2:
+                        ox = self.word(tup.items[0], ("min", "max"), "optimize x")
+                        oy = self.word(tup.items[1], ("min", "max"), "optimize y")
+                        if ox and oy:
+                            opt_x, opt_y = ox, oy
+                    else:
+                        self.err("E0105", "optimize takes (min|max, min|max)", tup.span)
+                card["optimize"] = [opt_x, opt_y]
+                pts = props.get("point", [])
+                if not 3 <= len(pts) <= 8:
+                    self.err("E0206", f"pareto_scatter needs 3 to 8 points, found {len(pts)}", node.span, "List<3..8>")
+                card["points"] = []
+                winner_idx = None
+                for idx_pt, pt in enumerate(pts):
+                    if len(pt.items) not in (2, 3):
+                        self.err("E0105", 'point is written: point "Label" (x, y) [frontier|winner]', pt.span)
+                        continue
+                    pt_label = self.text(pt.items[0], 3, "point label")
+                    pair = self.verified_pair(pt.items[1], "point coordinates", same_unit=False)
+                    role = None
+                    if len(pt.items) == 3:
+                        role = self.word(pt.items[2], ("frontier", "winner"), "point role")
+                    if role == "winner":
+                        winner_idx = len(card["points"])
+                    xv = pair[0].value if pair else 0.0
+                    yv = pair[1].value if pair else 0.0
+                    if pair and x_bounds and not (x_bounds[0] - 1e-9 <= xv <= x_bounds[1] + 1e-9):
+                        self.err("E0105", f"point `{pt_label}` x={fmt(xv)} is outside x_axis bounds [{fmt(x_bounds[0])}, {fmt(x_bounds[1])}]", pt.items[1].span)
+                    if pair and y_bounds and not (y_bounds[0] - 1e-9 <= yv <= y_bounds[1] + 1e-9):
+                        self.err("E0105", f"point `{pt_label}` y={fmt(yv)} is outside y_axis bounds [{fmt(y_bounds[0])}, {fmt(y_bounds[1])}]", pt.items[1].span)
+                    card["points"].append({
+                        "label": pt_label,
+                        "x": xv,
+                        "y": yv,
+                        "x_shown": pair[0].shown if pair else "0",
+                        "y_shown": pair[1].shown if pair else "0",
+                        "role": role or "dominated",
+                    })
+                frontier_set = _pareto_frontier_indices(card["points"], opt_x, opt_y)
+                for idx_pt, entry in enumerate(card["points"]):
+                    entry["frontier"] = idx_pt in frontier_set
+                    if entry["role"] == "winner" and idx_pt not in frontier_set:
+                        self.warn("W0309", f"pareto_scatter winner `{entry['label']}` is dominated under optimize ({opt_x}, {opt_y})",
+                                  pts[idx_pt].span, "dominated point")
+                if winner_idx is not None:
+                    card["winner"] = winner_idx
+            case "spark_trend":
+                if head("s", 'spark_trend "Title" { point "Label" value [(lo, hi)] ... }'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                label("unit", check_numerals=False)
+                label("source")
+                pts = props.get("point", [])
+                if not 3 <= len(pts) <= 8:
+                    self.err("E0206", f"spark_trend needs 3 to 8 points, found {len(pts)}", node.span, "List<3..8>")
+                card["points"] = []
+                inferred_unit = ""
+                for pt in pts:
+                    if len(pt.items) not in (2, 3):
+                        self.err("E0105", 'spark_trend point is written: point "Label" value [(lo, hi)]', pt.span)
+                        continue
+                    pt_label = self.text(pt.items[0], 2, "point label")
+                    val = self.ground_dataviz(pt.items[1], self.number(pt.items[1]), "spark_trend value")
+                    if val and val.unit and not inferred_unit:
+                        inferred_unit = val.unit
+                    entry = {"label": pt_label, "value": val.value if val else 0.0, "shown": val.shown if val else "0"}
+                    if len(pt.items) == 3:
+                        band = self.verified_pair(pt.items[2], "confidence band")
+                        if band and val:
+                            if not (band[0].value <= val.value + 1e-9 and val.value <= band[1].value + 1e-9):
+                                self.err("E0105", f"confidence band ({fmt(band[0].value)}, {fmt(band[1].value)}) must bracket value {fmt(val.value)}", pt.items[2].span)
+                            entry["lo"], entry["hi"] = band[0].value, band[1].value
+                    card["points"].append(entry)
+                if "unit" not in card and inferred_unit:
+                    card["unit"] = inferred_unit
+                if prop := one("bounds"):
+                    pair = self.verified_pair(prop.items[0], "spark_trend bounds")
+                    if pair:
+                        if pair[0].value >= pair[1].value:
+                            self.err("E0105", "bounds must satisfy min < max", prop.items[0].span)
+                        else:
+                            card["bounds"] = [pair[0].value, pair[1].value]
+                if prop := one("inflect", 2):
+                    idx_v = self.number(prop.items[0])
+                    note = self.text(prop.items[1], caps["inflect_label"], "inflect label")
+                    if idx_v:
+                        idx_i = int(idx_v.value)
+                        if not 1 <= idx_i <= len(card["points"]):
+                            self.err("E0105", f"inflect index {idx_i} is out of range 1..{len(card['points'])}", prop.items[0].span)
+                        else:
+                            card["inflect"] = {"index": idx_i, "label": note}
+                if prop := one("delta", None):
+                    delta_obj = self.dataviz_delta(prop, caps["delta_label"])
+                    if delta_obj:
+                        card["delta"] = delta_obj
+            case "waterfall_delta":
+                if head("s", 'waterfall_delta "Title" { base ...; step ...; total ... }'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                label("unit", check_numerals=False)
+                label("source")
+                base_prop = one("base", 2)
+                total_prop = one("total", 2)
+                steps = props.get("step", [])
+                if not base_prop:
+                    self.err("E0104", 'waterfall_delta needs `base "Label" value`', node.span)
+                if not total_prop:
+                    self.err("E0104", 'waterfall_delta needs `total "Label" value`', node.span)
+                if not 2 <= len(steps) <= 6:
+                    self.err("E0206", f"waterfall_delta needs 2 to 6 steps, found {len(steps)}", node.span, "List<2..6>")
+                base_v = total_v = None
+                if base_prop:
+                    base_v = self.ground_dataviz(base_prop.items[1], self.number(base_prop.items[1]), "waterfall base")
+                    card["base"] = {"label": self.text(base_prop.items[0], 3, "base label"), "value": base_v.value if base_v else 0.0}
+                    if base_v and base_v.unit and "unit" not in card:
+                        card["unit"] = base_v.unit
+                card["steps"] = []
+                step_vals: list[float] = []
+                for st in steps:
+                    if len(st.items) != 2:
+                        self.err("E0105", 'waterfall step is written: step "Label" delta', st.span)
+                        continue
+                    sv = self.ground_dataviz(st.items[1], self.number(st.items[1]), "waterfall step")
+                    val = sv.value if sv else 0.0
+                    step_vals.append(val)
+                    card["steps"].append({"label": self.text(st.items[0], 3, "step label"), "value": val})
+                if total_prop:
+                    total_v = self.ground_dataviz(total_prop.items[1], self.number(total_prop.items[1]), "waterfall total")
+                    card["total"] = {"label": self.text(total_prop.items[0], 3, "total label"), "value": total_v.value if total_v else 0.0}
+                if base_v and total_v and len(step_vals) == len(steps):
+                    computed = base_v.value + sum(step_vals)
+                    if abs(computed - total_v.value) > 0.15:
+                        self.err(
+                            "E0309",
+                            f"waterfall does not balance: base + steps = {fmt(computed)}, total = {fmt(total_v.value)}",
+                            total_prop.items[1].span,
+                            "Conservation<base + sum(steps) == total>",
+                            "derive total from verified steps or check the measured breakdown in your JSON/CSV",
+                        )
+            case "matrix_heatmap":
+                if head("s", 'matrix_heatmap "Title" { cols ...; row ... }'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                label("unit", check_numerals=False)
+                label("source")
+                cols = one("cols", None)
+                card["cols"] = self.labels(cols.items, 2, 5, 2, "cols", cols.span, False) if cols else []
+                if not cols:
+                    self.err("E0104", "matrix_heatmap needs `cols`", node.span)
+                rows = props.get("row", [])
+                if not 2 <= len(rows) <= 5:
+                    self.err("E0206", f"matrix_heatmap needs 2 to 5 rows, found {len(rows)}", node.span, "List<2..5>")
+                card["rows"] = []
+                inferred_unit = ""
+                all_vals: list[float] = []
+                for row in rows:
+                    if not row.items:
+                        self.err("E0105", 'matrix_heatmap row is written: row "Label" v1 v2 ...', row.span)
+                        continue
+                    r_label = self.text(row.items[0], 2, "row label")
+                    cell_nodes = row.items[1:]
+                    if len(cell_nodes) != len(card["cols"]):
+                        self.err("E0206", f"row has {len(cell_nodes)} cells for {len(card['cols'])} columns", row.span)
+                    cells = []
+                    for cnode in cell_nodes:
+                        cv = self.ground_dataviz(cnode, self.number(cnode), "matrix_heatmap cell")
+                        if cv and cv.unit and not inferred_unit:
+                            inferred_unit = cv.unit
+                        num = cv.value if cv else 0.0
+                        all_vals.append(num)
+                        cells.append(num)
+                    card["rows"].append({"label": r_label, "cells": cells})
+                if "unit" not in card and inferred_unit:
+                    card["unit"] = inferred_unit
+                if prop := one("bounds"):
+                    pair = self.verified_pair(prop.items[0], "matrix_heatmap bounds")
+                    if pair:
+                        if pair[0].value >= pair[1].value:
+                            self.err("E0105", "bounds must satisfy min < max", prop.items[0].span)
+                        else:
+                            card["bounds"] = [pair[0].value, pair[1].value]
+                elif all_vals:
+                    lo_v, hi_v = min(all_vals), max(all_vals)
+                    card["bounds"] = [lo_v, hi_v if hi_v > lo_v else lo_v + 1.0]
+                if prop := one("threshold"):
+                    tv = self.ground_dataviz(prop.items[0], self.number(prop.items[0]), "matrix_heatmap threshold")
+                    if tv:
+                        card["threshold"] = tv.value
 
         wipe = False
         if (prop := one("enter")) and self.word(prop.items[0], ("wipe", "cut"), "enter") == "wipe":
@@ -705,6 +1121,8 @@ class Checker:
                 body = body.replace(json.dumps(path), json.dumps(digest))
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
+        if any(b.kind in DATAVIZ_KINDS for b in beats):
+            self.diags.extend(check_deck_craft(deck, profile="v11"))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):

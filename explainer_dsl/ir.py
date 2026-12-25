@@ -17,6 +17,7 @@ GRID = 0.1
 VOICE_GRACE = 0.4
 EVIDENCE_SHARE = 1 / 3
 DEFAULT_BUDGET = (6.0, 32.0)
+MAX_HOLD_SECONDS = 3.5
 
 # seconds range, word caps per text field. Mirrors fast-explainer v2 templates.
 KINDS: dict[str, dict] = {
@@ -33,6 +34,17 @@ KINDS: dict[str, dict] = {
     "flag": {"seconds": (1.4, 2.0), "caps": {"text": 10, "label": 1}},
     "stamp": {"seconds": (1.5, 2.0), "caps": {"title": 3}},
 }
+
+# Beat v1.1 typed, aspect-independent Swiss-editorial data-visualization primitives.
+DATAVIZ_KINDS: dict[str, dict] = {
+    "bar_compare": {"seconds": (2.0, 3.2), "caps": {"title": 5, "source": 4, "delta_label": 3}},
+    "pareto_scatter": {"seconds": (2.2, 3.4), "caps": {"title": 5, "x_label": 3, "y_label": 3, "source": 4}},
+    "spark_trend": {"seconds": (2.0, 3.2), "caps": {"title": 5, "inflect_label": 3, "delta_label": 3, "source": 4}},
+    "waterfall_delta": {"seconds": (2.2, 3.4), "caps": {"title": 5, "source": 4}},
+    "matrix_heatmap": {"seconds": (2.0, 3.2), "caps": {"title": 5, "source": 4}},
+}
+
+ALL_KINDS: dict[str, dict] = {**KINDS, **DATAVIZ_KINDS}
 
 
 @dataclass(frozen=True)

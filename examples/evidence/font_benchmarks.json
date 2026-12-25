@@ -1,0 +1,59 @@
+{
+  "bounds": {
+    "zero": 0,
+    "latency_max": { "value": 420, "unit": "us" },
+    "kb_min": { "value": 0, "unit": "KB" },
+    "kb_max": { "value": 250, "unit": "KB" },
+    "acc_min": { "value": 70, "unit": "%" },
+    "acc_max": { "value": 100, "unit": "%" },
+    "fps_min": { "value": 30, "unit": "fps" },
+    "fps_max": { "value": 65, "unit": "fps" },
+    "parity_min": { "value": 80, "unit": "%" },
+    "parity_max": { "value": 100, "unit": "%" },
+    "pass_floor": { "value": 99, "unit": "%" }
+  },
+  "latency": {
+    "habit": { "value": 55.67, "unit": "us" },
+    "minimaze": { "value": 117.67, "unit": "us" },
+    "typeman": { "value": 176.9, "unit": "us" },
+    "raymono": { "value": 194.0, "unit": "us" },
+    "fontdoom": { "value": 396.0, "unit": "us" }
+  },
+  "pareto": {
+    "bitnet1_kb": { "value": 11.0, "unit": "KB" },
+    "bitnet1_acc": { "value": 76.4, "unit": "%" },
+    "bitnet2_kb": { "value": 83.6, "unit": "KB" },
+    "bitnet2_acc": { "value": 83.2, "unit": "%" },
+    "student_kb": { "value": 122.2, "unit": "KB" },
+    "student_acc": { "value": 94.2, "unit": "%" },
+    "dense_kb": { "value": 147.6, "unit": "KB" },
+    "dense_acc": { "value": 81.0, "unit": "%" },
+    "unpruned_kb": { "value": 230.2, "unit": "KB" },
+    "unpruned_acc": { "value": 87.0, "unit": "%" }
+  },
+  "fps_trend": {
+    "s0": { "value": 36.4, "unit": "fps" },
+    "s0_lo": { "value": 33.8, "unit": "fps" },
+    "s0_hi": { "value": 39.1, "unit": "fps" },
+    "s1": { "value": 42.8, "unit": "fps" },
+    "s1_lo": { "value": 40.5, "unit": "fps" },
+    "s1_hi": { "value": 45.2, "unit": "fps" },
+    "s2": { "value": 52.6, "unit": "fps" },
+    "s2_lo": { "value": 50.9, "unit": "fps" },
+    "s2_hi": { "value": 54.4, "unit": "fps" },
+    "s3": { "value": 57.9, "unit": "fps" },
+    "s3_lo": { "value": 56.8, "unit": "fps" },
+    "s3_hi": { "value": 58.8, "unit": "fps" },
+    "s4": { "value": 59.19, "unit": "fps" },
+    "s4_lo": { "value": 58.7, "unit": "fps" },
+    "s4_hi": { "value": 59.72, "unit": "fps" }
+  },
+  "bridge": {
+    "raw_kb": { "value": 312.0, "unit": "KB" },
+    "prune_kb": { "value": -118.4, "unit": "KB" },
+    "share_kb": { "value": -64.2, "unit": "KB" },
+    "intern_kb": { "value": -28.1, "unit": "KB" },
+    "brotli_kb": { "value": -26.2, "unit": "KB" },
+    "shipped_kb": { "value": 75.1, "unit": "KB" }
+  }
+}

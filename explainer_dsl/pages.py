@@ -9,7 +9,9 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from .dataviz import KIND_KICKERS, _delta_pill_text, render_dataviz_svg
 from .effects import SIGNATURES, Handler, Multi, register
+from .ir import DATAVIZ_KINDS
 from .video import Built
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -220,6 +222,19 @@ def _(page, card, moves):
     return f"{titled(card)}<div class='items'>{items}</div>"
 
 
+def _draw_dataviz(page, card, moves):
+    kind = card["type"]
+    kicker = f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
+    delta = f"<span class='tag'>{esc(_delta_pill_text(card['delta']))}</span>" if card.get("delta") else ""
+    src = f"<div class='sub'>{esc(card['source'])}</div>" if card.get("source") else ""
+    svg = render_dataviz_svg(card, width=820, height=500, animate=False)
+    return f"<div class='dvhead'>{kicker}{delta}</div><div class='mid'>{rich(card.get('title', ''))}</div><div class='dvsvg'>{svg}</div>{src}"
+
+
+for _dv_kind in DATAVIZ_KINDS:
+    draw.when(_dv_kind, Page)(_draw_dataviz)
+
+
 CSS = """
 :root{--paper:#f2f0ea;--ink:#1d1d1b;--grey:#716f68;--mute:#c9c6bc;--accent:#e5431f;--flag:#ffd21f;--ok:#1f8f55}
 *{box-sizing:border-box;margin:0}
@@ -268,6 +283,9 @@ pre .hot{color:var(--flag)}
 .grid th,.grid td{border-bottom:1px solid var(--mute);padding:1.6cqw 1cqw;text-align:left}
 .grid .ok{color:var(--ok)}.grid .warn{color:#b98a00}.grid .bad{color:var(--accent)}.grid .off{color:var(--mute)}
 .card.flag{background:var(--flag)}
+.dvhead{display:flex;justify-content:space-between;align-items:center;gap:2cqw}
+.dvsvg{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.dvsvg svg{width:100%;height:100%;display:block}
 .items{display:flex;flex-direction:column;gap:2cqw}
 .item{display:flex;justify-content:space-between;align-items:center;font-size:6cqw;font-weight:700;border-bottom:1px solid var(--ink);padding-bottom:1.4cqw}
 .chip{font:500 11px/1 'Geist Mono',Menlo,monospace;border:1px solid var(--ink);padding:5px 7px;display:inline-block;margin:0 6px 6px 0}
@@ -401,7 +419,7 @@ class Sheet(Page):
             return Built(self.name, source, False, files={"html": source}, log="Google Chrome is needed to print the PDF")
         self.out.unlink(missing_ok=True)
         result = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                                 f"--print-to-pdf={self.out}", source.as_uri()], capture_output=True, text=True)
+                                 f"--print-to-pdf={self.out.resolve()}", source.resolve().as_uri()], capture_output=True, text=True)
         ok = self.out.exists() and self.out.read_bytes().startswith(b"%PDF")
         return Built(self.name, self.out, ok, files={"pdf": self.out, "html": source}, log="" if ok else result.stderr.strip()[-400:])
 

@@ -48,7 +48,9 @@ class Video(Handler):
         render: bool = True,
         profile: str | None = None,
         music: str | None = None,
+        style: str | None = None,
     ):
+        self.style = style
         self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
     def begin(self, deck):
@@ -91,8 +93,12 @@ class Video(Handler):
         self.drops.append(card_id)
 
     def lowered(self) -> dict:
-        cards = [card if card.get("plate") else reproject_proof(card, self.resolved) for card in self.cards]
+        # Static HTML cards position annotations in the original image coordinates.
+        cards = [card if self.style or card.get("plate") else reproject_proof(card, self.resolved)
+                 for card in self.cards]
         data = {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
+        if self.style:
+            data["style"] = self.style
         chosen_music = self.music or self.deck.music
         if chosen_music is not None:
             data["music"] = chosen_music
@@ -107,7 +113,7 @@ class Video(Handler):
         if not self.render:
             return built
         uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
-        if uses_dataviz or self.profile is not None or any(c.get("plate") for c in self.cards):
+        if self.style or uses_dataviz or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 lowered,
                 self.out,

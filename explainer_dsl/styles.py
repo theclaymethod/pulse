@@ -1,0 +1,165 @@
+"""Beat style packs. Keep layout profiles, media geometry and timing independent."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
+
+
+@dataclass(frozen=True)
+class Style:
+    colors: Mapping[str, str]
+    font: str
+    css: str
+
+    def stylesheet(self) -> str:
+        tokens = "".join(f"--{key}:{value};" for key, value in self.colors.items())
+        return f":root{{{tokens}--face:{self.font};}}" + COMMON + self.css
+
+
+def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None):
+    # Signal is the original pigment. Data marks need 3:1 and small type needs
+    # 4.5:1, so neither has to borrow the other one's color.
+    return MappingProxyType(dict(
+        paper=paper, ink=ink, surface=surface, grey=grey, rule=rule, mute=rule, bar=grey,
+        signal=signal, accent=accent or signal, accent_dark=text, flag=flag,
+        ok=ok, warn=warn or text,
+    ))
+
+
+COMMON = """
+body{font-family:var(--face)}
+.card{background:var(--surface);border-color:var(--rule)}
+.card .bar:not(.won) i{background:var(--bar)}
+.hero,h1,.big,.mid{text-wrap:balance;overflow-wrap:anywhere}
+.bigstat,.stat,.hl,mark,.to,.idx,.grid .bad,section.here .n{color:var(--accent_dark)}
+.figure s,.grid .off,.grid .warn,.chip.warn{color:var(--grey)}
+.tag,.half .tag,.node.now,.dpill,.sstate.live{background:var(--accent_dark);color:var(--paper)}
+.tag.plain,.half .tag.plain{color:var(--ink);background:var(--paper)}
+.tag.ink,.tag.ok{color:var(--paper);background:var(--ink)}
+.flagbg .hl,.card.flag mark{background:none;color:inherit;padding:0}
+.ink .hl{color:inherit}
+.choices{flex-wrap:wrap}
+.choice{text-transform:none;letter-spacing:-.02em}
+.prog,.prog.light{background:var(--rule)}
+.prog i{background:var(--accent)}
+.toprule,.topband{border-color:var(--ink)}
+.stage{isolation:isolate}
+.plate{outline:1px solid var(--rule);box-shadow:0 8px 24px #14141320}
+.srow{border-color:color-mix(in srgb,currentColor 35%,transparent)}
+.hookwrap{min-height:0}
+"""
+
+SANS = "'Helvetica Neue',Helvetica,Arial,sans-serif"
+STYLES = {
+    "swiss": Style(
+        _colors(paper="#F5F1E8", ink="#141413", surface="#FBF8F1", grey="#534F48",
+                rule="#DCD7CB", signal="#D9381E", text="#BD2E18", flag="#E9E2D4", ok="#375944"),
+        SANS,
+        """
+.toprule{height:10px}
+.toprule:after{content:"";display:block;width:25%;height:100%;background:var(--signal)}
+.hero,.bigstat,.hl{letter-spacing:-.055em}
+.hero .hl,h1 .hl,.bigstat{color:var(--signal)}
+.hookwrap{justify-content:flex-end;padding-bottom:6%}
+.choice{border-width:3px}
+.prog{height:9px}
+.card{border-top:4px solid var(--ink)}
+"""),
+    "obsidian": Style(
+        _colors(paper="#111214", ink="#F3EFE6", surface="#1B1D22", grey="#C3C1BA",
+                rule="#383A41", signal="#D98A1E", text="#EAAA50", flag="#25272C", ok="#A5C499"),
+        "'Avenir Next'," + SANS,
+        """
+.stage:is(.paper,.flagbg):before{content:"";position:absolute;inset:var(--panel);z-index:-1;
+ background:linear-gradient(145deg,#24262c,var(--surface) 42%);border:1px solid #ffffff21;
+ border-radius:28px;box-shadow:inset 0 1px #ffffff12,0 14px 28px #0005}
+.toprule{height:2px;background:var(--rule)}
+.toprule:after,.sstate.live:before{content:"";display:inline-block;width:18px;height:18px;
+ border-radius:50%;background:#D9381E}
+.toprule:after{float:right;transform:translateY(-8px)}
+.sstate.live:before{margin-right:12px}
+.topband{border-top:2px solid var(--signal)}
+.hookwrap{padding:0 4%}
+.hero,.bigstat{font-weight:600;letter-spacing:-.055em}
+.hero .hl,.bigstat{color:var(--signal)}
+.choice{border:2px solid var(--grey);border-radius:10px}
+.choice.on{background:var(--signal);color:var(--paper);border-color:var(--signal)}
+.prog{height:5px;border-radius:5px}
+.plate,.card{box-shadow:0 15px 32px #0006}
+"""),
+    "hinoki": Style(
+        _colors(paper="#EFE6D8", ink="#261C15", surface="#F7F1E7", grey="#604837",
+                rule="#DFCBB1", signal="#C84B28", text="#96381F", flag="#DFCBB1", ok="#495838"),
+        "Baskerville,Georgia,serif",
+        """
+.toprule{height:2px;background:currentColor}
+.topband{border-width:2px}
+.hookwrap{text-align:center;align-items:center;padding-inline:7%;gap:46px}
+.hero,h1,.bigstat,.card .big,.card .mid{font-weight:400;line-height:1.07;letter-spacing:-.025em}
+.hl,mark{font-style:italic}
+.paper .hero .hl,.bigstat{color:var(--signal)}
+.choice{font-family:inherit;font-weight:400;font-size:42px;border-width:0 0 2px}
+.choice.on{background:transparent;color:var(--ink);border-bottom:6px solid var(--signal)}
+.prog{height:3px}
+.plate{outline:12px solid var(--rule);box-shadow:none}
+.card{border-width:0 0 4px}
+"""),
+    "braun": Style(
+        _colors(paper="#EAEAE6", ink="#242422", surface="#F3F3EF", grey="#4E524B",
+                rule="#D2D3CD", signal="#E85D1A", accent="#BB4411", text="#A5370A",
+                flag="#DADCD5", ok="#5A6B53"),
+        SANS,
+        """
+.toprule{height:24px;background:
+ repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 10%) top/100% 100%,
+ repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 2%) top/100% 40% no-repeat}
+.topband{border-width:3px}
+.hero,.bigstat,.card .big{font-weight:500;letter-spacing:-.045em}
+.hookwrap{justify-content:flex-start;padding-top:9%}
+.hero .hl{color:inherit;text-decoration:underline 9px var(--signal);text-underline-offset:10px}
+.prog{height:18px;background:var(--ink);border-radius:4px}
+.prog i{background:var(--signal)}
+.choice{border:2px solid var(--rule);background:var(--surface);box-shadow:0 4px 0 #24242244;border-radius:6px}
+.choice.on{background:var(--ok);color:#fff}
+.plate,.card{outline:4px solid var(--ink);box-shadow:inset 0 3px 5px #24242222}
+"""),
+    "glass": Style(
+        _colors(paper="#E6DFD6", ink="#272524", surface="#F7F5F0", grey="#55504B",
+                rule="#D0C9C1", signal="#624A40", text="#5A4338", flag="#DCD4C8", ok="#3F574D"),
+        "-apple-system,BlinkMacSystemFont," + SANS,
+        """
+.stage:is(.paper,.flagbg){background:
+ linear-gradient(116deg,transparent 60%,#fff9 60.2%,transparent 85%),
+ linear-gradient(32deg,#ada294 8%,#ede8df 42%,#c6b9aa 42.2%,#faf7f2 94%)}
+.stage:is(.paper,.flagbg):before,.card{background:linear-gradient(135deg,#ffffffe0,#fffaf3a8);
+ border:1px solid #ffffffed;border-radius:32px;backdrop-filter:blur(34px);
+ box-shadow:inset 0 1px 2px white,0 25px 48px #49382630,0 3px 6px #49382612}
+.stage:is(.paper,.flagbg):before{content:"";position:absolute;inset:var(--panel);z-index:-1}
+.toprule{height:1px;background:#fff}
+.topband{border-top:1px solid white}
+.hookwrap{padding:0 5%}
+.hero,h1,.bigstat,.card .big{font-weight:500;letter-spacing:-.045em;line-height:1.02}
+.hero .hl,mark{font-weight:750}
+.choice,.plate{border:1px solid #fff;outline:none;background:#ffffff80;box-shadow:0 8px 24px #59473322}
+.choice{border-radius:16px}
+.choice.on{background:var(--ink)}
+.prog{height:4px;border-radius:4px}
+"""),
+    "riso": Style(
+        _colors(paper="#F4EFE4", ink="#1D3B8B", surface="#FBF7EE", grey="#344875",
+                rule="#D8D5D3", signal="#E84A3C", text="#AD2F27", flag="#F6DAD0", ok="#1D3B8B"),
+        "'Arial Black','Helvetica Neue',sans-serif",
+        """
+.stage:is(.paper,.flagbg),.card{background-image:radial-gradient(#1D3B8B14 1.4px,transparent 1.6px);
+ background-size:7px 7px}
+.toprule,.topband{border-color:currentColor;box-shadow:0 5px var(--signal)}
+.toprule{height:12px}
+.topband{box-shadow:none;border-width:10px}
+.hero,.bigstat,.card .big{letter-spacing:-.055em;line-height:1.01;font-weight:900}
+.paper .hero .hl,.bigstat{color:var(--signal);text-shadow:-4px 3px var(--ink)}
+.choice,.plate,.card{box-shadow:7px 7px var(--signal)}
+.choice{border-width:4px}
+.prog{height:12px}
+"""),
+}

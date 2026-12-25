@@ -2,6 +2,31 @@
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
+### Choose a visual style
+
+```sh
+bin/beat check examples/font_computers_v11.beat --style obsidian
+bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice qwen3 --music m3 -o out/pitch.mp4
+bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
+```
+
+Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Omit it to keep the original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
+
+| Style | Treatment |
+| --- | --- |
+| `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
+| `obsidian` | Slate panels on black, brass accents and a vermilion light |
+| `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
+| `braun` | Matte gray, instrument ticks, orange progress against graphite and olive controls |
+| `glass` | Translucent cards with highlighted edges over warm stone |
+| `riso` | Cobalt type, coral overprint and a fine halftone on newsprint |
+
+Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
+
+The style registry in `explainer_dsl/styles.py` separates signal colors, data marks and text. The checker requires at least 4.5:1 for normal text and 3:1 for large type and data marks. These checks cover the renderer's palette. Source images and clips retain their original pixels.
+
+To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. This captures 36 settled square frames with Chrome and FFmpeg and arranges them in a 1080 by 1350 PNG.
+
 ### Put screenshots and clips in the video
 
 Use one local image or video on a `hook`, `proof`, or `callout`. Paths resolve from the deck and enter its evidence manifest by SHA-256.

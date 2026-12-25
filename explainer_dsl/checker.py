@@ -16,6 +16,7 @@ from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE, GRID, KINDS,
                  PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence, swiss_minimum)
 from .parser import parse
+from .styles import STYLES
 
 # Median tempo-normalized speech rate across eleven Qwen3 pitch decks.
 QWEN_WPM = 148
@@ -1068,7 +1069,7 @@ class Checker:
 
     # deck
 
-    def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None) -> DeckIR:
+    def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None) -> DeckIR:
         aspect = node.aspect or "1:1"
         if aspect not in ASPECTS:
             self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(ASPECTS)}>")
@@ -1133,7 +1134,7 @@ class Checker:
             if name not in self.used:
                 self.warn("W0306", f"`{name}` is declared but never shown", span, "unused", "show it in a beat or delete it")
 
-        swiss = profile is not None or any(b.kind in DATAVIZ_KINDS or b.card.get("plate") for b in beats)
+        swiss = style is not None or profile is not None or any(b.kind in DATAVIZ_KINDS or b.card.get("plate") for b in beats)
         self.narrative(node, beats)
         clock = 0.0
         for beat in beats:
@@ -1166,7 +1167,8 @@ class Checker:
                 body = body.replace(json.dumps(path), json.dumps(digest))
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
-        self.diags.extend(check_deck_craft(deck, swiss=swiss))
+        palette = STYLES[style].colors if style else None
+        self.diags.extend(check_deck_craft(deck, swiss=swiss, palette=palette))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):
@@ -1203,12 +1205,12 @@ class Checker:
 
 
 def check(source: str, base: Path | str = ".", handlers: dict | None = None, *,
-          engine: str | None = None, profile: str | None = None) -> tuple[DeckIR, list[Diagnostic]]:
+          engine: str | None = None, profile: str | None = None, style: str | None = None) -> tuple[DeckIR, list[Diagnostic]]:
     program = parse(source)
     if not program.deck:
         raise BeatError([Diagnostic("E0002", "file has no deck", Span(1, 1, 2), "", 'start with: deck "Title" { ... }')])
     checker = Checker(Path(base), handlers)
-    deck = checker.deck(program.deck, engine, profile)
+    deck = checker.deck(program.deck, engine, profile, style)
     if any(d.severity == "error" for d in checker.diags):
         raise BeatError(checker.diags)
     return deck, checker.diags

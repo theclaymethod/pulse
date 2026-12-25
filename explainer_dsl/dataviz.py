@@ -30,6 +30,7 @@ from .craft_checks import PALETTE, contrast_ratio
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
 from .ir import DATAVIZ_KINDS, swiss_minimum
 from .plates import plate_filter, plate_rect
+from .styles import STYLES
 
 FPS = 60
 GRID = 6
@@ -80,11 +81,12 @@ def _delta_pill_text(delta: dict) -> str:
     return f"{pct_str} · {label}" if label else pct_str
 
 
-def _choose_ink(bg_hex: str) -> str:
+def _choose_ink(bg_hex: str, palette=PALETTE) -> str:
     """Pick dark or light ink with higher WCAG contrast on `bg_hex`."""
-    c_dark = contrast_ratio(PALETTE["ink"], bg_hex)
-    c_light = contrast_ratio(PALETTE["paper"], bg_hex)
-    return PALETTE["ink"] if c_dark >= c_light else PALETTE["paper"]
+    ink = max((palette["ink"], palette["paper"]), key=lambda c: contrast_ratio(c, bg_hex))
+    if contrast_ratio(ink, bg_hex) >= 4.5:
+        return ink
+    return max(("#000000", "#ffffff"), key=lambda c: contrast_ratio(c, bg_hex))
 
 
 def _interp_hex(c1: str, c2: str, t: float) -> str:
@@ -101,7 +103,7 @@ def _interp_hex(c1: str, c2: str, t: float) -> str:
 # Pure Swiss-Editorial SVG Builders (shared by 1:1, 9:16, 16:9, Essay & Sheet)
 # ---------------------------------------------------------------------------
 
-def render_bar_compare_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
+def render_bar_compare_svg(card: dict, width: int, height: int, animate: bool = True, *, palette=PALETTE) -> str:
     rows = card.get("rows", [])
     unit = card.get("unit", "")
     winner_mode = card.get("winner", "max")
@@ -132,12 +134,12 @@ def render_bar_compare_svg(card: dict, width: int, height: int, animate: bool = 
         gx = pad_l + frac * plot_w
         tick_val = lo + frac * span
         dash = "" if idx == 0 else " stroke-dasharray='5 6'"
-        stroke = PALETTE["ink"] if idx == 0 else PALETTE["rule"]
+        stroke = palette["ink"] if idx == 0 else palette["rule"]
         sw = 2.5 if idx == 0 else 1.5
         parts.append(f"<line x1='{gx:.1f}' y1='{pad_t}' x2='{gx:.1f}' y2='{pad_t + plot_h}' stroke='{stroke}' stroke-width='{sw}'{dash}/>")
         parts.append(
             f"<text x='{gx:.1f}' y='{pad_t + plot_h + tick_fs + 12:.1f}' text-anchor='middle' "
-            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{PALETTE['grey']}'>{esc(fmt_num(tick_val, unit if idx == 4 else ''))}</text>"
+            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{palette['grey']}'>{esc(fmt_num(tick_val, unit if idx == 4 else ''))}</text>"
         )
 
     for i, row in enumerate(rows):
@@ -147,13 +149,13 @@ def render_bar_compare_svg(card: dict, width: int, height: int, animate: bool = 
         frac = max(0.02, min(1.0, (val - lo) / span))
         bw = frac * plot_w
         won = abs(val - best_val) < 1e-9
-        fill = PALETTE["accent"] if won else "#8f8c82"
-        ink = PALETTE["ink"] if won else PALETTE["grey"]
+        fill = palette["accent"] if won else palette.get("bar", "#8f8c82")
+        ink = palette["ink"] if won else palette["grey"]
         fw = "700" if won else "500"
         delay = 0.08 + i * 0.09
         bar_style = f"transform-origin:{pad_l}px {cy:.1f}px;{_anim('growX', 0.48, delay)}" if animate else ""
         val_style = _anim("fadeIn", 0.28, delay + 0.24) if animate else ""
-        parts.append(f"<rect x='{pad_l}' y='{by:.1f}' width='{plot_w:.1f}' height='{bar_h:.1f}' fill='#e5e2d9'/>")
+        parts.append(f"<rect x='{pad_l}' y='{by:.1f}' width='{plot_w:.1f}' height='{bar_h:.1f}' fill='{palette.get('surface', '#e5e2d9')}'/>")
         parts.append(f"<rect x='{pad_l}' y='{by:.1f}' width='{bw:.1f}' height='{bar_h:.1f}' fill='{fill}' style='{bar_style}'/>")
         parts.append(
             f"<text x='{pad_l - 18}' y='{cy + label_fs * 0.34:.1f}' text-anchor='end' "
@@ -165,21 +167,21 @@ def render_bar_compare_svg(card: dict, width: int, height: int, animate: bool = 
             f"font-family='Geist Mono,Menlo,monospace' font-size='{val_fs}' font-weight='700' fill='{ink}' style='{val_style}'>"
             f"{esc(fmt_num(val, unit))}</text>"
         )
-        if won:
+        if won and "surface" not in palette:
             tag_w = 72
             tag_h = 26
             tx = max(pad_l + 10, pad_l + bw - tag_w - 10)
             if bw >= tag_w + 22:
                 parts.append(
-                    f"<g style='{val_style}'><rect x='{tx:.1f}' y='{cy - tag_h / 2:.1f}' width='{tag_w}' height='{tag_h}' fill='{PALETTE['ink']}'/>"
+                    f"<g style='{val_style}'><rect x='{tx:.1f}' y='{cy - tag_h / 2:.1f}' width='{tag_w}' height='{tag_h}' fill='{palette['ink']}'/>"
                     f"<text x='{tx + tag_w / 2:.1f}' y='{cy + 7:.1f}' text-anchor='middle' font-family='Geist Mono,Menlo,monospace' "
-                    f"font-size='16' font-weight='700' letter-spacing='1' fill='{PALETTE['paper']}'>BEST</text></g>"
+                    f"font-size='16' font-weight='700' letter-spacing='1' fill='{palette['paper']}'>BEST</text></g>"
                 )
     parts.append("</svg>")
     return "".join(parts)
 
 
-def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
+def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool = True, *, palette=PALETTE) -> str:
     x_axis = card.get("x_axis", {"label": "X", "bounds": [0, 100], "unit": ""})
     y_axis = card.get("y_axis", {"label": "Y", "bounds": [0, 100], "unit": ""})
     x_lo, x_hi = float(x_axis["bounds"][0]), float(x_axis["bounds"][1])
@@ -206,9 +208,9 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
     parts = [
         f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}' width='100%' height='100%'>",
         "<defs><pattern id='domHatch' width='12' height='12' patternTransform='rotate(45 0 0)' patternUnits='userSpaceOnUse'>"
-        f"<line x1='0' y1='0' x2='0' y2='12' stroke='{PALETTE['ink']}' stroke-opacity='0.08' stroke-width='2'/>"
+        f"<line x1='0' y1='0' x2='0' y2='12' stroke='{palette['ink']}' stroke-opacity='0.08' stroke-width='2'/>"
         "</pattern></defs>",
-        f"<rect x='{pad_l}' y='{pad_t}' width='{plot_w}' height='{plot_h}' fill='#faf8f3' stroke='{PALETTE['rule']}' stroke-width='1.5'/>",
+        f"<rect x='{pad_l}' y='{pad_t}' width='{plot_w}' height='{plot_h}' fill='{palette.get('surface', '#faf8f3')}' stroke='{palette['rule']}' stroke-width='1.5'/>",
     ]
 
     # Gridlines & ticks
@@ -218,15 +220,15 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
         gy = pad_t + plot_h - frac * plot_h
         xv = x_lo + frac * (x_hi - x_lo)
         yv = y_lo + frac * (y_hi - y_lo)
-        parts.append(f"<line x1='{gx:.1f}' y1='{pad_t}' x2='{gx:.1f}' y2='{pad_t + plot_h}' stroke='{PALETTE['rule']}' stroke-width='1.2' stroke-dasharray='4 6'/>")
-        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{PALETTE['rule']}' stroke-width='1.2' stroke-dasharray='4 6'/>")
+        parts.append(f"<line x1='{gx:.1f}' y1='{pad_t}' x2='{gx:.1f}' y2='{pad_t + plot_h}' stroke='{palette['rule']}' stroke-width='1.2' stroke-dasharray='4 6'/>")
+        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{palette['rule']}' stroke-width='1.2' stroke-dasharray='4 6'/>")
         parts.append(
             f"<text x='{gx:.1f}' y='{pad_t + plot_h + tick_fs + 10:.1f}' text-anchor='middle' "
-            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{PALETTE['grey']}'>{esc(fmt_num(xv))}</text>"
+            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{palette['grey']}'>{esc(fmt_num(xv))}</text>"
         )
         parts.append(
             f"<text x='{pad_l - 14}' y='{gy + tick_fs * 0.34:.1f}' text-anchor='end' "
-            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{PALETTE['grey']}'>{esc(fmt_num(yv))}</text>"
+            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{palette['grey']}'>{esc(fmt_num(yv))}</text>"
         )
 
     # Sort frontier points along X to draw the Pareto curve and dominated region
@@ -247,30 +249,30 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
         pts_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in dom_poly)
         dom_style = _anim("fadeIn", 0.55, 0.2) if animate else ""
         parts.append(f"<polygon points='{pts_str}' fill='url(#domHatch)' style='{dom_style}'/>")
-        parts.append(f"<polygon points='{pts_str}' fill='{PALETTE['ink']}' fill-opacity='0.045' style='{dom_style}'/>")
+        parts.append(f"<polygon points='{pts_str}' fill='{palette['ink']}' fill-opacity='0.045' style='{dom_style}'/>")
         # Label dominated region cleanly in the dominated corner
         dom_lx = worst_x + (-18 if worst_x > pad_l + plot_w * 0.5 else 18)
         dom_anchor = "end" if worst_x > pad_l + plot_w * 0.5 else "start"
         dom_ly = worst_y + (34 if worst_y < pad_t + plot_h * 0.5 else -18)
         parts.append(
             f"<text x='{dom_lx:.1f}' y='{dom_ly:.1f}' text-anchor='{dom_anchor}' font-family='Geist Mono,Menlo,monospace' "
-            f"font-size='{max(15, tick_fs - 4)}' letter-spacing='1.5' fill='{PALETTE['grey']}' opacity='0.8'>DOMINATED REGION</text>"
+            f"font-size='{max(15, tick_fs - 4)}' letter-spacing='1.5' fill='{palette['grey']}'>DOMINATED REGION</text>"
         )
 
         path_d = "M " + " L ".join(f"{sx(p['x']):.1f} {sy(p['y']):.1f}" for p in frontier_pts)
         curve_style = f"stroke-dasharray:1;{_anim('drawPath', 0.65, 0.14)}" if animate else ""
-        parts.append(f"<path d='{path_d}' pathLength='1' fill='none' stroke='{PALETTE['accent']}' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' style='{curve_style}'/>")
+        parts.append(f"<path d='{path_d}' pathLength='1' fill='none' stroke='{palette['accent']}' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' style='{curve_style}'/>")
 
     # Axes lines & titles
-    parts.append(f"<line x1='{pad_l}' y1='{pad_t}' x2='{pad_l}' y2='{pad_t + plot_h}' stroke='{PALETTE['ink']}' stroke-width='2.5'/>")
-    parts.append(f"<line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{pad_l + plot_w}' y2='{pad_t + plot_h}' stroke='{PALETTE['ink']}' stroke-width='2.5'/>")
+    parts.append(f"<line x1='{pad_l}' y1='{pad_t}' x2='{pad_l}' y2='{pad_t + plot_h}' stroke='{palette['ink']}' stroke-width='2.5'/>")
+    parts.append(f"<line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{pad_l + plot_w}' y2='{pad_t + plot_h}' stroke='{palette['ink']}' stroke-width='2.5'/>")
     parts.append(
         f"<text x='{pad_l + plot_w / 2:.1f}' y='{height - 14:.1f}' text-anchor='middle' "
-        f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' font-weight='700' fill='{PALETTE['ink']}'>{esc(x_axis['label'].upper())}</text>"
+        f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' font-weight='700' fill='{palette['ink']}'>{esc(x_axis['label'].upper())}</text>"
     )
     parts.append(
         f"<text x='24' y='{pad_t + plot_h / 2:.1f}' text-anchor='middle' transform='rotate(-90 24 {pad_t + plot_h / 2:.1f})' "
-        f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' font-weight='700' fill='{PALETTE['ink']}'>{esc(y_axis['label'].upper())}</text>"
+        f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' font-weight='700' fill='{palette['ink']}'>{esc(y_axis['label'].upper())}</text>"
     )
 
     # Points & smart labels
@@ -281,12 +283,12 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
         delay = 0.22 + i * 0.08
         p_style = f"transform-origin:{cx:.1f}px {cy:.1f}px;{_anim('popIn', 0.34, delay, SPRING_EASE)}" if animate else ""
         if is_win:
-            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='22' fill='{PALETTE['accent']}' fill-opacity='0.18' stroke='{PALETTE['accent']}' stroke-width='3' style='{p_style}'/>")
-            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='10' fill='{PALETTE['accent']}' stroke='{PALETTE['paper']}' stroke-width='3' style='{p_style}'/>")
+            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='22' fill='{palette['accent']}' fill-opacity='0.18' stroke='{palette['accent']}' stroke-width='3' style='{p_style}'/>")
+            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='10' fill='{palette['accent']}' stroke='{palette['paper']}' stroke-width='3' style='{p_style}'/>")
         elif is_front:
-            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='9' fill='{PALETTE['paper']}' stroke='{PALETTE['accent']}' stroke-width='4' style='{p_style}'/>")
+            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='9' fill='{palette['paper']}' stroke='{palette['accent']}' stroke-width='4' style='{p_style}'/>")
         else:
-            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='8' fill='{PALETTE['grey']}' stroke='{PALETTE['paper']}' stroke-width='2' style='{p_style}'/>")
+            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='8' fill='{palette['grey']}' stroke='{palette['paper']}' stroke-width='2' style='{p_style}'/>")
 
         # Smart label placement clear of the rising/falling Pareto curve
         near_right = cx > pad_l + plot_w * 0.68
@@ -308,15 +310,15 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
             by = max(pad_t + 8, min(pad_t + plot_h - bh - 8, cy - bh / 2))
             b_style = _anim("fadeIn", 0.32, delay + 0.16) if animate else ""
             parts.append(
-                f"<g style='{b_style}'><rect x='{bx:.1f}' y='{by:.1f}' width='{bw:.1f}' height='{bh:.1f}' fill='{PALETTE['ink']}'/>"
+                f"<g style='{b_style}'><rect x='{bx:.1f}' y='{by:.1f}' width='{bw:.1f}' height='{bh:.1f}' fill='{palette['ink']}'/>"
                 f"<text x='{bx + 14:.1f}' y='{by + label_fs + 2:.1f}' font-family='Geist Mono,Menlo,monospace' "
-                f"font-size='{label_fs - 2}' font-weight='700' fill='{PALETTE['paper']}'>{esc(badge)}</text></g>"
+                f"font-size='{label_fs - 2}' font-weight='700' fill='{palette['paper']}'>{esc(badge)}</text></g>"
             )
         else:
             t_style = _anim("fadeIn", 0.28, delay + 0.1) if animate else ""
             parts.append(
                 f"<text x='{lx:.1f}' y='{ly:.1f}' text-anchor='{anchor}' font-size='{label_fs}' "
-                f"font-weight='{'700' if is_front else '500'}' fill='{PALETTE['ink'] if is_front else PALETTE['grey']}' style='{t_style}'>"
+                f"font-weight='{'700' if is_front else '500'}' fill='{palette['ink'] if is_front else palette['grey']}' style='{t_style}'>"
                 f"{esc(pt['label'])}</text>"
             )
 
@@ -324,7 +326,7 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
     return "".join(parts)
 
 
-def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
+def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = True, *, palette=PALETTE) -> str:
     points = card.get("points", [])
     unit = card.get("unit", "")
     bounds = card.get("bounds")
@@ -355,16 +357,16 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
 
     parts = [
         f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}' width='100%' height='100%'>",
-        f"<rect x='{pad_l}' y='{pad_t}' width='{plot_w}' height='{plot_h}' fill='#faf8f3' stroke='{PALETTE['rule']}' stroke-width='1.5'/>",
+        f"<rect x='{pad_l}' y='{pad_t}' width='{plot_w}' height='{plot_h}' fill='{palette.get('surface', '#faf8f3')}' stroke='{palette['rule']}' stroke-width='1.5'/>",
     ]
     for k in range(5):
         frac = k / 4.0
         gy = pad_t + plot_h - frac * plot_h
         yv = y_lo + frac * span
-        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{PALETTE['rule']}' stroke-width='1.4' stroke-dasharray='4 6'/>")
+        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{palette['rule']}' stroke-width='1.4' stroke-dasharray='4 6'/>")
         parts.append(
             f"<text x='{pad_l - 14}' y='{gy + tick_fs * 0.34:.1f}' text-anchor='end' "
-            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{PALETTE['grey']}'>{esc(fmt_num(yv))}</text>"
+            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{palette['grey']}'>{esc(fmt_num(yv))}</text>"
         )
 
     # Confidence band polygon if lo/hi exist
@@ -373,16 +375,16 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
         lower = [(sx(i), sy(float(p["lo"]))) for i in range(len(points) - 1, -1, -1) for p in [points[i]]]
         band_pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in upper + lower)
         band_style = _anim("wipeClip", 0.72, 0.08) if animate else ""
-        parts.append(f"<polygon points='{band_pts}' fill='{PALETTE['accent']}' fill-opacity='0.14' style='{band_style}'/>")
+        parts.append(f"<polygon points='{band_pts}' fill='{palette['accent']}' fill-opacity='0.14' style='{band_style}'/>")
         hi_path = "M " + " L ".join(f"{x:.1f} {y:.1f}" for x, y in upper)
         lo_path = "M " + " L ".join(f"{sx(i):.1f} {sy(float(p['lo'])):.1f}" for i, p in enumerate(points))
-        parts.append(f"<path d='{hi_path}' fill='none' stroke='{PALETTE['accent']}' stroke-opacity='0.38' stroke-width='2' stroke-dasharray='5 5' style='{band_style}'/>")
-        parts.append(f"<path d='{lo_path}' fill='none' stroke='{PALETTE['accent']}' stroke-opacity='0.38' stroke-width='2' stroke-dasharray='5 5' style='{band_style}'/>")
+        parts.append(f"<path d='{hi_path}' fill='none' stroke='{palette['accent']}' stroke-opacity='0.38' stroke-width='2' stroke-dasharray='5 5' style='{band_style}'/>")
+        parts.append(f"<path d='{lo_path}' fill='none' stroke='{palette['accent']}' stroke-opacity='0.38' stroke-width='2' stroke-dasharray='5 5' style='{band_style}'/>")
 
     # Main trend polyline
     line_d = "M " + " L ".join(f"{sx(i):.1f} {sy(float(p['value'])):.1f}" for i, p in enumerate(points))
     line_style = f"stroke-dasharray:1;{_anim('drawPath', 0.72, 0.08)}" if animate else ""
-    parts.append(f"<path d='{line_d}' pathLength='1' fill='none' stroke='{PALETTE['accent']}' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round' style='{line_style}'/>")
+    parts.append(f"<path d='{line_d}' pathLength='1' fill='none' stroke='{palette['accent']}' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round' style='{line_style}'/>")
 
     # Inflection marker
     inflect = card.get("inflect")
@@ -391,31 +393,31 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
         ix = sx(inf_idx)
         iy = sy(float(points[inf_idx]["value"]))
         inf_style = _anim("fadeIn", 0.34, 0.45) if animate else ""
-        parts.append(f"<line x1='{ix:.1f}' y1='{pad_t}' x2='{ix:.1f}' y2='{pad_t + plot_h}' stroke='{PALETTE['ink']}' stroke-width='2.5' stroke-dasharray='6 5' style='{inf_style}'/>")
+        parts.append(f"<line x1='{ix:.1f}' y1='{pad_t}' x2='{ix:.1f}' y2='{pad_t + plot_h}' stroke='{palette['ink']}' stroke-width='2.5' stroke-dasharray='6 5' style='{inf_style}'/>")
         tag_text = inflect["label"]
         tw = max(140, len(tag_text) * round(tick_fs * 0.64) + 28)
         th = tick_fs + 16
         tx = max(pad_l + 6, min(pad_l + plot_w - tw - 6, ix - tw / 2))
         ty = max(6, pad_t - th - 10)
         parts.append(
-            f"<g style='{inf_style}'><rect x='{tx:.1f}' y='{ty:.1f}' width='{tw:.1f}' height='{th:.1f}' fill='{PALETTE['ink']}'/>"
+            f"<g style='{inf_style}'><rect x='{tx:.1f}' y='{ty:.1f}' width='{tw:.1f}' height='{th:.1f}' fill='{palette['ink']}'/>"
             f"<text x='{tx + tw / 2:.1f}' y='{ty + tick_fs + 3:.1f}' text-anchor='middle' font-family='Geist Mono,Menlo,monospace' "
-            f"font-size='{tick_fs - 1}' font-weight='700' fill='{PALETTE['flag']}'>{esc(tag_text)}</text></g>"
+            f"font-size='{tick_fs - 1}' font-weight='700' fill='{palette['flag']}'>{esc(tag_text)}</text></g>"
         )
 
     # Nodes, X labels, and endpoint values
-    parts.append(f"<line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{pad_l + plot_w}' y2='{pad_t + plot_h}' stroke='{PALETTE['ink']}' stroke-width='2.5'/>")
+    parts.append(f"<line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{pad_l + plot_w}' y2='{pad_t + plot_h}' stroke='{palette['ink']}' stroke-width='2.5'/>")
     for i, pt in enumerate(points):
         cx, cy = sx(i), sy(float(pt["value"]))
         delay = 0.14 + i * 0.09
         p_style = f"transform-origin:{cx:.1f}px {cy:.1f}px;{_anim('popIn', 0.3, delay, SPRING_EASE)}" if animate else ""
         is_key = i in (0, len(points) - 1, inf_idx)
         if i == inf_idx:
-            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='17' fill='{PALETTE['ink']}' fill-opacity='0.14' stroke='{PALETTE['ink']}' stroke-width='3' style='{p_style}'/>")
-        parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{'9' if is_key else '6.5'}' fill='{PALETTE['accent'] if is_key else PALETTE['paper']}' stroke='{PALETTE['accent']}' stroke-width='3.5' style='{p_style}'/>")
+            parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='17' fill='{palette['ink']}' fill-opacity='0.14' stroke='{palette['ink']}' stroke-width='3' style='{p_style}'/>")
+        parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{'9' if is_key else '6.5'}' fill='{palette['accent'] if is_key else palette['paper']}' stroke='{palette['accent']}' stroke-width='3.5' style='{p_style}'/>")
         parts.append(
             f"<text x='{cx:.1f}' y='{pad_t + plot_h + label_fs + 12:.1f}' text-anchor='middle' "
-            f"font-size='{label_fs - 2}' font-weight='{'700' if is_key else '500'}' fill='{PALETTE['ink'] if is_key else PALETTE['grey']}'>{esc(pt['label'])}</text>"
+            f"font-size='{label_fs - 2}' font-weight='{'700' if is_key else '500'}' fill='{palette['ink'] if is_key else palette['grey']}'>{esc(pt['label'])}</text>"
         )
         if is_key:
             if i == 0:
@@ -427,7 +429,7 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
             t_style = _anim("fadeIn", 0.25, delay + 0.12) if animate else ""
             parts.append(
                 f"<text x='{vx:.1f}' y='{vy:.1f}' text-anchor='{anc}' "
-                f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs + 1}' font-weight='700' fill='{PALETTE['ink']}' style='{t_style}'>"
+                f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs + 1}' font-weight='700' fill='{palette['ink']}' style='{t_style}'>"
                 f"{esc(fmt_num(pt['value'], unit))}</text>"
             )
 
@@ -435,7 +437,7 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
     return "".join(parts)
 
 
-def render_waterfall_delta_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
+def render_waterfall_delta_svg(card: dict, width: int, height: int, animate: bool = True, *, palette=PALETTE) -> str:
     base = card.get("base", {"label": "Base", "value": 100.0})
     steps = card.get("steps", [])
     total = card.get("total", {"label": "Total", "value": 100.0})
@@ -481,16 +483,16 @@ def render_waterfall_delta_svg(card: dict, width: int, height: int, animate: boo
         frac = k / 4.0
         yv = y_lo + frac * span
         gy = sy(yv)
-        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{PALETTE['rule']}' stroke-width='1.3' stroke-dasharray='4 6'/>")
+        parts.append(f"<line x1='{pad_l}' y1='{gy:.1f}' x2='{pad_l + plot_w}' y2='{gy:.1f}' stroke='{palette['rule']}' stroke-width='1.3' stroke-dasharray='4 6'/>")
         parts.append(
             f"<text x='{pad_l - 12}' y='{gy + tick_fs * 0.34:.1f}' text-anchor='end' "
-            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{PALETTE['grey']}'>{esc(fmt_num(yv))}</text>"
+            f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs}' fill='{palette['grey']}'>{esc(fmt_num(yv))}</text>"
         )
 
     zero_y = sy(0.0)
-    parts.append(f"<line x1='{pad_l}' y1='{zero_y:.1f}' x2='{pad_l + plot_w}' y2='{zero_y:.1f}' stroke='{PALETTE['ink']}' stroke-width='2.5'/>")
+    parts.append(f"<line x1='{pad_l}' y1='{zero_y:.1f}' x2='{pad_l + plot_w}' y2='{zero_y:.1f}' stroke='{palette['ink']}' stroke-width='2.5'/>")
 
-    colors = {"base": PALETTE["ink"], "neg": PALETTE["ok"], "pos": PALETTE["warn"], "total": PALETTE["accent"]}
+    colors = {"base": palette["ink"], "neg": palette["ok"], "pos": palette["warn"], "total": palette["accent"]}
     for i, e in enumerate(entries):
         cx = pad_l + (i + 0.5) * slot_w
         bx = cx - bar_w / 2
@@ -508,7 +510,7 @@ def render_waterfall_delta_svg(card: dict, width: int, height: int, animate: boo
             conn_y = sy(e["y1"])
             parts.append(
                 f"<line x1='{bx + bar_w:.1f}' y1='{conn_y:.1f}' x2='{next_cx - bar_w / 2:.1f}' y2='{conn_y:.1f}' "
-                f"stroke='{PALETTE['grey']}' stroke-width='2' stroke-dasharray='4 4' style='{t_style}'/>"
+                f"stroke='{palette['grey']}' stroke-width='2' stroke-dasharray='4 4' style='{t_style}'/>"
             )
 
         parts.append(f"<rect x='{bx:.1f}' y='{top_y:.1f}' width='{bar_w:.1f}' height='{bh:.1f}' fill='{colors[e['kind']]}' style='{b_style}'/>")
@@ -516,18 +518,18 @@ def render_waterfall_delta_svg(card: dict, width: int, height: int, animate: boo
         val_y = top_y - 12
         parts.append(
             f"<text x='{cx:.1f}' y='{val_y:.1f}' text-anchor='middle' font-family='Geist Mono,Menlo,monospace' "
-            f"font-size='{tick_fs + 1}' font-weight='700' fill='{colors[e['kind']]}' style='{t_style}'>{esc(shown)}</text>"
+            f"font-size='{tick_fs + 1}' font-weight='700' fill='{palette['ink'] if 'surface' in palette else colors[e['kind']]}' style='{t_style}'>{esc(shown)}</text>"
         )
         parts.append(
             f"<text x='{cx:.1f}' y='{pad_t + plot_h + label_fs + 14:.1f}' text-anchor='middle' "
-            f"font-size='{label_fs}' font-weight='{'700' if e['kind'] in ('base', 'total') else '500'}' fill='{PALETTE['ink']}'>{esc(e['label'])}</text>"
+            f"font-size='{label_fs}' font-weight='{'700' if e['kind'] in ('base', 'total') else '500'}' fill='{palette['ink']}'>{esc(e['label'])}</text>"
         )
 
     parts.append("</svg>")
     return "".join(parts)
 
 
-def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
+def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool = True, *, palette=PALETTE) -> str:
     cols = card.get("cols", [])
     rows = card.get("rows", [])
     unit = card.get("unit", "")
@@ -555,37 +557,40 @@ def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool
         cx = pad_l + c_idx * (cell_w + gap) + cell_w / 2
         parts.append(
             f"<text x='{cx:.1f}' y='{pad_t - 18:.1f}' text-anchor='middle' font-family='Geist Mono,Menlo,monospace' "
-            f"font-size='{head_fs}' font-weight='700' fill='{PALETTE['ink']}'>{esc(col.upper())}</text>"
+            f"font-size='{head_fs}' font-weight='700' fill='{palette['ink']}'>{esc(col.upper())}</text>"
         )
 
     for r_idx, row in enumerate(rows):
         ry = pad_t + r_idx * (cell_h + gap)
         parts.append(
             f"<text x='{pad_l - 18}' y='{ry + cell_h / 2 + head_fs * 0.34:.1f}' text-anchor='end' "
-            f"font-size='{head_fs + 2}' font-weight='700' fill='{PALETTE['ink']}'>{esc(row['label'])}</text>"
+            f"font-size='{head_fs + 2}' font-weight='700' fill='{palette['ink']}'>{esc(row['label'])}</text>"
         )
         for c_idx, val in enumerate(row["cells"]):
             cx = pad_l + c_idx * (cell_w + gap)
             norm = max(0.0, min(1.0, (float(val) - lo) / span))
-            if threshold is not None:
-                passed = float(val) >= float(threshold) - 1e-9
-                fill = _interp_hex("#2d8656", "#16623b", 0.35 + 0.65 * norm) if passed else _interp_hex("#f5d79c", PALETTE["accent"], 0.55)
+            passed = threshold is None or float(val) >= float(threshold) - 1e-9
+            if "surface" in palette:
+                end = palette["ok"] if passed else palette["accent"]
+                fill = _interp_hex(palette["surface"], end, norm if threshold is None else 0.5 + 0.5 * norm)
+            elif threshold is not None:
+                fill = _interp_hex("#2d8656", "#16623b", 0.35 + 0.65 * norm) if passed else _interp_hex("#f5d79c", palette["accent"], 0.55)
             else:
                 fill = _interp_hex("#ebe7dc", "#16623b", norm)
-            ink = _choose_ink(fill)
+            ink = _choose_ink(fill, palette)
             delay = 0.06 + (r_idx * nc + c_idx) * 0.055
             c_style = f"transform-origin:{cx + cell_w / 2:.1f}px {ry + cell_h / 2:.1f}px;{_anim('popIn', 0.30, delay, SPRING_EASE)}" if animate else ""
             parts.append(f"<g style='{c_style}'>")
-            parts.append(f"<rect x='{cx:.1f}' y='{ry:.1f}' width='{cell_w:.1f}' height='{cell_h:.1f}' fill='{fill}' stroke='{PALETTE['ink']}' stroke-opacity='0.14' stroke-width='1.5'/>")
+            parts.append(f"<rect x='{cx:.1f}' y='{ry:.1f}' width='{cell_w:.1f}' height='{cell_h:.1f}' fill='{fill}' stroke='{palette['ink']}' stroke-opacity='0.14' stroke-width='1.5'/>")
             parts.append(
                 f"<text x='{cx + cell_w / 2:.1f}' y='{ry + cell_h / 2 + val_fs * 0.32:.1f}' text-anchor='middle' "
                 f"font-family='Geist Mono,Menlo,monospace' font-size='{val_fs}' font-weight='700' fill='{ink}'>{esc(fmt_num(val, unit))}</text>"
             )
             if threshold is not None:
-                badge = "PASS" if float(val) >= float(threshold) - 1e-9 else "MISS"
+                badge = "PASS" if passed else "MISS"
                 parts.append(
                     f"<text x='{cx + cell_w - 12:.1f}' y='{ry + 22:.1f}' text-anchor='end' "
-                    f"font-family='Geist Mono,Menlo,monospace' font-size='14' font-weight='700' fill='{ink}' opacity='0.85'>{badge}</text>"
+                    f"font-family='Geist Mono,Menlo,monospace' font-size='14' font-weight='700' fill='{ink}'>{badge}</text>"
                 )
             parts.append("</g>")
 
@@ -595,17 +600,17 @@ def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool
     leg_x = pad_l
     parts.append(
         "<defs><linearGradient id='hmGrad' x1='0%' y1='0%' x2='100%' y2='0%'>"
-        f"<stop offset='0%' stop-color='#ebe7dc'/><stop offset='100%' stop-color='{PALETTE['ok']}'/></linearGradient></defs>"
+        f"<stop offset='0%' stop-color='{palette.get('surface', '#ebe7dc')}'/><stop offset='100%' stop-color='{palette['ok']}'/></linearGradient></defs>"
     )
-    parts.append(f"<rect x='{leg_x}' y='{leg_y}' width='{leg_w:.1f}' height='14' fill='url(#hmGrad)' stroke='{PALETTE['ink']}' stroke-opacity='0.2'/>")
+    parts.append(f"<rect x='{leg_x}' y='{leg_y}' width='{leg_w:.1f}' height='14' fill='url(#hmGrad)' stroke='{palette['ink']}' stroke-opacity='0.2'/>")
     parts.append(
-        f"<text x='{leg_x}' y='{leg_y + 34}' font-family='Geist Mono,Menlo,monospace' font-size='17' fill='{PALETTE['grey']}'>{esc(fmt_num(lo, unit))}</text>"
-        f"<text x='{leg_x + leg_w:.1f}' y='{leg_y + 34}' text-anchor='end' font-family='Geist Mono,Menlo,monospace' font-size='17' fill='{PALETTE['grey']}'>{esc(fmt_num(hi, unit))}</text>"
+        f"<text x='{leg_x}' y='{leg_y + 34}' font-family='Geist Mono,Menlo,monospace' font-size='17' fill='{palette['grey']}'>{esc(fmt_num(lo, unit))}</text>"
+        f"<text x='{leg_x + leg_w:.1f}' y='{leg_y + 34}' text-anchor='end' font-family='Geist Mono,Menlo,monospace' font-size='17' fill='{palette['grey']}'>{esc(fmt_num(hi, unit))}</text>"
     )
     if threshold is not None:
         parts.append(
             f"<text x='{pad_l + grid_w:.1f}' y='{leg_y + 24}' text-anchor='end' font-family='Geist Mono,Menlo,monospace' "
-            f"font-size='18' font-weight='700' fill='{PALETTE['ink']}'>PASS FLOOR {esc(fmt_num(threshold, unit))}</text>"
+            f"font-size='18' font-weight='700' fill='{palette['ink']}'>PASS FLOOR {esc(fmt_num(threshold, unit))}</text>"
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -628,17 +633,20 @@ KIND_KICKERS = {
 }
 
 
-def render_dataviz_svg(card: dict, width: int = 840, height: int = 500, animate: bool = False) -> str:
+def render_dataviz_svg(card: dict, width: int = 840, height: int = 500, animate: bool = False, *, style: str | None = None) -> str:
     """Render any of the 5 Beat v1.1 data-viz primitives to a crisp Swiss-editorial SVG."""
     kind = card["type"]
-    return DATAVIZ_SVG_RENDERERS[kind](card, width, height, animate=animate)
+    palette = STYLES[style].colors if style else PALETTE
+    return DATAVIZ_SVG_RENDERERS[kind](card, width, height, animate=animate, palette=palette)
 
 
 # ---------------------------------------------------------------------------
 # Full-Frame HTML Builder for Beat v1.1 Multi-Aspect Video Rendering
 # ---------------------------------------------------------------------------
 
-def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float) -> tuple[str, list[tuple]]:
+def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
+               *, style: str | None = None) -> tuple[str, list[tuple]]:
+    palette = STYLES[style].colors if style else PALETTE
     w, h = ASPECT_DIMS[aspect]
     m = safe_margins(aspect, profile)
     _, _, sw, sh = safe_box(aspect, profile)
@@ -647,20 +655,26 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
     title_fs = 66 if wide else 56 if not tall else 60
     cues: list[tuple] = []
 
+    track = "prog light" if kind == "stamp" else "prog"
+    progress = (
+        f"<div class='{track}'><i style='width:{100 * (beat_index + 1) / total_beats:.3f}%'></i></div>"
+        if style else f"<div class='{track}'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+    )
     if card.get("plate"):
         x, y, pw, ph = plate_rect(card, aspect, profile)
         headline = rich(card.get("headline") or card.get("text", ""))
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='topband'><h1 style='font-size:{title_fs}px'>{headline}</h1></div>"
-            f"<div style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
-            "outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20'></div></div>"
+            f"<div class='plate' style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
+            f"'></div>{progress if style else ''}</div>"
         )
         return body, [(0.12, "land")]
 
     if kind in DATAVIZ_KINDS:
         kicker = KIND_KICKERS[kind]
         src = f"<span class='src'>{esc(card['source'])}</span>" if card.get("source") else ""
+        meta = src if style else f"<span class='kicker'>{kicker}</span><span class='idx'>{beat_index + 1:02d} / {total_beats:02d}</span>{src}"
         delta_html = ""
         if card.get("delta"):
             delta_html = f"<div class='dpill' style='{_anim('popIn', 0.34, 0.36, SPRING_EASE)}'>{esc(_delta_pill_text(card['delta']))}</div>"
@@ -668,16 +682,16 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         footer_h = 34
         svg_w = sw
         svg_h = max(240, sh - header_h - footer_h - 18)
-        svg = render_dataviz_svg(card, svg_w, svg_h, animate=True)
+        svg = render_dataviz_svg(card, svg_w, svg_h, animate=True, style=style)
         cues = [(0.12, "tick", 0), (0.36, "land"), (0.65, "sweep")]
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='topband'>"
-            f"<div class='meta'><span class='kicker'>{kicker}</span><span class='idx'>{beat_index + 1:02d} / {total_beats:02d}</span>{src}</div>"
+            f"<div class='meta'>{meta}</div>"
             f"<div class='headrow'><h1 style='font-size:{title_fs}px;{ _anim('rise', 0.36, 0.02)}'>{rich(card.get('title', ''))}</h1>{delta_html}</div>"
             f"</div>"
             f"<div class='chartbox'>{svg}</div>"
-            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"{progress}"
             f"</div>"
         )
         return body, cues
@@ -690,7 +704,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='toprule'></div>"
             f"<div class='hookwrap'>{kicker}<div class='hero' style='font-size:{hero_fs}px;{_anim('rise', 0.42, 0.04)}'>{rich(card['text'])}</div></div>"
-            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"{progress}"
             f"</div>"
         )
         return body, cues
@@ -703,7 +717,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='toprule'></div>"
             f"<div class='hookwrap'>{stat}<div class='hero' style='font-size:{title_fs + 16}px;{_anim('rise', 0.38, 0.12)}'>{rich(card['text'])}</div>{src}</div>"
-            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"{progress}"
             f"</div>"
         )
         return body, cues
@@ -720,7 +734,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='toprule'></div>"
             f"<div class='hookwrap'>{lbl}<div class='hero' style='font-size:{title_fs + 14}px;{_anim('rise', 0.38, 0.06)}'>{rich(card['text'])}</div>"
             f"<div class='choices'>{choices}</div></div>"
-            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"{progress}"
             f"</div>"
         )
         return body, cues
@@ -732,16 +746,28 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<span class='sstate {'live' if it['state'] == 'LIVE' else 'done'}'>{it['state']}</span></div>"
             for idx, it in enumerate(card.get("items", []))
         )
-        title = f"<h1 style='font-size:{title_fs}px;color:{PALETTE['paper']};margin-bottom:24px'>{rich(card['title'])}</h1>" if card.get("title") else ""
+        title = f"<h1 style='font-size:{title_fs}px;color:{palette['paper']};margin-bottom:24px'>{rich(card['title'])}</h1>" if card.get("title") else ""
         cues = [(0.12 + idx * 0.12, "stamp", idx) for idx in range(len(card.get("items", [])))] + [(0.68, "chord")]
         body = (
             f"<div class='stage ink' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='toprule light'></div>"
             f"{title}<div class='srows'>{items_html}</div>"
-            f"<div class='prog light'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"{progress}"
             f"</div>"
         )
         return body, cues
+
+    if style:
+        # Share the page renderer for structured cards without a native animation.
+        from .pages import Sheet
+        moves = [("box", card["box"])] if "box" in card else []
+        if lens := card.get("loupe"):
+            moves.append(("loupe", {**lens, "origin": lens["from"]}))
+        content = Sheet(style=style).card({"card": card, "moves": moves})
+        return (
+            f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
+            f"{content}{progress}</div>", [(0.12, "land")]
+        )
 
     # Fallback for any other beat kind rendered inside a Beat v1.1 deck
     headline = card.get("title") or card.get("text") or card.get("headline") or kind
@@ -750,15 +776,14 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
         f"<div class='toprule'></div>"
         f"<div class='hookwrap'><div class='kicker'>{esc(kind.upper())}</div><div class='hero' style='font-size:{title_fs + 10}px'>{rich(headline)}</div></div>"
-        f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
-        f"</div>"
+        f"{progress}</div>"
     )
     return body, cues
 
 
-def _page_css(w: int, h: int) -> str:
-    p = PALETTE
-    return f"""
+def _page_css(w: int, h: int, style: str | None = None, profile: str = "v11") -> str:
+    p = STYLES[style].colors if style else PALETTE
+    css = f"""
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:{w}px;height:{h}px;overflow:hidden;background:{p['paper']}}}
 body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:{p['ink']}}}
@@ -770,6 +795,7 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 @keyframes drawPath{{from{{stroke-dashoffset:1}}to{{stroke-dashoffset:0}}}}
 @keyframes wipeClip{{from{{clip-path:inset(0 100% 0 0)}}to{{clip-path:inset(0 0 0 0)}}}}
 @keyframes progBar{{from{{width:4%}}to{{width:100%}}}}
+.plate{{outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20}}
 .stage{{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between}}
 .stage.paper{{background:{p['paper']};color:{p['ink']}}}
 .stage.ink{{background:{p['ink']};color:{p['paper']}}}
@@ -803,6 +829,20 @@ h1{{font-weight:700;line-height:0.98;letter-spacing:-0.035em}}
 .prog{{height:6px;background:rgba(29,29,27,0.12);flex:none;margin-top:8px;overflow:hidden}}
 .prog.light{{background:rgba(242,240,234,0.18)}}
 .prog i{{display:block;height:100%;background:{p['accent']}}}
+"""
+
+    if not style:
+        return css
+    from .pages import CSS
+    aspect = "1:1" if w == h else "16:9" if w > h else "9:16"
+    margins = safe_margins(aspect, profile)
+    panel = " ".join(f"{margins[side] - 32}px" for side in ("top", "right", "bottom", "left"))
+    return CSS + css + STYLES[style].stylesheet() + f"""
+.stage{{--panel:{panel}}}
+.stage .card{{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}}
+.stage .card:not(.proof,.split){{padding:4%;container-type:size}}
+.stage .card pre{{font-size:min(3.7cqw,7cqh)}}
+.stage .card .media{{cursor:default}}
 """
 
 
@@ -987,6 +1027,7 @@ def render_v11_video(
     if not chrome:
         raise RuntimeError("Google Chrome or Chromium is required to render Beat v1.1 video")
 
+    style = lowered_deck.get("style")
     cards = [dict(c) for c in lowered_deck["cards"]]
     voice_cfg = lowered_deck.get("voice", {})
     voice_name = voice_cfg.get("name", "af_heart")
@@ -1009,7 +1050,7 @@ def render_v11_video(
             else:
                 sec = float(card.get("seconds", low))
             frames = round(sec * FPS / GRID) * GRID
-            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS)
+            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS, style=style)
             # Capture full active motion window + steady progress ticks (every beat animates smoothly to 1.25s + progress bar)
             motion_frames = 1 if card.get("plate") else min(frames, math.ceil(1.35 * FPS))
             timeline.append({
@@ -1025,7 +1066,7 @@ def render_v11_video(
             cursor += frames
         total_frames = cursor
 
-        page_css = _page_css(w, h)
+        page_css = _page_css(w, h, style, profile)
 
         def _capture_batch(entries: list[dict]):
             if not entries:
@@ -1123,6 +1164,7 @@ def render_v11_video(
                 "voice": voice_label,
                 "music": music_label,
                 "profile": profile,
+                **({"style": style} if style else {}),
                 "checks": "decode:0",
                 "render_s": f"{elapsed}",
             },

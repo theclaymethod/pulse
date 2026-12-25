@@ -13,6 +13,7 @@ from .dataviz import KIND_KICKERS, _delta_pill_text, render_dataviz_svg
 from .effects import SIGNATURES, Handler, Multi, register
 from .ir import DATAVIZ_KINDS
 from .video import Built
+from .styles import STYLES
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 STILLS = (".png", ".jpg", ".jpeg", ".webp")
@@ -69,7 +70,9 @@ class Page(Handler):
 
     handles = frozenset(SIGNATURES)
 
-    def __init__(self, out: Path):
+    def __init__(self, out: Path = Path("."), style: str | None = None):
+        self.style = style
+        self.style_css = STYLES[style].stylesheet() if style else ""
         self.out = Path(out)
 
     def begin(self, deck):
@@ -108,8 +111,12 @@ class Page(Handler):
         self.drops.append(card_id)
 
     def card(self, section) -> str:
-        kind = section["card"]["type"]
-        return f"<div class='card {kind}'>{draw(kind, self, section['card'], section['moves'])}</div>"
+        card = section["card"]
+        kind = card["type"]
+        if self.style and card.get("plate"):
+            kind = "proof"
+            card = {**card, "headline": card.get("headline") or card.get("text", "")}
+        return f"<div class='card {kind}'>{draw(kind, self, card, section['moves'])}</div>"
 
     def chips(self, beat) -> str:
         found = [f"<span class='chip ok'>{esc(name)} sha256 {self.deck.evidence[name].sha256[:8]}</span>" for name in beat.evidence]
@@ -224,10 +231,10 @@ def _(page, card, moves):
 
 def _draw_dataviz(page, card, moves):
     kind = card["type"]
-    kicker = f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
+    kicker = "" if page.style else f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
     delta = f"<span class='tag'>{esc(_delta_pill_text(card['delta']))}</span>" if card.get("delta") else ""
     src = f"<div class='sub'>{esc(card['source'])}</div>" if card.get("source") else ""
-    svg = render_dataviz_svg(card, width=820, height=500, animate=False)
+    svg = render_dataviz_svg(card, width=820, height=500, animate=False, style=page.style)
     return f"<div class='dvhead'>{kicker}{delta}</div><div class='mid'>{rich(card.get('title', ''))}</div><div class='dvsvg'>{svg}</div>{src}"
 
 
@@ -375,7 +382,7 @@ class Essay(Page):
                 "Spoken": f"{deck.seconds:.1f}s at {deck.wpm} wpm", "Keys": "J and K step through beats"}
         facts = "".join(f"<dt>{key}</dt><dd>{esc(value)}</dd>" for key, value in meta.items())
         page = (f"<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                f"<title>{esc(deck.title)}</title><style>{CSS}{ESSAY_CSS}</style><main><header><h1>{esc(deck.title)}</h1><dl>{facts}</dl></header>"
+                f"<title>{esc(deck.title)}</title><style>{CSS}{ESSAY_CSS}{self.style_css}</style><main><header><h1>{esc(deck.title)}</h1><dl>{facts}</dl></header>"
                 f"{body}<h2>Evidence ledger</h2>{self.ledger()}</main><script>{ESSAY_JS}</script></html>")
         self.out.parent.mkdir(parents=True, exist_ok=True)
         self.out.write_text(page)
@@ -409,7 +416,7 @@ class Sheet(Page):
             f"<div class='cell'><div class='head'><span>{s['beat'].index + 1:02d} {s['beat'].kind}</span>"
             f"<span>t {s['beat'].start:.1f}s</span></div>{self.card(s)}<p>{esc(s['say'])}</p>{self.chips(s['beat'])}</div>"
             for s in self.sections)
-        page = (f"<!DOCTYPE html><html lang='en'><meta charset='utf-8'><title>{esc(deck.title)}</title><style>{CSS}{SHEET_CSS}</style>"
+        page = (f"<!DOCTYPE html><html lang='en'><meta charset='utf-8'><title>{esc(deck.title)}</title><style>{CSS}{SHEET_CSS}{self.style_css}</style>"
                 f"<h1>{esc(deck.title)}</h1><div class='meta'>deck {deck.hash} · {len(deck.beats)} beats · {deck.seconds:.1f}s · "
                 f"{deck.evidence_share:.0%} evidence</div><div class='cells'>{cells}</div><h2>Evidence ledger</h2>{self.ledger()}</html>")
         self.out.parent.mkdir(parents=True, exist_ok=True)

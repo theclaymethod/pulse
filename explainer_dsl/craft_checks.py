@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from typing import Mapping
 
 from .diagnostics import Diagnostic, Span
 from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
@@ -54,7 +55,7 @@ def contrast_ratio(fg: str, bg: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-def check_palette_contrast(palette: dict[str, str], span: Span) -> list[Diagnostic]:
+def check_palette_contrast(palette: Mapping[str, str], span: Span) -> list[Diagnostic]:
     """Verify palette has zero banned cyan and passes video-eval + WCAG legibility floors."""
     diags: list[Diagnostic] = []
     for name, color in palette.items():
@@ -73,6 +74,11 @@ def check_palette_contrast(palette: dict[str, str], span: Span) -> list[Diagnost
         ("ink", "flag", MIN_BODY_CONTRAST),
         ("accent", "paper", MIN_CONTRAST_RATIO),
         ("ok", "paper", MIN_CONTRAST_RATIO),
+        ("accent_dark", "paper", MIN_BODY_CONTRAST),
+        ("ink", "surface", MIN_BODY_CONTRAST),
+        ("grey", "surface", MIN_BODY_CONTRAST),
+        ("accent_dark", "surface", MIN_BODY_CONTRAST),
+        ("accent", "surface", MIN_CONTRAST_RATIO),
     )
     for fg_key, bg_key, floor in pairs:
         if fg_key in palette and bg_key in palette:
@@ -144,7 +150,7 @@ def check_deck_craft(
     deck: DeckIR,
     *,
     profile: str = "v11",
-    palette: dict[str, str] | None = None,
+    palette: Mapping[str, str] | None = None,
     aspects: tuple[str, ...] = ASPECTS,
     swiss: bool = True,
 ) -> list[Diagnostic]:

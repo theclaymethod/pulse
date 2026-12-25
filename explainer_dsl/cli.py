@@ -13,6 +13,7 @@ from .diagnostics import BeatError, render
 from .effects import HANDLERS, run
 from .eval_runner import EvalReceipt, evaluate_video
 from .ir import DeckIR
+from .styles import STYLES
 
 SUFFIX = {
     "square": ".mp4",
@@ -26,10 +27,10 @@ ALL_TARGETS = ("square", "reel", "landscape", "essay", "sheet")
 DEFAULT_TARGET = {"1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
-def compile_file(path: Path, engine: str | None = None, profile: str | None = None) -> tuple[DeckIR, str]:
+def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
-    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile)
+    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style)
     return deck, render(warnings, source, str(path)) if warnings else ""
 
 
@@ -90,15 +91,26 @@ def build(
     *,
     music: str | None = None,
     profile: str | None = None,
+    style: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
 ):
-    deck, warnings = compile_file(path, engine, profile)
+    deck, warnings = compile_file(path, engine, profile, style)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
+    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval)
+    return deck, built, warnings
+
+
+def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval):
     cls = HANDLERS[target]
-    handler = cls(out, engine=engine, profile=profile, music=music) if issubclass(cls, video.Video) else cls(out)
+    if issubclass(cls, video.Video):
+        handler = cls(out, engine=engine, profile=profile, music=music, style=style)
+    else:
+        handler = cls(out, style=style)
     built = run(deck, handler)
+    if style:
+        built.receipt["style"] = style
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
         eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
@@ -109,7 +121,7 @@ def build(
         if eval_receipt.report_path:
             built.files["eval"] = eval_receipt.report_path
     out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, eval_receipt), indent=1))
-    return deck, built, warnings
+    return built
 
 
 def build_all(
@@ -119,26 +131,15 @@ def build_all(
     *,
     music: str | None = None,
     profile: str | None = None,
+    style: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
 ):
-    deck, warnings = compile_file(path, engine, profile)
+    deck, warnings = compile_file(path, engine, profile, style)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
-        cls = HANDLERS[target]
-        handler = cls(target_out, engine=engine, profile=profile, music=music) if issubclass(cls, video.Video) else cls(target_out)
-        built = run(deck, handler)
-        eval_receipt = None
-        if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
-            eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
-            built.receipt["video_eval_score"] = str(eval_receipt.score)
-            built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
-            if strict_eval and not eval_receipt.ok:
-                built.ok = False
-            if eval_receipt.report_path:
-                built.files["eval"] = eval_receipt.report_path
-        target_out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, eval_receipt), indent=1))
+        built = _build_target(deck, path, target, target_out, engine, music, profile, style, run_eval, strict_eval)
         results.append(built)
     return deck, results, warnings
 
@@ -161,6 +162,7 @@ def watch(
     once: bool = False,
     max_cycles: int | None = None,
     sleep=time.sleep,
+    style: str | None = None,
 ) -> int:
     """Recheck `path` and rebuild its HTML essay preview whenever source or evidence changes."""
     target_out = out or path.with_name(f"{path.stem}.essay.html")
@@ -176,7 +178,7 @@ def watch(
                 last_snap = current
                 cycles += 1
                 try:
-                    deck, built, warnings = build(path, "essay", target_out)
+                    deck, built, warnings = build(path, "essay", target_out, style=style)
                     tracked = [path] + [Path(e.path) for e in deck.evidence.values()]
                     last_snap = _snapshot(tracked)
                     if warnings:
@@ -207,12 +209,13 @@ def publish_deck(
     engine: str | None = None,
     music: str | None = None,
     runner=None,
+    style: str | None = None,
 ):
-    deck, warnings = compile_file(path, engine)
+    deck, warnings = compile_file(path, engine, style=style)
     chosen_target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     chosen_artifact = artifact or _target_out(path, chosen_target, None, multi=False)
     if artifact is None and (auto_build or (execute and not chosen_artifact.is_file())):
-        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine, music=music)
+        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine, music=music, style=style)
         if not built_target.ok:
             return deck, built_target, warnings
     kwargs = {"drop_url": drop_url, "artifact": chosen_artifact, "text": text, "execute": execute}
@@ -275,6 +278,9 @@ def main(argv=None) -> int:
     pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
+    for cmd in ("check", "build", "render", "eval", "watch", "publish"):
+        commands.choices[cmd].add_argument("--style", choices=tuple(STYLES), help="visual style when compiling a deck")
+
     commands.add_parser("targets", help="list handlers and the effects they handle")
     args = parser.parse_args(argv)
 
@@ -291,7 +297,7 @@ def main(argv=None) -> int:
                     args.out,
                     args.voice,
                     music=args.music,
-                    profile=args.profile,
+                    profile=args.profile, style=args.style,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
                 )
@@ -299,7 +305,7 @@ def main(argv=None) -> int:
                     print(warnings, file=sys.stderr)
                 print(summary(deck))
                 for built in results:
-                    print(built.log if built.receipt or not built.ok else f"ok=1 {built.target}={built.path}")
+                    print(built.log if built.log or not built.ok else f"ok=1 {built.target}={built.path}")
                 return 0 if all(b.ok for b in results) else 1
             deck, built, warnings = build(
                 args.file,
@@ -307,14 +313,14 @@ def main(argv=None) -> int:
                 args.out,
                 args.voice,
                 music=args.music,
-                profile=args.profile,
+                profile=args.profile, style=args.style,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
             )
             if warnings:
                 print(warnings, file=sys.stderr)
             print(summary(deck))
-            print(built.log if built.receipt or not built.ok else f"ok=1 {built.target}={built.path}")
+            print(built.log if built.log or not built.ok else f"ok=1 {built.target}={built.path}")
             return 0 if built.ok else 1
 
         if args.command == "eval":
@@ -326,7 +332,7 @@ def main(argv=None) -> int:
                         args.file,
                         tgt,
                         args.out if len(targets) == 1 else None,
-                        profile=args.profile,
+                        profile=args.profile, style=args.style,
                         run_eval=True,
                         strict_eval=args.strict,
                     )
@@ -370,7 +376,7 @@ def main(argv=None) -> int:
             return 0 if receipt.ok else 1
 
         if args.command == "watch":
-            return watch(args.file, args.out, interval=args.interval, once=args.once)
+            return watch(args.file, args.out, interval=args.interval, once=args.once, style=args.style)
 
         if args.command == "publish":
             deck, built, warnings = publish_deck(
@@ -380,7 +386,7 @@ def main(argv=None) -> int:
                 artifact=args.artifact,
                 text=args.text,
                 execute=args.execute,
-                auto_build=args.auto_build,
+                auto_build=args.auto_build, style=args.style,
                 engine=args.voice,
                 music=args.music,
             )
@@ -390,7 +396,9 @@ def main(argv=None) -> int:
             print(built.log)
             return 0 if built.ok else 1
 
-        deck, warnings = compile_file(args.file, getattr(args, "voice", None), getattr(args, "profile", None))
+        deck, warnings = compile_file(
+            args.file, getattr(args, "voice", None), getattr(args, "profile", None), getattr(args, "style", None)
+        )
         if warnings:
             print(warnings, file=sys.stderr)
         if args.command == "trace":

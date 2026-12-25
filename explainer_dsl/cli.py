@@ -26,10 +26,10 @@ ALL_TARGETS = ("square", "reel", "landscape", "essay", "sheet")
 DEFAULT_TARGET = {"1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
-def compile_file(path: Path) -> tuple[DeckIR, str]:
+def compile_file(path: Path, engine: str | None = None, profile: str | None = None) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
-    deck, warnings = check(source, path.resolve().parent)
+    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile)
     return deck, render(warnings, source, str(path)) if warnings else ""
 
 
@@ -93,7 +93,7 @@ def build(
     run_eval: bool = False,
     strict_eval: bool = False,
 ):
-    deck, warnings = compile_file(path)
+    deck, warnings = compile_file(path, engine, profile)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
     cls = HANDLERS[target]
@@ -122,7 +122,7 @@ def build_all(
     run_eval: bool = False,
     strict_eval: bool = False,
 ):
-    deck, warnings = compile_file(path)
+    deck, warnings = compile_file(path, engine, profile)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
@@ -208,7 +208,7 @@ def publish_deck(
     music: str | None = None,
     runner=None,
 ):
-    deck, warnings = compile_file(path)
+    deck, warnings = compile_file(path, engine)
     chosen_target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     chosen_artifact = artifact or _target_out(path, chosen_target, None, multi=False)
     if artifact is None and (auto_build or (execute and not chosen_artifact.is_file())):
@@ -237,6 +237,8 @@ def main(argv=None) -> int:
         sub = commands.add_parser(name, help=text)
         sub.add_argument("file", type=Path)
 
+    commands.choices["check"].add_argument("--profile", choices=["v10", "v11"])
+    commands.choices["check"].add_argument("--voice", choices=list(VOICE_CHOICES))
     for cmd_name in ("build", "render"):
         make = commands.choices[cmd_name]
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
@@ -388,7 +390,7 @@ def main(argv=None) -> int:
             print(built.log)
             return 0 if built.ok else 1
 
-        deck, warnings = compile_file(args.file)
+        deck, warnings = compile_file(args.file, getattr(args, "voice", None), getattr(args, "profile", None))
         if warnings:
             print(warnings, file=sys.stderr)
         if args.command == "trace":

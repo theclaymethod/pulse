@@ -325,6 +325,28 @@ for job in payload["jobs"]:
     _run([py, "-c", script], stdin=json.dumps(payload))
 
 
+def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> Path:
+    key_parts = [profile.engine, profile.voice, 150, round(tempo, 4), text]
+    if profile.engine == "qwen3":
+        key_parts.append(QWEN3_MODEL_ID)
+    elif profile.engine == "chatterbox":
+        key_parts.append(CHATTERBOX_MODEL_ID)
+        if profile.ref_audio:
+            key_parts.append(profile.ref_audio)
+    key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
+    return cache / f"{key}.wav"
+
+
+def cached_qwen_seconds(voice: str, tempo: float, text: str) -> float | None:
+    speaker = QWEN3_DEFAULT_SPEAKER if voice.lower() in _RESERVED_VOICE_TOKENS else voice
+    path = _voice_path(VOICE_CACHE, VoiceProfile("qwen3", speaker), tempo, text)
+    try:
+        with wave.open(str(path)) as audio:
+            return audio.getnframes() / audio.getframerate()
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
 def synth_voices(
     cards: list[dict],
     voice_name: str,
@@ -343,15 +365,8 @@ def synth_voices(
     cache.mkdir(parents=True, exist_ok=True)
     todo: list[tuple[dict, Path]] = []
     for card in voiced:
-        key_parts = [profile.engine, profile.voice, 150, round(tempo, 4), card["voice"]]
-        if profile.engine == "qwen3":
-            key_parts.append(QWEN3_MODEL_ID)
-        elif profile.engine == "chatterbox":
-            key_parts.append(CHATTERBOX_MODEL_ID)
-            if profile.ref_audio:
-                key_parts.append(profile.ref_audio)
-        key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
-        wav = cache / f"{key}.wav"
+        wav = _voice_path(cache, profile, tempo, card["voice"])
+        key = wav.stem
         card["_voice_wav"] = str(wav)
         if not wav.exists():
             ext = "aiff" if profile.engine == "say" else "wav"

@@ -28,7 +28,8 @@ from .audio import (
 )
 from .craft_checks import PALETTE, contrast_ratio
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS
+from .ir import DATAVIZ_KINDS, swiss_minimum
+from .plates import plate_filter, plate_rect
 
 FPS = 60
 GRID = 6
@@ -646,6 +647,17 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
     title_fs = 66 if wide else 56 if not tall else 60
     cues: list[tuple] = []
 
+    if card.get("plate"):
+        x, y, pw, ph = plate_rect(card, aspect, profile)
+        headline = rich(card.get("headline") or card.get("text", ""))
+        body = (
+            f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
+            f"<div class='topband'><h1 style='font-size:{title_fs}px'>{headline}</h1></div>"
+            f"<div style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
+            "outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20'></div></div>"
+        )
+        return body, [(0.12, "land")]
+
     if kind in DATAVIZ_KINDS:
         kicker = KIND_KICKERS[kind]
         src = f"<span class='src'>{esc(card['source'])}</span>" if card.get("source") else ""
@@ -990,7 +1002,7 @@ def render_v11_video(
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
-            low = 1.4 if card["type"] == "hook" else 2.0 if card["type"] in DATAVIZ_KINDS else 1.6
+            low = swiss_minimum(card["type"])
             if card.get("_voice_seconds"):
                 sec = max(low, math.ceil((card["_voice_seconds"] + SNAP) / step - 1e-6) * step)
                 sec = min(sec, 3.4)  # Stay safely under video-eval 3.5s static hold ceiling
@@ -999,7 +1011,7 @@ def render_v11_video(
             frames = round(sec * FPS / GRID) * GRID
             body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS)
             # Capture full active motion window + steady progress ticks (every beat animates smoothly to 1.25s + progress bar)
-            motion_frames = min(frames, math.ceil(1.35 * FPS))
+            motion_frames = 1 if card.get("plate") else min(frames, math.ceil(1.35 * FPS))
             timeline.append({
                 "index": idx,
                 "card": card,
@@ -1052,10 +1064,13 @@ def render_v11_video(
 
         def _encode_seg(e: dict):
             seg = work / f"seg_{e['index']:02d}.mp4"
+            filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
+            if e["card"].get("plate"):
+                filters = plate_filter(e["card"], aspect, profile, yuv)
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 "-framerate", str(FPS), "-start_number", "0", "-i", e["frames_dir"] / "%04d.png",
-                "-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}",
+                *filters,
                 "-frames:v", str(e["frames"]), *enc, seg,
             ])
             e["segment"] = seg

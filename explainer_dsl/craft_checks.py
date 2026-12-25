@@ -146,6 +146,7 @@ def check_deck_craft(
     profile: str = "v11",
     palette: dict[str, str] | None = None,
     aspects: tuple[str, ...] = ASPECTS,
+    swiss: bool = True,
 ) -> list[Diagnostic]:
     """Run static pre-render checks mirroring video-eval: holds, cadence, margins, contrast, font floor."""
     diags: list[Diagnostic] = []
@@ -163,6 +164,34 @@ def check_deck_craft(
                 f"Beat<Sec <= {MAX_HOLD_SECONDS:g}s>",
                 "shorten the spoken line or split into two beats to avoid video-eval hold deductions",
             ))
+
+    # Text-only changes on the same plate or sparse paper layout can fall
+    # below video-eval's 0.035 onset threshold over its 200 ms window.
+    start = 0.0
+    previous = None
+    digests = {e.path: e.sha256 for e in deck.evidence.values()}
+    for beat in deck.beats:
+        if beat.card.get("plate") or (beat.kind == "proof" and not swiss):
+            surface = digests.get(beat.card.get("media"), beat.card.get("media"))
+        elif beat.kind in DATAVIZ_KINDS or beat.kind in {"flag", "stamp"}:
+            surface = beat.kind
+        elif swiss:
+            # The Swiss fallback for legacy proof/flow/code is a paper title.
+            # A new title alone does not reliably register as a scene change.
+            surface = "paper"
+        else:
+            surface = beat.kind
+        if surface != previous:
+            start = beat.start
+        end = beat.start + beat.seconds
+        if round(end - start, 3) > 6 and round(beat.start - start, 3) <= 6:
+            diags.append(Diagnostic(
+                "W0606", f"video-eval cadence risk at {start:.1f}s to {end:.1f}s",
+                beat.span, "Over 6s without a clear visual change",
+                "switch to a different plate or contrasting layout before the six-second mark",
+                severity="warning",
+            ))
+        previous = surface
 
     # 2. Cadence / flicker ceiling (mirrors video-eval changes_per_10s <= 30)
     if deck.seconds >= 2.0:

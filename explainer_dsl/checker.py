@@ -9,13 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import syntax as s
+from .audio import cached_qwen_seconds
 from .craft_checks import check_deck_craft
 from .diagnostics import BeatError, Diagnostic, Span
 from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE, GRID, KINDS,
-                 PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence)
+                 PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR, DeckIR, Evidence, swiss_minimum)
 from .parser import parse
 
+# Median tempo-normalized speech rate across eleven Qwen3 pitch decks.
+QWEN_WPM = 148
+QWEN_NAMES = {"qwen3", "qwen", "qwen3-tts", "v3"}
 STILLS = (".png", ".jpg", ".jpeg", ".webp")
 CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
@@ -400,7 +404,8 @@ class Checker:
             self.err("E0302", f"evidence file not found: {target.value}", target.span, "Evidence<Verified> must exist on disk",
                      "render or capture the real artifact first; a proof cannot point at nothing")
             return
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if len(source.args) > 1 and isinstance(source.args[1], s.Str) and not digest.startswith(source.args[1].value.lower()):
             self.err("E0304", f"evidence changed since it was pinned: {target.value}", source.args[1].span,
                      f"file is now sha256 {digest[:12]}", "review the new artifact, then update the pin")
@@ -534,6 +539,8 @@ class Checker:
         card = beat.card
         props: dict[str, list[s.Prop]] = {}
         allowed = PROPS[node.kind] + COMMON_PROPS
+        if node.kind in ("proof", "hook", "callout"):
+            allowed += ("media", "clip")
         for prop in node.props:
             if prop.name not in allowed:
                 self.err("E0103", f"`{node.kind}` has no property `{prop.name}`", prop.span, "unknown property",
@@ -564,6 +571,22 @@ class Checker:
 
         camera = []
         items = node.items
+        plate = one("media") or one("clip")
+        if "media" in props and "clip" in props:
+            self.err("E0102", "choose either media or clip", node.span)
+        if plate:
+            target = plate.items[0]
+            if not isinstance(target, s.Str):
+                self.err("E0105", "plate requires a quoted file path", plate.span)
+            else:
+                name = f"@plate{index}"
+                self.use(s.Use(name, s.Call("file", (target,), target.span), target.span))
+                found = self.media(s.Ref((name,), target.span), plate.name)
+                if found:
+                    expected = "image" if plate.name == "media" else "video"
+                    if found.kind != expected:
+                        self.err("E0302", f"expected {expected} evidence for {plate.name}", target.span)
+                    card.update(media=found.path, plate=plate.name)
         match node.kind:
             case "hook":
                 if head("s", 'hook "Thesis"'):
@@ -584,7 +607,10 @@ class Checker:
                 label("unit", check_numerals=False)
                 label("chip")
             case "proof":
-                if head("[es]s", 'proof evidence "Headline"'):
+                if plate:
+                    if head("s", 'proof "Headline" { media: "path.png" }'):
+                        card["headline"] = self.text(items[0], caps["headline"], "headline")
+                elif head("[es]s", 'proof evidence "Headline"'):
                     found = self.media(items[0], "proof")
                     card["headline"] = self.text(items[1], caps["headline"], "headline")
                     if found:
@@ -981,6 +1007,12 @@ class Checker:
                 keep = math.floor(limit * pace / 60)
                 self.err("E0202", f"voice line runs about {speech:.1f}s, {node.kind} allows {limit:g}s", say.items[0].span,
                          f"Beat<Sec in {low}..{high}>", f"cut it to {keep} words or fewer; it has {words(beat.say)}")
+            if self.qwen:
+                measured = cached_qwen_seconds(self.voice, self.tempo, beat.say)
+                if measured and measured > limit and speech <= limit:
+                    self.warn("W0608", f"cached qwen3 line runs {measured:.2f}s, exceeding {limit:g}s",
+                              say.span, "Narration may overlap", "shorten this line or increase the tempo")
+                speech = measured or speech
             beat.seconds = max(low, math.ceil((speech + SNAP) / GRID - 1e-6) * GRID)
         elif held:
             value = self.number(held.items[0])
@@ -1036,7 +1068,7 @@ class Checker:
 
     # deck
 
-    def deck(self, node: s.Deck) -> DeckIR:
+    def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None) -> DeckIR:
         aspect = node.aspect or "1:1"
         if aspect not in ASPECTS:
             self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(ASPECTS)}>")
@@ -1053,15 +1085,23 @@ class Checker:
                 voice = stmt.name
                 if stmt.tempo:
                     tempo = stmt.tempo.value
-                    wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
-                    if stmt.tempo.unit != "x" or not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
+                    qwen = (engine or voice).lower() in QWEN_NAMES
+                    wpm = round((QWEN_WPM if qwen else SPEECH_WPM_PER_TEMPO) * tempo)
+                    # Keep slower legacy Qwen decks buildable, with a speed warning below.
+                    too_slow = tempo < 1.25 if qwen else wpm < WPM_RANGE[0]
+                    if stmt.tempo.unit != "x" or too_slow or wpm > WPM_RANGE[1]:
                         self.err("E0203", f"tempo {stmt.tempo.value:g}{stmt.tempo.unit} speaks at about {wpm} wpm",
                                  stmt.tempo.span, f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>",
-                                 "pick a tempo from 1.25x to 1.75x; the viewer adds their own 2.5x")
+                                 "try 1.65x for qwen3" if qwen else "pick a tempo from 1.25x to 1.75x")
             elif isinstance(stmt, s.Music):
                 music = stmt.name
-        wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
-        pace = round(PACE_WPM * tempo / PACE_TEMPO)
+        self.qwen = (engine or voice).lower() in QWEN_NAMES
+        self.voice, self.tempo = voice, tempo
+        wpm = round((QWEN_WPM if self.qwen else SPEECH_WPM_PER_TEMPO) * tempo)
+        pace = max(1, wpm if self.qwen else round(PACE_WPM * tempo / PACE_TEMPO))
+        if self.qwen and not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
+            self.warn("W0607", f"qwen3 estimates {wpm} wpm at {tempo:g}x", node.title.span,
+                      "Target 220 to 310 wpm", "try voice qwen3 @ 1.65x")
         beats: list[BeatIR] = []
         nodes: list[s.Beat] = []
         for stmt in node.stmts:
@@ -1093,9 +1133,12 @@ class Checker:
             if name not in self.used:
                 self.warn("W0306", f"`{name}` is declared but never shown", span, "unused", "show it in a beat or delete it")
 
+        swiss = profile is not None or any(b.kind in DATAVIZ_KINDS or b.card.get("plate") for b in beats)
         self.narrative(node, beats)
         clock = 0.0
         for beat in beats:
+            if swiss and beat.say:
+                beat.seconds = max(swiss_minimum(beat.kind), beat.seconds)
             beat.start = round(clock, 3)
             clock += beat.seconds
         if beats and not budget[0] <= clock <= budget[1]:
@@ -1123,8 +1166,7 @@ class Checker:
                 body = body.replace(json.dumps(path), json.dumps(digest))
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
-        if any(b.kind in DATAVIZ_KINDS for b in beats):
-            self.diags.extend(check_deck_craft(deck, profile="v11"))
+        self.diags.extend(check_deck_craft(deck, swiss=swiss))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):
@@ -1160,12 +1202,13 @@ class Checker:
                      "Deck<Evidence >= 33%>", "add proof, split, or metric-backed delta, rank and callout beats")
 
 
-def check(source: str, base: Path | str = ".", handlers: dict | None = None) -> tuple[DeckIR, list[Diagnostic]]:
+def check(source: str, base: Path | str = ".", handlers: dict | None = None, *,
+          engine: str | None = None, profile: str | None = None) -> tuple[DeckIR, list[Diagnostic]]:
     program = parse(source)
     if not program.deck:
         raise BeatError([Diagnostic("E0002", "file has no deck", Span(1, 1, 2), "", 'start with: deck "Title" { ... }')])
     checker = Checker(Path(base), handlers)
-    deck = checker.deck(program.deck)
+    deck = checker.deck(program.deck, engine, profile)
     if any(d.severity == "error" for d in checker.diags):
         raise BeatError(checker.diags)
     return deck, checker.diags

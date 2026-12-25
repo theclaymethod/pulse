@@ -1,6 +1,21 @@
-# explainer-dsl (Beat v1.1)
+# explainer-dsl (Beat v1.2)
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
+
+### Put screenshots and clips in the video
+
+Use one local image or video on a `hook`, `proof`, or `callout`. Paths resolve from the deck and enter its evidence manifest by SHA-256.
+
+```beat
+proof "The full editor" { media: "shots/editor.png"; for 2.4s }
+proof "Drag to reorder" { clip: "demo.mp4"; say "Drag a row to move it." }
+```
+
+Beat fits the whole plate inside the Swiss safe area. Images support PNG, JPEG and WebP. MP4, MOV and WebM clips start at zero, play muted under the deck soundtrack and hold their final frame if short. The first inline plate selects the Swiss renderer for the whole video. Use the original named `proof shot "Title"` syntax for the legacy camera renderer.
+
+Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Qwen3 uses a measured baseline of 148 words per minute times tempo and reuses cached audio durations when present. W0607 flags a speed outside 220 to 310 WPM. W0608 flags a cached line longer than its card budget.
+
+W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates or vary the layout. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice qwen3 --profile v11 --eval --strict` to measure the encoded frames.
 
 Beat v1.1 adds 5 typed, aspect-independent Swiss-editorial data-visualization primitives (`bar_compare`, `pareto_scatter`, `spark_trend`, `waterfall_delta`, `matrix_heatmap`) with strict JSON/CSV provenance (`E0308` / `E0309`), static pre-render craft checks (`E0601`-`E0605`), and closed-loop `beat eval` / `beat render --eval --strict` integration with `~/.local/bin/video-eval`.
 

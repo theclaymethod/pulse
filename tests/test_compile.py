@@ -222,3 +222,99 @@ def test_installed_beat_cli_binary_works():
     res = subprocess.run([str(binary), "check", str(EXAMPLES / "beat_ships.beat")], capture_output=True, text=True)
     assert res.returncode == 0 and res.stdout.startswith("ok=1 ")
 
+
+
+def test_inline_plate_tracks_evidence_and_changes_hash(base):
+    from conftest import png
+
+    source = BASE.replace('use shot = file("shot.png")', '').replace(
+        'proof shot "Real compiler *output*" {', 'proof "Real compiler *output*" { media: "shot.png";')
+    deck, warnings = check(source, base)
+    assert not warnings
+    assert deck.beats[1].grounded
+    assert deck.beats[1].card["media"] == str((base / "shot.png").resolve())
+    png(base / "shot.png", shade=32)
+    assert check(source, base)[0].hash != deck.hash
+
+
+@pytest.mark.parametrize("prop, code", [
+    ('clip: "shot.png"', "E0302"),
+    ('media: "missing.png"', "E0302"),
+    ('media: "shot.png"; clip: "demo.mp4"', "E0102"),
+    ('media: "shot.png"; media: "shot.png"', "E0102"),
+])
+def test_plate_requires_one_matching_source(rejects, prop, code):
+    rejects(BASE.replace('proof shot "Real compiler *output*" {', f'proof "Proof" {{ {prop};'), code)
+
+
+@pytest.mark.parametrize("duration, risk", [(2, False), (2.1, True)])
+def test_cadence_checks_six_second_boundary(base, duration, risk):
+    source = f'''deck "Timing" {{
+      hook "Look" {{ for 1.5s }}
+      proof "First" {{ media: "shot.png"; for 2s }}
+      proof "Second" {{ media: "shot.png"; for 2s }}
+      proof "Third" {{ media: "shot.png"; for {duration}s }}
+      stamp "End" {{ item "A" DONE; item "B" DONE; item "C" DONE; for 2s }}
+    }}'''
+    _, warnings = check(source, base)
+    assert any(w.code == "W0606" and w.severity == "warning" for w in warnings) == risk
+
+
+def test_check_voice_override_calibrates_qwen(base, capsys):
+    path = base / "voice.beat"
+    path.write_text(BASE.replace("  use shot", "  voice af_heart @ 1.4x\n  use shot"))
+    assert main(["check", str(path), "--voice", "qwen3"]) == 0
+    captured = capsys.readouterr()
+    assert "wpm=207" in captured.out and "W0607" in captured.err
+
+
+@pytest.mark.render
+def test_native_plates_show_full_image_and_late_clip_frames(base):
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x160:d=2",
+                    "-vf", "drawbox=color=blue:t=fill:enable='gte(t,1.5)'", str(base / "clip.mp4")], check=True)
+    path = base / "plates.beat"
+    path.write_text('''deck "Plates" {
+      hook "Look" { for 1.4s }
+      proof "Still" { media: "shot.png"; for 2s }
+      proof "Film" { clip: "clip.mp4"; for 2.4s }
+      stamp "End" { item "A" DONE; item "B" DONE; item "C" DONE; for 2s }
+    }''')
+    _, built, _ = build(path, "square", base / "plates.mp4", music="m3")
+    assert built.ok, built.log
+
+    def pixel(t, x=540, y=540):
+        return tuple(subprocess.check_output([
+            "ffmpeg", "-v", "error", "-ss", str(t), "-i", str(built.path), "-frames:v", "1",
+            "-vf", f"format=rgb24,crop=1:1:{x}:{y}", "-f", "rawvideo", "-",
+        ]))
+
+    assert all(190 <= n <= 210 for n in pixel(2))
+    assert min(pixel(2, 90)) > 220
+    assert pixel(4)[0] > 220
+    assert min(pixel(4, y=305)) > 220
+    assert pixel(5.2)[2] > 220
+    assert pixel(5.7)[2] > 220
+
+
+def test_distinct_plate_resets_cadence_and_copy_does_not(base):
+    from conftest import png
+
+    source = '''deck "Timing" {
+      hook "Look" { for 1.5s }
+      proof "First" { media: "shot.png"; for 2.2s }
+      proof "Second" { media: "copy.png"; for 2.2s }
+      proof "Third" { media: "shot.png"; for 2.2s }
+      stamp "End" { item "A" DONE; item "B" DONE; item "C" DONE; for 2s }
+    }'''
+    (base / "copy.png").write_bytes((base / "shot.png").read_bytes())
+    assert any(w.code == "W0606" for w in check(source, base)[1])
+    png(base / "copy.png", shade=12)
+    assert not check(source, base)[1]
+
+
+def test_qwen_estimate_uses_cached_duration_and_voice_specific_tempo(base, monkeypatch):
+    monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: 1.81)
+    source = BASE.replace("  use shot", "  voice qwen3 @ 1.9x\n  use shot")
+    deck, _ = check(source, base)
+    assert deck.wpm == 281
+    assert deck.beats[0].seconds == pytest.approx(1.9)

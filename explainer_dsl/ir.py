@@ -47,6 +47,10 @@ DATAVIZ_KINDS: dict[str, dict] = {
 ALL_KINDS: dict[str, dict] = {**KINDS, **DATAVIZ_KINDS}
 
 
+def swiss_minimum(kind: str) -> float:
+    return 1.4 if kind == "hook" else 2.0 if kind in DATAVIZ_KINDS else 1.6
+
+
 @dataclass(frozen=True)
 class Evidence:
     name: str

@@ -91,7 +91,7 @@ class Video(Handler):
         self.drops.append(card_id)
 
     def lowered(self) -> dict:
-        cards = [reproject_proof(card, self.resolved) for card in self.cards]
+        cards = [card if card.get("plate") else reproject_proof(card, self.resolved) for card in self.cards]
         data = {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
         chosen_music = self.music or self.deck.music
         if chosen_music is not None:
@@ -107,7 +107,7 @@ class Video(Handler):
         if not self.render:
             return built
         uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
-        if uses_dataviz or self.profile is not None:
+        if uses_dataviz or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 lowered,
                 self.out,

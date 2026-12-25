@@ -113,7 +113,8 @@ class Video(Handler):
         if not self.render:
             return built
         uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
-        if self.style or uses_dataviz or self.profile is not None or any(c.get("plate") for c in self.cards):
+        uses_motion = any(card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
+        if self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 lowered,
                 self.out,

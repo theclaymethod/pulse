@@ -16,6 +16,7 @@ from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
+from .motion import TRANSITIONS, normalize_transition
 from .parser import parse
 from .styles import STYLES
 from .timing import auto_tempo, deck_wpm, qwen_seconds, words
@@ -27,7 +28,7 @@ CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
 SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
-COMMON_PROPS = ("say", "for", "enter")
+COMMON_PROPS = ("say", "for", "enter", "transition")
 PROPS = {
     "hook": ("kicker",),
     "delta": ("unit", "chip"),
@@ -1007,8 +1008,37 @@ class Checker:
                         card["threshold"] = tv.value
 
         wipe = False
-        if (prop := one("enter")) and self.word(prop.items[0], ("wipe", "cut"), "enter") == "wipe":
-            wipe = True
+        if prop := one("enter"):
+            enter_choice = self.word(prop.items[0], ("wipe", "cut"), "enter")
+            if enter_choice == "wipe":
+                wipe = True
+            elif enter_choice == "cut":
+                card["enter"] = "cut"
+        if prop := one("transition"):
+            raw_t = prop.items[0]
+            if isinstance(raw_t, s.Ref) and len(raw_t.path) == 1:
+                try:
+                    tname = normalize_transition(raw_t.path[0])
+                except ValueError:
+                    tname = None
+                    self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
+                             f"expected {' | '.join(TRANSITIONS)}")
+                if tname:
+                    card["transition"] = tname
+                    if tname == "wipeleft":
+                        wipe = True
+            elif isinstance(raw_t, s.Str):
+                try:
+                    tname = normalize_transition(raw_t.value)
+                except ValueError:
+                    tname = None
+                    self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
+                             f"expected {' | '.join(TRANSITIONS)}")
+                if tname:
+                    card["transition"] = tname
+            else:
+                self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
+                         f"expected {' | '.join(TRANSITIONS)}")
         low, high = spec["seconds"]
         say, held = one("say"), one("for")
         if say and held:

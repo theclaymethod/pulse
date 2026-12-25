@@ -46,6 +46,8 @@ body{font-family:var(--face)}
 .toprule,.topband{border-color:var(--ink)}
 .stage{isolation:isolate}
 .plate{outline:1px solid var(--rule);box-shadow:0 8px 24px #14141320}
+.delta-before{color:var(--grey)}
+.delta-arrow{color:var(--accent)}
 .srow{border-color:color-mix(in srgb,currentColor 35%,transparent)}
 .hookwrap{min-height:0}
 """

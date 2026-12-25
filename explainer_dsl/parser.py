@@ -168,7 +168,7 @@ class Parser:
             self.skip_breaks()
             while self.tok.kind != "}":
                 name = self.expect("id", "a property name")
-                if name.text in ("media", "clip", "crop", "loupe", "surface") and self.tok.kind == ":":
+                if name.text in ("media", "clip", "crop", "loupe", "surface", "transition") and self.tok.kind == ":":
                     self.next()
                 props.append(s.Prop(name.text, self.items(), name.span))
                 if self.tok.kind not in ("nl", ";", "}"):

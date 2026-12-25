@@ -28,12 +28,11 @@ from .audio import (
 )
 from .craft_checks import PALETTE, contrast_ratio
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS, swiss_minimum
+from .ir import DATAVIZ_KINDS, swiss_beat_seconds, swiss_minimum
 from .plates import plate_filter, plate_rect
 
 FPS = 60
 GRID = 6
-SNAP = 0.08
 LEAD = 0.08
 CHROME_CANDIDATES = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -324,6 +323,50 @@ def render_pareto_scatter_svg(card: dict, width: int, height: int, animate: bool
     return "".join(parts)
 
 
+Box = tuple[float, float, float, float]
+
+
+def _overlap(a: Box, b: Box) -> float:
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def _crossing(box: Box, p: tuple[float, float], q: tuple[float, float]) -> float:
+    """Length of segment p-q inside `box` (Liang-Barsky clipping)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    enter, leave = 0.0, 1.0
+    for step, near, far in ((dx, box[0] - p[0], box[2] - p[0]), (dy, box[1] - p[1], box[3] - p[1])):
+        if step == 0:
+            if near > 0 or far < 0:
+                return 0.0
+            continue
+        first, last = sorted((near / step, far / step))
+        enter, leave = max(enter, first), min(leave, last)
+    return max(0.0, leave - enter) * math.hypot(dx, dy)
+
+
+def place_label(at: tuple[float, float], size: tuple[float, float], gap: float, frame: Box,
+                lines: list[tuple[tuple[float, float], tuple[float, float]]], boxes: list[Box]) -> Box:
+    """Put a label beside `at` where it stays in `frame` and touches the fewest lines and boxes.
+
+    Candidates run outward from the point, so the first clear spot is also the nearest.
+    """
+    (cx, cy), (w, h) = at, size
+    best, best_cost = None, math.inf
+    for reach in (gap, gap + h * 0.6, gap + h * 1.3, gap + h * 2.2):
+        for ax, ay in ((0, -1), (1, -1), (-1, -1), (1, 0), (-1, 0), (0, 1), (1, 1), (-1, 1)):
+            x = cx + ax * (reach + w / 2) - w / 2 if ay == 0 else cx + ax * (gap / 2 + w / 2) - w / 2
+            y = cy + ay * (reach + h / 2) - h / 2
+            x = max(frame[0], min(frame[2] - w, x))
+            y = max(frame[1], min(frame[3] - h, y))
+            box = (x, y, x + w, y + h)
+            cost = sum(_crossing(box, p, q) for p, q in lines) * h + sum(_overlap(box, other) for other in boxes)
+            if cost < best_cost - 1e-6:
+                best, best_cost = box, cost
+            if best_cost == 0:
+                return best
+    return best
+
+
 def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = True) -> str:
     points = card.get("points", [])
     unit = card.get("unit", "")
@@ -384,6 +427,10 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
     line_style = f"stroke-dasharray:1;{_anim('drawPath', 0.72, 0.08)}" if animate else ""
     parts.append(f"<path d='{line_d}' pathLength='1' fill='none' stroke='{PALETTE['accent']}' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round' style='{line_style}'/>")
 
+    dots = [(sx(i), sy(float(p["value"]))) for i, p in enumerate(points)]
+    trend = list(zip(dots, dots[1:]))
+    taken: list[Box] = [(x - 12, y - 12, x + 12, y + 12) for x, y in dots]
+
     # Inflection marker
     inflect = card.get("inflect")
     inf_idx = (inflect["index"] - 1) if inflect else -1
@@ -397,6 +444,8 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
         th = tick_fs + 16
         tx = max(pad_l + 6, min(pad_l + plot_w - tw - 6, ix - tw / 2))
         ty = max(6, pad_t - th - 10)
+        taken += [(tx - 8, ty, tx + tw + 8, ty + th + 6), (ix - 19, iy - 19, ix + 19, iy + 19)]
+        trend.append(((ix, pad_t), (ix, pad_t + plot_h)))
         parts.append(
             f"<g style='{inf_style}'><rect x='{tx:.1f}' y='{ty:.1f}' width='{tw:.1f}' height='{th:.1f}' fill='{PALETTE['ink']}'/>"
             f"<text x='{tx + tw / 2:.1f}' y='{ty + tick_fs + 3:.1f}' text-anchor='middle' font-family='Geist Mono,Menlo,monospace' "
@@ -418,17 +467,18 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
             f"font-size='{label_fs - 2}' font-weight='{'700' if is_key else '500'}' fill='{PALETTE['ink'] if is_key else PALETTE['grey']}'>{esc(pt['label'])}</text>"
         )
         if is_key:
-            if i == 0:
-                vx, vy, anc = cx + 12, cy - 26, "start"
-            elif i == len(points) - 1:
-                vx, vy, anc = cx - 8, cy - 24, "end"
-            else:
-                vx, vy, anc = cx - 18, cy - 28, "end"
+            shown = fmt_num(pt["value"], unit)
+            val_fs = tick_fs + 1
+            size = (len(shown) * val_fs * 0.61 + 8, val_fs * 1.1)
+            box = place_label((cx, cy), size, 24 if i == inf_idx else 17,
+                              (pad_l + 4, pad_t + 4, pad_l + plot_w + pad_r - 4, pad_t + plot_h - 4), trend, taken)
+            taken.append(box)
             t_style = _anim("fadeIn", 0.25, delay + 0.12) if animate else ""
             parts.append(
-                f"<text x='{vx:.1f}' y='{vy:.1f}' text-anchor='{anc}' "
-                f"font-family='Geist Mono,Menlo,monospace' font-size='{tick_fs + 1}' font-weight='700' fill='{PALETTE['ink']}' style='{t_style}'>"
-                f"{esc(fmt_num(pt['value'], unit))}</text>"
+                f"<text class='val' x='{(box[0] + box[2]) / 2:.1f}' y='{box[1] + val_fs * 0.9:.1f}' text-anchor='middle' "
+                f"font-family='Geist Mono,Menlo,monospace' font-size='{val_fs}' font-weight='700' fill='{PALETTE['ink']}' "
+                f"stroke='#faf8f3' stroke-width='5' stroke-linejoin='round' paint-order='stroke' style='{t_style}'>"
+                f"{esc(shown)}</text>"
             )
 
     parts.append("</svg>")
@@ -654,7 +704,8 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"<div class='topband'><h1 style='font-size:{title_fs}px'>{headline}</h1></div>"
             f"<div style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
-            "outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20'></div></div>"
+            "outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20'></div>"
+            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div></div>"
         )
         return body, [(0.12, "land")]
 
@@ -699,11 +750,13 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         stat = f"<div class='bigstat' style='{_anim('popIn', 0.36, 0.05, SPRING_EASE)}'>{esc(card['stat'])}</div>" if card.get("stat") else ""
         src = f"<div class='src' style='margin-top:16px'>{esc(card['source'])}</div>" if card.get("source") else ""
         cues = [(0.10, "land"), (0.35, "sweep")]
+        surface = card.get("surface", "paper")
+        light = " light" if surface == "ink" else ""
         body = (
-            f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
-            f"<div class='toprule'></div>"
+            f"<div class='stage {surface}' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
+            f"<div class='toprule{light}'></div>"
             f"<div class='hookwrap'>{stat}<div class='hero' style='font-size:{title_fs + 16}px;{_anim('rise', 0.38, 0.12)}'>{rich(card['text'])}</div>{src}</div>"
-            f"<div class='prog'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
+            f"<div class='prog{light}'><i style='animation:progBar {seconds:.3f}s linear 0s both'></i></div>"
             f"</div>"
         )
         return body, cues
@@ -773,6 +826,12 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 .stage{{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between}}
 .stage.paper{{background:{p['paper']};color:{p['ink']}}}
 .stage.ink{{background:{p['ink']};color:{p['paper']}}}
+.stage.ink .src{{color:{p['mute']}}}
+.stage.accent{{background:{p['accent']};color:{p['ink']}}}
+.stage.accent .bigstat{{color:{p['paper']}}}
+.stage.accent .hl{{background:{p['ink']};color:{p['paper']};padding:0 10px}}
+.stage.accent .src{{background:{p['ink']};color:{p['paper']};padding:6px 12px}}
+.stage.accent .prog i{{background:{p['ink']}}}
 .stage.flagbg{{background:{p['flag']};color:{p['ink']}}}
 .toprule{{height:6px;background:{p['ink']};margin-bottom:24px;flex:none}}
 .toprule.light{{background:{p['paper']}}}
@@ -783,20 +842,20 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 .idx{{font-family:'Geist Mono',Menlo,monospace;font-size:20px;font-weight:700;color:{p['accent']}}}
 .src{{margin-left:auto;font-family:'Geist Mono',Menlo,monospace;font-size:20px;color:{p['grey']}}}
 .headrow{{display:flex;align-items:center;justify-content:space-between;gap:24px}}
-h1{{font-weight:700;line-height:0.98;letter-spacing:-0.035em}}
+h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;text-wrap:balance}}
 .hl{{color:{p['accent']}}}
 .flagbg .hl{{background:{p['ink']};color:{p['flag']};padding:0 8px}}
 .dpill{{flex:none;background:{p['accent']};color:{p['paper']};font-family:'Geist Mono',Menlo,monospace;font-size:24px;font-weight:700;padding:10px 18px;letter-spacing:0.02em;white-space:nowrap}}
 .chartbox{{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 0}}
 .hookwrap{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px}}
-.hero{{font-weight:700;line-height:0.96;letter-spacing:-0.04em}}
-.bigstat{{font-size:168px;font-weight:700;line-height:0.88;letter-spacing:-0.05em;color:{p['accent']}}}
+.hero{{font-weight:700;line-height:1;letter-spacing:-0.016em;word-spacing:0.05em;text-wrap:balance}}
+.bigstat{{font-size:168px;font-weight:700;line-height:0.88;letter-spacing:-0.025em;color:{p['accent']}}}
 .choices{{display:flex;gap:16px;margin-top:12px}}
 .choice{{font-family:'Geist Mono',Menlo,monospace;font-size:32px;font-weight:700;padding:10px 22px;border:4px solid {p['ink']};text-transform:uppercase}}
 .choice.on{{background:{p['ink']};color:{p['flag']}}}
 .srows{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px}}
 .srow{{display:flex;align-items:center;justify-content:space-between;border-top:2px solid rgba(242,240,234,0.22);padding-top:18px}}
-.sname{{font-size:52px;font-weight:700;letter-spacing:-0.03em;color:{p['paper']}}}
+.sname{{font-size:52px;font-weight:700;letter-spacing:-0.012em;word-spacing:0.05em;color:{p['paper']}}}
 .sstate{{font-family:'Geist Mono',Menlo,monospace;font-size:28px;font-weight:700;padding:8px 18px;letter-spacing:0.06em}}
 .sstate.done{{background:{p['paper']};color:{p['ink']}}}
 .sstate.live{{background:{p['accent']};color:{p['paper']}}}
@@ -998,20 +1057,17 @@ def render_v11_video(
     with tempfile.TemporaryDirectory(prefix="beat-v11-render-") as tmp:
         work = Path(tmp)
         voice_label = _synth_voices(cards, voice_name, tempo, engine, work)
-        step = GRID / FPS
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
-            low = swiss_minimum(card["type"])
             if card.get("_voice_seconds"):
-                sec = max(low, math.ceil((card["_voice_seconds"] + SNAP) / step - 1e-6) * step)
-                sec = min(sec, 3.4)  # Stay safely under video-eval 3.5s static hold ceiling
+                sec = swiss_beat_seconds(card["type"], card["_voice_seconds"])
             else:
-                sec = float(card.get("seconds", low))
+                sec = float(card.get("seconds", swiss_minimum(card["type"])))
             frames = round(sec * FPS / GRID) * GRID
             body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS)
             # Capture full active motion window + steady progress ticks (every beat animates smoothly to 1.25s + progress bar)
-            motion_frames = 1 if card.get("plate") else min(frames, math.ceil(1.35 * FPS))
+            motion_frames = min(frames, math.ceil(1.35 * FPS))
             timeline.append({
                 "index": idx,
                 "card": card,

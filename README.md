@@ -1,4 +1,4 @@
-# explainer-dsl (Beat v1.2)
+# explainer-dsl (Beat v2.1)
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
@@ -11,11 +11,22 @@ proof "The full editor" { media: "shots/editor.png"; for 2.4s }
 proof "Drag to reorder" { clip: "demo.mp4"; say "Drag a row to move it." }
 ```
 
-Beat fits the whole plate inside the Swiss safe area. Images support PNG, JPEG and WebP. MP4, MOV and WebM clips start at zero, play muted under the deck soundtrack and hold their final frame if short. The first inline plate selects the Swiss renderer for the whole video. Use the original named `proof shot "Title"` syntax for the legacy camera renderer.
+Reuse one screenshot without repeating the frame. `crop` and `loupe` take fractions of the source media, 0 to 1, so they hold at any resolution and aspect:
 
-Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Qwen3 uses a measured baseline of 148 words per minute times tempo and reuses cached audio durations when present. W0607 flags a speed outside 220 to 310 WPM. W0608 flags a cached line longer than its card budget.
+```beat
+hook  "Real sun on *living paper*" { media: "app.png"; say "..." }
+proof "Scrub the *hours*" { media: "app.png"; crop: [0.25, 0.5, 0.5, 0.45]; loupe: [0.6, 0.9, 2]; say "..." }
+```
 
-W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates or vary the layout. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice qwen3 --profile v11 --eval --strict` to measure the encoded frames.
+`crop: [x, y, w, h]` fills the plate with that region. `loupe: [x, y, zoom]` fades in a lens over the point, magnified 1.2 to 6 times relative to the plate.
+
+Without framing, Beat fits the whole plate inside the Swiss safe area. Images support PNG, JPEG and WebP. MP4, MOV and WebM clips start at zero, play muted under the deck soundtrack and hold their final frame if short. The first inline plate selects the Swiss renderer for the whole video. Use the original named `proof shot "Title"` syntax for the legacy camera renderer.
+
+Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.
+
+Add `--auto-tempo` to `check`, `build` or `render` to replace the deck's tempo with the one between 1.35x and 2.05x that keeps the deck in 220 to 245 WPM with the fewest W0608 lines. If a line is too long at every tempo in that band, W0608 still reports it, so shorten the line. The choice ignores the voice cache, so `check` and `build` always agree.
+
+W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates, `crop` to a different region, or set `surface: ink` or `surface: accent` on a `callout`. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice qwen3 --profile v11 --eval --strict` to measure the encoded frames.
 
 Beat v1.1 adds 5 typed, aspect-independent Swiss-editorial data-visualization primitives (`bar_compare`, `pareto_scatter`, `spark_trend`, `waterfall_delta`, `matrix_heatmap`) with strict JSON/CSV provenance (`E0308` / `E0309`), static pre-render craft checks (`E0601`-`E0605`), and closed-loop `beat eval` / `beat render --eval --strict` integration with `~/.local/bin/video-eval`.
 

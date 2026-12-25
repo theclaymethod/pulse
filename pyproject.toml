@@ -1,6 +1,6 @@
 [project]
 name = "explainer-dsl"
-version = "1.2.0"
+version = "2.1.0"
 description = "Beat: a typed language for fast visual explanation with verified data-viz primitives and closed-loop video-eval."
 requires-python = ">=3.11"
 

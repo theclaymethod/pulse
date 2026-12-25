@@ -263,9 +263,11 @@ def test_cadence_checks_six_second_boundary(base, duration, risk):
 def test_check_voice_override_calibrates_qwen(base, capsys):
     path = base / "voice.beat"
     path.write_text(BASE.replace("  use shot", "  voice af_heart @ 1.4x\n  use shot"))
+    assert main(["check", str(path)]) == 0
+    assert "wpm=248" in capsys.readouterr().out
     assert main(["check", str(path), "--voice", "qwen3"]) == 0
     captured = capsys.readouterr()
-    assert "wpm=207" in captured.out and "W0607" in captured.err
+    assert "wpm=248" not in captured.out and "W0607" in captured.err
 
 
 @pytest.mark.render
@@ -316,5 +318,5 @@ def test_qwen_estimate_uses_cached_duration_and_voice_specific_tempo(base, monke
     monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: 1.81)
     source = BASE.replace("  use shot", "  voice qwen3 @ 1.9x\n  use shot")
     deck, _ = check(source, base)
-    assert deck.wpm == 281
-    assert deck.beats[0].seconds == pytest.approx(1.9)
+    assert [beat.seconds for beat in deck.beats] == pytest.approx([1.9, 2.0, 1.9, 1.9])
+    assert deck.wpm == round(21 / 7.7 * 60)

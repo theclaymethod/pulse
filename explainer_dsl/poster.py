@@ -1,0 +1,111 @@
+"""Opening typography and a first-frame check independent of the browser renderer."""
+from __future__ import annotations
+
+import html
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+
+def subtitle(card: dict, title: str) -> str:
+    headline = card.get("text", "").replace("*", "").casefold().strip(" .!?")
+    options = (card.get("description"), title, card.get("voice"), card.get("kicker"))
+    for value in options:
+        text = " ".join((value or "").replace("*", "").split())
+        if text and text.casefold().strip(" .!?") != headline:
+            return text
+    return ""
+
+
+def cover_html(card: dict, title: str) -> str:
+    headline = html.escape(card["text"]).replace("\n", " ")
+    headline = re.sub(r"\*(.+?)\*", r"<em>\1</em>", headline)
+    description = html.escape(subtitle(card, title))
+    if not description:
+        raise ValueError('add a distinct one-line description to the opening hook')
+    return (f'<div class="beat-cover"><strong>{headline}</strong>'
+            f'<p>{description}</p></div>')
+
+
+COVER_CSS = """
+.beat-cover{position:absolute;inset:0;z-index:99;display:flex;flex-direction:column;
+ justify-content:center;align-items:flex-start;padding:10% 7%;gap:4vmin;font-family:'Helvetica Neue',Arial,sans-serif;
+ color:var(--ink,#1d1d1b);background:var(--paper,#f6f2e9)}
+.beat-cover strong{font-size:14vmin;line-height:1;letter-spacing:-.04em;
+ font-weight:700;text-wrap:balance;max-width:100%}
+.beat-cover strong em{color:var(--accent_dark,#b83113);font-style:normal}
+.beat-cover p{border-top:.45vmin solid currentColor;line-height:1.22;
+ padding-top:3vmin;font-size:5vmin;letter-spacing:-.016em;white-space:nowrap;width:100%}
+"""
+
+# The title and subtitle never inherit a scene's transform, mask, or opacity.
+COVER_JS = """
+function prepareCover() {
+  const cover = document.querySelector('.beat-cover');
+  if (!cover) return;
+  for (const el of cover.children) {
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (size > 24 && (el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > innerHeight * .54)) {
+      el.style.fontSize = (size -= 2) + 'px';
+    }
+    if (!el.textContent.trim() || el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > innerHeight * .54)
+      throw Error('Shorten the opening title or description to fit the poster');
+  }
+}
+function seekCover(sec) {
+  const cover = document.querySelector('.beat-cover');
+  if (cover) cover.style.opacity = Math.min(1, Math.max(0, (.5 - sec) / .15));
+}
+"""
+
+# Vision reads the decoded pixels, including text split over several lines.
+_VISION = """
+import Foundation
+import Vision
+let request = VNRecognizeTextRequest()
+request.recognitionLevel = .fast
+request.usesCPUOnly = true
+let data = FileHandle.standardInput.readDataToEndOfFile()
+do { try VNImageRequestHandler(data: data, options: [:]).perform([request]) }
+catch { exit(1) }
+for result in request.results ?? [] {
+    if let line = result.topCandidates(1).first { print(line.string) }
+}
+"""
+
+
+def inspect_frame(path: Path) -> dict:
+    """Measure high-contrast ink and look for two distinct lines of text."""
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", "1", "-vf", "scale=720:-1",
+         "-pix_fmt", "gray", "-f", "image2pipe", "-vcodec", "pgm", "-"], capture_output=True)
+    if result.returncode or not result.stdout.startswith(b"P5\n"):
+        return {"ok": False, "error": "cannot decode the first frame"}
+    _, dims, _, pixels = result.stdout.split(b"\n", 3)
+    width, height = map(int, dims.split())
+    bg = Counter(pixels).most_common(1)[0][0]
+    ink = pixels.translate(bytes(int(abs(i-bg) >= 64) for i in range(256)))
+    fraction = sum(ink) / (width * height)
+    # Portable fallback counts bands with repeated strokes, excluding solid rules.
+    rows = [ink[i:i+width].count(b"\x00\x01") >= 3 for i in range(0, len(ink), width)]
+    bands = len(re.findall(b"\x01{5,}", bytes(rows)))
+    check = dict(ink_fraction=round(fraction, 5), text_bands=bands, method="luma")
+    if fraction < .01:
+        return dict(check, ok=False, error="less than 1% high-contrast ink on frame zero")
+    if sys.platform == "darwin" and shutil.which("swift"):
+        png = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "image2pipe", "-c:v", "png", "-"],
+                             input=result.stdout, capture_output=True)
+        try:
+            ocr = subprocess.run(["swift", "-e", _VISION], input=png.stdout, capture_output=True, timeout=30)
+            if ocr.returncode == 0:
+                lines = [s for s in ocr.stdout.decode().splitlines() if any(c.isalnum() for c in s)]
+                check.update(method="Vision", lines=lines)
+                bands = len(lines)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if bands < 2:
+        return dict(check, ok=False, error="frame zero needs a visible title and description")
+    return dict(check, ok=True)

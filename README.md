@@ -1,6 +1,41 @@
 # explainer-dsl (Beat v2.1)
 
-Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
+Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `portrait` (1080×1440), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
+
+### Choose a video backend
+
+```sh
+bin/beat build examples/minimal.beat --backend playwright --target portrait -o out/demo.mp4
+bin/beat build examples/webgpu_showcase.beat --backend webgpu -o out/scene.wgsl
+bin/beat build examples/kinetic_type_showcase.beat --backend fframes -o out/film
+bin/beat export examples/minimal.beat --to fframes out/other-film
+cd out/film
+cargo check
+cargo run -- frame 0 poster.png
+cargo run -- render movie.mp4
+```
+
+The browser backend renders a narrated card deck. Install the `demo` extra for explicit Playwright capture or omit the backend to use Beat’s Chrome client. The `webgpu` extra runs silent GPU scene decks through the same compiler as `beat webgpu`. Choose a `.wgsl` or `.mp4` output.
+
+Both fframes commands typecheck a card deck and write a new or empty project directory. The default is `<stem>.fframes`. It contains `Cargo.toml`, `src/main.rs`, `scene_ir.json` and local stills. The Rust program embeds the scene data and media at compile time. Rendering requires macOS with Metal, a Rust 2024 toolchain, system fonts and FFmpeg for MP4 output. Cargo resolves fframes and its Skia renderer at exactly 1.5.0.
+
+The native export is a silent visual interpretation at 60 fps. It uses the checked timeline, which can differ from the browser’s measured narration. It draws spring type, masks, tracking, numbers, paths and zooms. Captured demos use their closing still. Structured cards use text and rows. Browser-only exits, clip playback, pointer motion, audio and transitions stay in the browser render. Use the browser backend for the complete narrated walkthrough.
+
+### Make the first frame readable
+
+```beat
+hook "Beat *Unified*": "Can one script explain how a font writes?", description "One live font demo, rendered two ways."
+```
+
+Give the opening hook a distinct one-line `description` of up to 64 characters. If omitted, Beat looks for a distinct deck title, spoken line or kicker. The browser holds the complete title and explanation for 350 ms before fading into the scene. The checker flags missing copy. The renderer and `beat eval` decode frame zero and require at least 1% high-contrast ink and two lines of type. Beat uses Vision on macOS when available and a text-band estimate elsewhere. Inspect the first frame yourself to verify the wording.
+
+The evaluation JSON retains the original external checks and score under `video_eval`. For older evaluators that classify Beat’s 1080×1440 portrait output as unknown, Beat verifies square pixels, orientation and the 3:4 display aspect with FFprobe. The Beat score includes the separate poster check.
+
+### Write for the narrator
+
+Pair a technical term with a plain explanation on the same or an adjacent beat. For example, “Inference means the model guesses the next letter.” The advisory `W_JARGON` suggests glosses on first use. The TTS preprocessor distinguishes “live demo” from “we live here” and expands technical names only for synthesis. The display and ASR reference retain the original spelling. Studio Narrator at 1.00× uses the local 48 kHz VoxCPM2 voice at native speed.
+
+Use `beat eval score --video clip.mp4 --beat deck.beat --note "…"` to record feedback without inventing a numeric score. `beat eval meta` separates written feedback from rated videos.
 
 ### Choose a visual style
 

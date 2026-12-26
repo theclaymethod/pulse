@@ -32,6 +32,7 @@ from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
 from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, swiss_beat_seconds, swiss_minimum
+from .poster import COVER_CSS, cover_html, inspect_frame
 from .kinetic import CURVES, EXIT_BEZIER, bind_motion
 from .motion import (
     KINETIC_EASE,
@@ -811,6 +812,8 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
                                     style=style, speaker_order=speaker_order, structured=structured,
                                     plate_image=plate_image)
         motion = bind_motion(card, seconds) if card.get("motion") else []
+    root = f"beat-{card['type']}" + (" has-plate" if card.get("plate") else "")
+    body = body.replace("<div class='stage ", f"<div class='stage {root} ", 1)
     if not motion:
         return body, cues
     actions = motion
@@ -1148,13 +1151,13 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 .mask-clip{{overflow:hidden;display:block}}
 .ambient{{position:absolute;inset:0;pointer-events:none;z-index:0}}
 .stage>*:not(.ambient){{position:relative;z-index:1}}
-.delta-row{{display:flex;align-items:center;gap:22px}}
-.delta-before{{font-family:'Geist Mono',Menlo,monospace;font-weight:600;color:{p['grey']};text-decoration:line-through;text-decoration-thickness:3px;font-variant-numeric:tabular-nums}}
-.delta-arrow{{display:inline-block;transform-origin:left center;font-family:'Geist Mono',Menlo,monospace;font-size:64px;font-weight:700;color:{p['accent']}}}
-.delta-hero{{font-variant-numeric:tabular-nums;line-height:0.92}}
-.delta-foot{{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}}
-.anim-num{{font-variant-numeric:tabular-nums}}
-.plate{{outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20}}
+:where(.stage.beat-delta) .delta-row{{display:flex;align-items:center;gap:22px}}
+:where(.stage.beat-delta) .delta-before{{font-family:'Geist Mono',Menlo,monospace;font-weight:600;color:{p['grey']};text-decoration:line-through;text-decoration-thickness:3px;font-variant-numeric:tabular-nums}}
+:where(.stage.beat-delta) .delta-arrow{{display:inline-block;transform-origin:left center;font-family:'Geist Mono',Menlo,monospace;font-size:64px;font-weight:700;color:{p['accent']}}}
+:where(.stage.beat-delta) .delta-hero{{font-variant-numeric:tabular-nums;line-height:0.92}}
+:where(.stage.beat-delta) .delta-foot{{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}}
+:where(.stage:is(.beat-delta,.beat-callout)) .anim-num{{font-variant-numeric:tabular-nums}}
+:where(.stage.has-plate) .plate{{outline:1px solid #1d1d1b40;box-shadow:0 7px 17px #1d1d1b20}}
 .stage{{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}}
 .stage.paper{{background:{p['paper']};color:{p['ink']}}}
 .stage.ink{{background:{p['ink']};color:{p['paper']}}}
@@ -1188,16 +1191,16 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 .spname{{letter-spacing:0.04em}}
 .hookwrap{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px}}
 .hero{{font-weight:700;line-height:1;letter-spacing:-0.016em;word-spacing:0.05em;text-wrap:balance}}
-.bigstat{{font-size:168px;font-weight:700;line-height:0.88;letter-spacing:-0.025em;color:{p['accent']}}}
-.choices{{display:flex;gap:16px;margin-top:12px}}
-.choice{{font-family:'Geist Mono',Menlo,monospace;font-size:32px;font-weight:700;padding:10px 22px;border:4px solid {p['ink']};text-transform:uppercase}}
-.choice.on{{background:{p['ink']};color:{p['flag']}}}
-.srows{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px}}
-.srow{{display:flex;align-items:center;justify-content:space-between;border-top:2px solid rgba(242,240,234,0.22);padding-top:18px}}
-.sname{{font-size:52px;font-weight:700;letter-spacing:-0.012em;word-spacing:0.05em;color:{p['paper']}}}
-.sstate{{font-family:'Geist Mono',Menlo,monospace;font-size:28px;font-weight:700;padding:8px 18px;letter-spacing:0.06em}}
-.sstate.done{{background:{p['paper']};color:{p['ink']}}}
-.sstate.live{{background:{p['accent']};color:{p['paper']}}}
+:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{{font-size:168px;font-weight:700;line-height:0.88;letter-spacing:-0.025em;color:{p['accent']}}}
+:where(.stage.beat-flag) .choices{{display:flex;gap:16px;margin-top:12px}}
+:where(.stage.beat-flag) .choice{{font-family:'Geist Mono',Menlo,monospace;font-size:32px;font-weight:700;padding:10px 22px;border:4px solid {p['ink']};text-transform:uppercase}}
+:where(.stage.beat-flag) .choice.on{{background:{p['ink']};color:{p['flag']}}}
+:where(.stage.beat-stamp) .srows{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px}}
+:where(.stage.beat-stamp) .srow{{display:flex;align-items:center;justify-content:space-between;border-top:2px solid rgba(242,240,234,0.22);padding-top:18px}}
+:where(.stage.beat-stamp) .sname{{font-size:52px;font-weight:700;letter-spacing:-0.012em;word-spacing:0.05em;color:{p['paper']}}}
+:where(.stage.beat-stamp) .sstate{{font-family:'Geist Mono',Menlo,monospace;font-size:28px;font-weight:700;padding:8px 18px;letter-spacing:0.06em}}
+:where(.stage.beat-stamp) .sstate.done{{background:{p['paper']};color:{p['ink']}}}
+:where(.stage.beat-stamp) .sstate.live{{background:{p['accent']};color:{p['paper']}}}
 .prog{{height:6px;background:rgba(29,29,27,0.12);flex:none;margin-top:8px;overflow:hidden}}
 .prog.light{{background:rgba(242,240,234,0.18)}}
 .prog i{{display:block;height:100%;background:{p['accent']}}}
@@ -1394,12 +1397,13 @@ def render_v11_video(
     engine: str | None = None,
     profile: str = "v11",
     music: str | None = None,
+    playwright: bool = False,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
     w, h = ASPECT_DIMS[aspect]
     chrome = next((c for c in CHROME_CANDIDATES if Path(c).exists() or shutil.which(c)), None)
-    if not chrome:
+    if not chrome and not playwright:
         raise RuntimeError("Google Chrome or Chromium is required to render Beat v1.1 video")
 
     style = lowered_deck.get("style")
@@ -1415,7 +1419,6 @@ def render_v11_video(
         work = Path(tmp)
         voice_label = _synth_voices(cards, voice_name, tempo, engine, work)
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
-        kinetic = any(c.get("motion") for c in cards)
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
@@ -1424,7 +1427,7 @@ def render_v11_video(
             else:
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
             frames = round(sec * FPS / GRID) * GRID
-            dolly_plate = card.get("plate") and any(m["kind"] == "camera_dolly" for m in card.get("motion", []))
+            dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
             image = _dolly_plate(card, work, idx, frames, aspect, profile) if dolly_plate else ""
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
@@ -1443,20 +1446,29 @@ def render_v11_video(
         attach_shots(timeline, aspect, profile)
         for e in timeline:
             e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
-                                              speaker_order=speaker_order, structured=kinetic, plate_image=e.pop("image"))
+                                              speaker_order=speaker_order, structured=True, plate_image=e.pop("image"))
+        opening = timeline[0]
+        if opening["card"]["type"] == "hook":
+            opening["body"] += cover_html(opening["card"], lowered_deck.get("title", ""))
         total_frames = cursor
         xfade_graph, transition_plan = build_xfade_filter(timeline, fps=FPS)
         for idx, e in enumerate(timeline):
             e["transition"] = transition_plan[idx]["transition"]
             e["pad_tail_frames"] = transition_plan[idx]["pad_tail_frames"]
 
-        page_css = _page_css(w, h, style, profile) + DEMO_CSS
+        page_css = _page_css(w, h, style, profile) + DEMO_CSS + COVER_CSS
 
         def _capture_batch(entries: list[dict]):
             if not entries:
                 return
-            browser = _ChromeCDP(chrome, w, h)
-            try:
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                if playwright:
+                    from .demo_capture import chromium
+                    page = stack.enter_context(chromium()).new_page(viewport={"width": w, "height": h})
+                else:
+                    browser = _ChromeCDP(chrome, w, h)
+                    stack.callback(browser.close)
                 for e in entries:
                     html_file = work / f"card_{e['index']:02d}.html"
                     html_file.write_text(
@@ -1465,14 +1477,22 @@ def render_v11_video(
                     )
                     fdir = work / f"frames_{e['index']:02d}"
                     fdir.mkdir(exist_ok=True)
-                    browser.open(html_file)
-                    lead = 0 if e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
+                    if playwright:
+                        page.goto(html_file.as_uri())
+                        page.wait_for_function("window.ready === 1")
+                    else:
+                        browser.open(html_file)
+                    lead = 0 if e["index"] == 0 or e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
                     for n in range(e["motion"]):
-                        browser.evaluate(f"window.seek({lead} + {n}/{FPS})")
-                        browser.shot(fdir / f"{n:04d}.png")
+                        seek = f"window.seek({lead} + {n}/{FPS})"
+                        frame = fdir / f"{n:04d}.png"
+                        if playwright:
+                            page.evaluate(seek)
+                            page.screenshot(path=frame)
+                        else:
+                            browser.evaluate(seek)
+                            browser.shot(frame)
                     e["frames_dir"] = fdir
-            finally:
-                browser.close()
 
         workers = min(4, max(1, len(timeline)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1553,6 +1573,9 @@ def render_v11_video(
             "-fps_mode", "vfr", "-frames:v", "1", "-update", "1", contact,
         ])
 
+        poster = inspect_frame(out_path)
+        if not poster["ok"]:
+            raise ValueError(f"opening poster failed: {poster['error']}")
         lufs, peak = _loudness(out_path)
         measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2)} for e in timeline]
         elapsed = round(time.time() - began, 1)
@@ -1575,6 +1598,7 @@ def render_v11_video(
                 **({"style": style} if style else {}),
                 "transitions": f"{len(transitions_used)}:{','.join(transitions_used) or 'cut'}",
                 "checks": "decode:0",
+                "poster": poster,
                 "render_s": f"{elapsed}",
             },
             "log": (

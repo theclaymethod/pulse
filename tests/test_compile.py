@@ -320,3 +320,39 @@ def test_qwen_estimate_uses_cached_duration_and_voice_specific_tempo(base, monke
     deck, _ = check(source, base)
     assert [beat.seconds for beat in deck.beats] == pytest.approx([1.9, 2.0, 1.9, 1.9])
     assert deck.wpm == round(21 / 7.7 * 60)
+
+
+def test_fframes_and_export_agree_on_checked_motion_and_timing(tmp_path):
+    source = EXAMPLES / "kinetic_type_showcase.beat"
+    out = tmp_path / "movie"
+    deck, built, _ = build(source, "portrait", out, backend="fframes")
+    assert built.ok and built.target == "fframes"
+    other = tmp_path / "export"
+    assert main(["export", str(source), "--to", "fframes", str(other)]) == 0
+    ir = json.loads((out / "scene_ir.json").read_text())
+    assert ir == json.loads((other / "scene_ir.json").read_text())
+    assert (ir["width"], ir["height"], ir["fps"]) == (1080, 1440, 60)
+    assert sum(round(scene["duration"] * 60) for scene in ir["scenes"]) == round(deck.seconds * 60)
+    assert [layer["args"][0] for layer in ir["scenes"][0]["layers"][:2]] == ["One second.", deck.title]
+    layers = [layer for scene in ir["scenes"] for layer in scene["layers"]]
+    assert any(layer.get("ease") == {"spring": [720, 48, 1.5]} for layer in layers)
+    assert any(layer["op"] == "morph_num" and layer["args"] == [0, 20] for layer in layers)
+
+
+def test_fframes_preserves_existing_project_and_rejects_invalid_input(tmp_path):
+    assert main(["build", str(EXAMPLES / "bad_claim.beat"), "--backend", "fframes", "-o", str(tmp_path)]) == 1
+    assert not list(tmp_path.iterdir())
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text("my project")
+    assert main(["build", str(EXAMPLES / "minimal.beat"), "--backend", "fframes", "-o", str(tmp_path)]) == 1
+    assert list(tmp_path.iterdir()) == [manifest] and manifest.read_text() == "my project"
+
+
+def test_portrait_export_embeds_local_media_and_separate_poster_description(tmp_path):
+    source = EXAMPLES / "minimal.beat"
+    out = tmp_path / "rust"
+    assert main(["build", str(source), "--target", "portrait", "--backend", "fframes", "-o", str(out)]) == 0
+    ir = json.loads((out / "scene_ir.json").read_text())
+    assert ir["scenes"][0]["layers"][-1]["args"] == ["Smallest honest deck"]
+    assert (out / "still-1.png").read_bytes() == (EXAMPLES / "evidence/diagnostics.png").read_bytes()
+    assert str(EXAMPLES.resolve()) not in json.dumps(ir)

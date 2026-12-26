@@ -5,6 +5,7 @@ description = "Beat: a typed language for fast visual explanation with verified 
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
+webgpu = ["wgpu==0.33.0", "pillow>=11"]
 demo = ["playwright>=1.50", "pyyaml>=6"]
 
 [project.scripts]
@@ -13,3 +14,9 @@ beat = "explainer_dsl.cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["render: runs the real fast-explainer renderer"]
+
+[tool.setuptools]
+packages = ["explainer_dsl"]
+
+[tool.setuptools.package-data]
+explainer_dsl = ["*.css", "*.js", "*.beat", "*.wgsl", "dsp/*.mjs", "fframes_project/*.toml", "fframes_project/*.in"]

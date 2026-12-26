@@ -53,6 +53,7 @@ class Video(Handler):
         music: str | None = None,
         style: str | None = None,
     ):
+        self.playwright = False
         self.style = style
         self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
@@ -124,10 +125,11 @@ class Video(Handler):
         uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
         uses_motion = any(card.get("motion") or card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
         native = self.resolved == "3:4" or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
-        if native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
+        if self.playwright or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
-                lowered,
+                dict(lowered, title=self.deck.title),
                 self.out,
+                playwright=self.playwright,
                 aspect=self.resolved,
                 engine=self.engine,
                 profile=self.profile or "v11",

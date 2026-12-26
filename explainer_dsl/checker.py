@@ -36,7 +36,7 @@ PLATE_ZOOM = (1.2, 6.0)
 COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
 PROPS = {
     **{k: tuple(t.fields.split()) + (("row",) if t.rows[1] else ()) for k, t in TEMPLATES.items()},
-    "hook": ("kicker",),
+    "hook": ("kicker", "description"),
     "delta": ("unit", "chip"),
     "proof": ("badge", "crop", "pan", "start", "speed", "loupe", "box"),
     "split": ("winner", "layout", "crop_a", "pan_a", "crop_b", "pan_b"),
@@ -687,6 +687,13 @@ class Checker:
                 if head("s", 'hook "Thesis"'):
                     card["text"] = self.text(items[0], caps["text"], "text")
                 label("kicker")
+                label("description")
+                for key in ("text", "description"):
+                    if key in card and not card[key].replace("*", "").strip():
+                        self.err("E0610", f"opening {key} cannot be empty", node.span)
+                if len(card.get("description", "")) > 64:
+                    self.err("E0610", "the poster description needs to fit one line", node.span,
+                             "keep it under 65 characters")
             case "delta":
                 if head("e>es", 'delta before -> after "what moved"'):
                     before = self.ground(items[0], self.number(items[0]), "before")

@@ -33,7 +33,7 @@ SUFFIX = {
     "essay": ".html",
     "sheet": ".pdf",
 }
-DEFAULT_TARGET = {"1:1": "square", "9:16": "reel", "16:9": "landscape"}
+DEFAULT_TARGET = {"3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
@@ -113,18 +113,32 @@ def build(
     strict_eval: bool = False,
     fit_tempo: bool = False,
     trace: evs.Trace | None = None,
+    backend: str | None = None,
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
+    if backend and not issubclass(HANDLERS[target], video.Video):
+        raise ValueError(f"{backend} requires a video target")
+    if backend == "fframes":
+        from .fframes import export_project
+        if run_eval or strict_eval or music or engine:
+            raise ValueError("fframes generates a silent project. Run beat eval on an encoded video.")
+        out = out or path.with_suffix(".fframes")
+        if out.suffix.lower() == ".mp4":
+            raise ValueError("fframes output is a Rust project directory")
+        frames = export_project(deck, out, HANDLERS[target].aspect, style)
+        return deck, video.Built("fframes", out, True, receipt={"frames": frames},
+                                 log=f"ok=1 fframes={out} frames={frames}"), warnings
     out = _target_out(path, target, out, multi=False)
-    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval)
+    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend)
     return deck, built, warnings
 
 
-def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval):
+def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend):
     cls = HANDLERS[target]
     if issubclass(cls, video.Video):
         handler = cls(out, engine=engine, profile=profile, music=music, style=style)
+        handler.playwright = backend == "playwright"
     else:
         handler = cls(out, style=style)
     built = run(deck, handler)
@@ -156,12 +170,13 @@ def build_all(
     strict_eval: bool = False,
     fit_tempo: bool = False,
     trace: evs.Trace | None = None,
+    backend: str | None = None,
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
-        built = _build_target(deck, path, target, target_out, engine, music, profile, style, run_eval, strict_eval)
+        built = _build_target(deck, path, target, target_out, engine, music, profile, style, run_eval, strict_eval, backend)
         results.append(built)
     return deck, results, warnings
 
@@ -332,6 +347,8 @@ def _run(argv, trace) -> int:
             help="replace the deck's qwen3 tempo with the 1.35x..2.05x value that best fits 220-245 wpm and every line budget")
     for cmd_name in ("build", "render"):
         make = commands.choices[cmd_name]
+        make.add_argument("--backend", choices=("playwright", "webgpu", "fframes"),
+                          help="browser video, GPU scene shader/video, or a Rust project directory")
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
         make.add_argument("-o", "--out", type=Path)
         make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
@@ -339,6 +356,14 @@ def _run(argv, trace) -> int:
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
+
+    export = commands.add_parser("export", help="export a checked deck to a Rust project")
+    export.add_argument("file", type=Path)
+    export.add_argument("--to", choices=["fframes"], required=True)
+    export.add_argument("directory", type=Path, nargs="?")
+    export.add_argument("-o", "--out", type=Path)
+    export.add_argument("--target", choices=[k for k, v in SUFFIX.items() if v == ".mp4"])
+    export.add_argument("--style", choices=tuple(STYLES))
 
     ev = commands.add_parser("eval", help="evaluate video or run report, score, meta",
                              epilog="Also: beat eval report | score --video clip.mp4 --scores 4/5/5/4/5 | meta")
@@ -400,10 +425,20 @@ def _run(argv, trace) -> int:
     gpu.add_argument("--font-dir", type=Path, help="directory containing regular.ttf, bold.ttf, italic.ttf, black.ttf")
 
     commands.add_parser("targets", help="list handlers and the effects they handle")
+    # Keep FILE and DIRECTORY together for argparse's optional positional.
+    if argv[:1] == ["export"] and "--to" in argv:
+        i = argv.index("--to")
+        argv = ["export", *argv[i:i+2], *argv[1:i], *argv[i+2:]]
     args = parser.parse_args(argv)
+    if args.command == "export":
+        if args.directory and args.out:
+            export.error("specify the output directory once")
+        if args.directory and args.directory.suffix == ".beat" and args.file.suffix != ".beat":
+            args.file, args.directory = args.directory, args.file
+        args.backend = args.to
     if trace:
         trace.path = getattr(args, "deck", None) or args.file
-        trace.backend = getattr(args, "target", None) or {"check": "checker", "eval": "video-eval"}.get(args.command)
+        trace.backend = getattr(args, "backend", None) or getattr(args, "target", None) or {"check": "checker", "eval": "video-eval"}.get(args.command)
 
     if args.command == "targets":
         for name, cls in sorted(HANDLERS.items()):
@@ -431,6 +466,24 @@ def _run(argv, trace) -> int:
                 print(f"ok=1 scenes={len(scenes)} seconds={sum(s.seconds for s in scenes):g}")
                 return 0
 
+        if args.command == "export":
+            deck, built, warnings = build(args.file, args.target, args.directory or args.out,
+                                          style=args.style, backend=args.backend, trace=trace)
+            if warnings:
+                print(warnings, file=sys.stderr)
+            print(built.log)
+            return 0
+        if args.command in ("build", "render") and args.backend in ("webgpu", "fframes"):
+            if args.target and SUFFIX.get(args.target) != ".mp4":
+                raise ValueError(f"{args.backend} requires a single video target")
+            if args.backend == "webgpu":
+                from .geometry import ASPECT_DIMS
+                if args.run_eval or args.strict_eval or args.voice or args.music or args.style or args.fit_tempo:
+                    raise ValueError("webgpu supports silent GPU scene decks only")
+                args.width, args.height = ASPECT_DIMS[HANDLERS[args.target or "portrait"].aspect]
+                args.out = args.out or args.file.with_suffix(".mp4")
+                args.fps, args.crf, args.font_dir = 60, 16, None
+                args.command = "webgpu"
         if args.command == "webgpu":
             from .webgpu_compiler import Compiled, compile_beat
             from .webgpu_renderer import render_video
@@ -462,7 +515,7 @@ def _run(argv, trace) -> int:
                     profile=args.profile, style=args.style,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
-                    fit_tempo=args.fit_tempo, trace=trace,
+                    fit_tempo=args.fit_tempo, trace=trace, backend=args.backend,
                 )
                 if warnings:
                     print(warnings, file=sys.stderr)
@@ -480,7 +533,7 @@ def _run(argv, trace) -> int:
                 profile=args.profile, style=args.style,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
-                fit_tempo=args.fit_tempo, trace=trace,
+                fit_tempo=args.fit_tempo, trace=trace, backend=args.backend,
             )
             if warnings:
                 print(warnings, file=sys.stderr)

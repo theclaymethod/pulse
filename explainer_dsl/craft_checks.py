@@ -5,6 +5,7 @@ import re
 from typing import Mapping
 
 from .diagnostics import Diagnostic, Span
+from .poster import subtitle
 from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
 from .ir import ASPECTS, DATAVIZ_KINDS, DEMO_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, DeckIR
 
@@ -170,7 +171,7 @@ def jargon_hints(deck: DeckIR) -> list[Diagnostic]:
             if term in seen or not re.search(rf"\b{term}\b", line, re.I):
                 continue
             seen.add(term)
-            if phrase in nearby or example in nearby or re.search(r"\b(?:that means|in plain english|in other words|which means)\b", nearby):
+            if phrase in nearby or example in nearby or f"{term.lower()} means " in nearby or re.search(r"\b(?:that means|in plain english|in other words|which means)\b", nearby):
                 continue
             hints.append(Diagnostic("W_JARGON", f"consider explaining {term} on first use",
                                     deck.beats[i].span, "technical vocabulary",
@@ -192,6 +193,11 @@ def check_deck_craft(
         return diags
     anchor = deck.beats[0].span
     diags.extend(jargon_hints(deck))
+    opening = deck.beats[0]
+    if opening.kind == "hook" and not subtitle(dict(opening.card, voice=opening.say), deck.title):
+        diags.append(Diagnostic("W0610", "the opening needs a distinct one-line description", anchor,
+                                "poster preview", 'add description "What the viewer will learn" to the hook',
+                                severity="warning"))
 
     # 1. Static hold & dead-zone ceiling (mirrors video-eval holds > 3.5s)
     for beat in deck.beats:

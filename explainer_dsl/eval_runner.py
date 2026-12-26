@@ -8,6 +8,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .geometry import ASPECT_DIMS
+from .poster import inspect_frame
 from .asr_gate import (
     DEFAULT_MAX_WER,
     DEFAULT_MIN_NUMERIC_RECALL,
@@ -61,6 +63,25 @@ def video_eval_path() -> str | None:
     return str(local) if local.exists() else shutil.which("video-eval")
 
 
+def _portrait_stream(video: Path, stream: dict) -> bool:
+    """Older video-eval installations only know square, widescreen and reel."""
+    dims = ASPECT_DIMS["3:4"]
+    if stream.get("aspect") != "other" or (stream.get("width"), stream.get("height")) != dims:
+        return False
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height,sample_aspect_ratio,display_aspect_ratio:stream_side_data=rotation",
+        "-of", "json", str(video),
+    ], capture_output=True, text=True)
+    if probe.returncode:
+        return False
+    track = json.loads(probe.stdout)["streams"][0]
+    return ((track["width"], track["height"]) == dims
+            and track.get("sample_aspect_ratio") == "1:1"
+            and track.get("display_aspect_ratio") == "3:4"
+            and not any(s.get("rotation", 0) % 180 for s in track.get("side_data_list", [])))
+
+
 def evaluate_video(
     video: Path,
     *,
@@ -108,9 +129,25 @@ def evaluate_video(
     stream = data.get("stream", {})
     picture = data.get("picture", {})
     audio = data.get("audio") or {}
+    score = int(data.get("score", 0))
+    if runner is subprocess.run:
+        data["video_eval"] = dict(score=score, aspect=stream.get("aspect"), checks=checks.copy())
+        # Preserve extra penalties in other versions of the external evaluator.
+        signals = [*checks.values(), *review.values()]
+        equal_weights = signals and score == round(100 * sum(signals) / len(signals))
+        if checks.get("aspect") is False and _portrait_stream(video, stream):
+            stream["aspect"] = "3:4"
+            checks["aspect"] = True
+            data["aspect_source"] = "ffprobe (Beat portrait)"
+        data["poster"] = inspect_frame(video)
+        checks["poster"] = data["poster"]["ok"]
+        signals = [*checks.values(), *review.values()]
+        measured = round(100 * sum(signals) / len(signals))
+        score = data["score"] = measured if equal_weights else min(score, measured)
+        report_path.write_text(json.dumps(data, indent=2))
+
     failed_checks = [k for k, v in checks.items() if not v]
     failed_review = [k for k, v in review.items() if not v]
-    score = int(data.get("score", 0))
 
     # Optional local ASR round-trip gate when reference narration is available.
     asr_result: ASRGateResult | None = None

@@ -30,25 +30,25 @@ def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=N
 COMMON = """
 body{font-family:var(--face)}
 .card{background:var(--surface);border-color:var(--rule)}
-.card .bar:not(.won) i{background:var(--bar)}
+.card:where(.rank) .bar:not(.won) i{background:var(--bar)}
 .hero,h1,.big,.mid{text-wrap:balance;overflow-wrap:anywhere}
-.bigstat,.stat,.hl,mark,.to,.idx,.grid .bad,section.here .n{color:var(--accent_dark)}
-.figure s,.grid .off,.grid .warn,.chip.warn{color:var(--grey)}
-.tag,.half .tag,.node.now,.dpill,.sstate.live{background:var(--accent_dark);color:var(--paper)}
-.tag.plain,.half .tag.plain{color:var(--ink);background:var(--paper)}
-.tag.ink,.tag.ok{color:var(--paper);background:var(--ink)}
+:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,:where(.card.callout) .stat,.hl,mark,:where(.card:is(.delta,.flow)) .to,.idx,:where(.card.matrix) .grid .bad,section.here .n{color:var(--accent_dark)}
+:where(.card.delta) .figure s,:where(.card.matrix) .grid .off,:where(.card.matrix) .grid .warn,.chip.warn{color:var(--grey)}
+:where(.card) .tag,:where(.card.split) .half .tag,:where(.card:is(.flow,.timeline)) .node.now,.dpill,:where(.stage.beat-stamp) .sstate.live{background:var(--accent_dark);color:var(--paper)}
+:where(.card) .tag.plain,:where(.card.split) .half .tag.plain{color:var(--ink);background:var(--paper)}
+:where(.card) .tag.ink,:where(.card) .tag.ok{color:var(--paper);background:var(--ink)}
 .flagbg .hl,.card.flag mark{background:none;color:inherit;padding:0}
 .ink .hl{color:inherit}
-.choices{flex-wrap:wrap}
-.choice{text-transform:none;letter-spacing:-.02em}
+:where(.stage.beat-flag) .choices{flex-wrap:wrap}
+:where(.stage.beat-flag) .choice{text-transform:none;letter-spacing:-.02em}
 .prog,.prog.light{background:var(--rule)}
 .prog i{background:var(--accent)}
 .toprule,.topband{border-color:var(--ink)}
 .stage{isolation:isolate}
-.plate{outline:1px solid var(--rule);box-shadow:0 8px 24px #14141320}
-.delta-before{color:var(--grey)}
-.delta-arrow{color:var(--accent)}
-.srow{border-color:color-mix(in srgb,currentColor 35%,transparent)}
+:where(.stage.has-plate) .plate{outline:1px solid var(--rule);box-shadow:0 8px 24px #14141320}
+:where(.stage.beat-delta) .delta-before{color:var(--grey)}
+:where(.stage.beat-delta) .delta-arrow{color:var(--accent)}
+:where(.stage.beat-stamp) .srow{border-color:color-mix(in srgb,currentColor 35%,transparent)}
 .hookwrap{min-height:0}
 """
 
@@ -61,10 +61,10 @@ STYLES = {
         """
 .toprule{height:10px}
 .toprule:after{content:"";display:block;width:25%;height:100%;background:var(--signal)}
-.hero,.bigstat,.hl{letter-spacing:-.055em}
-.hero .hl,h1 .hl,.bigstat{color:var(--signal)}
+.hero,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,.hl{letter-spacing:-.055em}
+.hero .hl,h1 .hl,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{color:var(--signal)}
 .hookwrap{justify-content:flex-end;padding-bottom:6%}
-.choice{border-width:3px}
+:where(.stage.beat-flag) .choice{border-width:3px}
 .prog{height:9px}
 .card{border-top:4px solid var(--ink)}
 """),
@@ -77,18 +77,18 @@ STYLES = {
  background:linear-gradient(145deg,#24262c,var(--surface) 42%);border:1px solid #ffffff21;
  border-radius:28px;box-shadow:inset 0 1px #ffffff12,0 14px 28px #0005}
 .toprule{height:2px;background:var(--rule)}
-.toprule:after,.sstate.live:before{content:"";display:inline-block;width:18px;height:18px;
+.toprule:after,:where(.stage.beat-stamp) .sstate.live:before{content:"";display:inline-block;width:18px;height:18px;
  border-radius:50%;background:#D9381E}
 .toprule:after{float:right;transform:translateY(-8px)}
-.sstate.live:before{margin-right:12px}
+:where(.stage.beat-stamp) .sstate.live:before{margin-right:12px}
 .topband{border-top:2px solid var(--signal)}
 .hookwrap{padding:0 4%}
-.hero,.bigstat{font-weight:600;letter-spacing:-.055em}
-.hero .hl,.bigstat{color:var(--signal)}
-.choice{border:2px solid var(--grey);border-radius:10px}
-.choice.on{background:var(--signal);color:var(--paper);border-color:var(--signal)}
+.hero,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{font-weight:600;letter-spacing:-.055em}
+.hero .hl,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{color:var(--signal)}
+:where(.stage.beat-flag) .choice{border:2px solid var(--grey);border-radius:10px}
+:where(.stage.beat-flag) .choice.on{background:var(--signal);color:var(--paper);border-color:var(--signal)}
 .prog{height:5px;border-radius:5px}
-.plate,.card{box-shadow:0 15px 32px #0006}
+:where(.stage.has-plate) .plate,.card{box-shadow:0 15px 32px #0006}
 """),
     "hinoki": Style(
         _colors(paper="#EFE6D8", ink="#261C15", surface="#F7F1E7", grey="#604837",
@@ -98,13 +98,13 @@ STYLES = {
 .toprule{height:2px;background:currentColor}
 .topband{border-width:2px}
 .hookwrap{text-align:center;align-items:center;padding-inline:7%;gap:46px}
-.hero,h1,.bigstat,.card .big,.card .mid{font-weight:400;line-height:1.07;letter-spacing:-.025em}
+.hero,h1,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,.card .big,.card .mid{font-weight:400;line-height:1.07;letter-spacing:-.025em}
 .hl,mark{font-style:italic}
-.paper .hero .hl,.bigstat{color:var(--signal)}
-.choice{font-family:inherit;font-weight:400;font-size:42px;border-width:0 0 2px}
-.choice.on{background:transparent;color:var(--ink);border-bottom:6px solid var(--signal)}
+.paper .hero .hl,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{color:var(--signal)}
+:where(.stage.beat-flag) .choice{font-family:inherit;font-weight:400;font-size:42px;border-width:0 0 2px}
+:where(.stage.beat-flag) .choice.on{background:transparent;color:var(--ink);border-bottom:6px solid var(--signal)}
 .prog{height:3px}
-.plate{outline:12px solid var(--rule);box-shadow:none}
+:where(.stage.has-plate) .plate{outline:12px solid var(--rule);box-shadow:none}
 .card{border-width:0 0 4px}
 """),
     "braun": Style(
@@ -117,14 +117,14 @@ STYLES = {
  repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 10%) top/100% 100%,
  repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 2%) top/100% 40% no-repeat}
 .topband{border-width:3px}
-.hero,.bigstat,.card .big{font-weight:500;letter-spacing:-.045em}
+.hero,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,.card .big{font-weight:500;letter-spacing:-.045em}
 .hookwrap{justify-content:flex-start;padding-top:9%}
 .hero .hl{color:inherit;text-decoration:underline 9px var(--signal);text-underline-offset:10px}
 .prog{height:18px;background:var(--ink);border-radius:4px}
 .prog i{background:var(--signal)}
-.choice{border:2px solid var(--rule);background:var(--surface);box-shadow:0 4px 0 #24242244;border-radius:6px}
-.choice.on{background:var(--ok);color:#fff}
-.plate,.card{outline:4px solid var(--ink);box-shadow:inset 0 3px 5px #24242222}
+:where(.stage.beat-flag) .choice{border:2px solid var(--rule);background:var(--surface);box-shadow:0 4px 0 #24242244;border-radius:6px}
+:where(.stage.beat-flag) .choice.on{background:var(--ok);color:#fff}
+:where(.stage.has-plate) .plate,.card{outline:4px solid var(--ink);box-shadow:inset 0 3px 5px #24242222}
 """),
     "glass": Style(
         _colors(paper="#E6DFD6", ink="#272524", surface="#F7F5F0", grey="#55504B",
@@ -141,11 +141,11 @@ STYLES = {
 .toprule{height:1px;background:#fff}
 .topband{border-top:1px solid white}
 .hookwrap{padding:0 5%}
-.hero,h1,.bigstat,.card .big{font-weight:500;letter-spacing:-.045em;line-height:1.02}
+.hero,h1,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,.card .big{font-weight:500;letter-spacing:-.045em;line-height:1.02}
 .hero .hl,mark{font-weight:750}
-.choice,.plate{border:1px solid #fff;outline:none;background:#ffffff80;box-shadow:0 8px 24px #59473322}
-.choice{border-radius:16px}
-.choice.on{background:var(--ink)}
+:where(.stage.beat-flag) .choice,:where(.stage.has-plate) .plate{border:1px solid #fff;outline:none;background:#ffffff80;box-shadow:0 8px 24px #59473322}
+:where(.stage.beat-flag) .choice{border-radius:16px}
+:where(.stage.beat-flag) .choice.on{background:var(--ink)}
 .prog{height:4px;border-radius:4px}
 """),
     "riso": Style(
@@ -158,10 +158,10 @@ STYLES = {
 .toprule,.topband{border-color:currentColor;box-shadow:0 5px var(--signal)}
 .toprule{height:12px}
 .topband{box-shadow:none;border-width:10px}
-.hero,.bigstat,.card .big{letter-spacing:-.055em;line-height:1.01;font-weight:900}
-.paper .hero .hl,.bigstat{color:var(--signal);text-shadow:-4px 3px var(--ink)}
-.choice,.plate,.card{box-shadow:7px 7px var(--signal)}
-.choice{border-width:4px}
+.hero,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat,.card .big{letter-spacing:-.055em;line-height:1.01;font-weight:900}
+.paper .hero .hl,:where(.stage:is(.beat-delta,.beat-callout)) .bigstat{color:var(--signal);text-shadow:-4px 3px var(--ink)}
+:where(.stage.beat-flag) .choice,:where(.stage.has-plate) .plate,.card{box-shadow:7px 7px var(--signal)}
+:where(.stage.beat-flag) .choice{border-width:4px}
 .prog{height:12px}
 """),
 }

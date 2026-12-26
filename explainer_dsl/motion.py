@@ -6,6 +6,8 @@ import math
 import re
 from pathlib import Path
 
+from .poster import COVER_JS
+
 TRANSITIONS: tuple[str, ...] = (
     "cut",
     "wipe",
@@ -303,7 +305,7 @@ def build_xfade_filter(
 
 
 # Shared JS injected into headless Chromium pages for deterministic 60fps seeking.
-MOTION_SEEK_JS = "".join(Path(__file__).with_name(name).read_text() for name in ("kinetic.js", "demo.js")) + """
+MOTION_SEEK_JS = COVER_JS + "".join(Path(__file__).with_name(name).read_text() for name in ("kinetic.js", "demo.js")) + """
 window.ready = 0;
 let updateKinetic = () => {};
 let updateDemo = () => [];
@@ -369,6 +371,7 @@ window.seek = function(sec) {
     a.pause();
     a.currentTime = sec * 1000;
   }
+  seekCover(sec);
   updateMotionNodes(sec);
   const plate = document.querySelector('.plate img[data-frames]');
   updateKinetic(sec);
@@ -383,6 +386,7 @@ window.seek = function(sec) {
 };
 document.fonts.ready.then(async () => {
   pauseAll();
+  prepareCover();
   updateKinetic = setupKinetic();
   updateDemo = setupDemo();
   await window.seek(0);

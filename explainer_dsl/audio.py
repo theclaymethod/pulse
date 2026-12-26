@@ -1,7 +1,7 @@
 """Local $0 voice backends and DSP music beds for Beat.
 
 Ranked defaults (qwen3 is opt-in only and never the default):
-- Voices: ainthony (Chatterbox via ~/dev/voice-pack/voices/ainthony) > chatterbox (mlx-audio Chatterbox-Turbo 4bit) > am_michael (kokoro V2) > af_heart (kokoro V1) > say.
+- Voices: studio-narrator (VoxCPM2 8-bit 48kHz via ~/dev/voice-pack/voices/studio-narrator) > ainthony (Chatterbox via ~/dev/voice-pack/voices/ainthony) > chatterbox (mlx-audio Chatterbox-Turbo 4bit) > am_michael (kokoro V2) > af_heart (kokoro V1) > say.
 - Music beds: M3 (x-space Bun/JS DSP + Schroeder reverb) > M1 (fast-explainer Python DSP pulse) > M2 (handstand felt piano + warm pad).
 """
 from __future__ import annotations
@@ -34,16 +34,35 @@ EXPLAINER_CARDS_HOME = Path.home() / "dev/explainer-cards"
 VOICE_PACK_HOME = Path.home() / "dev/voice-pack"
 M3_SCRIPT = Path(__file__).parent / "dsp/m3_xspace.mjs"
 
-DEFAULT_VOICE = "ainthony"
-VOICE_RANK = ("ainthony", "chatterbox", "am_michael", "af_heart")
+DEFAULT_VOICE = "studio-narrator"
+VOICE_RANK = ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
 MUSIC_RANK = ("m3", "m1", "m2")
 
 QWEN3_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
 QWEN3_DEFAULT_SPEAKER = "Ryan"
 QWEN3_DEFAULT_INSTRUCT = "crisp, energetic tech-explainer narrator"
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
+VOXCPM2_MODEL_ID = "mlx-community/VoxCPM2-8bit"
+VOXCPM2_INFERENCE_TIMESTEPS = 14
+VOXCPM2_CFG_VALUE = 2.0
+VOXCPM2_MAX_TOKENS = 1200
+VOXCPM2_DEFAULT_INSTRUCT = (
+    "A warm, articulate man in his early thirties speaking naturally and conversationally "
+    "into a close studio microphone, clear and energetic like a great tech documentary host, "
+    "relaxed steady pacing."
+)
+HEAD_TAIL_TRIM_FILTER = (
+    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.05,"
+    "areverse,"
+    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.08,"
+    "areverse"
+)
 
 VOICE_PACK_ALIASES = {
+    "studio-narrator": "studio-narrator",
+    "studio": "studio-narrator",
+    "voice8": "studio-narrator",
+    "voxcpm2": "studio-narrator",
     "ainthony": "ainthony",
     "daimon": "daimon",
     "damon": "daimon",
@@ -91,8 +110,33 @@ def voice_pack_ref_path(voice_name: str, pack_home: Path | None = None) -> Path 
     return root / "voices" / canonical / "reference.wav"
 
 
+def _voice_pack_meta(canonical: str, pack_home: Path | None = None) -> tuple[str, int | None]:
+    """Return (engine, inference_timesteps) for a voice-pack entry."""
+    root = pack_home or VOICE_PACK_HOME
+    manifest = root / "manifest.json"
+    raw_engine = ""
+    steps: int | None = None
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text())
+            entry = (data.get("voices") or {}).get(canonical) or {}
+            raw_engine = str(entry.get("engine") or "").strip().lower()
+            if entry.get("inference_timesteps") is not None:
+                steps = int(entry["inference_timesteps"])
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+    if raw_engine in ("voxcpm2", "voxcpm2-8bit"):
+        return "voxcpm2", steps or VOXCPM2_INFERENCE_TIMESTEPS
+    if raw_engine in ("chatterbox", "chatterbox-turbo-4bit"):
+        return "chatterbox", None
+    if canonical == "studio-narrator":
+        return "voxcpm2", steps or VOXCPM2_INFERENCE_TIMESTEPS
+    return "chatterbox", None
+
+
 VOICE_CHOICES = tuple(
     dict.fromkeys((
+        "studio-narrator", "studio", "voice8", "voxcpm2",
         "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1", "qwen3", "v3",
         "daimon", "damon", "herzog", "herzogpt", "herzog307",
         *sorted(_discover_voice_pack_aliases().keys()),
@@ -101,6 +145,8 @@ VOICE_CHOICES = tuple(
 MUSIC_CHOICES = ("m3", "m1", "m2", "xspace", "pulse", "felt", "none")
 
 _ENGINE_ALIASES = {
+    "voxcpm2": "voxcpm2",
+    "voxcpm2-8bit": "voxcpm2",
     "v3": "qwen3",
     "qwen": "qwen3",
     "qwen3": "qwen3",
@@ -129,6 +175,7 @@ _MUSIC_ALIASES = {
 }
 
 _RESERVED_VOICE_TOKENS = frozenset({
+    "voxcpm2", "voxcpm2-8bit", "studio", "studio-narrator", "voice8",
     "qwen3", "qwen", "qwen3-tts", "v3",
     "chatterbox", "v4",
     "kokoro", "v2", "v1",
@@ -143,6 +190,7 @@ class VoiceProfile:
     voice: str
     fallback_from: str | None = None
     ref_audio: str | None = None
+    inference_timesteps: int | None = None
 
     @property
     def label(self) -> str:
@@ -198,7 +246,7 @@ def resolve_voice_profile(
 ) -> VoiceProfile:
     """Resolve requested voice/engine against ranked local backends with graceful fallback.
 
-    Default ranking: ainthony (Chatterbox voice-pack) > chatterbox > kokoro am_michael > kokoro af_heart > say.
+    Default ranking: studio-narrator (VoxCPM2 8-bit) > ainthony (Chatterbox voice-pack) > chatterbox > kokoro am_michael > kokoro af_heart > say.
     qwen3 is opt-in only (explicitly requested) and is never selected as a default or fallback.
     """
     mlx_available = mlx_audio_ready() if mlx_ok is None else mlx_ok
@@ -210,12 +258,19 @@ def resolve_voice_profile(
     raw_voice = (voice_name or "").strip()
     raw_voice_l = raw_voice.lower()
 
-    pack_voice = pack_aliases.get(raw_engine) or pack_aliases.get(raw_voice_l)
-    if pack_voice and (raw_engine in pack_aliases or (not raw_engine and raw_voice_l in pack_aliases)):
-        ref_path = voice_pack_ref_path(pack_voice, pack_home)
-        if not mlx_available or ref_path is None or not ref_path.is_file():
-            return _fallback_to_kokoro_or_say(pack_voice, kokoro_ok=kokoro_available)
-        return VoiceProfile(engine="chatterbox", voice=pack_voice, ref_audio=str(ref_path))
+    if raw_engine not in _ENGINE_ALIASES:
+        pack_voice = pack_aliases.get(raw_engine) or pack_aliases.get(raw_voice_l)
+        if pack_voice and (raw_engine in pack_aliases or (not raw_engine and raw_voice_l in pack_aliases)):
+            ref_path = voice_pack_ref_path(pack_voice, pack_home)
+            if not mlx_available or ref_path is None or not ref_path.is_file():
+                return _fallback_to_kokoro_or_say(pack_voice, kokoro_ok=kokoro_available)
+            pack_engine, pack_steps = _voice_pack_meta(pack_voice, pack_home)
+            return VoiceProfile(
+                engine=pack_engine,
+                voice=pack_voice,
+                ref_audio=str(ref_path),
+                inference_timesteps=pack_steps,
+            )
 
     if raw_engine:
         canonical = _ENGINE_ALIASES.get(raw_engine)
@@ -226,12 +281,46 @@ def resolve_voice_profile(
     elif not raw_voice_l:
         ref_path = voice_pack_ref_path(DEFAULT_VOICE, pack_home)
         if mlx_available and ref_path is not None and ref_path.is_file():
-            return VoiceProfile(engine="chatterbox", voice=DEFAULT_VOICE, ref_audio=str(ref_path))
+            def_engine, def_steps = _voice_pack_meta(DEFAULT_VOICE, pack_home)
+            return VoiceProfile(
+                engine=def_engine,
+                voice=DEFAULT_VOICE,
+                ref_audio=str(ref_path),
+                inference_timesteps=def_steps,
+            )
         if mlx_available:
+            ainthony_ref = voice_pack_ref_path("ainthony", pack_home)
+            if ainthony_ref is not None and ainthony_ref.is_file():
+                return VoiceProfile(
+                    engine="chatterbox",
+                    voice="ainthony",
+                    fallback_from=DEFAULT_VOICE,
+                    ref_audio=str(ainthony_ref),
+                )
             return VoiceProfile(engine="chatterbox", voice="default", fallback_from=DEFAULT_VOICE)
         return _fallback_to_kokoro_or_say(DEFAULT_VOICE, kokoro_ok=kokoro_available)
     else:
         canonical = "kokoro" if kokoro_available else "say"
+
+    if canonical == "voxcpm2":
+        if not mlx_available:
+            return _fallback_to_kokoro_or_say("voxcpm2", kokoro_ok=kokoro_available)
+        target = pack_aliases.get(raw_voice_l, DEFAULT_VOICE)
+        ref_path = voice_pack_ref_path(target, pack_home)
+        if ref_path is not None and ref_path.is_file():
+            return VoiceProfile(
+                engine="voxcpm2",
+                voice=target,
+                ref_audio=str(ref_path),
+                inference_timesteps=VOXCPM2_INFERENCE_TIMESTEPS,
+            )
+        if raw_voice_l in pack_aliases and target != DEFAULT_VOICE:
+            return _fallback_to_kokoro_or_say(target, kokoro_ok=kokoro_available)
+        return VoiceProfile(
+            engine="voxcpm2",
+            voice="default",
+            inference_timesteps=VOXCPM2_INFERENCE_TIMESTEPS,
+        )
 
     if canonical == "qwen3":
         if not mlx_available:
@@ -283,6 +372,7 @@ def _mlx_synth_batch(
     python_path: Path | None = None,
     *,
     ref_audio: str | None = None,
+    inference_timesteps: int | None = None,
 ):
     py = python_path or MLX_AUDIO_PYTHON
     if engine == "qwen3":
@@ -337,9 +427,58 @@ for job in payload["jobs"]:
         payload = {"model_id": CHATTERBOX_MODEL_ID, "jobs": jobs}
         if ref_audio:
             payload["ref_audio"] = ref_audio
+    elif engine == "voxcpm2":
+        script = r"""
+import json, sys, numpy as np, soundfile as sf
+from mlx_audio.tts.utils import load_model
+
+payload = json.load(sys.stdin)
+model = load_model(payload["model_id"])
+gen_kwargs = {
+    "inference_timesteps": int(payload.get("inference_timesteps", 14)),
+    "cfg_value": float(payload.get("cfg_value", 2.0)),
+    "max_tokens": int(payload.get("max_tokens", 1200)),
+}
+if payload.get("ref_audio"):
+    gen_kwargs["ref_audio"] = payload["ref_audio"]
+elif payload.get("instruct"):
+    gen_kwargs["instruct"] = payload["instruct"]
+for job in payload["jobs"]:
+    outs = list(model.generate(text=job["text"], **gen_kwargs))
+    chunks = [
+        np.array(r.audio, dtype=np.float32).reshape(-1)
+        for r in outs
+        if r.audio is not None and len(np.array(r.audio).reshape(-1)) > 0
+    ]
+    if not chunks:
+        raise RuntimeError("voxcpm2 model returned empty audio")
+    audio = np.concatenate(chunks)
+    sr = int(outs[0].sample_rate)
+    sf.write(job["out"], audio, sr)
+"""
+        payload = {
+            "model_id": VOXCPM2_MODEL_ID,
+            "inference_timesteps": inference_timesteps if inference_timesteps is not None else VOXCPM2_INFERENCE_TIMESTEPS,
+            "cfg_value": VOXCPM2_CFG_VALUE,
+            "max_tokens": VOXCPM2_MAX_TOKENS,
+            "jobs": jobs,
+        }
+        if ref_audio:
+            payload["ref_audio"] = ref_audio
+        else:
+            payload["instruct"] = VOXCPM2_DEFAULT_INSTRUCT
     else:
         raise ValueError(f"unsupported mlx engine: {engine}")
     _run([py, "-c", script], stdin=json.dumps(payload))
+
+
+def _voice_trim_filter(tempo: float) -> str:
+    """Head/tail-only dead-air trim (zero stop_periods=-1) plus optional tempo and edge fades."""
+    parts = [HEAD_TAIL_TRIM_FILTER]
+    if abs(tempo - 1.0) > 1e-4:
+        parts.append(f"atempo={tempo}")
+    parts.append("afade=t=in:d=0.010,areverse,afade=t=in:d=0.025,areverse")
+    return ",".join(parts)
 
 
 def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> Path:
@@ -348,6 +487,11 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
         key_parts.append(QWEN3_MODEL_ID)
     elif profile.engine == "chatterbox":
         key_parts.append(CHATTERBOX_MODEL_ID)
+        if profile.ref_audio:
+            key_parts.append(profile.ref_audio)
+    elif profile.engine == "voxcpm2":
+        key_parts.append(VOXCPM2_MODEL_ID)
+        key_parts.append(profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS)
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
     key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
@@ -433,20 +577,23 @@ def synth_voices(
             ext = "aiff" if profile.engine == "say" else "wav"
             todo.append((card, work / f"raw_{key}.{ext}", spoken_text))
     if todo:
-        if profile.engine in ("qwen3", "chatterbox"):
+        if profile.engine in ("qwen3", "chatterbox", "voxcpm2"):
             jobs = [{"text": spoken, "out": str(raw)} for _, raw, spoken in todo]
-            _mlx_synth_batch(jobs, profile.engine, profile.voice, ref_audio=profile.ref_audio)
+            batch_kwargs: dict = {"ref_audio": profile.ref_audio}
+            if profile.engine == "voxcpm2":
+                batch_kwargs["inference_timesteps"] = profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS
+            _mlx_synth_batch(jobs, profile.engine, profile.voice, **batch_kwargs)
         elif profile.engine == "kokoro":
             jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for _, raw, spoken in todo]
             _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))
         else:
             for _, raw, spoken in todo:
                 _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, spoken])
+        trim_filter = _voice_trim_filter(tempo)
         for card, raw, _ in todo:
             _run([
                 "ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
-                f"silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.06:stop_threshold=-45dB,"
-                f"atempo={tempo},afade=t=in:d=0.004",
+                trim_filter,
                 "-ar", SR, "-ac", "1", card["_voice_wav"],
             ])
     for card in voiced:

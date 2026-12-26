@@ -10,10 +10,16 @@ import pytest
 
 from explainer_dsl.audio import (
     DEFAULT_VOICE,
+    HEAD_TAIL_TRIM_FILTER,
+    MLX_AUDIO_PYTHON,
     SR,
     VOICE_CHOICES,
     VOICE_PACK_HOME,
     VOICE_RANK,
+    VOXCPM2_INFERENCE_TIMESTEPS,
+    VOXCPM2_MODEL_ID,
+    _mlx_synth_batch,
+    _voice_trim_filter,
     build_soundtrack,
     ducking_filter_graph,
     generate_m1_pulse,
@@ -22,6 +28,7 @@ from explainer_dsl.audio import (
     loudness,
     resolve_music_profile,
     resolve_voice_profile,
+    synth_voices,
     voice_pack_ref_path,
     bun_path,
 )
@@ -92,6 +99,12 @@ def test_resolve_voice_graceful_fallback():
     assert fb_cb.engine == "kokoro"
     assert fb_cb.voice == "am_michael"
     assert fb_cb.fallback_from == "chatterbox"
+
+    # VoxCPM2 falls back cleanly too.
+    fb_vx = resolve_voice_profile("af_heart", engine="voxcpm2", mlx_ok=False, kokoro_ok=True)
+    assert fb_vx.engine == "kokoro"
+    assert fb_vx.voice == "am_michael"
+    assert fb_vx.fallback_from == "voxcpm2"
 
     # Kokoro falls back to say if absent.
     fb_ko = resolve_voice_profile("af_heart", engine="kokoro", mlx_ok=False, kokoro_ok=False)
@@ -192,29 +205,35 @@ def test_build_soundtrack_ducks_and_hits_target_lufs(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "requested,expected_voice",
+    "requested,expected_engine,expected_voice",
     [
-        ("ainthony", "ainthony"),
-        ("daimon", "daimon"),
-        ("damon", "daimon"),
-        ("matt-daimon", "daimon"),
-        ("herzog", "herzog"),
-        ("herzogpt", "herzog"),
-        ("herzog307", "herzog"),
+        ("studio-narrator", "voxcpm2", "studio-narrator"),
+        ("studio", "voxcpm2", "studio-narrator"),
+        ("voice8", "voxcpm2", "studio-narrator"),
+        ("voxcpm2", "voxcpm2", "studio-narrator"),
+        ("ainthony", "chatterbox", "ainthony"),
+        ("daimon", "chatterbox", "daimon"),
+        ("damon", "chatterbox", "daimon"),
+        ("matt-daimon", "chatterbox", "daimon"),
+        ("herzog", "chatterbox", "herzog"),
+        ("herzogpt", "chatterbox", "herzog"),
+        ("herzog307", "chatterbox", "herzog"),
     ],
 )
-def test_voice_pack_voices_resolve_with_reference_wav(requested: str, expected_voice: str):
+def test_voice_pack_voices_resolve_with_reference_wav(requested: str, expected_engine: str, expected_voice: str):
     assert requested in VOICE_CHOICES
     prof = resolve_voice_profile(requested, mlx_ok=True, kokoro_ok=True)
-    assert prof.engine == "chatterbox"
+    assert prof.engine == expected_engine
     assert prof.voice == expected_voice
     assert prof.fallback_from is None
     assert prof.ref_audio is not None
     assert Path(prof.ref_audio).is_file()
-    assert prof.label == f"chatterbox:{expected_voice}"
+    assert prof.label == f"{expected_engine}:{expected_voice}"
+    if expected_engine == "voxcpm2":
+        assert prof.inference_timesteps == 14
 
 
-@pytest.mark.parametrize("voice_name", ["ainthony", "daimon", "herzog"])
+@pytest.mark.parametrize("voice_name", ["studio-narrator", "ainthony", "daimon", "herzog"])
 def test_voice_pack_voices_fallback_when_ref_or_mlx_missing(tmp_path: Path, voice_name: str):
     # Missing reference.wav falls back cleanly to Kokoro am_michael.
     fb_missing_ref = resolve_voice_profile(voice_name, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
@@ -235,42 +254,122 @@ def test_voice_pack_voices_fallback_when_ref_or_mlx_missing(tmp_path: Path, voic
 
 def test_voice_pack_manifest_and_refs_present():
     assert VOICE_PACK_HOME.is_dir()
-    for name in ("ainthony", "daimon", "herzog"):
+    for name in ("studio-narrator", "ainthony", "daimon", "herzog"):
         ref = voice_pack_ref_path(name)
         assert ref is not None and ref.is_file(), f"missing reference wav for {name}: {ref}"
 
 
-def test_default_voice_is_ainthony_and_never_qwen3(tmp_path: Path):
-    assert DEFAULT_VOICE == "ainthony"
-    assert VOICE_RANK == ("ainthony", "chatterbox", "am_michael", "af_heart")
+def test_default_voice_is_studio_narrator_and_never_qwen3(tmp_path: Path):
+    assert DEFAULT_VOICE == "studio-narrator"
+    assert VOICE_RANK == ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
     assert "qwen3" not in VOICE_RANK
 
-    # Default with mlx + ainthony ref picks chatterbox:ainthony.
+    # Default with mlx + studio-narrator ref picks voxcpm2:studio-narrator.
     default_prof = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True)
-    assert default_prof.engine == "chatterbox"
-    assert default_prof.voice == "ainthony"
+    assert default_prof.engine == "voxcpm2"
+    assert default_prof.voice == "studio-narrator"
+    assert default_prof.inference_timesteps == 14
     assert default_prof.ref_audio is not None and Path(default_prof.ref_audio).is_file()
     assert default_prof.fallback_from is None
 
-    # Missing ainthony ref falls back to chatterbox:default (not qwen3).
-    fb_cb = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
+    # Missing studio-narrator ref with ainthony ref present falls back to chatterbox:ainthony.
+    ainthony_dir = tmp_path / "voices" / "ainthony"
+    ainthony_dir.mkdir(parents=True)
+    _write_test_voice(ainthony_dir / "reference.wav", seconds=0.5)
+    fb_ainthony = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
+    assert fb_ainthony.engine == "chatterbox"
+    assert fb_ainthony.voice == "ainthony"
+    assert fb_ainthony.fallback_from == "studio-narrator"
+
+    # Missing all voice-pack refs falls back to chatterbox:default (not qwen3).
+    empty_pack = tmp_path / "empty_pack"
+    empty_pack.mkdir()
+    fb_cb = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True, voice_pack_home=empty_pack)
     assert fb_cb.engine == "chatterbox"
     assert fb_cb.voice == "default"
-    assert fb_cb.fallback_from == "ainthony"
+    assert fb_cb.fallback_from == "studio-narrator"
 
     # Missing mlx falls back to kokoro:am_michael (not qwen3).
     fb_k = resolve_voice_profile(None, None, mlx_ok=False, kokoro_ok=True)
     assert fb_k.engine == "kokoro"
     assert fb_k.voice == "am_michael"
-    assert fb_k.fallback_from == "ainthony"
+    assert fb_k.fallback_from == "studio-narrator"
 
     # Missing both mlx and kokoro falls back to say (never qwen3).
     fb_s = resolve_voice_profile(None, None, mlx_ok=False, kokoro_ok=False)
     assert fb_s.engine == "say"
     assert fb_s.voice == "Samantha"
-    assert fb_s.fallback_from == "ainthony"
+    assert fb_s.fallback_from == "studio-narrator"
 
     # Non-alias speaker without kokoro falls back to say (never qwen3).
     fb_named = resolve_voice_profile("af_heart", None, mlx_ok=True, kokoro_ok=False)
     assert fb_named.engine == "say"
     assert fb_named.voice == "Samantha"
+
+
+def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
+    assert VOXCPM2_MODEL_ID == "mlx-community/VoxCPM2-8bit"
+    assert VOXCPM2_INFERENCE_TIMESTEPS == 14
+    assert "stop_periods=-1" not in HEAD_TAIL_TRIM_FILTER
+    assert "areverse" in HEAD_TAIL_TRIM_FILTER
+
+    f_native = _voice_trim_filter(1.0)
+    assert "stop_periods=-1" not in f_native
+    assert "atempo=" not in f_native
+
+    f_fast = _voice_trim_filter(1.5)
+    assert "stop_periods=-1" not in f_fast
+    assert "atempo=1.5" in f_fast
+
+    # Verify _mlx_synth_batch sends expected model_id, ref_audio, and inference_timesteps to mlx-audio python.
+    recorded_runs: list[tuple[list, str | None]] = []
+
+    def fake_run(cmd, stdin=None):
+        recorded_runs.append((cmd, stdin))
+
+    monkeypatch.setattr("explainer_dsl.audio._run", fake_run)
+    _mlx_synth_batch(
+        [{"text": "Hello world.", "out": str(tmp_path / "out.wav")}],
+        "voxcpm2",
+        "studio-narrator",
+        ref_audio=str(VOICE_PACK_HOME / "voices/studio-narrator/reference.wav"),
+        inference_timesteps=14,
+    )
+    assert len(recorded_runs) == 1
+    cmd, stdin_json = recorded_runs[0]
+    assert cmd[0] == MLX_AUDIO_PYTHON
+    assert str(cmd[0]).endswith("/.venvs/mlx-audio/bin/python")
+    assert stdin_json is not None
+    import json
+    payload = json.loads(stdin_json)
+    assert payload["model_id"] == "mlx-community/VoxCPM2-8bit"
+    assert payload["inference_timesteps"] == 14
+    assert payload["ref_audio"].endswith("voices/studio-narrator/reference.wav")
+
+    # Verify synth_voices routes default "" -> voxcpm2:studio-narrator and runs real ffmpeg head/tail trim.
+    monkeypatch.undo()
+    seen_calls: list[dict] = []
+
+    def fake_mlx_batch(jobs, engine, speaker, python_path=None, *, ref_audio=None, inference_timesteps=None):
+        seen_calls.append({
+            "jobs": jobs,
+            "engine": engine,
+            "speaker": speaker,
+            "ref_audio": ref_audio,
+            "inference_timesteps": inference_timesteps,
+        })
+        for job in jobs:
+            _write_test_voice(Path(job["out"]), seconds=0.6)
+
+    monkeypatch.setattr("explainer_dsl.audio.mlx_audio_ready", lambda *a, **k: True)
+    monkeypatch.setattr("explainer_dsl.audio._mlx_synth_batch", fake_mlx_batch)
+    cards = [{"type": "callout", "voice": "Local narration at forty eight kilohertz."}]
+    label = synth_voices(cards, "", 1.0, None, tmp_path / "work", cache_dir=tmp_path / "cache")
+    assert label == "voxcpm2:studio-narrator"
+    assert len(seen_calls) == 1
+    assert seen_calls[0]["engine"] == "voxcpm2"
+    assert seen_calls[0]["speaker"] == "studio-narrator"
+    assert seen_calls[0]["inference_timesteps"] == 14
+    assert seen_calls[0]["ref_audio"].endswith("voices/studio-narrator/reference.wav")
+    assert Path(cards[0]["_voice_wav"]).is_file()
+    assert cards[0]["_voice_seconds"] > 0.4

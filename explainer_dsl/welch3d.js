@@ -592,6 +592,7 @@ window.setupWelch = async function (output = document.querySelector('[data-welch
     }
     if (card.takeaway) heading(card.takeaway, 1261, 64, ivory, 655);
     if (card.detail) write(c, card.detail, pad, 1335, 44, steel, 'left', 500, 960);
+    if (card.proof_caption) write(c, card.proof_caption, pad, 1399, 31, steel, 'left', 500, 960);
     c.restore();
   };
 };

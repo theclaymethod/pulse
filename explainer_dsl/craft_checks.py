@@ -186,6 +186,7 @@ def check_deck_craft(
     palette: Mapping[str, str] | None = None,
     aspects: tuple[str, ...] = ASPECTS,
     swiss: bool = True,
+    measured_pacing: bool = False,
 ) -> list[Diagnostic]:
     """Run static pre-render checks mirroring video-eval: holds, cadence, margins, contrast, font floor."""
     diags: list[Diagnostic] = []
@@ -194,13 +195,15 @@ def check_deck_craft(
     anchor = deck.beats[0].span
     diags.extend(jargon_hints(deck))
     opening = deck.beats[0]
-    if opening.kind == "hook" and not subtitle(dict(opening.card, voice=opening.say), deck.title):
+    if opening.kind == "hook" and "proves" not in opening.card and not subtitle(dict(opening.card, voice=opening.say), deck.title):
         diags.append(Diagnostic("W0610", "the opening needs a distinct one-line description", anchor,
                                 "poster preview", 'add description "What the viewer will learn" to the hook',
                                 severity="warning"))
 
     # 1. Static hold & dead-zone ceiling (mirrors video-eval holds > 3.5s)
     for beat in deck.beats:
+        if "proves" in beat.card or (measured_pacing and beat.say):
+            continue
         # A locked bar shot settles after its initial rise. Other studio shots
         # also have continuous voxel lighting, packets or moving spotlights.
         locked_bars = (beat.kind == "bar_risers" and beat.card.get("studio", {}).get("camera")
@@ -220,6 +223,9 @@ def check_deck_craft(
     previous = None
     digests = {e.path: e.sha256 for e in deck.evidence.values()}
     for beat in deck.beats:
+        if "proves" in beat.card:
+            start, previous = beat.start + beat.seconds, None
+            continue
         if beat.card.get("plate") or (beat.kind == "proof" and not swiss):
             # A crop reframes the whole plate. A loupe alone leaves most of the frame as it was.
             surface = (digests.get(beat.card.get("media"), beat.card.get("media")), tuple(beat.card.get("crop", ())))

@@ -120,6 +120,20 @@ beat render examples/font_lab_demo.beat -o out/font_lab_demo.mp4
 
 The primitives, script format and error codes are in [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md#product-demos).
 
+### Ship a voiced walkthrough
+
+```sh
+beat new --template walkthrough field-notes.beat
+beat ship field-notes.beat
+beat ship examples/unified_showcase.beat --asr --shutter-samples 2 -o out/unified.mp4
+```
+
+The starter opens a note in a working desktop and mobile example. Replace its capture URLs, selectors, and steps with your app's. Add `cmd "bun run dev --port 4511"` alongside a loopback `url` if Beat should start the app. Beat runs the command from the deck's directory and stops it after capture. `--refresh-capture` records new plates after the app changes.
+
+Shipping needs Chrome or Chromium, FFmpeg, the Python `demo` and `webgpu` extras, local MLX Audio with VoxCPM2-8bit, and `vforge`. Set `BEAT_VFORGE` if the executable is outside your PATH and the sibling Video Forge checkout. The default Studio Narrator speaks at 1.00×. Changes to one line reuse the other cached voice clips. Beat uses measured narration and breath gaps to lay out the film.
+
+The command delivers a 1080×1440, 60 fps MP4, a matching 1080×1350 proof card, a 4×3 contact sheet, a frame-zero PNG, and a receipt beside the movie. Use `--proof` to name the proof card. `vforge lint` verifies the encoded audio and video. `--asr` also checks each narrated beat with local Whisper at 5% maximum WER and 100% numeric recall. `--drop URL` uploads the validated proof and movie with its poster, then compares each receipt's SHA-256 with the local file.
+
 ### Check timing before you render
 
 Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.

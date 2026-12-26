@@ -44,14 +44,31 @@ def factor_paths(fields):
             fields.insert(0, "from " + best)
 
 
+def _property_source(lines, tokens, indices, prop):
+    start = prop.span
+    index = indices[(start.line, start.col)]
+    depth = 0
+    for token in tokens[index:]:
+        if depth == 0 and token.kind in (";", "}", "nl", "eof"):
+            stop = token.span
+            break
+        depth += (token.kind in ("(", "[")) - (token.kind in (")", "]"))
+    source = lines[start.line - 1:stop.line]
+    source[-1] = source[-1][:stop.col - 1]
+    source[0] = source[0][start.col - 1:]
+    return "\n".join(source).strip()
+
+
 def compact(source):
-    """Rewrite the corpus's simple one-line fields, preserving strings verbatim."""
+    """Rewrite card properties, preserving grouped calls and strings."""
     program = parse(source)
     deck = program.deck
     if any(isinstance(b, s.Beat) and b.kind == "scene" for b in deck.stmts):
         # The GPU layer language has no card properties to abbreviate.
         return source
     lines = source.splitlines()
+    tokens, _ = lex(source)
+    indices = {(token.span.line, token.span.col): i for i, token in enumerate(tokens)}
     title = lines[deck.span.line - 1].split("{")[0].strip()
     default_aspect = "3:4" if any(isinstance(b, s.Beat) and b.kind in WELCH_KINDS for b in deck.stmts) else "1:1"
     title = re.sub(rf" : Explainer<{default_aspect}, (.+)>$", r" \1", title)
@@ -79,12 +96,12 @@ def compact(source):
         entries = []
         clock = ""
         for p in b.props:
-            raw = lines[p.span.line - 1][p.span.col - 1:]
-            tokens, _ = lex(raw)
-            stop = next(t for t in tokens if t.kind in (";", "}", "nl"))
-            raw = raw[:stop.span.col - 1].strip()
+            raw = _property_source(lines, tokens, indices, p)
+            multiline = "\n" in raw
+            if multiline:
+                raw = " ".join(line.strip() for line in raw.splitlines())
             value = raw[len(p.name):].lstrip(": ")
-            if b.kind in WELCH_KINDS:
+            if b.kind in WELCH_KINDS and not multiline:
                 # Only elide names already in positional order. String content is opaque.
                 surface = "subframe" if any(isinstance(v, s.Named) and v.name == "subframe" for v in p.items) else "face"
                 keys = {"camera_dolly": ("zoom", "yaw", "pitch"), "camera_orbit": ("yaw", "pitch")}.get(

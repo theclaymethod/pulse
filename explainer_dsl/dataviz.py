@@ -17,6 +17,7 @@ import tempfile
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from .audio import (
@@ -28,6 +29,7 @@ from .audio import (
 )
 from .craft_checks import PALETTE, contrast_ratio
 from .demo import HEADER, SIDE_ROOM, TITLE_PX, compile_shot, group_shots
+from .demo_capture import WEBGL_AUDIT
 from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
@@ -866,11 +868,11 @@ def _title_motion(card: dict, seconds: float) -> list[dict]:
     return motions
 
 
-def attach_shots(timeline: list[dict], aspect: str, profile: str):
+def attach_shots(timeline: list[dict], aspect: str, profile: str, *, strict: bool = False):
     """Compile every product shot against the recorded voice clock and hand each beat its slice."""
     cards = [e["card"] for e in timeline]
     for run in group_shots(cards):
-        data, shot = compile_shot([cards[i] for i in run], [timeline[i]["seconds"] for i in run], aspect, profile, strict=False)
+        data, shot = compile_shot([cards[i] for i in run], [timeline[i]["seconds"] for i in run], aspect, profile, strict=strict)
         titles = [cards[i].get("title") for i in run]
         for n, i in enumerate(run):
             cards[i]["_shot"] = {
@@ -1238,14 +1240,15 @@ DEMO_CSS = Path(__file__).with_name("demo.css").read_text()
 # ---------------------------------------------------------------------------
 
 class _ChromeCDP:
-    def __init__(self, chrome: str, width: int, height: int, *, webgpu: bool = False):
-        self.profile = tempfile.mkdtemp(prefix="beat-v11-chrome-")
-        gpu = ["--enable-gpu", "--enable-unsafe-webgpu", "--disable-webgl"] if webgpu else ["--disable-gpu"]
+    def __init__(self, chrome: str, width: int, height: int, *, webgpu: bool = False, work: Path | None = None):
+        self.profile = tempfile.mkdtemp(prefix="beat-v11-chrome-", dir=work)
+        gpu = ["--enable-gpu", "--enable-unsafe-webgpu"] if webgpu else ["--disable-gpu"]
         self.process = subprocess.Popen(
             [
                 chrome,
                 "--headless=new",
                 *gpu,
+                "--disable-webgl",
                 "--disable-partial-raster",
                 "--hide-scrollbars",
                 "--no-first-run",
@@ -1395,6 +1398,16 @@ def _dolly_plate(card: dict, work: Path, index: int, frames: int, aspect: str, p
             "style='display:block;width:100%;height:100%'>")
 
 
+@contextmanager
+def _rendering_beat(entry: dict):
+    card = entry["card"]
+    name = card.get("title") or card.get("text") or card["type"]
+    try:
+        yield
+    except Exception as error:
+        raise ValueError(f"beat {entry['index'] + 1} ({name}): {error}") from error
+
+
 def render_v11_video(
     lowered_deck: dict,
     out_path: Path,
@@ -1405,6 +1418,7 @@ def render_v11_video(
     music: str | None = None,
     playwright: bool = False,
     shutter_samples: int = 1,
+    duration_budget: tuple[float, float] | None = None,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1422,23 +1436,38 @@ def render_v11_video(
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="beat-v11-render-") as tmp:
+    with tempfile.TemporaryDirectory(prefix=".beat-render-", dir=out_path.parent.resolve()) as tmp:
         work = Path(tmp)
-        voice_label = _synth_voices(cards, voice_name, tempo, engine, work)
+        paced = duration_budget is not None
+        voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
+                       if paced else _synth_voices(cards, voice_name, tempo, engine, work))
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
+        proof_claims = cards[0].get("proves", [])
+        for n, claim in enumerate(proof_claims, 1):
+            cards[n]["proof_caption"] = f"{n}. {claim}"
+        if proof_claims:
+            cards[1]["transition"] = "cut"
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
-            if card.get("_voice_seconds"):
+            closing = bool(proof_claims) and idx == len(cards) - 1 and card["type"] == "callout"
+            if "proves" in card:
+                sec = max(card["seconds"], card.get("_voice_seconds", 0) + 0.30)
+            elif paced and card.get("_voice_seconds"):
+                breath = 0.45 if idx == len(cards) - 1 else 0.30
+                sec = max(swiss_minimum(card["type"]), card["_voice_seconds"] + breath)
+            elif card.get("_voice_seconds"):
                 sec = swiss_beat_seconds(card["type"], card["_voice_seconds"])
             else:
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
-            frames = round(sec * FPS / GRID) * GRID
+            frames = (math.ceil(sec * FPS - 1e-6) if paced else round(sec * FPS / GRID) * GRID)
             dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
             image = _dolly_plate(card, work, idx, frames, aspect, profile) if dolly_plate else ""
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
-            motion_frames = frames
+            motion_frames = 1 if "proves" in card or closing else frames
+            if closing:
+                card["transition"] = "cut"
             timeline.append({
                 "index": idx,
                 "card": card,
@@ -1450,13 +1479,25 @@ def render_v11_video(
                 "image": image,
             })
             cursor += frames
-        attach_shots(timeline, aspect, profile)
+        if duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
+            raise ValueError(f"measured duration {cursor / FPS:.2f}s is outside the deck budget "
+                             f"{duration_budget[0]:g}s..{duration_budget[1]:g}s")
+        attach_shots(timeline, aspect, profile, strict=paced)
         for e in timeline:
-            e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
-                                              speaker_order=speaker_order, structured=True, plate_image=e.pop("image"),
-                                              shutter_samples=shutter_samples)
+            with _rendering_beat(e):
+                if proof_claims and e is timeline[-1] and e["card"]["type"] == "callout":
+                    e["body"], e["cues"] = cover_html(e["card"], "", closing=True), []
+                else:
+                    e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
+                                                     speaker_order=speaker_order, structured=True, plate_image=e.pop("image"),
+                                                     shutter_samples=shutter_samples)
+                if (caption := e["card"].get("proof_caption")) and e["card"]["type"] not in WELCH_KINDS:
+                    e["body"] += f'<div class="proof-caption">{esc(caption)}</div>'
+
         opening = timeline[0]
-        if opening["card"]["type"] == "hook":
+        if "proves" in opening["card"]:
+            opening["body"] = cover_html(opening["card"], lowered_deck.get("title", ""))
+        elif opening["card"]["type"] == "hook":
             opening["body"] += cover_html(opening["card"], lowered_deck.get("title", ""))
         total_frames = cursor
         xfade_graph, transition_plan = build_xfade_filter(timeline, fps=FPS)
@@ -1469,47 +1510,50 @@ def render_v11_video(
         def _capture_batch(entries: list[dict]):
             if not entries:
                 return
-            from contextlib import ExitStack
             with ExitStack() as stack:
                 webgpu = any(e["card"]["type"] in WELCH_KINDS for e in entries)
                 if playwright:
                     from .demo_capture import chromium
                     page = stack.enter_context(chromium(webgpu=webgpu)).new_page(viewport={"width": w, "height": h})
                 else:
-                    browser = _ChromeCDP(chrome, w, h, webgpu=webgpu)
+                    browser = _ChromeCDP(chrome, w, h, webgpu=webgpu, work=work)
                     stack.callback(browser.close)
                 for e in entries:
-                    html_file = work / f"card_{e['index']:02d}.html"
-                    html_file.write_text(
-                        f"<!doctype html><meta charset='utf-8'><style>{page_css}</style>"
-                        f"<body>{e['body']}<script>{PAGE_SEEK_JS}</script></body>"
-                    )
-                    fdir = work / f"frames_{e['index']:02d}"
-                    fdir.mkdir(exist_ok=True)
-                    if playwright:
-                        page.goto(html_file.as_uri())
-                        page.wait_for_function("window.ready === 1 || !!window.studioError")
-                        if error := page.evaluate("window.studioError"):
-                            raise RuntimeError(f"WebGPU stage: {error}")
-                    else:
-                        browser.open(html_file)
-                    studio = e["card"]["type"] in WELCH_KINDS
-                    lead = 0 if studio or e["index"] == 0 or e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
-                    for n in range(e["motion"]):
-                        seek = f"window.seek({lead} + {n}/{FPS})"
-                        frame = fdir / f"{n:04d}.png"
-                        if studio:
-                            # The studio composites WebGPU and annotations onto a single opaque canvas.
-                            capture = f"({seek}, document.querySelector('[data-welch]').toDataURL('image/jpeg', .99).split(',')[1])"
-                            encoded = page.evaluate(capture) if playwright else browser.evaluate(capture)
-                            frame.with_suffix(".jpg").write_bytes(base64.b64decode(encoded))
-                        elif playwright:
-                            page.evaluate(seek)
-                            page.screenshot(path=frame)
+                    with _rendering_beat(e):
+                        html_file = work / f"card_{e['index']:02d}.html"
+                        html_file.write_text(
+                            f"<!doctype html><meta charset='utf-8'><script>{WEBGL_AUDIT}</script><style>{page_css}</style>"
+                            f"<body>{e['body']}<script>{PAGE_SEEK_JS}</script></body>"
+                        )
+                        fdir = work / f"frames_{e['index']:02d}"
+                        fdir.mkdir(exist_ok=True)
+                        if playwright:
+                            page.goto(html_file.as_uri())
+                            page.wait_for_function("window.ready === 1 || !!window.studioError")
+                            if error := page.evaluate("window.studioError"):
+                                raise RuntimeError(f"WebGPU stage: {error}")
                         else:
-                            browser.evaluate(seek)
-                            browser.shot(frame)
-                    e["frames_dir"] = fdir
+                            browser.open(html_file)
+                        studio = e["card"]["type"] in WELCH_KINDS
+                        lead = 0 if studio or e["index"] == 0 or e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
+                        for n in range(e["motion"]):
+                            seek = f"window.seek({lead} + {n}/{FPS})"
+                            frame = fdir / f"{n:04d}.png"
+                            if studio:
+                                # The studio composites WebGPU and annotations onto a single opaque canvas.
+                                capture = f"({seek}, document.querySelector('[data-welch]').toDataURL('image/jpeg', .99).split(',')[1])"
+                                encoded = page.evaluate(capture) if playwright else browser.evaluate(capture)
+                                frame.with_suffix(".jpg").write_bytes(base64.b64decode(encoded))
+                            elif playwright:
+                                page.evaluate(seek)
+                                page.screenshot(path=frame)
+                            else:
+                                browser.evaluate(seek)
+                                browser.shot(frame)
+                        evaluate = page.evaluate if playwright else browser.evaluate
+                        if evaluate("window.beatWebGLAttempts"):
+                            raise ValueError("WebGL was requested; WebGPU required")
+                        e["frames_dir"] = fdir
 
         workers = min(4, max(1, len(timeline)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1525,22 +1569,23 @@ def render_v11_video(
         yuv = "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1"
 
         def _encode_seg(e: dict):
-            seg = work / f"seg_{e['index']:02d}.mp4"
-            pattern = "%04d.jpg" if e["card"]["type"] in WELCH_KINDS else "%04d.png"
-            seg_frames = e["frames"] + e["pad_tail_frames"]
-            filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
-            if e["card"].get("plate") and not e["dolly_plate"]:
-                filters = plate_filter(
-                    e["card"], aspect, profile, yuv,
-                    duration_s=seg_frames / FPS, fps=FPS, ken_burns=True,
-                )
-            _run([
-                "ffmpeg", "-v", "error", "-y",
-                "-framerate", str(FPS), "-start_number", "0", "-i", e["frames_dir"] / pattern,
-                *filters,
-                "-frames:v", str(seg_frames), *enc, seg,
-            ])
-            e["segment"] = seg
+            with _rendering_beat(e):
+                seg = work / f"seg_{e['index']:02d}.mp4"
+                pattern = "%04d.jpg" if e["card"]["type"] in WELCH_KINDS else "%04d.png"
+                seg_frames = e["frames"] + e["pad_tail_frames"]
+                filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
+                if e["card"].get("plate") and not e["dolly_plate"]:
+                    filters = plate_filter(
+                        e["card"], aspect, profile, yuv,
+                        duration_s=seg_frames / FPS, fps=FPS, ken_burns=True,
+                    )
+                _run([
+                    "ffmpeg", "-v", "error", "-y",
+                    "-framerate", str(FPS), "-start_number", "0", "-i", e["frames_dir"] / pattern,
+                    *filters,
+                    "-frames:v", str(seg_frames), *enc, seg,
+                ])
+                e["segment"] = seg
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(_encode_seg, timeline))
@@ -1595,7 +1640,9 @@ def render_v11_video(
         if not poster["ok"]:
             raise ValueError(f"opening poster failed: {poster['error']}")
         lufs, peak = _loudness(out_path)
-        measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2)} for e in timeline]
+        measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2),
+                     **({"id": e["card"]["id"], "frame": e["start"], "frames": e["frames"],
+                         "voice_seconds": e["card"].get("_voice_seconds", 0)} if paced else {})} for e in timeline]
         elapsed = round(time.time() - began, 1)
         return {
             "ok": True,
@@ -1618,12 +1665,13 @@ def render_v11_video(
                 "transitions": f"{len(transitions_used)}:{','.join(transitions_used) or 'cut'}",
                 "checks": "decode:0",
                 "poster": poster,
+                "webgl_contexts": 0,
                 "render_s": f"{elapsed}",
             },
             "log": (
                 f"ok=1 mp4={out_path} contact={contact} profile={profile} "
                 f"video={w}x{h}@{FPS} seconds={total_frames / FPS:.2f} cards={len(timeline)} "
                 f"transitions={len(transitions_used)} "
-                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} checks=decode:0 black:0 render_s={elapsed}"
+                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} checks=decode:0 render_s={elapsed}"
             ),
         }

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -37,12 +39,14 @@ DEFAULT_TARGET = {"3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "l
 
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
-                 fit_tempo: bool = False, *, trace: evs.Trace | None = None) -> tuple[DeckIR, str]:
+                 fit_tempo: bool = False, *, trace: evs.Trace | None = None,
+                 measured_pacing: bool = False) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
     if trace:
         trace.source = source
-    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style, fit_tempo=fit_tempo)
+    deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style,
+                           fit_tempo=fit_tempo, measured_pacing=measured_pacing)
     if trace:
         trace.deck = deck
         trace.diagnostics(warnings)
@@ -115,8 +119,11 @@ def build(
     trace: evs.Trace | None = None,
     backend: str | None = None,
     shutter_samples: int = 1,
+    measured_pacing: bool = False,
 ):
-    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace, measured_pacing=measured_pacing)
+    if measured_pacing and not any(beat.say for beat in deck.beats):
+        raise ValueError("ship needs narration; add a say line or use beat render for a silent deck")
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     if deck.theme == "welch3d" and (backend == "fframes" or not issubclass(HANDLERS[target], video.Video)):
         raise ValueError("welch3d requires a browser video target, try beat render --target portrait")
@@ -136,15 +143,16 @@ def build(
                                  log=f"ok=1 fframes={out} frames={frames}"), warnings
     out = _target_out(path, target, out, multi=False)
     built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
-                          shutter_samples=shutter_samples)
+                          shutter_samples=shutter_samples, measured_pacing=measured_pacing)
     return deck, built, warnings
 
 
 def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
-                  *, shutter_samples=1):
+                  *, shutter_samples=1, measured_pacing=False):
     cls = HANDLERS[target]
     if issubclass(cls, video.Video):
-        handler = cls(out, engine=engine, profile=profile, music=music, style=style, shutter_samples=shutter_samples)
+        handler = cls(out, engine=engine, profile=profile, music=music, style=style, shutter_samples=shutter_samples,
+                      measured_pacing=measured_pacing)
         handler.playwright = backend == "playwright"
     else:
         handler = cls(out, style=style)
@@ -336,12 +344,67 @@ def _observe_build(trace, built, strict):
         print("Score 1-5 (Hook / Type&Motion / Voice / Pacing / Visuals) + 1-line note", file=sys.stderr)
 
 
+def _ship(args, trace):
+    from .ship import lint_command, package, save_receipt
+
+    command = lint_command()
+    if not 1 <= args.shutter_samples <= 32:
+        raise ValueError("--shutter-samples must be in 1..32")
+    if args.file.suffix != ".beat":
+        raise ValueError("ship expects a .beat deck")
+    out = args.out or args.file.with_suffix(".mp4")
+    proof = args.proof or out.with_name(out.stem + "-proof.png")
+    poster = out.with_name(out.stem + "-frame-0.png")
+    contact = out.with_name(out.stem + "-contact.png")
+    if out.suffix != ".mp4" or proof.suffix != ".png" or proof.resolve() in {poster.resolve(), contact.resolve()}:
+        raise ValueError("ship needs an MP4 output and a separate PNG proof card")
+    base = args.file.resolve().parent
+    capture_all(load_scripts(args.file, optional=True), base / "captures", cwd=base,
+                cached=not args.refresh_capture, plates=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    proof.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".beat-ship-", dir=out.parent.resolve()) as tmp:
+        staging = Path(tmp)
+        deck, built, warnings = build(args.file, "portrait", staging / out.name, engine="voxcpm2", music="none",
+                                      backend="playwright", trace=trace, measured_pacing=True,
+                                      shutter_samples=args.shutter_samples)
+        if warnings:
+            print(warnings, file=sys.stderr)
+        if not built.ok:
+            raise ValueError(built.log)
+        result = package(deck, built, command, staging / "proof" / proof.name, whisper=args.asr)
+        destinations = {"video": out, "proof": proof, "frame_zero": poster, "contact": contact}
+        for name, destination in destinations.items():
+            result["files"][name] = str(shutil.move(result["files"][name], destination))
+        deck_json = out.with_suffix(".deck.json")
+        built.files["deck"].replace(deck_json)
+        built.files.update(deck=deck_json, contact=contact)
+        built.path = out
+        built.receipt.update(mp4=str(out), contact=str(contact))
+        built.log = built.log.replace(str(staging) + "/", str(out.parent) + "/")
+        result["file"] = str(out)
+        out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built), indent=1))
+    save_receipt(result, out.with_suffix(".ship.json"), title=deck.title, drop_url=args.drop)
+    _observe_build(trace, built, True)
+    print(built.log)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def _run(argv, trace) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
     new = commands.add_parser("new", help="create a deck and its example measurements")
-    new.add_argument("--template", choices=("welch3d",), required=True)
+    new.add_argument("--template", choices=("welch3d", "walkthrough"), required=True)
     new.add_argument("file", type=Path)
+    ship = commands.add_parser("ship", help="capture, render and validate a voiced walkthrough and proof card")
+    ship.add_argument("file", type=Path)
+    ship.add_argument("-o", "--out", type=Path, help="portrait MP4 path")
+    ship.add_argument("--proof", type=Path, help="proof card PNG path")
+    ship.add_argument("--drop", metavar="URL", help="upload the validated proof card, video and frame-zero poster")
+    ship.add_argument("--asr", action="store_true", help="check every voiced beat with local Whisper")
+    ship.add_argument("--refresh-capture", action="store_true", help="record again after the live app changes")
+    ship.add_argument("--shutter-samples", type=int, default=1, metavar="N")
     for name, text in (
         ("check", "typecheck a deck"),
         ("trace", "print the effect trace"),
@@ -445,13 +508,16 @@ def _run(argv, trace) -> int:
         argv = ["export", *argv[i:i+2], *argv[1:i], *argv[i+2:]]
     args = parser.parse_args(argv)
     if args.command == "new":
-        from .welch3d import scaffold
+        if args.template == "walkthrough":
+            from .walkthrough import scaffold
+        else:
+            from .welch3d import scaffold
         try:
-            metrics = scaffold(args.file)
+            companion = scaffold(args.file)
         except (OSError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-        print(f"Created {args.file} and {metrics}")
+        print(f"Created {args.file} and {companion}")
         return 0
     if args.command == "export":
         if args.directory and args.out:
@@ -469,12 +535,16 @@ def _run(argv, trace) -> int:
         return 0
 
     try:
+        if args.command == "ship":
+            return _ship(args, trace)
+
         if args.command == "demo":
             if args.demo_command == "inspect":
                 print(describe(args.file))
                 return 0
             scripts = load_scripts(args.file)
-            for path in capture_all(scripts, args.out or args.file.parent / "captures"):
+            for path in capture_all(scripts, args.out or args.file.parent / "captures", cwd=args.file.resolve().parent,
+                                    plates=True):
                 print(describe(path))
                 print(f"ok=1 manifest={path}")
             return 0
@@ -534,6 +604,8 @@ def _run(argv, trace) -> int:
                 return 1
             return 0
         if args.command in ("build", "render"):
+            base = args.file.resolve().parent
+            capture_all(load_scripts(args.file, optional=True), base / "captures", cwd=base, cached=True, plates=True)
             if args.target == "all":
                 deck, results, warnings = build_all(
                     args.file,
@@ -684,6 +756,13 @@ def _run(argv, trace) -> int:
         return 1
     except CaptureError as error:
         print(f"error[E0802]: {error}", file=sys.stderr)
+        return 1
+    except RuntimeError as error:
+        if args.command != "ship":
+            raise
+        if trace:
+            trace.errors.append(("SHIP", str(error)))
+        print(f"error: {error}", file=sys.stderr)
         return 1
 
 

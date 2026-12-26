@@ -379,6 +379,7 @@ No primitive takes a pixel position. A deck names a target, and its place comes 
 capture "site" {
   url "https://example.com"
   viewport desktop                 // desktop is 1440x900 @2x, mobile is 390x844 @3x, or (width, height)
+  deviceScaleFactor 2
   js_enabled false
   select search "#q"
 
@@ -390,9 +391,11 @@ capture "site" {
 }
 ```
 
-The other steps are `wait(ms)` and `hover(target)`. A step also accepts a CSS selector in quotes. Optional settings are `device`, `scale` and `color_scheme`. The same script can be YAML or JSON with `url`, `viewport`, `js_enabled`, `selectors` and `steps`, or a `captures` list. Blocks that share a name become devices of one capture.
+The other steps are `wait(ms)`, `hover(target)` and `key("Enter")`. A targeted step also accepts a CSS selector in quotes. Optional settings include `device`, `deviceScaleFactor` (also `scale`) and `color_scheme`. Set `cmd` to an argument list or a quoted command and `url` to a loopback page to run a server during capture. The command runs from the deck or script directory. The same settings work in YAML and JSON, with `selectors` and `steps` mappings or a top-level `captures` list. Blocks that share a name become devices of one capture.
 
-Each run writes PNG states and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. A target that is missing, covered or outside the viewport stops the capture.
+Recording writes PNG states, a 60 fps MP4 plate for each device and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. The browser disables WebGL and WebGL2. A WebGL request or a target that is missing, covered or outside the viewport stops the capture. Render and ship reuse verified plate and state files when the capture declaration matches. Use `beat ship --refresh-capture` after changes to a live app.
+
+**Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Beat holds the cover for at least five seconds and extends it to fit the copy or optional `say` line. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
 
 **Stage.** `demo_stage` is a beat. Its budget is 1.6 to 3.4 seconds and its title holds 5 words on one line.
 

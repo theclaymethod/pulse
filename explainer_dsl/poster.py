@@ -20,9 +20,17 @@ def subtitle(card: dict, title: str) -> str:
     return ""
 
 
-def cover_html(card: dict, title: str) -> str:
+def cover_html(card: dict, title: str, *, closing: bool = False) -> str:
     headline = html.escape(card["text"]).replace("\n", " ")
     headline = re.sub(r"\*(.+?)\*", r"<em>\1</em>", headline)
+    if "proves" in card:
+        request = html.escape(card["request"])
+        claims = "".join(f"<li>{html.escape(claim)}</li>" for claim in card["proves"])
+        return (f'<div class="beat-cover proof-cover"><strong>{headline}</strong>'
+                f'<section><h2>Original Request</h2><p>{request}</p></section>'
+                f'<section><h2>What This Video Proves</h2><ol>{claims}</ol></section></div>')
+    if closing:
+        return f'<div class="beat-cover proof-cover"><strong>{headline}</strong></div>'
     description = html.escape(subtitle(card, title))
     if not description:
         raise ValueError('add a distinct one-line description to the opening hook')
@@ -39,6 +47,16 @@ COVER_CSS = """
 .beat-cover strong em{color:var(--accent_dark,#b83113);font-style:normal}
 .beat-cover p{border-top:.45vmin solid currentColor;line-height:1.22;
  padding-top:3vmin;font-size:5vmin;letter-spacing:-.016em;white-space:nowrap;width:100%}
+.proof-cover{gap:5vmin;padding:8% 8.2%;color:#23241f;background:#f6f2e9}
+.proof-cover strong{font-size:10vmin;line-height:.98}
+.proof-cover section{width:100%;border-top:2px solid #a6a193;padding-top:2.6vmin}
+.proof-cover h2{font-size:3vmin;margin:0 0 1.6vmin;font-weight:700;color:#3c4c42}
+.proof-cover p,.proof-cover ol{font-size:3.7vmin;line-height:1.24;white-space:normal;margin:0}
+.proof-cover p{border:0;padding:0}
+.proof-cover ol{padding-left:1.08em}
+.proof-cover li{padding-left:.35em;margin-bottom:.6em}
+.proof-caption{position:absolute;z-index:90;bottom:16px;left:6%;right:6%;color:#344039;
+ font:600 22px/1.2 Arial,sans-serif;text-align:center}
 """
 
 # The title and subtitle never inherit a scene's transform, mask, or opacity.
@@ -46,6 +64,11 @@ COVER_JS = """
 function prepareCover() {
   const cover = document.querySelector('.beat-cover');
   if (!cover) return;
+  if (cover.classList.contains('proof-cover')) {
+    if (cover.scrollHeight > cover.clientHeight + 1 || cover.scrollWidth > cover.clientWidth + 1)
+      throw Error('Shorten the request or proof claims to fit the opening cover');
+    return;
+  }
   for (const el of cover.children) {
     let size = parseFloat(getComputedStyle(el).fontSize);
     while (size > 24 && (el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > innerHeight * .54)) {
@@ -57,7 +80,8 @@ function prepareCover() {
 }
 function seekCover(sec) {
   const cover = document.querySelector('.beat-cover');
-  if (cover) cover.style.opacity = Math.min(1, Math.max(0, (.5 - sec) / .15));
+  if (cover && !cover.classList.contains('proof-cover'))
+    cover.style.opacity = Math.min(1, Math.max(0, (.5 - sec) / .15));
 }
 """
 

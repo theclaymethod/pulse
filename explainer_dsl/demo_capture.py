@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shlex
+import signal
+import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.error import URLError
+from urllib.parse import unquote, urljoin, urlsplit
+from urllib.request import urlopen
 
 from . import syntax as s
 from .diagnostics import BeatError, Diagnostic
@@ -30,16 +37,35 @@ ACTIONS = {
     "type": ("target", "text", "cadence_ms"),
     "scroll": ("y", "duration_ms"),
     "hover": ("target",),
+    "key": ("key",),
     "snapshot": ("name",),
 }
 REQUIRED = {"goto": 0, "type": 2}
 DEFAULTS = {"cadence_ms": 60.0, "duration_ms": 600.0}
-SETTINGS = ("url", "viewport", "device", "js_enabled", "scale", "selectors", "steps", "name", "color_scheme")
+SETTINGS = ("url", "viewport", "device", "js_enabled", "scale", "selectors", "steps", "name", "color_scheme",
+            "cmd", "deviceScaleFactor")
 SCROLL_FPS = 60
 MAX_FRAMES = 900
 MAX_TIMEOUT_MS = 10_000
 MAX_BROWSERS = 3
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+WEBGL_AUDIT = r"""
+(() => {
+  const forbidden = /^(experimental-)?webgl2?$/i;
+  window.beatWebGLAttempts = 0;
+  for (const canvas of [globalThis.HTMLCanvasElement, globalThis.OffscreenCanvas].filter(Boolean)) {
+    const getContext = canvas.prototype.getContext;
+    canvas.prototype.getContext = function(type, ...args) {
+      if (forbidden.test(type)) {
+        window.beatWebGLAttempts++;
+        window.beatReportWebGL?.(type);
+        return null;
+      }
+      return getContext.call(this, type, ...args);
+    };
+  }
+})();
+"""
 PAGE_BACKGROUND = """() => {
   for (let el = document.elementFromPoint(innerWidth / 2, 1); el; el = el.parentElement) {
     const color = getComputedStyle(el).backgroundColor;
@@ -70,6 +96,7 @@ class CaptureScript:
     color_scheme: str = "light"
     selectors: dict[str, str] = field(default_factory=dict)
     steps: tuple[Step, ...] = ()
+    cmd: tuple[str, ...] = ()
 
 
 def _number(value, what: str, low: float, high: float) -> float:
@@ -99,7 +126,7 @@ def _step(raw) -> Step:
         raise CaptureError(f"{action} has no argument {', '.join(unknown)}, expected ({', '.join(fields)})")
     if missing := [f for f in fields[:REQUIRED.get(action, 1)] if args.get(f) in (None, "")]:
         raise CaptureError(f"{action} needs {', '.join(missing)}")
-    for key in ("target", "text", "name", "url"):
+    for key in ("target", "text", "name", "url", "key"):
         if key in args and not isinstance(args[key], str):
             raise CaptureError(f"{action} {key} must be text, got {args[key]!r}")
     limits = {"ms": (0, 30_000), "cadence_ms": (1, 2_000), "duration_ms": (0, 10_000), "y": (0, 1_000_000)}
@@ -120,6 +147,19 @@ def build_script(data: dict, default_name: str) -> CaptureScript:
     url = data.get("url")
     if not isinstance(url, str) or not re.match(r"(https?|file)://", url):
         raise CaptureError(f"capture `{name}` needs an absolute http, https or file url")
+    command = data.get("cmd")
+    if isinstance(command, str):
+        try:
+            command = shlex.split(command)
+        except ValueError as error:
+            raise CaptureError(f"capture {name}: invalid cmd: {error}") from error
+    if command is not None:
+        if not isinstance(command, (tuple, list)) or not command or not all(isinstance(x, str) and x for x in command):
+            raise CaptureError(f"capture {name}: cmd must be a command string or argument list")
+        if urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise CaptureError(f"capture {name}: cmd needs a loopback URL for readiness")
+    if "scale" in data and "deviceScaleFactor" in data:
+        raise CaptureError("specify deviceScaleFactor once")
     viewport = data.get("viewport", "desktop")
     if isinstance(viewport, str):
         if viewport not in VIEWPORTS:
@@ -149,8 +189,10 @@ def build_script(data: dict, default_name: str) -> CaptureScript:
     steps = data.get("steps") or ()
     if not isinstance(steps, (list, tuple)) or not steps:
         raise CaptureError(f"capture `{name}` has no steps")
-    return CaptureScript(name, url, device, size, _number(data.get("scale", PIXEL_SCALE[form]), "scale", 1, 4), js, scheme,
-                         {str(k): v for k, v in selectors.items()}, tuple(_step(raw) for raw in steps))
+    scale = _number(data.get("deviceScaleFactor", data.get("scale", PIXEL_SCALE[form])), "deviceScaleFactor", 1, 4)
+    return CaptureScript(name, url, device, size, scale, js, scheme,
+                         {str(k): v for k, v in selectors.items()}, tuple(_step(raw) for raw in steps),
+                         tuple(command or ()))
 
 
 def _literal(node):
@@ -184,25 +226,24 @@ def _from_block(block: s.Capture) -> CaptureScript:
                 if len(values) != 2:
                     raise CaptureError('a selector is written: select name "css selector"')
                 data["selectors"][values[0]] = values[1]
-            elif prop.name in ("url", "viewport", "device", "js_enabled", "scale", "color_scheme"):
+            elif prop.name in set(SETTINGS) - {"steps", "selectors", "name"}:
                 if not values:
                     raise CaptureError(f"{prop.name} needs a value")
                 data[prop.name] = values if len(values) > 1 else values[0]
             else:
-                raise CaptureError(f"unknown capture step `{prop.name}`, expected select, url, viewport, device, js_enabled, "
-                                   f"scale, color_scheme or {', '.join(ACTIONS)}")
+                raise CaptureError(f"unknown capture step `{prop.name}`; expected a setting, select or {', '.join(ACTIONS)}")
         span = block.span
         return build_script(data, block.name.value)
     except CaptureError as error:
         raise BeatError([Diagnostic("E0801", str(error), span)]) from error
 
 
-def load_scripts(path: Path) -> list[CaptureScript]:
+def load_scripts(path: Path, *, optional: bool = False) -> list[CaptureScript]:
     """Read every capture in a .beat, .yaml, .yml or .json file."""
     text = path.read_text()
     if path.suffix == ".beat":
         scripts = [_from_block(block) for block in parse(text).captures]
-        if not scripts:
+        if not scripts and not optional:
             raise CaptureError(f'{path.name} has no `capture "name" {{ ... }}` block')
     else:
         if path.suffix == ".json":
@@ -233,7 +274,10 @@ def chromium(*, webgpu: bool = False):
     except ImportError as error:
         raise CaptureError("capture needs Playwright: pip install 'explainer-dsl[demo]'") from error
     with sync_playwright() as driver:
-        options = {"args": ["--enable-gpu", "--enable-unsafe-webgpu", "--disable-webgl"]} if webgpu else {}
+        args = ["--disable-webgl"]
+        if webgpu:
+            args += ["--enable-gpu", "--enable-unsafe-webgpu"]
+        options = {"args": args}
         try:
             browser = driver.chromium.launch(channel="chrome", **options)
         except Error:
@@ -362,6 +406,10 @@ class _Recorder:
                         self.record("type", target=args["target"], step=number)
                 case "scroll":
                     self.scroll(args["y"], args["duration_ms"], number)
+                case "key":
+                    self.page.keyboard.press(args["key"])
+                    self.settle()
+                    self.record("key", step=number)
                 case "snapshot":
                     if any(state.get("name") == args["name"] for state in self.states):
                         raise CaptureError(f"snapshot name `{args['name']}` is used twice")
@@ -385,14 +433,20 @@ def capture_device(browser, script: CaptureScript, folder: Path) -> dict:
     context = browser.new_context(
         viewport={"width": width, "height": height}, device_scale_factor=script.scale, java_script_enabled=script.js_enabled,
         color_scheme=script.color_scheme, reduced_motion="reduce", is_mobile=touch, has_touch=touch)
+    attempts = []
     try:
+        context.expose_binding("beatReportWebGL", lambda _, kind: attempts.append(kind))
+        context.add_init_script(WEBGL_AUDIT)
         recorder = _Recorder(context.new_page(), script, folder)
         recorder.run()
+        if attempts:
+            raise CaptureError(f"{script.name}/{script.device} requested {', '.join(attempts)}; WebGPU required")
     finally:
         context.close()
     return {
         "url": script.url, "viewport": {"w": width, "h": height, "scale": script.scale}, "touch": touch,
         "js_enabled": script.js_enabled, "browser": browser.version, "selectors": recorder.selectors, "states": recorder.states,
+        "webgl_contexts": 0,
     }
 
 
@@ -402,28 +456,149 @@ def _record_device(script: CaptureScript, folder: Path) -> dict:
     for stale in folder.glob(f"{script.device}-[0-9][0-9][0-9].png"):
         stale.unlink()
     try:
-        with chromium() as browser:
+        with chromium(webgpu=True) as browser:
             return capture_device(browser, script, folder)
     except Error as error:
         raise CaptureError(f"{script.name} on {script.device}: {str(error).splitlines()[0]}") from error
 
 
-def capture_all(scripts: list[CaptureScript], out: Path) -> list[Path]:
-    """Record every script side by side. Scripts that share a name become devices in one manifest."""
-    folders = {script.name: out / script.name for script in scripts}
-    for folder in folders.values():
-        folder.mkdir(parents=True, exist_ok=True)
-    # Playwright's sync driver belongs to one thread, so each recording runs its own browser.
-    with ThreadPoolExecutor(MAX_BROWSERS) as pool:
-        tracks = list(pool.map(lambda script: _record_device(script, folders[script.name]), scripts))
-    manifests = []
-    for name, folder in folders.items():
-        manifest = folder / MANIFEST
-        manifest.write_text(json.dumps({
-            "schema": SCHEMA, "name": name, "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "devices": {script.device: track for script, track in zip(scripts, tracks) if script.name == name},
-        }, indent=1) + "\n")
-        manifests.append(manifest)
+def _ready(url: str) -> bool:
+    try:
+        with urlopen(url, timeout=1):
+            return True
+    except (URLError, TimeoutError):
+        return False
+
+
+@contextmanager
+def _serve(script: CaptureScript, cwd: Path):
+    if _ready(script.url):
+        raise CaptureError(f"{script.name}: {script.url} is already serving; remove cmd to capture it")
+    with tempfile.TemporaryFile(dir=cwd) as log:
+        try:
+            proc = subprocess.Popen(script.cmd, cwd=cwd, stdout=log, stderr=log, start_new_session=True)
+        except OSError as error:
+            raise CaptureError(f"{script.name}: could not start {script.cmd[0]}: {error}") from error
+        try:
+            deadline = time.monotonic() + 45
+            while not _ready(script.url):
+                if proc.poll() is not None or time.monotonic() >= deadline:
+                    log.seek(max(0, log.tell() - 1600))
+                    details = log.read().decode(errors="replace").strip()
+                    raise CaptureError(f"{script.name}: cmd did not serve {script.url}\n{details}")
+                time.sleep(0.2)
+            yield
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _make_plate(folder: Path, device: str, track: dict) -> dict:
+    states = track["states"]
+    at = [0]
+    for state in states[1:]:
+        at.append(max(at[-1] + 1, round(state["at_ms"] * SCROLL_FPS / 1000)))
+    end = at[-1] + SCROLL_FPS // 2
+    plate = folder / f"{device}.mp4"
+    listing = folder / f"{device}.ffconcat"
+    lines = ["ffconcat version 1.0"]
+    for state, start, stop in zip(states, at, at[1:] + [end]):
+        lines += [f"file {state['image']}", f"option framerate {SCROLL_FPS}",
+                  f"duration {(stop - start) / SCROLL_FPS:.8f}"]
+    lines += [f"file {states[-1]['image']}", f"option framerate {SCROLL_FPS}"]
+    listing.write_text("\n".join(lines) + "\n")
+    result = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+        "-vf", f"fps={SCROLL_FPS},pad=ceil(iw/2)*2:ceil(ih/2)*2", "-frames:v", str(end),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(plate),
+    ], capture_output=True, text=True)
+    if result.returncode:
+        raise CaptureError(f"{device} plate: {result.stderr.strip()}")
+    listing.unlink()
+    return {"file": plate.name, "fps": SCROLL_FPS, "frames": end, "sha256": _digest(plate)}
+
+
+def capture_all(scripts: list[CaptureScript], out: Path, *, cwd: Path | None = None,
+                cached: bool = False, plates: bool = False) -> list[Path]:
+    """Record desktop/mobile tracks together, reusing verified assets when requested."""
+    if not scripts:
+        return []
+    cwd = cwd or Path.cwd()
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    groups: dict[str, list[CaptureScript]] = {}
+    for script in scripts:
+        groups.setdefault(script.name, []).append(script)
+    manifests = [out / name / MANIFEST for name in groups]
+    pending = {}
+    for name, tracks in groups.items():
+        inputs = [asdict(track) for track in tracks]
+        for item in inputs:
+            url = urlsplit(item["url"])
+            if url.scheme == "file" and (source := Path(unquote(url.path))).is_file():
+                item["source_sha256"] = _digest(source)
+        key = hashlib.sha256(json.dumps([1, plates, inputs], sort_keys=True).encode()).hexdigest()
+        manifest = out / name / MANIFEST
+        if cached and manifest.is_file():
+            try:
+                if load_manifest(manifest).get("cache_key") == key:
+                    continue
+            except (CaptureError, OSError):
+                pass
+        pending[name] = key
+    if not pending:
+        return manifests
+
+    with tempfile.TemporaryDirectory(prefix=".record-", dir=out) as tmp, ExitStack() as services:
+        stage = Path(tmp)
+        recording = [script for script in scripts if script.name in pending]
+        commands = set()
+        for script in recording:
+            if script.cmd and script.cmd not in commands:
+                services.enter_context(_serve(script, cwd))
+                commands.add(script.cmd)
+        for name in pending:
+            (stage / name).mkdir()
+        # Each Playwright sync driver must stay on its own thread.
+        with ThreadPoolExecutor(MAX_BROWSERS) as pool:
+            tracks = list(pool.map(lambda script: _record_device(script, stage / script.name), recording))
+        for name, key in pending.items():
+            folder = stage / name
+            devices = {script.device: track for script, track in zip(recording, tracks) if script.name == name}
+            if plates:
+                for device, track in devices.items():
+                    track["plate"] = _make_plate(folder, device, track)
+            for track in devices.values() if cached or plates else ():
+                assets = [(state, "image") for state in track["states"]]
+                if plate := track.get("plate"):
+                    assets.append((plate, "file"))
+                for item, field in assets:
+                    original = item[field]
+                    item[field] = f"{item['sha256'][:16]}-{original}"
+                    (folder / original).rename(folder / item[field])
+            (folder / MANIFEST).write_text(json.dumps({
+                "schema": SCHEMA, "name": name, "cache_key": key,
+                "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "devices": devices,
+            }, indent=1) + "\n")
+            dest = out / name
+            dest.mkdir(exist_ok=True)
+            for file in folder.iterdir():
+                if file.name != MANIFEST:
+                    file.replace(dest / file.name)
+            (folder / MANIFEST).replace(dest / MANIFEST)
     return manifests
 
 
@@ -441,11 +616,15 @@ def load_manifest(path: Path) -> dict:
     for device, track in data["devices"].items():
         if not track.get("states"):
             raise CaptureError(f"{device} has no captured states")
+        if plate := track.get("plate"):
+            clip = source.parent / plate["file"]
+            if not clip.is_file() or _digest(clip) != plate["sha256"]:
+                raise CaptureError(f"capture plate for {device} is missing or changed")
         for state in track["states"]:
             image = source.parent / state["image"]
             if not image.is_file():
                 raise CaptureError(f"captured image {state['image']} is missing")
-            if hashlib.sha256(image.read_bytes()).hexdigest() != state["sha256"]:
+            if _digest(image) != state["sha256"]:
                 raise CaptureError(f"captured image {state['image']} changed since it was recorded")
     return data
 

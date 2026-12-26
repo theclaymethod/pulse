@@ -641,6 +641,41 @@ def test_capture_says_which_target_was_not_found(live, tmp_path, monkeypatch):
         capture_all([script], tmp_path / "out")
 
 
+def test_retina_capture_reuses_a_verified_sixty_fps_plate(live, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    script = build_script({
+        "url": live, "viewport": [420, 600], "deviceScaleFactor": 2,
+        "steps": ["goto", {"click": "a"}, {"click": "textarea"}, {"key": "A"}, {"snapshot": "typed"}],
+    }, "tour")
+    root = tmp_path / "out"
+    path, = capture_all([script], root, cached=True, plates=True)
+    original = path.read_bytes()
+    track = load_manifest(path)["devices"]["mobile"]
+    assert track["webgl_contexts"] == 0 and track["states"][-2]["action"] == "key"
+    with Image.open(path.parent / track["states"][-1]["image"]) as saved:
+        assert saved.size == (840, 1200)
+    plate = path.parent / track["plate"]["file"]
+    rate = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                                    "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", plate], text=True)
+    assert rate.strip() == "60/1"
+    assert capture_all([script], root, cached=True, plates=True) == [path]
+    assert path.read_bytes() == original
+    plate.write_bytes(b"corrupt")
+    with pytest.raises(CaptureError, match="capture plate for mobile"):
+        load_manifest(path)
+    capture_all([script], root, cached=True, plates=True)
+    assert load_manifest(path)["devices"]["mobile"]["plate"]["fps"] == 60
+
+
+def test_capture_rejects_webgl_requests_in_the_live_document(tmp_path):
+    pytest.importorskip("playwright")
+    page = tmp_path / "app.html"
+    page.write_text('<script>new OffscreenCanvas(20, 20).getContext("webgl2")</script>')
+    script = build_script({"url": page.as_uri(), "steps": ["goto"]}, "tour")
+    with pytest.raises(CaptureError, match="tour/desktop requested webgl2"):
+        capture_all([script], tmp_path / "out")
+
+
 def test_the_cli_reports_a_bad_script_without_a_traceback(tmp_path):
     (tmp_path / "tour.json").write_text('{"url": "nope", "steps": ["goto"]}')
     root = Path(__file__).parents[1]

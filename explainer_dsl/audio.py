@@ -15,6 +15,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,6 +78,7 @@ VOICE_PACK_ALIASES = {
     "studio": "studio-narrator",
     "voice8": "studio-narrator",
     "voxcpm2": "studio-narrator",
+    "voxcpm2-8bit": "studio-narrator",
     "british-editorial": "british-editorial",
     "british": "british-editorial",
     "editorial": "british-editorial",
@@ -615,6 +617,7 @@ def synth_voices(
     max_wer: float = DEFAULT_MAX_WER,
     min_numeric_recall: float = DEFAULT_MIN_NUMERIC_RECALL,
     asr_transcriber=None,
+    require_voxcpm2: bool = False,
 ) -> str:
     """Synthesize voice narration for all voiced cards and attach `_voice_wav` / `_voice_seconds`.
 
@@ -663,10 +666,12 @@ def synth_voices(
         speakers = list(dict.fromkeys(e["speaker"] for e in entries))
         return f"voxcpm2:{'+'.join(speakers)}"
     profile = resolve_voice_profile(voice_name=voice_name, engine=engine)
+    if require_voxcpm2 and (profile.engine != "voxcpm2" or tempo != 1):
+        raise ValueError("native VoxCPM2-8bit needs the local MLX Audio environment")
     cache = cache_dir or VOICE_CACHE
     cache.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
-    todo: list[tuple[dict, Path, str]] = []
+    todo: dict[Path, tuple[Path, str]] = {}
     for card in voiced:
         raw_text = str(card["voice"])
         spoken_text = normalize_for_tts(raw_text) if normalize else raw_text
@@ -676,31 +681,36 @@ def synth_voices(
         card["_voice_wav"] = str(wav)
         if not wav.exists():
             ext = "aiff" if profile.engine == "say" else "wav"
-            todo.append((card, work / f"raw_{key}.{ext}", spoken_text))
+            todo.setdefault(wav, (work / f"raw_{key}.{ext}", spoken_text))
     if todo:
         if profile.engine in ("qwen3", "chatterbox", "voxcpm2"):
-            jobs = [{"text": spoken, "out": str(raw)} for _, raw, spoken in todo]
+            jobs = [{"text": spoken, "out": str(raw)} for raw, spoken in todo.values()]
             batch_kwargs: dict = {"ref_audio": profile.ref_audio}
             if profile.engine == "voxcpm2":
                 batch_kwargs["inference_timesteps"] = profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS
                 batch_kwargs["cfg_value"] = profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE
             _mlx_synth_batch(jobs, profile.engine, profile.voice, **batch_kwargs)
         elif profile.engine == "kokoro":
-            jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for _, raw, spoken in todo]
+            jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for raw, spoken in todo.values()]
             _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))
         else:
-            for _, raw, spoken in todo:
+            for raw, spoken in todo.values():
                 _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, spoken])
         trim_filter = _voice_trim_filter(tempo, dsp=profile.dsp)
-        for card, raw, _ in todo:
-            _run([
-                "ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
-                trim_filter,
-                "-ar", SR, "-ac", "1", card["_voice_wav"],
-            ])
+        for wav, (raw, _) in todo.items():
+            with tempfile.TemporaryDirectory(dir=cache, prefix=f".{wav.stem}-") as staging:
+                pending = Path(staging) / wav.name
+                _run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", trim_filter,
+                      "-ar", SR, "-ac", "1", pending])
+                pending.replace(wav)
     for card in voiced:
-        with wave.open(card["_voice_wav"]) as clip:
-            card["_voice_seconds"] = clip.getnframes() / SR
+        try:
+            with wave.open(card["_voice_wav"]) as clip:
+                card["_voice_seconds"] = clip.getnframes() / clip.getframerate()
+            if not card["_voice_seconds"]:
+                raise ValueError("empty narration")
+        except (EOFError, OSError, ValueError, wave.Error) as error:
+            raise ValueError(f"beat {card.get('id', card.get('title', card['type']))}: invalid narration: {error}") from error
     if asr_gate or os.environ.get("BEAT_ASR_GATE") == "1":
         verify_cards_asr(
             voiced,

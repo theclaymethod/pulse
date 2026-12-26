@@ -53,9 +53,11 @@ class Video(Handler):
         music: str | None = None,
         style: str | None = None,
         shutter_samples: int = 1,
+        measured_pacing: bool = False,
     ):
         self.playwright = False
         self.shutter_samples = shutter_samples
+        self.measured_pacing = measured_pacing
         self.style = style
         self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
@@ -78,6 +80,8 @@ class Video(Handler):
 
     def render_show(self, card):
         shown = copy.deepcopy(card)
+        if self.measured_pacing:
+            shown["id"] = self.deck.beats[len(self.cards)].id
         if self.wipe:
             shown["enter"] = "wipe"
         self.cards.append(shown)
@@ -139,6 +143,7 @@ class Video(Handler):
                 engine=self.engine,
                 profile=self.profile or "v11",
                 music=self.music or self.deck.music,
+                duration_budget=self.deck.budget if self.measured_pacing else None,
             )
             built.ok = bool(result["ok"])
             built.receipt = result["receipt"]

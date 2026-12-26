@@ -156,6 +156,7 @@ class DeckIR:
     hash: str = ""
     music: str | None = None
     theme: str | None = None
+    budget: tuple[float, float] = DEFAULT_BUDGET
 
     @property
     def ops(self) -> list[OpCall]:

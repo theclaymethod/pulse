@@ -21,7 +21,7 @@ from .kinetic import PRIMITIVES
 from .parser import parse
 
 AXES = ("Hook", "Type&Motion", "Voice", "Pacing", "Visuals")
-COMMANDS = ("check", "build", "render", "eval", "export")
+COMMANDS = ("check", "build", "render", "eval", "export", "ship")
 ACTIONS = ("report", "score", "meta")
 
 

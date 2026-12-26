@@ -875,10 +875,23 @@ def attach_shots(timeline: list[dict], aspect: str, profile: str, *, strict: boo
         data, shot = compile_shot([cards[i] for i in run], [timeline[i]["seconds"] for i in run], aspect, profile, strict=strict)
         titles = [cards[i].get("title") for i in run]
         for n, i in enumerate(run):
+            offset = (timeline[i]["start"] - timeline[run[0]]["start"]) / FPS
             cards[i]["_shot"] = {
-                "data": data, "cues": shot.cues[n], "offset": round((timeline[i]["start"] - timeline[run[0]]["start"]) / FPS, 6),
+                "data": data, "cues": shot.cues[n], "offset": round(offset, 6),
                 "title_held": (n > 0 and titles[n - 1] == titles[n], n + 1 < len(run) and titles[n + 1] == titles[n]),
             }
+            # Bind print evidence to the exact state visible on the beat's last frame.
+            end = offset + timeline[i]["seconds"] - 1 / FPS
+            device = shot.switch["to"] if shot.switch and end >= shot.switch["at"] else shot.used[0]
+            state = shot.state_at(device, end)
+            timeline[i]["capture"] = {"device": device, "state": state,
+                                      "sha256": shot.devices[device].track["states"][state]["sha256"]}
+            timeline[i]["inputs"] = [
+                {"frame": timeline[i]["start"] + math.ceil((event["at"] - offset) * FPS - 1e-6),
+                 **({"key": event["key"]} if "key" in event else {"point": event["point"]})}
+                for event in sorted(shot.clicks + shot.keys, key=lambda item: item["at"])
+                if offset <= event["at"] <= end
+            ]
             if n:
                 cards[i]["transition"] = "cut"
 
@@ -1444,7 +1457,7 @@ def render_v11_video(
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
         proof_claims = cards[0].get("proves", [])
         for n, claim in enumerate(proof_claims, 1):
-            cards[n]["proof_caption"] = f"{n}. {claim}"
+            cards[n]["proof_caption"] = f"{n}/{len(proof_claims)}   {claim}"
         if proof_claims:
             cards[1]["transition"] = "cut"
         timeline: list[dict] = []
@@ -1647,6 +1660,7 @@ def render_v11_video(
             black_frames = len(re.findall(r"Parsed_blackframe[^\n]*?frame:\d+", scan.stderr))
             black_check = f" black:{black_frames}"
         measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2),
+                     **({"capture": e["capture"], "inputs": e["inputs"]} if "capture" in e else {}),
                      **({"id": e["card"]["id"], "frame": e["start"], "frames": e["frames"],
                          "voice_seconds": e["card"].get("_voice_seconds", 0)} if paced else {})} for e in timeline]
         elapsed = round(time.time() - began, 1)

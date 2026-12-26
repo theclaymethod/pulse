@@ -49,14 +49,15 @@ COVER_CSS = """
  padding-top:3vmin;font-size:5vmin;letter-spacing:-.016em;white-space:nowrap;width:100%}
 .proof-cover{gap:5vmin;padding:8% 8.2%;color:#23241f;background:#f6f2e9}
 .proof-cover strong{font-size:10vmin;line-height:.98}
+.proof-cover strong em{display:block}
 .proof-cover section{width:100%;border-top:2px solid #a6a193;padding-top:2.6vmin}
 .proof-cover h2{font-size:3vmin;margin:0 0 1.6vmin;font-weight:700;color:#3c4c42}
 .proof-cover p,.proof-cover ol{font-size:3.7vmin;line-height:1.24;white-space:normal;margin:0}
 .proof-cover p{border:0;padding:0}
 .proof-cover ol{padding-left:1.08em}
 .proof-cover li{padding-left:.35em;margin-bottom:.6em}
-.proof-caption{position:absolute;z-index:90;bottom:16px;left:6%;right:6%;color:#344039;
- font:600 22px/1.2 Arial,sans-serif;text-align:center}
+.proof-caption{position:absolute;z-index:90;bottom:0;left:0;right:0;color:#344039;background:#f6f2e9;
+ padding:23px 4%;font:600 31px/1.2 'Helvetica Neue',Arial,sans-serif;text-align:center;white-space:pre-wrap}
 """
 
 # The title and subtitle never inherit a scene's transform, mask, or opacity.

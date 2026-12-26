@@ -121,6 +121,47 @@ function alongArc(points, p) {
   return [0, 1].map(axis => weights.reduce((sum, weight, i) => sum + weight * points[i][axis], 0));
 }
 
+function keyLabel(key) {
+  const names = {Meta: 'Cmd', Control: 'Ctrl', ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓'};
+  return key.split('+').map(part => names[part] || (key.includes('+') && part.length === 1 ? part.toUpperCase() : part)).join('+');
+}
+
+// Derive the visible keys from the shot clock, including after a backwards seek.
+function keyHud(region, keys) {
+  if (!keys.length) return () => {};
+  const head = region.parentElement.querySelector('.demo-head');
+  const hud = put(head || region, 'demo-keys');
+  const pills = Array.from({length: 4}, () => put(hud, 'key', 'kbd'));
+  const width = (head || region).clientWidth;
+  const available = head ? width - head.querySelector('h1').offsetWidth - 30 : width - 96;
+  if (head) {
+    // Reserve space for the widest single shortcut, even before its first press.
+    const [sample] = pills;
+    sample.classList.add('current');
+    const fits = [...new Set(keys.map(k => keyLabel(k.key)))].every(label => {
+      sample.textContent = label;
+      return sample.offsetWidth <= available;
+    });
+    sample.textContent = '';
+    if (!fits) region.append(hud);
+  }
+  return (t, live) => {
+    const recent = keys.filter(k => live(k.device) && t >= k.at && t < k.at + 1.15).slice(-4);
+    pills.forEach((pill, i) => {
+      const key = recent[i];
+      pill.hidden = !key;
+      if (!key) return;
+      const age = t - key.at;
+      pill.textContent = keyLabel(key.key);
+      pill.classList.toggle('current', i === recent.length - 1);
+      pill.style.opacity = 1 - smooth((age - 0.88) / 0.27);
+      pill.style.transform = `scale(${mix(0.78, 1, ease(PRESS, age))})`;
+    });
+    const limit = hud.parentElement === head ? available : width - 96;
+    for (let i = 0; i < recent.length - 1 && hud.offsetWidth > limit; i++) pills[i].hidden = true;
+  };
+}
+
 // Mirrors demo.pin_box, with the measured label width in place of the estimate.
 function pinBox(r, w, side, f, spec) {
   const h = spec.height, reach = spec.gap + spec.leader, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
@@ -165,6 +206,8 @@ function setupDemo() {
     ];
     return {...p, el, leader, dot, width, type: headlineTrack(text, words, data.seconds)};
   });
+  const halo = put(region, 'cursor-halo');
+  const drawKeys = keyHud(region, data.keys);
   const cursor = drawing(region, 'cursor', '0 0 32 32',
     "<path d='M5 3 L5 25.4 L10.9 20.1 L14.5 28.6 L18.7 26.8 L15.1 18.5 L23 18.1 Z' fill='#161613' stroke='#fff' stroke-width='2' stroke-linejoin='round'/>");
   const finger = put(region, 'finger');
@@ -231,6 +274,7 @@ function setupDemo() {
       else d.ui.el.style.transform = view.matrix.toString();
     }
     const live = name => !swap || (name === swap.from ? t < swap.at : t >= swap.at + swap.duration);
+    drawKeys(t, live);
 
     for (const s of spots) {
       const on = live(s.device) ? lifetime(s, t) : 0;
@@ -300,17 +344,22 @@ function setupDemo() {
       finger.style.opacity = age < 0 ? smooth((age + 0.3) / 0.2) : 1 - smooth(age / 0.3);
       finger.style.transform = `translate(${x}px,${y}px) scale(${mix(1.25, 0.9, smooth((age + 0.2) / 0.2))})`;
     }
-    const holder = path && devices.get(path.device), typed = data.typing.filter(at => at <= t).length && Math.max(...data.typing.filter(at => at <= t));
+    const holder = path && devices.get(path.device);
     // The system hides the pointer while someone types, until it moves again.
-    const typing = path && typed > path.at ? 1 - smooth((t - Math.min(...data.typing.filter(at => at > path.at))) / 0.2) : 1;
+    const typed = path && data.typing.find(at => at > path.at);
+    const typing = typed == null ? 1 : 1 - smooth((t - typed) / 0.2);
     const leaving = swap ? 1 - smooth((t - swap.at) / 0.2) : 1;
-    const seen = path && !holder.touch ? smooth((t - data.paths[0].at) / 0.12) * typing * leaving : 0;
-    cursor.style.visibility = seen > 0.001 ? 'visible' : 'hidden';
+    const previous = path && data.paths.findLast(p => p.at < path.at);
+    const entering = previous && !data.typing.some(at => at > previous.at && at <= path.at) ? data.paths[0].at : path?.at;
+    const seen = path && !holder.touch ? smooth((t - entering) / 0.12) * typing * leaving : 0;
+    halo.style.visibility = cursor.style.visibility = seen > 0.001 ? 'visible' : 'hidden';
     if (seen) {
       const [px, py] = alongArc(path.points, _clamp01(ease(path, t - path.at)));
       const [x, y] = project(views.get(path.device).matrix, px + holder.inset.left, py + holder.inset.top);
       const age = click ? t - click.at : 9;
       const down = age < 0 ? 0 : age < 0.07 ? smooth(age / 0.07) : 1 - ease(PRESS, age - 0.07);
+      halo.style.opacity = seen;
+      halo.style.transform = `translate(${x - 66}px,${y - 66}px) scale(${1 - 0.24 * down})`;
       cursor.style.opacity = seen;
       cursor.style.transform = `translate(${x - CURSOR_PX * 5 / 32}px,${y - CURSOR_PX * 3 / 32}px) scale(${1 - 0.16 * down})`;
     }

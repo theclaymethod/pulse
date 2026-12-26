@@ -120,8 +120,13 @@ def build(
     backend: str | None = None,
     shutter_samples: int = 1,
     measured_pacing: bool = False,
+    fresh_captures: list[Path] | None = None,
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace, measured_pacing=measured_pacing)
+    if fresh_captures is not None:
+        used = {Path(b.card["demo"]["capture"]) for b in deck.beats if b.kind == "demo_stage"}
+        if not used or used != set(fresh_captures):
+            raise CaptureError("the deck's demo stages must use the captures recorded by --from-e2e")
     if measured_pacing and not any(beat.say for beat in deck.beats):
         raise ValueError("ship needs narration; add a say line or use beat render for a silent deck")
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
@@ -359,15 +364,17 @@ def _ship(args, trace):
     if out.suffix != ".mp4" or proof.suffix != ".png" or proof.resolve() in {poster.resolve(), contact.resolve()}:
         raise ValueError("ship needs an MP4 output and a separate PNG proof card")
     base = args.file.resolve().parent
-    capture_all(load_scripts(args.file, optional=True), base / "captures", cwd=base,
-                cached=not args.refresh_capture, plates=True)
+    source = args.from_e2e or args.file
+    scripts = load_scripts(source, optional=not args.from_e2e)
+    recorded = capture_all(scripts, base / "captures", cwd=source.resolve().parent,
+                           cached=not (args.from_e2e or args.refresh_capture), plates=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     proof.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".beat-ship-", dir=out.parent.resolve()) as tmp:
         staging = Path(tmp)
         deck, built, warnings = build(args.file, "portrait", staging / out.name, engine="voxcpm2", music="none",
                                       backend="playwright", trace=trace, measured_pacing=True,
-                                      shutter_samples=args.shutter_samples)
+                                      shutter_samples=args.shutter_samples, fresh_captures=recorded if args.from_e2e else None)
         if warnings:
             print(warnings, file=sys.stderr)
         if not built.ok:
@@ -397,14 +404,21 @@ def _run(argv, trace) -> int:
     new = commands.add_parser("new", help="create a deck and its example measurements")
     new.add_argument("--template", choices=("welch3d", "walkthrough"), required=True)
     new.add_argument("file", type=Path)
-    ship = commands.add_parser("ship", help="capture, render and validate a voiced walkthrough and proof card")
-    ship.add_argument("file", type=Path)
-    ship.add_argument("-o", "--out", type=Path, help="portrait MP4 path")
-    ship.add_argument("--proof", type=Path, help="proof card PNG path")
-    ship.add_argument("--drop", metavar="URL", help="upload the validated proof card, video and frame-zero poster")
-    ship.add_argument("--asr", action="store_true", help="check every voiced beat with local Whisper")
-    ship.add_argument("--refresh-capture", action="store_true", help="record again after the live app changes")
-    ship.add_argument("--shutter-samples", type=int, default=1, metavar="N")
+    for name, help_text in (("ship", "render and validate a voiced walkthrough and proof card"),
+                            ("capture", "record a live E2E journey and ship both outputs")):
+        ship = commands.add_parser(name, help=help_text)
+        ship.add_argument("file", type=Path, nargs="?", help="narrated .beat deck (defaults to the E2E file's companion deck)")
+        ship.add_argument("--from-e2e", type=Path, metavar="FLOW", required=name == "capture",
+                          help="run fresh .beat, YAML or JSON browser steps and ship both outputs")
+        ship.add_argument("-o", "--out", type=Path, help="portrait MP4 path")
+        ship.add_argument("--proof", type=Path, help="proof card PNG path")
+        ship.add_argument("--drop", metavar="URL", help="upload the validated proof card, video and frame-zero poster")
+        ship.add_argument("--asr", action="store_true", help="check every voiced beat with local Whisper")
+        if name == "ship":
+            ship.add_argument("--refresh-capture", action="store_true", help="record again after the live app changes")
+        else:
+            ship.set_defaults(refresh_capture=True)
+        ship.add_argument("--shutter-samples", type=int, default=1, metavar="N")
     for name, text in (
         ("check", "typecheck a deck"),
         ("trace", "print the effect trace"),
@@ -507,6 +521,15 @@ def _run(argv, trace) -> int:
         i = argv.index("--to")
         argv = ["export", *argv[i:i+2], *argv[1:i], *argv[i+2:]]
     args = parser.parse_args(argv)
+    if args.command in ("capture", "ship"):
+        if args.file is None:
+            if not args.from_e2e:
+                commands.choices["ship"].error("supply a deck or --from-e2e FLOW")
+            source = args.from_e2e
+            args.file = source if source.suffix == ".beat" else source.with_name(source.stem.removesuffix(".e2e") + ".beat")
+        if not args.file.is_file():
+            raise ValueError(f"missing narration deck {args.file}, supply a .beat file alongside --from-e2e")
+        args.command = "ship"
     if args.command == "new":
         if args.template == "walkthrough":
             from .walkthrough import scaffold

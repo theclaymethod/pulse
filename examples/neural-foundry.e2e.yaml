@@ -1,0 +1,29 @@
+name: kart
+url: http://127.0.0.1:45406/#gallery/kart
+cmd: bun run --cwd ~/dev/neural-foundry-unified/.wt-foundry-v2/apps/docs dev --host 127.0.0.1 --port 45406 --strictPort
+viewport: [640, 930]
+deviceScaleFactor: 4
+selectors:
+  board: .board
+  track: .nf-board
+  raw: '.nf-options label:has([value="raw"])'
+  views: .nf-options
+steps:
+  - goto
+  - expect_visible: .telemetry
+  - expect_value: [track, "@wwww"]
+  - snapshot: start
+  - click: track
+  - key: w
+  - key: a
+  - key: s
+  - key: d
+  - expect_value: [track, "@wwwwwasd"]
+  - snapshot: [drive, track]
+  - key: Backspace
+  - expect_value: [track, "@wwwwwas"]
+  - snapshot: [rewind, track]
+  - click: raw
+  - expect_visible: '.nf-options [value="raw"]:checked'
+  - expect_value: [track, "@wwwwwas"]
+  - snapshot: [text, track]

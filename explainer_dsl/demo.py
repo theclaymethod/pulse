@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import syntax as s
-from .demo_capture import cursor_point, load_manifest
+from .demo_capture import cursor_point, load_manifest, replay_times
 from .geometry import ASPECT_DIMS, safe_margins
 from .ir import BeatIR
 from .kinetic import CURVES, EXIT_BEZIER, spoken_word, word_start
@@ -331,6 +331,7 @@ class Shot:
         self.used = [self.active]
         self.paths: list[dict] = []
         self.clicks: list[dict] = []
+        self.keys: list[dict] = []
         self.spots: list[dict] = []
         self.pins: list[dict] = []
         self.switch: dict | None = None
@@ -408,12 +409,13 @@ class Shot:
 
     def advance(self, t: float, state: int, fade: float = 0.0):
         plays = self.plays[self.active]
+        t = round(t, 4)
         if t < plays[-1]["at"] - 1e-6:
             if self.strict:
                 raise self.error("E0801", "the page cannot run backwards, this starts before the previous action ends",
                                  "write actions in the order they happen, or drop at= to follow the previous one")
             t = plays[-1]["at"]
-        plays.append({"at": round(t, 4), "state": state, "fade": fade})
+        plays.append({"at": t, "state": state, "fade": fade})
 
     def next_action(self, kinds: tuple[str, ...], key: str | None = None) -> dict | None:
         return next((st for st in self.states[self.now_state + 1:]
@@ -528,14 +530,15 @@ class Shot:
             last = self.find_state(action["to"])
             run = [st for st in ahead if st["index"] <= last]
         else:
-            first = self.next_action(("type", "scroll", "click", "goto"))
+            first = self.next_action(("type", "key", "scroll", "click", "goto"))
             if first and first["action"] in ("click", "goto"):
                 raise self.error("E0801", f"the next recorded action is a {first['action']}, not typing or scrolling",
                                  "use cursor_path and click_ripple, or play(to=\"snapshot\")")
             run = [st for st in ahead if first and st["step"] == first["step"]]
         if not run:
             raise self.error("E0801", "nothing is left to play in this capture")
-        total = (run[-1]["at_ms"] - self.states[pos]["at_ms"]) / 1000
+        instants = replay_times(run, self.states[pos]["at_ms"])
+        total = instants[-1]
         room = self.length - start - 0.05
         length = action["duration"] or min(total, room)
         if length > room + 1e-6 or (total and total / max(length, 1e-6) > MAX_SPEEDUP and not action["duration"]):
@@ -543,16 +546,45 @@ class Shot:
                 raise self.error("E0801", f"this run lasts {total:.2f}s and the beat has {room:.2f}s left",
                                  "lengthen the voice line, split the typing into two steps, or set duration=")
             length = max(0.1, room)
-        base = self.states[pos]["at_ms"]
-        for i, state in enumerate(run):
-            u = (state["at_ms"] - base) / 1000 / total if total else (i + 1) / len(run)
-            # People do not type like metronomes. The wobble stays under half a keystroke, so order holds.
+        previous = self.offset + start
+        for i, (state, instant) in enumerate(zip(run, instants)):
+            u = instant / total if total else (i + 1) / len(run)
+            # Bound the wobble by adjacent intervals, even when a click takes
+            # longer than the entire typing run or a snapshot shares this time.
             if state["action"] == "type" and i + 1 < len(run):
-                u += 0.3 * math.sin(i * 2.4) / len(run)
+                if total:
+                    gap = min(instant - (instants[i - 1] if i else 0), instants[i + 1] - instant)
+                    u += 0.3 * math.sin(i * 2.4) * gap / total
                 self.cues[self.where[0]].append((start + u * length, "key"))
-            self.advance(self.offset + start + max(0.0, u) * length, state["index"])
-        self.hand = {**self.hand, "typing": True} if self.hand else None
+            at = self.offset + start + max(0.0, u) * length
+            if "point" in state:
+                self.replay_pointer(state, previous, at)
+            if "key" in state:
+                self.keys.append({"at": round(at, 4), "device": self.active, "key": state["key"]})
+                self.cues[self.where[0]].append((at - self.offset, "key"))
+            self.advance(at, state["index"])
+            previous = at
         self.clock = start + length
+
+    def replay_pointer(self, state: dict, start: float, at: float):
+        # Use the point sent to Chromium. A click may already have removed its target.
+        point = state["point"]
+        if not self.device.track["touch"]:
+            w, h = self.device.page
+            origin = (self.hand["at"] if self.hand and self.hand["device"] == self.active
+                      else (w * 0.85, h * 0.85))
+            moved = math.dist(origin, point) >= 1
+            if state["action"] == "hover" or moved:
+                points = bow(origin, point) if moved else [point] * 4
+                # A critically damped spring settles by the recorded arrival.
+                rate = 10 / max(at - start, 1 / 60)
+                self.paths.append({"at": round(start, 4), "device": self.active, "points": points,
+                                   "duration": at - start, "spring": {"stiffness": rate ** 2, "damping": 2 * rate, "mass": 1}})
+            self.hand = {"device": self.active, "at": point, "target": state["target"]}
+        if state["action"] == "click":
+            self.clicks.append({"at": round(at, 4), "device": self.active, "point": point,
+                                "style": "ring", "state": self.now_state})
+            self.cues[self.where[0]].append((at - self.offset, "click"))
 
     def do_spotlight_mask(self, action):
         start = self.begin(action, max(self.clock, self.landed))
@@ -664,8 +696,8 @@ class Shot:
         return {
             "size": list(self.size), "region": self.region, "focus": self.focus, "seconds": round(self.total, 4),
             "tilt": self.stage["tilt"], "shadow": self.stage["shadow"], "devices": devices, "switch": self.switch,
-            "paths": self.paths, "clicks": self.clicks, "spots": self.spots, "pins": self.pins,
-            "typing": sorted(t for times in typing for t in times),
+            "paths": self.paths, "clicks": self.clicks, "spots": self.spots, "pins": self.pins, "keys": self.keys,
+            "typing": sorted([t for times in typing for t in times] + [key["at"] for key in self.keys]),
             "pin": {"px": PIN_PX, "pad": PIN_PAD, "height": PIN_HEIGHT, "leader": PIN_LEADER, "gap": PIN_GAP},
         }
 

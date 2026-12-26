@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from . import syntax as s
+from .cinema import CINEMA_PROPS, NAMED_CINEMA_CALLS
 from .diagnostics import BeatError, Diagnostic, suggest
 from .ir import ALL_TARGETS, WELCH_KINDS
 from .kinetic import PRIMITIVES
@@ -8,7 +9,7 @@ from .lexer import Token, lex
 from .subframes import PARAMETERS as SUBFRAMES
 
 DEMO_ACTIONS = ("zoom_focus", "cursor_path", "click_ripple", "play", "spotlight_mask", "callout_pin", "device_switch")
-NAMED_CALLS = ("stagger", "demo_stage", *DEMO_ACTIONS, *SUBFRAMES)
+NAMED_CALLS = ("stagger", "demo_stage", *DEMO_ACTIONS, *SUBFRAMES, *NAMED_CINEMA_CALLS)
 
 
 class Stop(Exception):
@@ -257,16 +258,19 @@ class Parser:
         """The parenthesized arguments of a call, and its closing token."""
         self.expect("(")
         args = []
+        named = layer or name in NAMED_CALLS
+        if named:
+            self.skip_breaks()
         while self.tok.kind != ")":
-            if layer or name in NAMED_CALLS:
-                self.skip_breaks()
             if self.word("sha") and args:
                 self.next()
-            args.append(self.argument(layer or name in NAMED_CALLS))
-            if layer or name in NAMED_CALLS:
+            args.append(self.argument(named))
+            if named:
                 self.skip_breaks()
             if self.tok.kind == ",":
                 self.next()
+                if named:
+                    self.skip_breaks()
             elif self.tok.kind != ")":
                 self.error(f"expected , or ) in call to {name}")
         return tuple(args), self.next()
@@ -277,7 +281,9 @@ class Parser:
             self.expect("id", "a GPU layer")
             args, _ = self.arguments(name.text, layer=True)
             return [s.Prop(name.text, args, name.span)]
-        if (kind in WELCH_KINDS or kind == "welch_stage") and name.text in ("camera_dolly", "camera_orbit", "slice_plane"):
+        if (kind in WELCH_KINDS or kind == "welch_stage") and name.text in (
+            "camera_dolly", "camera_orbit", "slice_plane", *CINEMA_PROPS
+        ):
             self.next()
             args, _ = self.arguments(name.text, layer=True)
             return [s.Prop(name.text, args, name.span)]

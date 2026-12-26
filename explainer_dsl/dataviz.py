@@ -803,10 +803,10 @@ def _speaker_badge_html(card: dict, speaker_order: list[str] | None = None, *, i
 
 def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
                *, style: str | None = None, speaker_order: list[str] | None = None,
-               structured: bool = False, plate_image: str = "") -> tuple[str, list[tuple]]:
+               structured: bool = False, plate_image: str = "", shutter_samples: int = 1) -> tuple[str, list[tuple]]:
     if card["type"] in WELCH_KINDS:
         from .welch3d import stage_html
-        return stage_html(card, *ASPECT_DIMS[aspect], seconds), []
+        return stage_html(card, *ASPECT_DIMS[aspect], seconds, shutter_samples=shutter_samples), []
     if card["type"] in DEMO_KINDS:
         body, cues = _demo_html(card), card["_shot"]["cues"]
         motion = bind_motion(card, seconds) if card.get("motion") else _title_motion(card, seconds)
@@ -1404,6 +1404,7 @@ def render_v11_video(
     profile: str = "v11",
     music: str | None = None,
     playwright: bool = False,
+    shutter_samples: int = 1,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1452,7 +1453,8 @@ def render_v11_video(
         attach_shots(timeline, aspect, profile)
         for e in timeline:
             e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
-                                              speaker_order=speaker_order, structured=True, plate_image=e.pop("image"))
+                                              speaker_order=speaker_order, structured=True, plate_image=e.pop("image"),
+                                              shutter_samples=shutter_samples)
         opening = timeline[0]
         if opening["card"]["type"] == "hook":
             opening["body"] += cover_html(opening["card"], lowered_deck.get("title", ""))
@@ -1604,6 +1606,7 @@ def render_v11_video(
                 "mp4": str(out_path),
                 "contact": str(contact),
                 "video": f"{w}x{h}@{FPS}",
+                **({"shutter_samples": str(shutter_samples)} if shutter_samples > 1 else {}),
                 "seconds": f"{total_frames / FPS:.2f}",
                 "cards": str(len(timeline)),
                 "audio": f"lufs:{lufs:.1f}",

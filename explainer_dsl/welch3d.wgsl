@@ -9,6 +9,7 @@ struct View {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var faces: texture_2d_array<f32>;
 @group(0) @binding(2) var linearSampler: sampler;
+@group(0) @binding(3) var<uniform> previous: View;
 struct Fragment {
   @builtin(position) clip: vec4f,
   @location(0) p: vec3f,
@@ -17,26 +18,48 @@ struct Fragment {
   @location(3) color: vec4f,
   @location(4) params: vec4f,
   @location(5) @interpolate(flat) kind: u32,
+  @location(6) previousClip: vec4f,
+}
+fn model_basis(camera: View, kind: u32, y: vec3f) -> mat3x3f {
+  if kind == 7u { return mat3x3f(camera.right.xyz,-camera.forward.xyz,-camera.up.xyz); }
+  let x = normalize(cross(y,select(vec3f(0,0,1),vec3f(1,0,0),abs(y.z)>.98)));
+  return mat3x3f(x,y,cross(x,y));
+}
+fn project(camera: View, p: vec3f) -> vec4f {
+  let v = p-camera.eye.xyz;
+  let z = dot(v,camera.forward.xyz);
+  return vec4f(dot(v,camera.right.xyz)*camera.right.w,dot(v,camera.up.xyz)*camera.up.w,z-.1,z);
 }
 @vertex fn vertex(
   @location(0) corner: vec3f, @location(1) normal: vec3f,
   @location(2) center: vec4f, @location(3) size: vec4f,
   @location(4) axis: vec4f, @location(5) color: vec4f, @location(6) params: vec4f
 ) -> Fragment {
+  return mesh_vertex(corner,normal,center,size,axis,color,params);
+}
+fn mesh_vertex(corner: vec3f, normal: vec3f, center: vec4f, size: vec4f,
+               axis: vec4f, color: vec4f, params: vec4f) -> Fragment {
   let kind = u32(center.w);
-  let y = axis.xyz;
-  let x = normalize(cross(y,select(vec3f(0,0,1),vec3f(1,0,0),abs(y.z)>.98)));
-  var basis = mat3x3f(x,y,cross(x,y));
-  if kind == 7u { basis = mat3x3f(view.right.xyz,-view.forward.xyz,-view.up.xyz); }
+  let basis = model_basis(view,kind,axis.xyz);
   let offset = corner*(size.xyz*.5-size.w)+normal*size.w;
   let p = center.xyz + basis * offset;
-  let v = p-view.eye.xyz;
-  let z = dot(v,view.forward.xyz);
-  let clip = vec4f(dot(v,view.right.xyz)*view.right.w,dot(v,view.up.xyz)*view.up.w,z-.1,z);
+  let clip = project(view,p);
   var uv = corner.xy;
   if abs(normal.y)>.5 { uv = corner.xz; }
   if abs(normal.x)>.5 { uv = corner.zy; }
-  return Fragment(clip,p,basis*normal,uv*.5+.5,color,params,kind);
+  return Fragment(clip,p,basis*normal,uv*.5+.5,color,params,kind,clip);
+}
+@vertex fn vertex_cinema(
+  @location(0) corner: vec3f, @location(1) normal: vec3f,
+  @location(2) center: vec4f, @location(3) size: vec4f,
+  @location(4) axis: vec4f, @location(5) color: vec4f, @location(6) params: vec4f,
+  @location(7) oldCenter: vec4f, @location(8) oldSize: vec4f, @location(9) oldAxis: vec4f
+) -> Fragment {
+  var f = mesh_vertex(corner,normal,center,size,axis,color,params);
+  let offset = corner*(oldSize.xyz*.5-oldSize.w)+normal*oldSize.w;
+  let oldP = oldCenter.xyz+model_basis(previous,f.kind,oldAxis.xyz)*offset;
+  f.previousClip = project(previous,oldP);
+  return f;
 }
 fn grid(v:vec2f) -> f32 {
   let dist=abs(fract(v-.5)-.5)/max(fwidth(v),vec2f(.0001));
@@ -47,7 +70,7 @@ fn hash(q:vec2f) -> f32 {
   a+=dot(a,a.yzx+33.33);
   return fract((a.x+a.y)*a.z);
 }
-@fragment fn fragment(f:Fragment) -> @location(0) vec4f {
+fn shade(f: Fragment) -> vec4f {
   let p=f.p;
   let n=normalize(f.normal);
   let uv=f.uv;
@@ -101,4 +124,22 @@ fn hash(q:vec2f) -> f32 {
     return vec4f(ink,alpha);
   }
   return vec4f(ink*power,1.);
+}
+
+
+@fragment fn fragment(f: Fragment) -> @location(0) vec4f {
+  return shade(f);
+}
+
+struct CinemaFragment {
+  @location(0) color: vec4f,
+  @location(1) motion: vec4f,
+}
+@fragment fn fragment_cinema(f: Fragment) -> CinemaFragment {
+  let ink = shade(f);
+  let rgb = max(ink.rgb,vec3f(0));
+  let linear = select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045));
+  let currentUV = f.clip.xy/view.clock.yz;
+  let oldUV = f.previousClip.xy/max(f.previousClip.w,.1)*vec2f(.5,-.5)+.5;
+  return CinemaFragment(vec4f(linear,ink.a),vec4f(currentUV-oldUV,1./max(f.clip.w,.001),1));
 }

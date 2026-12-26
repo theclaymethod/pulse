@@ -316,9 +316,50 @@ Set `camera_orbit(yaw, pitch)` in a scene or in `welch_stage`. Yaw is bounded to
 
 The table lists positional options in order. For instance, `subframe=glyph_tiles(mode=atlas, tile=27)` and the positional surface `glyph_tiles(atlas, 27)` are equivalent. Numeric parameters can refer to unitless evidence such as `banks=m.font.banks`. Surface examples use illustrative activity. Use measured evidence in labels for performance claims.
 
-All calls also accept named `rate` (0.05–32, default 2) and `phase` (0–1, default 0). At the default rate, a stepper advances twice per second, a glyph sequence spans one shot, and custom expressions see elapsed seconds as `t`. Changing the rate scales those clocks, and phase adds an initial offset. The adjacent bus lanes use the sending and receiving clocks. The variable `u` always measures shot progress from zero to one.
+All calls also accept named `rate` (0.05–32, default 2) and `phase` (0–1, default 0). At the default rate, a stepper advances twice per second, a glyph sequence spans one shot, and custom expressions see elapsed seconds as `t`. Changing the rate scales those clocks, and phase adds an initial offset. The adjacent bus lanes use the sending and receiving clocks. By default `u` measures shot progress from zero to one.
 
 Custom coordinates and slice planes accept numbers, bindings, `t`, `u`, arithmetic, and the functions `sin`, `cos`, `abs` and `fract`. Divide only by a nonzero constant. Beat checks the expression tree before rendering and clamps the resulting coordinates to 0–1. Scripts cannot run arbitrary JavaScript. See the [full walkthrough](examples/welch3d_cartridgeboy_v2_subframes.beat) for a four-shade patch packed in reading order into the byte `00 01 10 11`, selecting glyph 27.
+
+#### Cinema optics, particle fields and shutter exposure
+
+Add these calls to `welch_stage` for deck defaults or to any of the four Welch scene kinds for shot overrides. Options accept positional values in the order shown or named values. The calls affect the WebGPU scene. Titles, labels and annotations are composited afterward at the output time.
+
+```beat
+welch_stage {
+  cinema_post(
+    motion_blur(0.7),
+    dof(focus=rack_focus(from=24, to=20.5, start=0.1, end=0.85),
+        aperture=0.3, anamorphic=1.4),
+    bloom(threshold=0.52, intensity=0.78),
+    halation(0.7),
+    grain(0.016),
+  )
+  particle_field(count=150000, mode=data_flow, seed=305, size=0.01, intensity=0.6)
+  sim_clock(geometry=0.12x, particles=2.5x)
+}
+```
+
+| Call | Controls |
+| --- | --- |
+| `motion_blur(amount=0.5)` | A 0–2 exposure factor. It gathers along each surface's screen velocity, using eye depth and velocity to separate independently moving surfaces. |
+| `dof(focus=20, aperture=0.45, anamorphic=1)` | Set focus distance in camera-space world units (0.1–1000) and aperture radius (0–2). Golden-angle taps gather according to the circle of confusion. Anamorphic stretch of 0.25–4 affects the horizontal bokeh. |
+| `bloom(threshold=0.65, intensity=0.45)` | Threshold of 0–16 in linear light and strength of 0–4. Bright pixels spread through a pyramid of up to five mip levels. |
+| `halation(amount=0.3)` | A 0–2 strength for the warm halo around highlights. It uses the bloom threshold even if the bloom intensity is zero. |
+| `grain(amount=0.025)` | A 0–0.2 grain strength after the ACES filmic curve and sRGB transfer. The pixel coordinates and the local output frame seed the grain. |
+
+Only the listed effects run. `cinema_post()` uses the filmic curve alone. Bare `motion_blur` and `halation` use their defaults. A shot-level `cinema_post` replaces the full inherited optics block. Use `cinema_post(off)` to use the ungraded scene. The `focus` argument also accepts the same closed arithmetic as slice planes, with `t` in presentation seconds and `u` in normalized presentation progress. Use `rack_focus(from, to, start=0, end=1)` for a smooth focus pull between two distances over the specified portion of the shot.
+
+`particle_field` supports `chalk_wake`, `data_flow` and `dust_drift`. The field is evaluated from seed and simulation time in a WGSL compute pass and drawn as depth-tested billboard instances. The wake disperses and falls, data particles curl around three streams, and dust follows a rotating wind. A local density term attenuates the self-shadowed core and the sprites catch rim light. Count is an integer from 1 to 150,000 (default 24,000). Seed is an unsigned 32-bit integer (default 1). Size is a world-space radius from 0.001 to 0.15 (default 0.017), and intensity is 0–4 (default 0.8). The default mode is `dust_drift`. Use `particle_field(off)` to remove an inherited field.
+
+`sim_clock(geometry, particles)` sets independently inherited clock multipliers from 0× to 32× and both default to 1×. Use a named argument to set just one multiplier. Write a multiplier as `0.12x` or `0.12`. Geometry and camera use the first clock, capped at the end of the shot. The second clock drives the particle field, the data rail packets and animated slab surfaces. Animated surfaces receive that clock's seconds and progress, which can advance beyond one at rates above 1×. `dust_clock(3x)` sets just the particle multiplier and takes precedence over `sim_clock(..., particles=...)` in the same scope. Lens focus uses presentation time regardless of either clock. Invalid options, bounds or directions produce checker diagnostics.
+
+```sh
+beat render deck.beat --shutter-samples 3 -o cinema.mp4
+```
+
+`--shutter-samples N` accepts 1–32 for a Welch browser video. The default of one evaluates at the output timestamp. Multiple samples divide a centered 180° shutter interval into equal parts and evaluate the camera and particle clocks at each midpoint, clamping at shot boundaries. Beat averages the subframes in linear light before bloom, tone mapping and grain. There is no history buffer between output frames. On the same renderer and GPU, direct `window.seek(f / 60)` and sequential capture evaluate the same pixels.
+
+The optical passes and subframe exposure take inspiration from [Relate Studio's Arrow Over Black Sand](https://github.com/arsrelate/arrow-over-black-sand). Beat implements those techniques in native WebGPU and WGSL.
 
 ### Product demos
 

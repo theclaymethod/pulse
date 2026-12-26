@@ -114,11 +114,14 @@ def build(
     fit_tempo: bool = False,
     trace: evs.Trace | None = None,
     backend: str | None = None,
+    shutter_samples: int = 1,
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     if deck.theme == "welch3d" and (backend == "fframes" or not issubclass(HANDLERS[target], video.Video)):
         raise ValueError("welch3d requires a browser video target, try beat render --target portrait")
+    if shutter_samples != 1 and deck.theme != "welch3d":
+        raise ValueError("--shutter-samples requires a welch3d browser video")
     if backend and not issubclass(HANDLERS[target], video.Video):
         raise ValueError(f"{backend} requires a video target")
     if backend == "fframes":
@@ -132,14 +135,16 @@ def build(
         return deck, video.Built("fframes", out, True, receipt={"frames": frames},
                                  log=f"ok=1 fframes={out} frames={frames}"), warnings
     out = _target_out(path, target, out, multi=False)
-    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend)
+    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
+                          shutter_samples=shutter_samples)
     return deck, built, warnings
 
 
-def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend):
+def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
+                  *, shutter_samples=1):
     cls = HANDLERS[target]
     if issubclass(cls, video.Video):
-        handler = cls(out, engine=engine, profile=profile, music=music, style=style)
+        handler = cls(out, engine=engine, profile=profile, music=music, style=style, shutter_samples=shutter_samples)
         handler.playwright = backend == "playwright"
     else:
         handler = cls(out, style=style)
@@ -358,6 +363,8 @@ def _run(argv, trace) -> int:
                           help="browser video, GPU scene shader/video, or a Rust project directory")
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
         make.add_argument("-o", "--out", type=Path)
+        make.add_argument("--shutter-samples", type=int, default=1, metavar="N",
+                          help="Welch WebGPU shutter samples per output frame, 1..32 (default: 1)")
         make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
         make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
@@ -489,6 +496,11 @@ def _run(argv, trace) -> int:
                 print(warnings, file=sys.stderr)
             print(built.log)
             return 0
+        if args.command in ("build", "render"):
+            if not 1 <= args.shutter_samples <= 32:
+                raise ValueError("--shutter-samples must be in 1..32")
+            if args.shutter_samples != 1 and (args.backend in ("fframes", "webgpu") or args.target == "all"):
+                raise ValueError("--shutter-samples requires a single welch3d browser video")
         if args.command in ("build", "render") and args.backend in ("webgpu", "fframes"):
             if args.target and SUFFIX.get(args.target) != ".mp4":
                 raise ValueError(f"{args.backend} requires a single video target")
@@ -550,6 +562,7 @@ def _run(argv, trace) -> int:
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
                 fit_tempo=args.fit_tempo, trace=trace, backend=args.backend,
+                shutter_samples=args.shutter_samples,
             )
             if warnings:
                 print(warnings, file=sys.stderr)

@@ -1,6 +1,6 @@
 // A single instanced mesh with flat faces, twelve chamfers and eight corners.
 // Instance data selects a world-space transform, a material and a texture layer.
-window.welchGPU = async function (canvas, sources, shader) {
+window.welchGPU = async function (canvas, sources, shader, options) {
   const gpu = navigator.gpu;
   const adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter || adapter.info.isFallbackAdapter)
@@ -48,6 +48,11 @@ window.welchGPU = async function (canvas, sources, shader) {
   device.queue.writeBuffer(geometry, 0, new Float32Array(vertices));
   const instances = buffer(GPUBufferUsage.VERTEX, 20 * 4 * 2048);
   const uniforms = buffer(GPUBufferUsage.UNIFORM, 80);
+  const augmented = options.cinema || options.particles || options.samples > 1;
+  const previous = augmented ? buffer(GPUBufferUsage.UNIFORM, 80) : null;
+  const oldInstances = augmented ? buffer(GPUBufferUsage.VERTEX, instances.size) : null;
+  const cinema = augmented ? await window.welchCinema(device, canvas, format, options, uniforms, previous) : null;
+  const sceneFormat = cinema?.format ?? format;
   const texture = device.createTexture({
     size: [sources[0]?.width || 1, sources[0]?.height || 1, sources.length || 1],
     format: 'rgba8unorm',
@@ -64,6 +69,7 @@ window.welchGPU = async function (canvas, sources, shader) {
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+      ...(cinema ? [{ binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {} }] : []),
     ],
   });
   const bindings = device.createBindGroup({
@@ -72,6 +78,7 @@ window.welchGPU = async function (canvas, sources, shader) {
       { binding: 0, resource: { buffer: uniforms } },
       { binding: 1, resource: texture.createView({ dimension: '2d-array' }) },
       { binding: 2, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) },
+      ...(cinema ? [{ binding: 3, resource: { buffer: previous } }] : []),
     ],
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
@@ -80,7 +87,7 @@ window.welchGPU = async function (canvas, sources, shader) {
       layout: pipelineLayout,
       vertex: {
         module,
-        entryPoint: 'vertex',
+        entryPoint: cinema ? 'vertex_cinema' : 'vertex',
         buffers: [
           {
             arrayStride: 24,
@@ -95,18 +102,24 @@ window.welchGPU = async function (canvas, sources, shader) {
               format: 'float32x4',
             })),
           },
+          ...(cinema ? [{
+            arrayStride: 80,
+            stepMode: 'instance',
+            attributes: [0, 1, 2].map((i) => ({ shaderLocation: 7 + i, offset: i * 16, format: 'float32x4' })),
+          }] : []),
         ],
       },
       fragment: {
         module,
-        entryPoint: 'fragment',
+        entryPoint: cinema ? 'fragment_cinema' : 'fragment',
         targets: [
           {
-            format,
+            format: sceneFormat,
             blend: blended
               ? { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: {} }
               : undefined,
           },
+          ...(cinema ? [{ format: sceneFormat, writeMask: blended ? 0 : GPUColorWrite.ALL }] : []),
         ],
       },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: !blended, depthCompare: 'less' },
@@ -123,28 +136,37 @@ window.welchGPU = async function (canvas, sources, shader) {
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       })
       .createView();
-  const color = target(format),
+  const color = target(sceneFormat),
     depth = target('depth24plus');
   const error = await device.popErrorScope();
   if (error) throw error;
   return {
     upload,
-    draw(view, solids, lights) {
+    draw(view, solids, lights, sample) {
       if (window.studioError) throw Error(window.studioError);
       const data = new Float32Array(solids.concat(lights));
       if (data.byteLength > instances.size) throw Error('Too many studio objects');
       device.queue.writeBuffer(uniforms, 0, new Float32Array(view));
       device.queue.writeBuffer(instances, 0, data);
       const encoder = device.createCommandEncoder();
+      if (cinema) {
+        device.queue.writeBuffer(previous, 0, new Float32Array(sample.oldView));
+        device.queue.writeBuffer(oldInstances, 0, new Float32Array(sample.oldSolids.concat(lights)));
+        cinema.prepare(encoder, sample);
+      }
       const pass = encoder.beginRenderPass({
         colorAttachments: [
           {
             view: color,
-            resolveTarget: context.getCurrentTexture().createView(),
+
             loadOp: 'clear',
             storeOp: 'discard',
-            clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
+            ...(cinema?.attachments.scene ?? {
+              resolveTarget: context.getCurrentTexture().createView(),
+              clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
+            }),
           },
+          ...(cinema ? [cinema.attachments.motion] : []),
         ],
         depthStencilAttachment: {
           view: depth,
@@ -156,13 +178,19 @@ window.welchGPU = async function (canvas, sources, shader) {
       pass.setBindGroup(0, bindings);
       pass.setVertexBuffer(0, geometry);
       pass.setVertexBuffer(1, instances);
+      if (cinema) pass.setVertexBuffer(2, oldInstances);
       pass.setPipeline(opaque);
       pass.draw(vertices.length / 6, solids.length / 20);
       if (lights.length) {
         pass.setPipeline(glow);
         pass.draw(vertices.length / 6, lights.length / 20, 0, solids.length / 20);
       }
+      cinema?.drawParticles(pass);
       pass.end();
+      if (cinema) {
+        cinema.expose(encoder, sample.index);
+        if (sample.index === options.samples - 1) cinema.finish(encoder, context.getCurrentTexture().createView());
+      }
       device.queue.submit([encoder.finish()]);
     },
   };

@@ -52,8 +52,10 @@ class Video(Handler):
         profile: str | None = None,
         music: str | None = None,
         style: str | None = None,
+        shutter_samples: int = 1,
     ):
         self.playwright = False
+        self.shutter_samples = shutter_samples
         self.style = style
         self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
@@ -133,6 +135,7 @@ class Video(Handler):
                 self.out,
                 playwright=self.playwright,
                 aspect=self.resolved,
+                shutter_samples=self.shutter_samples,
                 engine=self.engine,
                 profile=self.profile or "v11",
                 music=self.music or self.deck.music,

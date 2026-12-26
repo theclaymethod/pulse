@@ -6,19 +6,21 @@ import base64
 import html
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import syntax as s
+from .cinema import CINEMA_PROPS, optics, particle_field, sim_clock
 from .ir import WELCH_ROWS, BeatIR
 from .subframes import Signal, Subframe, expression, subframe
 
 if TYPE_CHECKING:
     from .checker import Checker, NumV
 
-STUDIO_PROPS = ("camera_dolly", "camera_orbit")
+CAMERA_PROPS = ("camera_dolly", "camera_orbit")
+STUDIO_PROPS = (*CAMERA_PROPS, *CINEMA_PROPS)
 FACES = ("wave", "matrix", "bell", "sliders", "route", "banks", "quad", "swatches", "atlas", "bits", "raster")
 PALETTE = {
     "cobalt": "#5B8DEF",
@@ -51,6 +53,15 @@ class Dolly:
 
 
 @dataclass(frozen=True)
+class StudioSettings:
+    camera: Dolly = Dolly()
+    cinema: dict | None = None
+    particles: dict | None = None
+    geometry_clock: float = 1
+    particle_clock: float = 1
+
+
+@dataclass(frozen=True)
 class Measure:
     label: str
     color: str
@@ -78,6 +89,10 @@ class StudioScene:
     framing: str = "roundtrip"
     cutaway: bool = False
     plane: Signal | None = None
+    cinema: dict | None = None
+    particles: dict | None = None
+    geometry_clock: float = 1
+    particle_clock: float = 1
 
 
 def _options(check: Checker, values: tuple[s.Item, ...], keys: tuple[str, ...]) -> dict:
@@ -130,8 +145,25 @@ def _camera(check: Checker, prop: s.Prop, fallback: Dolly) -> Dolly:
     return Dolly(*(v.value for v in values))
 
 
-def check_studio(check: Checker, deck: s.Deck, enabled: bool) -> tuple[str | None, Dolly]:
-    camera = Dolly()
+def _settings(check: Checker, defaults: StudioSettings, props: dict[str, s.Prop]) -> StudioSettings:
+    camera = defaults.camera
+    for name in CAMERA_PROPS:
+        if name in props:
+            camera = _camera(check, props[name], camera)
+    changes = {"camera": camera}
+    if "cinema_post" in props:
+        changes["cinema"] = optics(check, props["cinema_post"])
+    if "particle_field" in props:
+        changes["particles"] = particle_field(check, props["particle_field"])
+    for name in ("sim_clock", "dust_clock"):
+        if name in props:
+            for clock, rate in sim_clock(check, props[name]).items():
+                changes["geometry_clock" if clock == "geometry" else "particle_clock"] = rate
+    return replace(defaults, **changes)
+
+
+def check_studio(check: Checker, deck: s.Deck, enabled: bool) -> tuple[str | None, StudioSettings]:
+    defaults = StudioSettings()
     seen = set()
     for stmt in deck.stmts:
         if not isinstance(stmt, (s.WelchStage, s.Theme)):
@@ -148,15 +180,13 @@ def check_studio(check: Checker, deck: s.Deck, enabled: bool) -> tuple[str | Non
         settings = {}
         for prop in stmt.props:
             if prop.name not in STUDIO_PROPS:
-                check.err("E0901", "welch_stage accepts camera_dolly and camera_orbit", prop.span)
+                check.err("E0901", f"welch_stage accepts {', '.join(STUDIO_PROPS)}", prop.span)
             elif prop.name in settings:
-                check.err("E0102", "duplicate studio camera", prop.span)
+                check.err("E0102", f"duplicate {prop.name}", prop.span)
             else:
                 settings[prop.name] = prop
-        for name in STUDIO_PROPS:
-            if name in settings:
-                camera = _camera(check, settings[name], camera)
-    return ("welch3d" if enabled else None), camera
+        defaults = _settings(check, defaults, settings)
+    return ("welch3d" if enabled else None), defaults
 
 
 def _dimension(unit: str) -> tuple[str, float]:
@@ -193,7 +223,7 @@ def _label(check: Checker, item: s.Item, field: str, limit: int) -> str:
 
 
 def lower_welch(
-    check: Checker, node: s.Beat, props: dict[str, list[s.Prop]], beat: BeatIR, camera: Dolly
+    check: Checker, node: s.Beat, props: dict[str, list[s.Prop]], beat: BeatIR, defaults: StudioSettings
 ) -> None:
     """Lower into the same Render.show operation as every other Beat card."""
     card = beat.card
@@ -226,9 +256,7 @@ def lower_welch(
             "poster must start composed",
             "add subtitle and remove entrance effects",
         )
-    for key in STUDIO_PROPS:
-        if key in props:
-            camera = _camera(check, props[key][0], camera)
+    settings = _settings(check, defaults, {key: props[key][0] for key in STUDIO_PROPS if key in props})
     if "enter" not in props and "transition" not in props:
         card["enter"] = "cut"
 
@@ -337,7 +365,10 @@ def lower_welch(
             plane = expression(check, prop.items[0])
             if isinstance(plane, (float, int)) and not 0 <= plane <= 1:
                 check.err("E0904", "slice_plane must be in 0..1", prop.span)
-    card["studio"] = asdict(StudioScene(camera, tuple(layers), poster, ratio, focus, framing, cutaway, plane))
+    card["studio"] = asdict(StudioScene(
+        settings.camera, tuple(layers), poster, ratio, focus, framing, cutaway, plane,
+        settings.cinema, settings.particles, settings.geometry_clock, settings.particle_clock,
+    ))
 
 
 @lru_cache(maxsize=1)
@@ -350,17 +381,20 @@ def _assets() -> str:
         fonts += (
             f"@font-face{{font-family:{face};src:url(data:font/woff2;base64,{data});font-weight:100 900}}"
         )
-    shader = (root / "welch3d.wgsl").read_text()
-    studio = "\n".join((root / file).read_text() for file in ("welch_gpu.js", "subframes.js", "welch3d.js"))
-    return f'<style>{fonts}</style><script id="welchShader" type="text/wgsl">{shader}</script><script>{studio}</script>'
+    shaders = {"welchShader": "welch3d.wgsl", "cinemaShader": "cinema_post.wgsl", "particleShader": "particles.wgsl"}
+    sources = "".join(f'<script id="{name}" type="text/wgsl">{(root / file).read_text()}</script>'
+                      for name, file in shaders.items())
+    studio = "\n".join((root / file).read_text()
+                       for file in ("cinema_gpu.js", "welch_gpu.js", "subframes.js", "welch3d.js"))
+    return f'<style>{fonts}</style>{sources}<script>{studio}</script>'
 
 
-def stage_html(card: dict, width: int, height: int, seconds: float) -> str:
+def stage_html(card: dict, width: int, height: int, seconds: float, *, shutter_samples: int = 1) -> str:
     """No server, network or module loader needed in the headless file:// page."""
     payload = {
         key: card[key] for key in ("type", "title", "subtitle", "takeaway", "detail", "studio") if key in card
     }
-    data = html.escape(json.dumps(dict(payload, seconds=seconds, palette=PALETTE)), quote=True)
+    data = html.escape(json.dumps(dict(payload, seconds=seconds, palette=PALETTE, shutter_samples=shutter_samples)), quote=True)
     return (
         f'<canvas width="{width}" height="{height}" style="display:block" data-welch="{data}"></canvas>'
         + _assets()

@@ -1,9 +1,11 @@
 // All transforms, light cues, bus positions and surface pixels use the same
 // shot-local clock. Seeking never advances a simulation or samples wall time.
-window.setupWelch = async function () {
-  const output = document.querySelector('[data-welch]');
+window.setupWelch = async function (output = document.querySelector('[data-welch]')) {
   const card = JSON.parse(output.dataset.welch);
-  const { rows, camera: dolly, poster, ratio, focus, framing, cutaway, plane } = card.studio;
+  const { rows, camera: dolly, poster, ratio, focus, framing, cutaway, plane, cinema, particles,
+    geometry_clock: geometryClock = 1, particle_clock: particleClock = 1 } = card.studio;
+  const samples = card.shutter_samples ?? 1;
+  const fps = 60;
   const { ivory, amber } = card.palette,
     steel = '#B9C5D6',
     obsidian = '#0B0E14';
@@ -243,7 +245,8 @@ window.setupWelch = async function () {
         return surface;
       })
     : [];
-  const gpu = await window.welchGPU(canvas, surfaces, document.getElementById('welchShader').textContent);
+  const gpu = await window.welchGPU(canvas, surfaces, document.getElementById('welchShader').textContent,
+    { cinema, particles, samples });
   const solids = [],
     lights = [];
   // Instance layout shared with welch3d.wgsl. The Y axis can follow any bus segment.
@@ -287,13 +290,13 @@ window.setupWelch = async function () {
   }
   const rad = Math.PI / 180,
     focal = 0.5 / Math.tan(11 * rad);
-  let view, project;
+  let view, project, simTime, simProgress, uploadFaces;
   function camera(span, az, el, pivot, t) {
     const right = [Math.cos(az), 0, -Math.sin(az)],
       forward = [-Math.sin(az) * Math.cos(el), -Math.sin(el), -Math.cos(az) * Math.cos(el)];
     const up = [-Math.sin(az) * Math.sin(el), Math.cos(el), -Math.cos(az) * Math.sin(el)];
     const eye = add(pivot, mul(forward, -span * focal));
-    view = [...eye, 0, ...right, (2 * focal * H) / W, ...up, 2 * focal, ...forward, 0, t, 0, 0, 0];
+    view = [...eye, 0, ...right, (2 * focal * H) / W, ...up, 2 * focal, ...forward, 0, t, canvas.width, canvas.height, 0];
     project = (p) => {
       const d = sub(p, eye),
         k = (H * focal) / dot(d, forward);
@@ -449,8 +452,8 @@ window.setupWelch = async function () {
       const power = mix(0.66 + 0.34 * lit, i === focus ? 1 : 0.095, f);
       const local = (x, y, z) => add(p, [x, y, z]);
       const face = surfaces[i];
-      if (face.draw) {
-        face.draw(t, u);
+      if (face.draw && uploadFaces) {
+        face.draw(simTime, simProgress);
         gpu.upload(i);
       }
       box(3, p, [w, h, d], tint(i), power, h * 0.22);
@@ -473,7 +476,7 @@ window.setupWelch = async function () {
         const end = [side * w * 0.4, 0, d * 0.433];
         const strength = 1 - ease(f / 0.42);
         rod(add(p, start), add(positions[i + 1], start), 0.096, tint(i), 3, strength);
-        bus(add(p, end), add(positions[i + 1], end), i, side, t, strength);
+        bus(add(p, end), add(positions[i + 1], end), i, side, simTime, strength);
       }
     });
     return () => {
@@ -511,16 +514,61 @@ window.setupWelch = async function () {
     c.fillText(text, pad, y, 960);
     c.restore();
   }
-  return function draw(sec) {
-    const t = Math.max(0, Math.min(card.seconds, sec)),
-      u = t / card.seconds;
+  const pose = boards ? stack : card.type === 'tensor_cube' ? cubes : bars;
+  const time = (sec) => Math.max(0, Math.min(card.seconds, sec));
+  function scene(sec, upload) {
+    const t = time(sec * geometryClock), u = t / card.seconds;
+    simTime = sec * particleClock;
+    simProgress = simTime / card.seconds;
+    uploadFaces = upload;
     const progress = spring(4.25 * u) / spring(4.25);
     const orbit = rad * dolly.yaw * (progress - (Math.abs(dolly.yaw) > 18 ? 0.5 : 0));
     solids.length = lights.length = 0;
     box(0, [0, -0.05, 0], [180, 0.1, 180], obsidian);
-    const pose = boards ? stack : card.type === 'tensor_cube' ? cubes : bars;
-    const labels = pose(t, u, orbit, rad * dolly.pitch * progress, mix(1, dolly.zoom, progress));
-    gpu.draw(view, solids, lights);
+    return pose(t, u, orbit, rad * dolly.pitch * progress, mix(1, dolly.zoom, progress));
+  }
+  function focusAt(sec) {
+    const lens = cinema?.dof?.focus;
+    if (!lens) return 20;
+    const u = sec / card.seconds;
+    if (lens.rack) {
+      const { from, to, start, end } = lens.rack;
+      const x = clamp((u - start) / (end - start));
+      return mix(from, to, x * x * (3 - 2 * x));
+    }
+    const distance = window.welchValue(lens.signal, sec, u);
+    return Number.isNaN(distance) ? 20 : Math.max(.1, Math.min(1000, distance));
+  }
+  return function draw(sec) {
+    const t = time(sec);
+    const velocity = (cinema?.motion_blur?.amount ?? 0) > 0;
+    let labels;
+    for (let i = 0; i < samples; i++) {
+      const moment = time(t + ((i + .5) / samples - .5) / (2 * fps));
+      const oldMoment = time(moment - 1 / fps);
+      let oldView, oldSolids;
+      if (velocity && moment !== oldMoment) {
+        scene(oldMoment, false);
+        oldView = view;
+        oldSolids = solids.slice();
+      }
+      labels = scene(moment, true);
+      // Topology can change across a cutaway. Fall back to camera motion at that boundary.
+      if (!oldSolids || oldSolids.length !== solids.length) oldSolids = solids;
+      else for (let k = 0; k < solids.length; k += 20) {
+        // Discontinuous emitter wraps must not create a streak across the scene.
+        if (solids[k + 3] !== oldSolids[k + 3] ||
+            Math.hypot(solids[k] - oldSolids[k], solids[k + 1] - oldSolids[k + 1], solids[k + 2] - oldSolids[k + 2]) > 2) {
+          for (let j = 0; j < 20; j++) oldSolids[k + j] = solids[k + j];
+        }
+      }
+      gpu.draw(view, solids, lights, {
+        index: i, frame: Math.round(t * fps), focalScale: view[11] * .5, focus: focusAt(moment),
+        oldView: oldView ?? view, oldSolids, particleTime: moment * particleClock,
+        oldParticleTime: oldMoment * particleClock,
+      });
+    }
+    if (samples > 1) labels = scene(t, false);
     c.fillStyle = obsidian;
     c.fillRect(0, 0, output.width, output.height);
     c.save();

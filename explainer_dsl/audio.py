@@ -938,7 +938,7 @@ def loudness(path: Path) -> tuple[float, float]:
     )
     summary = res.stderr.split("Summary:")[-1]
     lufs = float(re.search(r"I:\s+(-?[\d.]+) LUFS", summary).group(1))
-    peak = float(re.search(r"Peak:\s+(-?[\d.]+) dBFS", summary).group(1))
+    peak = float(re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summary).group(1))
     return lufs, peak
 
 

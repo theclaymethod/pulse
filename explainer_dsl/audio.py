@@ -61,9 +61,9 @@ VOXCPM2_DEFAULT_INSTRUCT = (
     "relaxed steady pacing."
 )
 HEAD_TAIL_TRIM_FILTER = (
-    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.05,"
+    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.03,"
     "areverse,"
-    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.08,"
+    "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.05,"
     "areverse"
 )
 WARM_BROADCAST_EQ_FILTER = (
@@ -550,7 +550,7 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
     elif profile.engine == "voxcpm2":
-        key_parts.append(VOXCPM2_MODEL_ID)
+        key_parts.extend((VOXCPM2_MODEL_ID, HEAD_TAIL_TRIM_FILTER))
         key_parts.append(profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS)
         key_parts.append(profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE)
         if profile.dsp:

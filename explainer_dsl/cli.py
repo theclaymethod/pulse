@@ -255,7 +255,7 @@ def _eval_action(action, argv, trace):
     parser.add_argument("--json", action="store_true", dest="as_json")
     if action == "score":
         parser.add_argument("--video", type=Path, required=True)
-        parser.add_argument("--scores", required=True, help="1-5 each, ordered " + " / ".join(evs.AXES))
+        parser.add_argument("--scores", help="optional for qualitative notes, 1-5 each, ordered " + " / ".join(evs.AXES))
         parser.add_argument("--note", default="")
         parser.add_argument("--beat", type=Path)
         parser.add_argument("--commit")

@@ -278,7 +278,7 @@ for job in payload["jobs"]:
 def _dialogue_cache_path(cache: Path, speaker: str, tempo: float, text: str, ref_audio: str, steps: int, cfg: float, dsp: str) -> Path:
     key = hashlib.sha1(
         json.dumps([
-            "voxcpm2", speaker, 150, round(tempo, 4), text,
+            "voxcpm2", speaker, 150, round(tempo, 4), text, _voice_trim_filter(tempo, dsp=dsp),
             VOXCPM2_MODEL_ID, steps, cfg, dsp, ref_audio,
         ]).encode()
     ).hexdigest()

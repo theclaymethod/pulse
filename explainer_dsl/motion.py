@@ -27,7 +27,7 @@ TRANSITION_ALIASES: dict[str, str] = {
     "wipe": "wipeleft",
 }
 
-DEFAULT_TRANSITION_S = 0.16
+DEFAULT_TRANSITION_S = 8 / 60  # eight frames, preserving the next spoken onset
 MIN_TRANSITION_S = 0.10
 MAX_TRANSITION_S = 0.24
 

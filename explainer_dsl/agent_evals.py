@@ -225,7 +225,9 @@ def _render_info(video_hash, source_hash):
 
 
 def score(args):
-    if not re.fullmatch(r"[1-5](/[1-5]){4}", args.scores):
+    if args.scores is None and not args.note.strip():
+        raise ValueError("supply --scores or a qualitative --note")
+    if args.scores is not None and not re.fullmatch(r"[1-5](/[1-5]){4}", args.scores):
         raise ValueError("use five scores from 1 to 5, e.g. 4/5/5/4/5 in order " + " / ".join(AXES))
     if len(args.note.splitlines()) > 1 or "\n" in args.note or "\r" in args.note:
         raise ValueError("keep the note on one line")
@@ -241,7 +243,7 @@ def score(args):
     video_hash = file_digest(args.video) if args.video.is_file() else None
     match = _render_info(video_hash, source_hash)
     voice = args.voice or match.get("voice") or (source_info(source)[2] if source else None)
-    row = dict(ts=now(), video=str(args.video.resolve()), scores=dict(zip(AXES, map(int, args.scores.split("/")))),
+    row = dict(ts=now(), video=str(args.video.resolve()), scores=dict(zip(AXES, map(int, args.scores.split("/")))) if args.scores else None,
                note=args.note, beat=str(args.beat.resolve()) if args.beat else None, commit=commit,
                video_hash=video_hash, file_hash=source_hash or match.get("file_hash"),
                voice=voice, backend=args.backend or match.get("backend"))
@@ -309,8 +311,12 @@ def meta(rows, scores):
     groups = defaultdict(Counter)
     total = linked = 0
     low_scores = Counter()
+    notes = []
     for review in scores:
         axes = review.get("scores")
+        if axes is None and isinstance(review.get("note"), str) and review["note"].strip():
+            notes.append(dict(video=review.get("video"), note=review["note"]))
+            continue
         if not isinstance(axes, dict) or not all(type(axes.get(a)) is int and 1 <= axes[a] <= 5 for a in AXES):
             continue
         total += 1
@@ -346,7 +352,7 @@ def meta(rows, scores):
             advice.append(f"{', '.join(names)} appeared in {seen} {noun}, {hits} with {label}. {action}")
     if not linked:
         advice.append("Run beat check and score the same source revision with --beat to compare primitives.")
-    return dict(reviews=total, linked_reviews=linked, retries_by_rule=dict(retry_cost.most_common()),
+    return dict(reviews=total, linked_reviews=linked, qualitative_notes=notes, retries_by_rule=dict(retry_cost.most_common()),
                 retry_diagnostics=dict(retry_messages.most_common()), by_primitive=dict(groups), recommendations=advice)
 
 
@@ -354,10 +360,12 @@ def display(action, data, as_json):
     if as_json:
         print(json.dumps(data, indent=2))
     elif action == "score":
-        print("Saved " + " / ".join(f"{a} {n}" for a, n in data["scores"].items()))
+        print("Saved " + (" / ".join(f"{a} {n}" for a, n in data["scores"].items()) if data["scores"] else "qualitative note"))
     elif action == "meta":
         print(f"Language & Meta Adjustment Recommendations ({data['linked_reviews']}/{data['reviews']} reviews linked)")
         print("Associations only. Multiple primitives can appear in one video.")
+        for entry in data["qualitative_notes"]:
+            print(f"- {Path(entry['video'] or 'Video').name} (unscored) {entry['note']}")
         for message in data["recommendations"]:
             print(f"- {message}")
     else:

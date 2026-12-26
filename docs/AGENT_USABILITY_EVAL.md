@@ -91,3 +91,20 @@ Run `python3 evals/agent_ergonomics_bench.py`. Use `--show examples/minimal.beat
 The lexer counts identifiers and punctuation in the first row. Both token counts omit newlines, EOF, whitespace and comments. They measure Beat grammar, not a model's tokenizer. Totals are weighted by script size. The already compact minimal deck stays at eight code lines. The educational example drops from 152 to 71.
 
 Each of 40 synthetic mutations must report the expected replacement, underline exactly the bad spelling and recover the clean manifest when that span alone is replaced. All 40 recovered. This is deterministic repair coverage, not an observed agent success rate.
+
+## Explaining a model to a new viewer
+
+Keep the technical name and show what it means in the same beat or the next one.
+For example, “Quantization stores each number in fewer bits.” Follow that
+with a concrete consequence, such as “That lets the model fit on a phone.”
+The advisory W_JARGON check recognizes a small vocabulary and nearby wording.
+It can miss paraphrases. Review the script aloud in context.
+
+Use the owner's exact words when they give feedback without scores.
+`beat eval score --video clip.mp4 --beat clip.beat --note "…"` saves a
+qualitative entry. `beat eval meta` shows it separately from numeric reviews.
+The five scores remain optional as a group. Never infer missing ratings.
+
+For shorthand comparisons, the benchmark measures the deck body. Capture
+scripts are preserved verbatim. Timed GPU scenes use a separate grammar and
+are checked and reported under `gpu_decks`.

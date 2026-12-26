@@ -137,14 +137,23 @@ ACRONYM_MAP: dict[str, str] = {
     "LLM": "L L M",
     "LLMs": "L L Ms",
     "MLX": "M L X",
+    "BPC": "B P C",
+    "fframes": "F frames",
     "DSL": "D S L",
     "TTFP": "T T F P",
     "UTF": "U T F",
 }
 
+# Apply before acronym expansion so "live UI" still has its noun. Avoid
+# respelling the verb in "we live here" or changing captions and ASR references.
+HOMOGRAPHS = {
+    re.compile(r"\blive(?=[ -](?:demos?|fonts?|ternary|UI|streams?|captures?|previews?|pages?|video|data|feeds?|updates?|shows?|broadcasts?)\b)", re.I): "lyve",
+}
+
 # Known Qwen3-TTS pronunciation pitfalls documented in DIRECTOR_AUDIT.md.
 # Applied only to TTS synthesis input (not to ASR reference canonicalization).
 QWEN3_PITFALLS: dict[str, str] = {
+    "LoRA": "Laura",
     "forte": "for-tay",
     "Hann": "Hahn",
     "checksum": "check sum",
@@ -375,6 +384,10 @@ def normalize_for_tts(
         return f"{prefix}{decimal_to_words(m.group(2), sign=sign)}"
 
     out = _BARE_NUMBER_RE.sub(_bare_num_sub, out)
+
+    if phonetic_pitfalls:
+        for pattern, pronunciation in HOMOGRAPHS.items():
+            out = pattern.sub(pronunciation, out)
 
     # 9. Standalone technical acronyms (WOFF, GSUB, COLR, CRC, API, GPU, CLI, JSONL, MCP, RL, ODE, ...).
     out = _ACRONYM_RE.sub(lambda m: ACRONYM_MAP[m.group(1)], out)

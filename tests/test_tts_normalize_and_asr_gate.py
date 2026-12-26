@@ -50,6 +50,12 @@ def _write_wav(path: Path, seconds: float = 0.5) -> Path:
 @pytest.mark.parametrize(
     "raw,expected",
     [
+        ("Watch a live demo.", "Watch a lyve demo."),
+        ("Live font, live UI, live stream.", "lyve font, lyve U I, lyve stream."),
+        ("Live ternary weights.", "lyve ternary weights."),
+        ("We live here. They live well.", "We live here. They live well."),
+        ("Deliver LiveBitNet.", "Deliver LiveBitNet."),
+        ("GSUB WOFF2 BPC fframes LoRA MLX", "G sub woff two B P C F frames Laura M L X"),
         ("Three. Groceries sync: 4 added, 6 updated.", "Three. Groceries sync: four added, six updated."),
         ("One. 8 dishes browse like a menu.", "One. eight dishes browse like a menu."),
         ("Compile WOFF2 and WOFF binaries.", "Compile woff two and woff binaries."),
@@ -88,6 +94,7 @@ def test_int_and_ordinal_helpers():
 
 
 def test_normalize_for_tts_phonetic_pitfalls_toggle_and_custom_lexicon():
+    assert normalize_for_tts("A live demo with LoRA.", phonetic_pitfalls=False) == "A live demo with LoRA."
     assert "for-tay" in normalize_for_tts("pianissimo to forte", phonetic_pitfalls=True)
     assert "forte" in normalize_for_tts("pianissimo to forte", phonetic_pitfalls=False)
     assert normalize_for_tts("Try foo bar.", custom_lexicon={"foo": "fuh"}) == "Try fuh bar."

@@ -149,6 +149,35 @@ def estimate_min_font_px(card: dict, aspect: str, profile: str = "v11") -> float
     return 28.0
 
 
+# Only warn about terms with a concrete, actionable plain-language gloss.
+ML_GLOSSES = {
+    "BPC": ("bits per character", "how many bits it takes to store each letter"),
+    "LoRA": ("small set of weights", "teach a model by changing a small set of weights"),
+    "quantization": ("fewer bits", "store each number in fewer bits"),
+    "ternary": ("three values", "each weight can take just three values"),
+    "embedding": ("list of numbers", "a list of numbers that represents meaning"),
+    "inference": ("makes a prediction", "the model makes a prediction"),
+}
+
+
+def jargon_hints(deck: DeckIR) -> list[Diagnostic]:
+    lines = [" ".join([beat.say or "", *(str(beat.card.get(k, "")) for k in ("title", "text", "headline", "sub"))])
+             for beat in deck.beats]
+    seen, hints = set(), []
+    for i, line in enumerate(lines):
+        nearby = " ".join(lines[max(0, i-1):i+2]).lower().replace("*", "")
+        for term, (phrase, example) in ML_GLOSSES.items():
+            if term in seen or not re.search(rf"\b{term}\b", line, re.I):
+                continue
+            seen.add(term)
+            if phrase in nearby or example in nearby or re.search(r"\b(?:that means|in plain english|in other words|which means)\b", nearby):
+                continue
+            hints.append(Diagnostic("W_JARGON", f"consider explaining {term} on first use",
+                                    deck.beats[i].span, "technical vocabulary",
+                                    f"keep the term and add a nearby explanation, e.g. “{example}”", severity="warning"))
+    return hints
+
+
 def check_deck_craft(
     deck: DeckIR,
     *,
@@ -162,6 +191,7 @@ def check_deck_craft(
     if not deck.beats:
         return diags
     anchor = deck.beats[0].span
+    diags.extend(jargon_hints(deck))
 
     # 1. Static hold & dead-zone ceiling (mirrors video-eval holds > 3.5s)
     for beat in deck.beats:

@@ -15,6 +15,7 @@ from .asr_gate import (
 )
 from .audio import MUSIC_CHOICES, VOICE_CHOICES
 from .checker import check
+from .demo_capture import CaptureError, capture_all, describe, load_scripts
 from .diagnostics import BeatError, render
 from .effects import HANDLERS, run
 from .eval_runner import EvalReceipt, evaluate_video
@@ -310,6 +311,13 @@ def main(argv=None) -> int:
     for cmd in ("check", "build", "render", "eval", "watch", "publish"):
         commands.choices[cmd].add_argument("--style", choices=tuple(STYLES), help="visual style when compiling a deck")
 
+    demo = commands.add_parser("demo", help="record live pages for product demo beats").add_subparsers(dest="demo_command", required=True)
+    record = demo.add_parser("capture", help="run a capture script in headless Chromium, writing PNG states and selectors.json")
+    record.add_argument("file", type=Path, help=".beat file with capture blocks, or a .yaml or .json script")
+    record.add_argument("-o", "--out", type=Path, help="folder that holds one subfolder per capture (default: captures/ beside the script)")
+    inspect = demo.add_parser("inspect", help="list the states and targets a capture recorded")
+    inspect.add_argument("file", type=Path, help="selectors.json or the folder that holds it")
+
     commands.add_parser("targets", help="list handlers and the effects they handle")
     args = parser.parse_args(argv)
 
@@ -319,6 +327,16 @@ def main(argv=None) -> int:
         return 0
 
     try:
+        if args.command == "demo":
+            if args.demo_command == "inspect":
+                print(describe(args.file))
+                return 0
+            scripts = load_scripts(args.file)
+            for path in capture_all(scripts, args.out or args.file.parent / "captures"):
+                print(describe(path))
+                print(f"ok=1 manifest={path}")
+            return 0
+
         if args.command in ("build", "render"):
             if args.target == "all":
                 deck, results, warnings = build_all(
@@ -478,6 +496,9 @@ def main(argv=None) -> int:
         return 0
     except BeatError as error:
         print(render(error.diagnostics, args.file.read_text(), str(args.file)), file=sys.stderr)
+        return 1
+    except CaptureError as error:
+        print(f"error[E0802]: {error}", file=sys.stderr)
         return 1
 
 

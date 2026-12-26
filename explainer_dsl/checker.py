@@ -11,16 +11,18 @@ from pathlib import Path
 from . import syntax as s
 from .audio import VOICE_ROTATION, cached_qwen_seconds
 from .craft_checks import check_deck_craft
+from .demo import TITLE_CHARS, DemoError, check_action, check_stage, compile_shot, group_shots
+from .demo_capture import MANIFEST, CaptureError, load_manifest
 from .diagnostics import BeatError, Diagnostic, Span
 from .dialogue import normalize_dialogue_speaker
 from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
-from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
+from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, DEMO_KINDS, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
 from .kinetic import TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
-from .parser import parse
+from .parser import DEMO_ACTIONS, parse
 from .styles import STYLES
 from .timing import auto_tempo, deck_wpm, qwen_seconds, words
 
@@ -46,13 +48,14 @@ PROPS = {
     "matrix": ("cols", "row"),
     "flag": ("label", "caveat", "choices", "chosen"),
     "stamp": ("item",),
+    "demo_stage": DEMO_ACTIONS,
     "bar_compare": ("unit", "bounds", "row", "winner", "delta", "source"),
     "pareto_scatter": ("x_axis", "y_axis", "optimize", "point", "source"),
     "spark_trend": ("unit", "bounds", "point", "inflect", "delta", "source"),
     "waterfall_delta": ("unit", "base", "step", "total", "source"),
     "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
-REPEATABLE = {"bar", "line", "row", "item", "point", "step", "motion"}
+REPEATABLE = {"bar", "line", "row", "item", "point", "step", "motion", *DEMO_ACTIONS} - {"device_switch"}
 CSV_NUM_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)([%A-Za-z]*)$")
 INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
 MONTHS = (
@@ -116,6 +119,11 @@ class NumV:
 
 @dataclass(frozen=True)
 class FileV:
+    evidence: Evidence
+
+
+@dataclass(frozen=True)
+class CaptureV:
     evidence: Evidence
 
 
@@ -200,6 +208,7 @@ class Checker:
         self.caveats: dict[str, Span] = {}
         self.beat: BeatIR | None = None
         self.voiced: list[tuple[BeatIR, Span]] = []
+        self.demo_spans: dict[tuple[int, int], Span] = {}
 
     def err(self, code, message, span, label="", help=""):
         self.diags.append(Diagnostic(code, message, span, label, help))
@@ -209,7 +218,7 @@ class Checker:
 
     # values
 
-    def evaluate(self, node: s.Expr) -> NumV | FileV | MetricsV | None:
+    def evaluate(self, node: s.Expr) -> NumV | FileV | CaptureV | MetricsV | None:
         if isinstance(node, s.Num):
             return NumV(node.value, node.unit)
         if isinstance(node, s.Ref):
@@ -325,7 +334,7 @@ class Checker:
                 return None
             return NumV(round((after.value - before.value) / abs(before.value) * 100.0, 1), "%",
                         join(before, after), before.claims | after.claims, before.sources | after.sources)
-        if node.name in ("file", "metrics", "table"):
+        if node.name in ("file", "metrics", "table", "capture"):
             self.err("E0105", f"`{node.name}(...)` only binds evidence in a `use` statement", node.span)
         else:
             self.err("E0101", f"unknown function `{node.name}`", node.span, "", "functions: claim, round, abs, min, max, pct")
@@ -406,11 +415,20 @@ class Checker:
             return
         self.env[node.name] = None
         source = node.source
-        if not (isinstance(source, s.Call) and source.name in ("file", "metrics", "table") and source.args and isinstance(source.args[0], s.Str)):
-            self.err("E0105", "`use` binds evidence", node.source.span, 'expected file("path"), metrics("path.json") or table("path.csv")')
+        if not (isinstance(source, s.Call) and source.name in ("file", "metrics", "table", "capture") and source.args and isinstance(source.args[0], s.Str)):
+            self.err("E0105", "`use` binds evidence", node.source.span,
+                     'expected file("path"), metrics("path.json"), table("path.csv") or capture("folder")')
             return
         target = source.args[0]
         path = (self.base / target.value).resolve()
+        if source.name == "capture":
+            path = path if path.suffix == ".json" else path / MANIFEST
+            try:
+                load_manifest(path)
+            except CaptureError as error:
+                self.err("E0802", str(error), target.span, "Capture<Verified> must exist and match its hashes",
+                         "record it with: beat demo capture <script>")
+                return
         if not path.is_file():
             self.err("E0302", f"evidence file not found: {target.value}", target.span, "Evidence<Verified> must exist on disk",
                      "render or capture the real artifact first; a proof cannot point at nothing")
@@ -422,7 +440,9 @@ class Checker:
                      f"file is now sha256 {digest[:12]}", "review the new artifact, then update the pin")
             return
         suffix = path.suffix.lower()
-        if source.name in ("metrics", "table"):
+        if source.name == "capture":
+            self.env[node.name] = CaptureV(Evidence(node.name, "capture", str(path), digest, node.span))
+        elif source.name in ("metrics", "table"):
             if suffix == ".csv":
                 try:
                     data = _load_csv_metrics(path)
@@ -475,6 +495,53 @@ class Checker:
             self.err("E0301", f"{what} needs media evidence", node.span, "expected Evidence<Image | Video>",
                      'bind a real artifact: use shot = file("shots/site.png")')
         return None
+
+    def capture(self, call: s.Call, index: int) -> Evidence | None:
+        """Bind the stage's `capture=`, either a `use` name or a path."""
+        node = next(arg.value for arg in call.args if isinstance(arg, s.Named) and arg.name == "capture")
+        if isinstance(node, s.Str):
+            name = f"@capture{index}"
+            self.use(s.Use(name, s.Call("capture", (node,), node.span), node.span))
+            node = s.Ref((name,), node.span)
+        value = self.evaluate(node) if isinstance(node, s.Ref) else None
+        if isinstance(value, CaptureV):
+            self.beat.evidence.append(value.evidence.name)
+            return value.evidence
+        if value is not None or not isinstance(node, s.Ref):
+            self.err("E0802", "demo_stage needs a recorded capture", node.span, "expected Evidence<Capture>",
+                     'use shot = capture("captures/site"), or capture="captures/site"')
+        return None
+
+    def demo_actions(self, beat: BeatIR, node: s.Beat):
+        for prop in node.props:
+            if prop.name in DEMO_ACTIONS:
+                try:
+                    beat.card["demo"]["actions"].append(check_action(prop, beat))
+                    self.demo_spans[beat.index, len(beat.card["demo"]["actions"]) - 1] = prop.span
+                except ValueError as error:
+                    self.demo_error(error, prop.span)
+
+    def demo_error(self, error: ValueError, span: Span):
+        self.err(getattr(error, "code", "E0801"), str(error), span, "", getattr(error, "help", ""))
+
+    def demo_shots(self, beats: list[BeatIR], aspects: list[str]):
+        """Walk every shot at every size the deck renders, so a target or label that misses fails here and not on film."""
+        cards = [beat.card for beat in beats]
+        if any(card["type"] in DEMO_KINDS and "capture" not in card["demo"] for card in cards):
+            return
+        for run in group_shots(cards):
+            told = set()
+            for aspect in aspects:
+                where = lambda at: self.demo_spans.get((beats[run[at[0]]].index, at[1]), beats[run[at[0]]].span)
+                try:
+                    _, shot = compile_shot([cards[i] for i in run], [beats[i].seconds for i in run], aspect)
+                except DemoError as error:
+                    self.demo_error(error, where(error.at or (0, -1)))
+                    break
+                for at, code, message in shot.warnings:
+                    if (at, code) not in told:
+                        told.add((at, code))
+                        self.warn(code, message, where(at), f"at {aspect}")
 
     def coords(self, node, count: int, what: str) -> list[float] | None:
         items = node.items if isinstance(node, s.Tup) else ()
@@ -747,6 +814,24 @@ class Checker:
                     if not card["title"].strip() or len(card["title"]) > 36:
                         self.err("E0201", "title needs 1 to 36 characters", items[0].span)
                 lower_education(self, node, card, props)
+            case "demo_stage":
+                call, *titles = items or (None,)
+                if not isinstance(call, s.Call) or len(titles) > 1:
+                    self.err("E0104", '`demo_stage` is written: demo_stage(capture="folder", frame=browser) "Title" { ... }', node.span,
+                             "wrong arguments")
+                    card["demo"] = {"actions": []}
+                else:
+                    try:
+                        card["demo"] = check_stage(call)
+                        if found := self.capture(call, index):
+                            card["demo"]["capture"] = found.path
+                    except DemoError as error:
+                        card["demo"] = {"actions": []}
+                        self.demo_error(error, call.span)
+                    if titles:
+                        card["title"] = self.text(titles[0], caps["title"], "title")
+                        if len(card["title"].replace("*", "")) > TITLE_CHARS:
+                            self.err("E0201", f"title is over {TITLE_CHARS} characters", titles[0].span, "", "a stage title is one line")
             case "stamp":
                 if head("s?", 'stamp "Title" { item "Thing" DONE }') and items:
                     card["title"] = self.text(items[0], caps["title"], "title")
@@ -1214,7 +1299,7 @@ class Checker:
         self.native_voice = not self.qwen and voice in VOICE_ROTATION and tempo == 1
         self.voice = voice
         self.swiss = self.native_voice or style is not None or profile is not None or any(
-            stmt.kind in SVG_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)
+            stmt.kind in SVG_KINDS or stmt.kind in DEMO_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)
             for stmt in node.stmts if isinstance(stmt, s.Beat))
         beats: list[BeatIR] = []
         nodes: list[s.Beat] = []
@@ -1265,6 +1350,10 @@ class Checker:
             if motions:
                 beat.motion = tuple(motions)
                 beat.card["motion"] = [asdict(motion) for motion in motions]
+            if beat.kind in DEMO_KINDS:
+                self.demo_actions(beat, node_beat)
+        targets = [getattr(self.handlers.get(name), "aspect", None) for name in emits]
+        self.demo_shots(beats, list(dict.fromkeys([shape for shape in targets if shape] or [aspect if aspect in ASPECTS else "1:1"])))
         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
         if self.qwen and self.voiced:
             wpm = deck_wpm([(beat.say, beat.seconds) for beat, _ in self.voiced])
@@ -1301,7 +1390,7 @@ class Checker:
                         self.err("E0501", f"target `{ref.path[0]}` does not handle {', '.join(missing)}", ref.span,
                                  f"unhandled effect {missing[0]}", "pick another target or drop the statement that performs it")
 
-        evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, MetricsV))}
+        evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, CaptureV, MetricsV))}
         deck = DeckIR(node.title.value, aspect if aspect in ASPECTS else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
                       publish, emits, round(clock, 2), effects, music=music)

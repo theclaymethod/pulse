@@ -128,6 +128,17 @@ def _options(items) -> dict:
     return options
 
 
+def spoken_word(call, say: str | None) -> tuple[str, int, int]:
+    """Find `word("...")` in a voice line, as (word, position, words in the line)."""
+    if not isinstance(call, s.Call) or call.name != "word" or len(call.args) != 1 or not isinstance(call.args[0], s.Str):
+        raise ValueError('expected on=word("spoken word")')
+    word = call.args[0].value.casefold().replace("’", "'")
+    words = _words(say or "")
+    if not _WORD.fullmatch(word) or word not in words:
+        raise ValueError(f"word cue {word!r} must match one word in this beat's say line")
+    return word, words.index(word), len(words)
+
+
 def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
     """Lower one declaration after interpolation, narration and duration checking."""
     if not prop.items:
@@ -170,14 +181,8 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
         if not 0 <= at < beat.seconds:
             raise ValueError(f"at must be inside the {beat.seconds:g}s beat")
     if "on" in opt:
-        call = opt["on"]
-        if not isinstance(call, s.Call) or call.name != "word" or len(call.args) != 1 or not isinstance(call.args[0], s.Str):
-            raise ValueError('expected on=word("spoken word")')
-        word = call.args[0].value.casefold().replace("’", "'")
-        words = _words(beat.say or "")
-        if not _WORD.fullmatch(word) or word not in words:
-            raise ValueError(f"word cue {word!r} must match one word in this beat's say line")
-        cue, index, count = "word", words.index(word), len(words)
+        cue = "word"
+        word, index, count = spoken_word(opt["on"], beat.say)
 
     ease_node = opt.get("ease")
     ease = _name(ease_node) if ease_node is not None else DEFAULT_CURVE[kind]
@@ -220,18 +225,15 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
                   word_count=count, ease=ease, spring=spring, bezier=bezier, stagger=stagger, dolly=dolly, path=path)
 
 
-def bind_motion(card: dict, seconds: float) -> list[dict]:
+def word_start(card: dict, action: dict, seconds: float) -> float:
     """Use word starts if supplied by the aligner, otherwise use recorded speech length."""
-    actions = []
-    for motion in card["motion"]:
-        action = dict(motion)
-        if action["cue"] == "word":
-            speech = card.get("_voice_seconds") or seconds
-            start = speech * action["word_index"] / action["word_count"]
-            for entry in card.get("_word_timings", ()):
-                if _words(entry["word"]) == [action["word"]] and 0 <= entry["start"] < seconds:
-                    start = entry["start"]
-                    break
-            action["at"] = start
-        actions.append(action)
-    return actions
+    for entry in card.get("_word_timings", ()):
+        if _words(entry["word"]) == [action["word"]] and 0 <= entry["start"] < seconds:
+            return entry["start"]
+    return (card.get("_voice_seconds") or seconds) * action["word_index"] / action["word_count"]
+
+
+def bind_motion(card: dict, seconds: float) -> list[dict]:
+    """Resolve every cue to a beat-local start time."""
+    return [{**motion, "at": word_start(card, motion, seconds)} if motion["cue"] == "word" else dict(motion)
+            for motion in card["motion"]]

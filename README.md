@@ -47,6 +47,20 @@ proof "Scrub the *hours*" { media: "app.png"; crop: [0.25, 0.5, 0.5, 0.45]; loup
 
 Without framing, Beat fits the whole plate inside the Swiss safe area. Images support PNG, JPEG and WebP. MP4, MOV and WebM clips start at zero, play muted under the deck soundtrack and hold their final frame if short. The first inline plate selects the Swiss renderer for the whole video. Use the original named `proof shot "Title"` syntax for the legacy camera renderer.
 
+### Film a product demo of a live page
+
+`beat demo capture` drives a URL in headless Chromium and records crisp states plus the box of every named selector. `demo_stage` beats then zoom, click, type, spotlight and label by selector name, never by pixel.
+
+```
+pip install 'explainer-dsl[demo]'
+beat demo capture examples/font_lab_demo.beat
+beat render examples/font_lab_demo.beat -o out/font_lab_demo.mp4
+```
+
+The primitives, script format and error codes are in [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md#product-demos).
+
+### Check timing before you render
+
 Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.
 
 Add `--auto-tempo` to `check`, `build` or `render` to replace the deck's tempo with the one between 1.35x and 2.05x that keeps the deck in 220 to 245 WPM with the fewest W0608 lines. If a line is too long at every tempo in that band, W0608 still reports it, so shorten the line. The choice ignores the voice cache, so `check` and `build` always agree.

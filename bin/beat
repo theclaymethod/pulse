@@ -1,3 +1,3 @@
 #!/bin/sh
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m explainer_dsl.cli "$@"
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "${BEAT_PYTHON:-python3}" -m explainer_dsl.cli "$@"

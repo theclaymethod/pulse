@@ -4,6 +4,9 @@ version = "2.1.0"
 description = "Beat: a typed language for fast visual explanation with verified data-viz primitives and closed-loop video-eval."
 requires-python = ">=3.11"
 
+[project.optional-dependencies]
+demo = ["playwright>=1.50", "pyyaml>=6"]
+
 [project.scripts]
 beat = "explainer_dsl.cli:main"
 

@@ -303,9 +303,10 @@ def build_xfade_filter(
 
 
 # Shared JS injected into headless Chromium pages for deterministic 60fps seeking.
-MOTION_SEEK_JS = Path(__file__).with_name("kinetic.js").read_text() + """
+MOTION_SEEK_JS = "".join(Path(__file__).with_name(name).read_text() for name in ("kinetic.js", "demo.js")) + """
 window.ready = 0;
 let updateKinetic = () => {};
+let updateDemo = () => [];
 function _clamp01(p) { return p <= 0 ? 0 : p >= 1 ? 1 : p; }
 function _easeOutCubic(p) { const q = 1 - _clamp01(p); return 1 - q * q * q; }
 function _easeOutExpo(p) { const u = _clamp01(p); return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u); }
@@ -371,6 +372,8 @@ window.seek = function(sec) {
   updateMotionNodes(sec);
   const plate = document.querySelector('.plate img[data-frames]');
   updateKinetic(sec);
+  const decoding = updateDemo(sec);
+  if (decoding.length) return Promise.all(decoding).then(() => 1);
   if (plate) {
     const frame = Math.max(0, Math.min(plate.dataset.frames - 1, Math.floor(sec * plate.dataset.fps + 1e-8)));
     plate.src = plate.dataset.folder + '/' + String(frame).padStart(4, '0') + '.png';
@@ -381,6 +384,7 @@ window.seek = function(sec) {
 document.fonts.ready.then(async () => {
   pauseAll();
   updateKinetic = setupKinetic();
+  updateDemo = setupDemo();
   await window.seek(0);
   window.ready = 1;
 });

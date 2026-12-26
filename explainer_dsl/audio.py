@@ -1,7 +1,7 @@
 """Local $0 voice backends and DSP music beds for Beat.
 
-Ranked defaults locked from the Audio Audition Reel:
-- Voices: V3 (qwen3: mlx-audio Qwen3-TTS 0.6B) > V2 (kokoro am_michael) > V1 (kokoro af_heart), plus V4 (chatterbox: mlx-audio Chatterbox-Turbo 4bit).
+Ranked defaults (qwen3 is opt-in only and never the default):
+- Voices: ainthony (Chatterbox via ~/dev/voice-pack/voices/ainthony) > chatterbox (mlx-audio Chatterbox-Turbo 4bit) > am_michael (kokoro V2) > af_heart (kokoro V1) > say.
 - Music beds: M3 (x-space Bun/JS DSP + Schroeder reverb) > M1 (fast-explainer Python DSP pulse) > M2 (handstand felt piano + warm pad).
 """
 from __future__ import annotations
@@ -34,7 +34,8 @@ EXPLAINER_CARDS_HOME = Path.home() / "dev/explainer-cards"
 VOICE_PACK_HOME = Path.home() / "dev/voice-pack"
 M3_SCRIPT = Path(__file__).parent / "dsp/m3_xspace.mjs"
 
-VOICE_RANK = ("qwen3", "am_michael", "af_heart", "chatterbox")
+DEFAULT_VOICE = "ainthony"
+VOICE_RANK = ("ainthony", "chatterbox", "am_michael", "af_heart")
 MUSIC_RANK = ("m3", "m1", "m2")
 
 QWEN3_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
@@ -92,8 +93,8 @@ def voice_pack_ref_path(voice_name: str, pack_home: Path | None = None) -> Path 
 
 VOICE_CHOICES = tuple(
     dict.fromkeys((
-        "qwen3", "chatterbox", "kokoro", "say", "v3", "v4", "v2", "v1",
-        "ainthony", "daimon", "damon", "herzog", "herzogpt", "herzog307",
+        "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1", "qwen3", "v3",
+        "daimon", "damon", "herzog", "herzogpt", "herzog307",
         *sorted(_discover_voice_pack_aliases().keys()),
     ))
 )
@@ -197,8 +198,8 @@ def resolve_voice_profile(
 ) -> VoiceProfile:
     """Resolve requested voice/engine against ranked local backends with graceful fallback.
 
-    Ranked defaults: V3 (qwen3) > V2 (kokoro am_michael) > V1 (kokoro af_heart), plus V4 (chatterbox)
-    and cloned reference voices from ~/dev/voice-pack (ainthony, daimon, herzog).
+    Default ranking: ainthony (Chatterbox voice-pack) > chatterbox > kokoro am_michael > kokoro af_heart > say.
+    qwen3 is opt-in only (explicitly requested) and is never selected as a default or fallback.
     """
     mlx_available = mlx_audio_ready() if mlx_ok is None else mlx_ok
     kokoro_available = kokoro_ready() if kokoro_ok is None else kokoro_ok
@@ -222,8 +223,15 @@ def resolve_voice_profile(
             raise ValueError(f"unknown voice engine {engine!r}; expected one of: {', '.join(VOICE_CHOICES)}")
     elif raw_voice_l in _ENGINE_ALIASES:
         canonical = _ENGINE_ALIASES[raw_voice_l]
+    elif not raw_voice_l:
+        ref_path = voice_pack_ref_path(DEFAULT_VOICE, pack_home)
+        if mlx_available and ref_path is not None and ref_path.is_file():
+            return VoiceProfile(engine="chatterbox", voice=DEFAULT_VOICE, ref_audio=str(ref_path))
+        if mlx_available:
+            return VoiceProfile(engine="chatterbox", voice="default", fallback_from=DEFAULT_VOICE)
+        return _fallback_to_kokoro_or_say(DEFAULT_VOICE, kokoro_ok=kokoro_available)
     else:
-        canonical = "kokoro" if kokoro_available else ("qwen3" if mlx_available else "say")
+        canonical = "kokoro" if kokoro_available else "say"
 
     if canonical == "qwen3":
         if not mlx_available:

@@ -9,9 +9,11 @@ from pathlib import Path
 import pytest
 
 from explainer_dsl.audio import (
+    DEFAULT_VOICE,
     SR,
     VOICE_CHOICES,
     VOICE_PACK_HOME,
+    VOICE_RANK,
     build_soundtrack,
     ducking_filter_graph,
     generate_m1_pulse,
@@ -236,3 +238,39 @@ def test_voice_pack_manifest_and_refs_present():
     for name in ("ainthony", "daimon", "herzog"):
         ref = voice_pack_ref_path(name)
         assert ref is not None and ref.is_file(), f"missing reference wav for {name}: {ref}"
+
+
+def test_default_voice_is_ainthony_and_never_qwen3(tmp_path: Path):
+    assert DEFAULT_VOICE == "ainthony"
+    assert VOICE_RANK == ("ainthony", "chatterbox", "am_michael", "af_heart")
+    assert "qwen3" not in VOICE_RANK
+
+    # Default with mlx + ainthony ref picks chatterbox:ainthony.
+    default_prof = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True)
+    assert default_prof.engine == "chatterbox"
+    assert default_prof.voice == "ainthony"
+    assert default_prof.ref_audio is not None and Path(default_prof.ref_audio).is_file()
+    assert default_prof.fallback_from is None
+
+    # Missing ainthony ref falls back to chatterbox:default (not qwen3).
+    fb_cb = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
+    assert fb_cb.engine == "chatterbox"
+    assert fb_cb.voice == "default"
+    assert fb_cb.fallback_from == "ainthony"
+
+    # Missing mlx falls back to kokoro:am_michael (not qwen3).
+    fb_k = resolve_voice_profile(None, None, mlx_ok=False, kokoro_ok=True)
+    assert fb_k.engine == "kokoro"
+    assert fb_k.voice == "am_michael"
+    assert fb_k.fallback_from == "ainthony"
+
+    # Missing both mlx and kokoro falls back to say (never qwen3).
+    fb_s = resolve_voice_profile(None, None, mlx_ok=False, kokoro_ok=False)
+    assert fb_s.engine == "say"
+    assert fb_s.voice == "Samantha"
+    assert fb_s.fallback_from == "ainthony"
+
+    # Non-alias speaker without kokoro falls back to say (never qwen3).
+    fb_named = resolve_voice_profile("af_heart", None, mlx_ok=True, kokoro_ok=False)
+    assert fb_named.engine == "say"
+    assert fb_named.voice == "Samantha"

@@ -261,7 +261,7 @@ def main(argv=None) -> int:
         make = commands.choices[cmd_name]
         make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
         make.add_argument("-o", "--out", type=Path)
-        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (ranked: qwen3/v3 > v2 > v1, + chatterbox/v4)")
+        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: ainthony; ranked: ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
         make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
@@ -302,7 +302,7 @@ def main(argv=None) -> int:
     pub.add_argument("--file", dest="artifact", type=Path, help="explicit artifact file to upload")
     pub.add_argument("--text", help="custom caption text for the drop")
     pub.add_argument("--build", dest="auto_build", action="store_true", help="build the target before publishing")
-    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (ranked: qwen3/v3 > v2 > v1, + chatterbox/v4)")
+    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (default: ainthony; ranked: ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
     pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 

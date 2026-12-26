@@ -105,6 +105,8 @@ capture   := "capture" String "{" step* "}"
 effect    := "effect" Name "{" (op "(" (name ":" Type),* ")" ("->" Type)?)* "}"
 deck      := "deck" String (dur ".." dur | ":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
 stmt      := "voice" name ("@" Number)?
+           | "theme" String
+           | "welch_stage" "{" dolly? "}"
            | "emit" ("all" | name ("," name)*)
            | "hold" dur | "transition" name
            | "use" name (String | "=" ("file" | "metrics" | "table" | "capture") "(" String ("," "sha" String)? ")")
@@ -113,7 +115,8 @@ stmt      := "voice" name ("@" Number)?
            | beat
 beat      := kind item* (":" inline)? ("{" prop (";" | newline) ... "}")?
 inline    := (String | dur | prop) ("," prop)*
-prop      := name ":"? item* | motion | "from" name ("." name)*
+prop      := name ":"? item* | motion | dolly | "from" name ("." name)*
+dolly     := "camera_dolly" "(" Number "," Number "," Number ")"
 item      := expr | "->"
 expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | "."? name ("." name)*
            | "claim" "(" expr ")" | "round" "(" expr ("," expr)? ")" | "(" expr ("," expr)* ")"
@@ -239,6 +242,44 @@ A preset with a spring runs on its physical clock. Adding `duration` swaps in th
 **Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
 
 Render the [showcase](examples/kinetic_type_showcase.beat) with `bin/beat render examples/kinetic_type_showcase.beat -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `BEAT_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `BEAT_VOICE_CACHE` sets the local speech cache directory.
+
+### Welch 3D studio
+
+Create a complete deck with `beat new --template welch3d storage.beat`. This opening uses the generated measurements.
+
+```beat
+deck "Packed weights" : Explainer<3:4, 3s..8s> {
+  theme "welch3d"
+  welch_stage { camera_dolly(1.04, 12, 2) }
+  use m = metrics("storage.metrics.json")
+  emit portrait
+
+  tensor_cube "Same weights," {
+    subtitle "less memory"
+    cube "Original" m.before cobalt
+    cube "Packed" m.after emerald
+    takeaway "Volume shows storage."
+    for 4s
+  }
+}
+```
+
+The four kinds share a stage with a perspective camera, an obsidian floor grid, glass shaders and projected labels. A deck with any of these scenes defaults to `theme "welch3d"` and `3:4`. The studio uses a browser video target. Other video shapes fit the portrait composition inside the available space.
+
+| Scene | Repeat this property | Count | What changes |
+| --- | --- | --- | --- |
+| `tensor_cube` | `cube "Packed" m.after emerald` | 2 | Edge length follows the cube root of the measurement. The callout divides the first value by the second. Use `ratio off` to hide it. |
+| `exploded_stack` | `layer "Output" "Prediction" amber wave` | 2–6 | Layers separate on a damped spring. Light moves from the first layer to the last. |
+| `pipeline_flow` | `stage "Pack" "Store codes" cobalt matrix` | 2–5 | Packets travel on curved rails in declaration order. |
+| `bar_risers` | `bar "Baseline" round(m.error, 2) cobalt` | 2–4 | Heights rise from zero in proportion to the values. Labels show the target values, including explicit decimal places. |
+
+Choose `ivory`, `cobalt`, `emerald`, `vermilion` or `amber`. Layer and stage faces optionally take `matrix`, `wave`, `bell`, `sliders` or `route`. For memory and display diagrams, use `banks` (8×8 addresses), `bits` (a sample byte), `quad` (its four two-bit shades), `swatches`, `atlas` (all 256 quad patterns) or `raster` (an abstract 160×144 image). For example, `layer "Output" "Prediction" color=amber face=wave` is the named form.
+
+Give cubes and bars positive finite measurements from evidence. Use the same units or compatible scales. For example, JSON values `{"value":16,"unit":"GB"}` and `{"value":545,"unit":"KB"}` use powers of 1000. KiB, MiB and GiB use powers of 1024. Counts can use K and M, or a shared noun as in `M tokens` and `K tokens`. Beat keeps the supplied units on the labels. Studio text preserves small fractions and groups thousands. Use `round` on a measurement or bind a rounded expression before interpolating it. It rejects a comparison if a linear dimension falls below 0.6% of the largest, so the smaller object remains visible without exaggerating its size.
+
+Use one `welch_stage` per deck to set the default orbit. A scene can override it with `camera_dolly(zoom=1.03, yaw=-12, pitch=3)`. Zoom is a factor from 0.90 to 1.08. Yaw and pitch are angle changes in degrees within ±18 and ±6. The defaults are `(1.035, 12, 2)`. Pose, light, packet position and annotations are evaluated directly from local time. After `window.ready`, `window.seek(frame / 60)` accepts forward and backward seeks.
+
+Each scene needs a quoted title and either `say` or `for` (1.2–8 seconds). The first scene requires a distinct `subtitle` and a cut. Its objects and type start fully visible, including expanded layers or full-height bars. A final 3D scene closes the deck with `takeaway`. Add `detail` for a second explanatory line. The usual evidence checks still apply.
 
 ### Product demos
 

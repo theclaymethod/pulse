@@ -21,6 +21,29 @@ Both fframes commands typecheck a card deck and write a new or empty project dir
 
 The native export is a silent visual interpretation at 60 fps. It uses the checked timeline, which can differ from the browser’s measured narration. It draws spring type, masks, tracking, numbers, paths and zooms. Captured demos use their closing still. Structured cards use text and rows. Browser-only exits, clip playback, pointer motion, audio and transitions stay in the browser render. Use the browser backend for the complete narrated walkthrough.
 
+### Make a 3D explainer
+
+```sh
+bin/beat new --template welch3d storage.beat
+bin/beat check storage.beat
+bin/beat render storage.beat -o storage.mp4
+```
+
+The starter compares weight storage at two bit depths. Edit the narration in `storage.beat` and the measurements in `storage.metrics.json`. Beat creates both files together and refuses to overwrite either. The first scene is a complete poster at time zero.
+
+Use the browser video backend with WebGL 2, FFmpeg and the local VoxCPM2 science-female voice. The default portrait render is 1080×1440 at 60 fps. Three.js and the fonts ship with Beat. No web server or package download is needed for the graphics.
+
+See the [3D scene reference](LANGUAGE_SPEC.md#welch-3d-studio) and the [Clarity example](examples/welch3d_clarity_steering.beat). Its [measurements](examples/evidence/clarity_steering.json) come from two separate simulations. One measures forecast error and the other counts questions to reach a certainty threshold.
+
+Render either font explainer from the checked-in decks and their adjacent evidence folder.
+
+```sh
+bin/beat render examples/welch3d_font_compute_medgemma.beat -o out/font-compute.mp4
+bin/beat render examples/welch3d_cartridgeboy.beat -o out/cartridgeboy.mp4
+```
+
+[Font compute](examples/welch3d_font_compute_medgemma.beat) separates the MedFont specialist comparison from the SVG and sharded WebGPU experiments. [CartridgeBOY](examples/welch3d_cartridgeboy.beat) draws the architecture using generated patterns. Its only input is [aggregate measurements](examples/evidence/cartridgeboy.json). Keep cartridges and packed fonts private. Neither is needed for the render.
+
 ### Make the first frame readable
 
 ```beat

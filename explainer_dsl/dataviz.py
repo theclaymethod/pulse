@@ -13,6 +13,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import wave
@@ -31,7 +32,7 @@ from .demo import HEADER, SIDE_ROOM, TITLE_PX, compile_shot, group_shots
 from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, swiss_beat_seconds, swiss_minimum
+from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, WELCH_KINDS, swiss_beat_seconds, swiss_minimum
 from .poster import COVER_CSS, cover_html, inspect_frame
 from .kinetic import CURVES, EXIT_BEZIER, bind_motion
 from .motion import (
@@ -804,6 +805,9 @@ def _speaker_badge_html(card: dict, speaker_order: list[str] | None = None, *, i
 def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
                *, style: str | None = None, speaker_order: list[str] | None = None,
                structured: bool = False, plate_image: str = "") -> tuple[str, list[tuple]]:
+    if card["type"] in WELCH_KINDS:
+        from .welch3d import stage_html
+        return stage_html(card, *ASPECT_DIMS[aspect], seconds), []
     if card["type"] in DEMO_KINDS:
         body, cues = _demo_html(card), card["_shot"]["cues"]
         motion = bind_motion(card, seconds) if card.get("motion") else _title_motion(card, seconds)
@@ -1235,13 +1239,15 @@ DEMO_CSS = Path(__file__).with_name("demo.css").read_text()
 # ---------------------------------------------------------------------------
 
 class _ChromeCDP:
-    def __init__(self, chrome: str, width: int, height: int):
+    def __init__(self, chrome: str, width: int, height: int, *, webgl: bool = False):
         self.profile = tempfile.mkdtemp(prefix="beat-v11-chrome-")
+        gpu = ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=metal" if sys.platform == "darwin"
+               else "--enable-unsafe-swiftshader"] if webgl else ["--disable-gpu"]
         self.process = subprocess.Popen(
             [
                 chrome,
                 "--headless=new",
-                "--disable-gpu",
+                *gpu,
                 "--disable-partial-raster",
                 "--hide-scrollbars",
                 "--no-first-run",
@@ -1467,7 +1473,8 @@ def render_v11_video(
                     from .demo_capture import chromium
                     page = stack.enter_context(chromium()).new_page(viewport={"width": w, "height": h})
                 else:
-                    browser = _ChromeCDP(chrome, w, h)
+                    webgl = any(e["card"]["type"] in WELCH_KINDS for e in entries)
+                    browser = _ChromeCDP(chrome, w, h, webgl=webgl)
                     stack.callback(browser.close)
                 for e in entries:
                     html_file = work / f"card_{e['index']:02d}.html"
@@ -1482,11 +1489,17 @@ def render_v11_video(
                         page.wait_for_function("window.ready === 1")
                     else:
                         browser.open(html_file)
-                    lead = 0 if e["index"] == 0 or e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
+                    studio = e["card"]["type"] in WELCH_KINDS
+                    lead = 0 if studio or e["index"] == 0 or e["card"].get("motion") or e["card"]["type"] in DEMO_KINDS else LEAD
                     for n in range(e["motion"]):
                         seek = f"window.seek({lead} + {n}/{FPS})"
                         frame = fdir / f"{n:04d}.png"
-                        if playwright:
+                        if studio:
+                            # The studio composites WebGL and annotations onto a single opaque canvas.
+                            capture = f"({seek}, document.querySelector('[data-welch]').toDataURL('image/jpeg', .99).split(',')[1])"
+                            encoded = page.evaluate(capture) if playwright else browser.evaluate(capture)
+                            frame.with_suffix(".jpg").write_bytes(base64.b64decode(encoded))
+                        elif playwright:
                             page.evaluate(seek)
                             page.screenshot(path=frame)
                         else:
@@ -1509,6 +1522,7 @@ def render_v11_video(
 
         def _encode_seg(e: dict):
             seg = work / f"seg_{e['index']:02d}.mp4"
+            pattern = "%04d.jpg" if e["card"]["type"] in WELCH_KINDS else "%04d.png"
             seg_frames = e["frames"] + e["pad_tail_frames"]
             filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
             if e["card"].get("plate") and not e["dolly_plate"]:
@@ -1518,7 +1532,7 @@ def render_v11_video(
                 )
             _run([
                 "ffmpeg", "-v", "error", "-y",
-                "-framerate", str(FPS), "-start_number", "0", "-i", e["frames_dir"] / "%04d.png",
+                "-framerate", str(FPS), "-start_number", "0", "-i", e["frames_dir"] / pattern,
                 *filters,
                 "-frames:v", str(seg_frames), *enc, seg,
             ])

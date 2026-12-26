@@ -1,0 +1,109 @@
+// The specialist, the image filter benchmark and the sharded transformer are separate experiments.
+deck "How fonts can compute" : Explainer<3:4, 33s..65s> {
+  theme "welch3d"
+  welch_stage { camera_dolly(zoom=1.04, yaw=14, pitch=2) }
+  voice "science-female" @ 1.00x
+  music none
+  emit portrait
+  use m = metrics("evidence/font_compute_medgemma.json")
+  let billions = round(m.frontier.weights / 1000000000, 2)
+  let perFile = round(m.frontier.weights / m.frontier.shards / 1000000, 2)
+
+  tensor_cube "Can a font answer" {
+    subtitle "medical questions?"
+    cube "MedGemma {m.base.version} E4B" m.base.size color=cobalt
+    cube "MedFont-Bench" m.font.size color=emerald
+    ratio off
+    takeaway "A specialist fits in one font."
+    detail "Reported file size ratio of {m.font.reportedRatio}×."
+    say "Could a tiny font answer medical questions? On a narrow test, it can."
+  }
+  exploded_stack "What the font keeps" {
+    subtitle "MedGemma has {m.base.params} weights."
+    layer "Patterns" "Recognize clues" color=cobalt face=matrix
+    layer "Rules" "Match a pattern" color=amber face=route
+    layer "Glyphs" "Draw the choice" color=emerald face=atlas
+    camera_dolly(zoom=1.05, yaw=-13, pitch=5)
+    takeaway "MedFont keeps specific rules."
+    detail "Its {m.font.glyphs} glyphs are shapes the font can draw."
+    say "The large model stores billions of numbers. The font keeps rules for specific choices."
+  }
+  bar_risers "How fast was it?" {
+    subtitle "Measured time per answer in milliseconds"
+    bar "MedGemma" m.base.ms color=cobalt
+    bar "MedFont" m.font.ms color=emerald
+    camera_dolly(zoom=1.03, yaw=-14, pitch=2)
+    takeaway "{m.font.speedup}× faster in this test"
+    detail "A shorter bar means a quicker answer."
+    say "On this test the font answered in under a millisecond, about eighty times faster."
+  }
+  bar_risers "What did it lose?" {
+    subtitle "MMLU medical exam · {m.font.questions} questions"
+    bar "MedGemma" m.base.exam color=cobalt
+    bar "MedFont" m.font.exam color=vermilion
+    camera_dolly(zoom=1.05, yaw=13, pitch=-3)
+    takeaway "Accuracy fell on a broader exam."
+    detail "This benchmark cannot establish clinical safety."
+    say "But on a broader exam, the specialist got only half as many answers right."
+  }
+  exploded_stack "How can a font compute?" {
+    subtitle "The browser already does math to draw type."
+    layer "GSUB" "Swap symbols" color=cobalt face=route
+    layer "GPOS" "Add offsets" color=amber face=bits
+    layer "fvar" "Adjust a setting" color=emerald face=sliders
+    layer "COLRv1" "Blend shapes" color=vermilion face=quad
+    camera_dolly(zoom=1.04, yaw=-12, pitch=4)
+    takeaway "Positioning can act as addition."
+    detail "One experiment used {m.frontier.gposMillions}M positioning pairs."
+    say "A browser already swaps symbols and adds distances between letters. Those are useful operations."
+  }
+  pipeline_flow "Turn weights into pixels" {
+    subtitle "A separate GPU experiment with SVG filters"
+    stage "INT8 weights" "One byte each" color=cobalt face=bits
+    stage "RGBA pixel" "{m.atlas.perPixel} channels" color=amber face=quad
+    stage "PNG atlas" "Grid of weights" color=emerald face=matrix
+    camera_dolly(zoom=1.04, yaw=-14, pitch=3)
+    takeaway "One pixel holds {m.atlas.perPixel} weights."
+    detail "Red, green, blue and alpha each hold one."
+    say "Now hide four numbers inside a pixel. A single image becomes a table of weights."
+  }
+  pipeline_flow "Let the browser multiply" {
+    subtitle "SVG filters on the Metal graphics backend"
+    stage "feImage" "Read the atlas" color=cobalt face=matrix
+    stage "feColorMatrix" "Multiply and add" color=amber face=route
+    stage "Transfer" "Filter the result" color=emerald face=wave
+    camera_dolly(zoom=1.05, yaw=15, pitch=-3)
+    takeaway "{m.atlas.millions}M INT8 weights"
+    detail "{m.atlas.gops} billion operations per second with JS off."
+    say "Image filters mix those channels on the graphics chip. This works with JavaScript switched off."
+  }
+  exploded_stack "What fits in one font?" {
+    subtitle "Chromium checks the size after decoding."
+    layer "WOFF2" "Compressed file" color=emerald face=bits
+    layer "SFNT" "Decoded tables" color=cobalt face=banks
+    layer "Size check" "Accept or reject" color=vermilion face=route
+    camera_dolly(zoom=1.035, yaw=-16, pitch=4)
+    takeaway "The measured limit was {m.frontier.mib} MiB."
+    detail "Adding just {m.frontier.rejectedExtraBytes} more bytes caused rejection."
+    say "Here’s the catch. The browser limits the size of each font after expanding it."
+  }
+  tensor_cube "Split the model" {
+    subtitle "A WebGPU experiment with four-bit weights"
+    cube "Whole model" m.frontier.weights color=cobalt
+    cube "One shard" m.frontier.weights / m.frontier.shards color=amber
+    camera_dolly(zoom=1.03, yaw=-13, pitch=1)
+    takeaway "{m.frontier.shards} fonts carry {billions}B INT4 weights."
+    detail "A shard is one piece, about {perFile}M weights."
+    say "So we split a much larger model across thirty three font files, called shards."
+  }
+  pipeline_flow "Put the pieces to work" {
+    subtitle "Each of the {m.frontier.shards} fonts passed the OTS check."
+    stage "Decode" "Read each shard" color=cobalt face=banks
+    stage "WebGPU" "Run {m.frontier.layers} layers" color=amber face=matrix
+    stage "Output" "Rank next tokens" color=emerald face=route
+    camera_dolly(zoom=1.05, yaw=16, pitch=3)
+    takeaway "{billions}B weights in {m.frontier.ms} milliseconds"
+    detail "The top token choices matched PyTorch."
+    say "The graphics chip ran the layers in sequence. Its top choices matched the reference model."
+  }
+}

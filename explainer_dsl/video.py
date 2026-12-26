@@ -15,7 +15,7 @@ from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .eval_runner import EvalReceipt
 from .geometry import reproject_proof
-from .ir import DEMO_KINDS, SVG_KINDS, WPM_RANGE
+from .ir import DEMO_KINDS, SVG_KINDS, WELCH_KINDS, WPM_RANGE
 
 
 @dataclass
@@ -101,6 +101,8 @@ class Video(Handler):
         cards = [card if self.style or card.get("plate") else reproject_proof(card, self.resolved)
                  for card in self.cards]
         data = {"aspect": self.resolved, "voice": {"name": self.deck.voice, "tempo": self.deck.tempo}, "cards": cards}
+        if self.deck.theme:
+            data["theme"] = self.deck.theme
         if self.style:
             data["style"] = self.style
         chosen_music = self.music or self.deck.music
@@ -122,7 +124,7 @@ class Video(Handler):
         built = Built(self.name, self.out, True, files={"deck": deck_json})
         if not self.render:
             return built
-        uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
+        uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in WELCH_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
         uses_motion = any(card.get("motion") or card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
         native = self.resolved == "3:4" or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
         if self.playwright or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):

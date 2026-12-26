@@ -1,0 +1,125 @@
+// Diagrams and measured counts only. This deck never opens a cartridge.
+deck "How CartridgeBOY draws a frame" : Explainer<3:4, 39s..59s> {
+  theme "welch3d"
+  welch_stage { camera_dolly(zoom=1.04, yaw=14, pitch=2) }
+  voice "science-female" @ 1.00x
+  music none
+  emit portrait
+  use m = metrics("evidence/cartridgeboy.json")
+  let saved = round((1 - m.storage.base / m.storage.rom) * 100, 2)
+  let overhead = m.storage.display - m.storage.base
+  let peak = round(m.font.peakOps / m.font.budget * 100, 4)
+  let across = m.frame.width / m.font.side
+  let down = m.frame.height / m.font.side
+  let tiles = across * down
+  let fps = round(m.frame.desktopFps, 1)
+
+  tensor_cube "CartridgeBOY" {
+    subtitle "A font draws every frame."
+    cube "MBC3 cartridge" m.storage.rom color=cobalt
+    cube "Base .woff2" m.storage.base color=emerald
+    takeaway "The font also stores the game."
+    detail "The base file uses {saved}% fewer bytes."
+    say "This font holds an entire Game Boy cartridge. It also draws every frame."
+  }
+  exploded_stack "Inside the font" {
+    subtitle "The SFNT directory tells us where to look."
+    layer "ROMC" "{m.font.banks} banks of code" color=cobalt face=banks
+    layer "GSUB" "Inspector commands" color=amber face=route
+    layer "COLR" "Tile shapes" color=emerald face=quad
+    layer "CPAL" "Color choices" color=vermilion face=swatches
+    camera_dolly(zoom=1.035, yaw=-15, pitch=4)
+    takeaway "Each table has a job."
+    detail "ROMC is the font’s private cartridge table."
+    say "Think of the font as a filing cabinet. Each drawer holds a different part."
+  }
+  pipeline_flow "Getting the game back" {
+    subtitle "The browser unpacks the .woff2 file."
+    stage "Decode" "Open the tables" color=cobalt face=matrix
+    stage "Extract" "Read ROMC" color=amber face=banks
+    stage "Verify" "Match SHA-256" color=emerald face=bits
+    camera_dolly(zoom=1.05, yaw=-10, pitch=4)
+    takeaway "Every byte matches."
+    detail "Both font builds passed the OTS font checker."
+    say "Unpack the cartridge, and the data matches the original exactly."
+  }
+  exploded_stack "A directory for the banks" {
+    subtitle "GSUB swaps a command for a diagram."
+    layer "Bank directory" "{m.font.banks} numbered banks" color=cobalt face=banks
+    layer "Substitution" "Match a command" color=amber face=route
+    layer "Inspector" "Show bank details" color=emerald face=bits
+    camera_dolly(zoom=1.06, yaw=16, pitch=4)
+    takeaway "All {m.font.commands} commands worked."
+    detail "Peak use was {peak}% of HarfBuzz’s shaping budget."
+    say "The cartridge has sixty four sections called banks. Font rules let you inspect each one."
+  }
+  pipeline_flow "Who runs the game?" {
+    subtitle "WasmBoy emulates the Game Boy hardware."
+    stage "Bank switch" "Map another bank" color=amber face=banks
+    stage "Emulator" "Run instructions" color=cobalt face=bits
+    stage "Video output" "{m.frame.width} × {m.frame.height} pixels" color=emerald face=raster
+    camera_dolly(zoom=1.03, yaw=-16, pitch=1)
+    takeaway "The emulator makes the pixels."
+    detail "The font takes over when it’s time to draw."
+    say "The emulator switches banks and runs the game. It produces a grid of pixels."
+  }
+  tensor_cube "How much fits in a tile?" {
+    subtitle "A tile groups four neighboring pixels."
+    cube "Pixels per frame" m.frame.width * m.frame.height color=cobalt
+    cube "Tiles per frame" tiles color=amber
+    camera_dolly(zoom=1.03, yaw=-13, pitch=-3)
+    takeaway "One tile covers {m.font.side} × {m.font.side} pixels."
+    detail "{across} tiles across and {down} down fill the screen."
+    say "Group four pixels into a square. That’s one tile."
+  }
+  exploded_stack "A picture alphabet" {
+    subtitle "A glyph is a shape the font can draw."
+    layer "One tile" "Four positions" color=amber face=quad
+    layer "Shade choices" "{m.font.shades} per position" color=cobalt face=swatches
+    layer "Glyph library" "{m.font.glyphs} patterns" color=emerald face=atlas
+    camera_dolly(zoom=1.055, yaw=15, pitch=5)
+    takeaway "Every pattern gets a glyph."
+    detail "Four choices at each spot make {m.font.glyphs} patterns."
+    say "Each pixel has four possible shades. The font stores a shape for every combination."
+  }
+  pipeline_flow "Pick the matching shape" {
+    subtitle "The player packs four shades into one byte."
+    stage "Pixels" "Read in row order" color=cobalt face=quad
+    stage "Tile code" "One byte" color=amber face=bits
+    stage "Glyph lookup" "Find the pattern" color=emerald face=atlas
+    camera_dolly(zoom=1.04, yaw=11, pitch=-4)
+    takeaway "{tiles} glyph choices per frame"
+    detail "Each code selects one entry in the library."
+    say "The player turns each tile into a number that picks the matching shape."
+  }
+  exploded_stack "Where color comes from" {
+    subtitle "COLR places shapes. CPAL supplies colors."
+    layer "COLR" "Four quadrants" color=cobalt face=quad
+    layer "CPAL" "{m.font.palettes} palettes" color=amber face=swatches
+    layer "Painted tile" "Same layout" color=emerald face=quad
+    camera_dolly(zoom=1.04, yaw=-15, pitch=5)
+    takeaway "Change colors, keep the pattern."
+    detail "Choose green, monochrome or warm tones."
+    say "One table places the shapes. Another picks their colors."
+  }
+  bar_risers "What did the display cost?" {
+    subtitle "Compressed font size in bytes"
+    bar "Base font" m.storage.base color=cobalt
+    bar "With display" m.storage.display color=emerald
+    camera_dolly(zoom=1.04, yaw=-14, pitch=2)
+    takeaway "The display added just {overhead}."
+    detail "All {m.font.glyphs} glyphs share four basic shapes."
+    say "Four reusable shapes keep the display under two extra kilobytes."
+  }
+  pipeline_flow "A frame made of glyphs" {
+    subtitle "CartridgeBOY’s font display in Chromium"
+    stage "Player" "{tiles} tile codes" color=cobalt face=bits
+    stage "Font engine" "Rasterize glyphs" color=amber face=atlas
+    stage "GPU composition" "Assemble the tiles" color=vermilion face=quad
+    stage "Display" "{m.frame.width} × {m.frame.height} pixels" color=emerald face=raster
+    camera_dolly(zoom=1.06, yaw=14, pitch=3)
+    takeaway "{fps} frames per second"
+    detail "Desktop average with {m.frame.canvas} <canvas> elements."
+    say "The browser draws the tiles together, nearly sixty times a second. That’s the whole screen."
+  }
+}

@@ -106,6 +106,19 @@ class Voice:
 
 
 @dataclass(frozen=True)
+class Theme:
+    name: str
+    span: Span
+
+
+@dataclass(frozen=True)
+class WelchStage:
+    props: tuple[Prop, ...]
+    span: Span
+    end_line: int
+
+
+@dataclass(frozen=True)
 class Music:
     name: str
     span: Span

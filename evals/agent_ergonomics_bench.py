@@ -15,6 +15,7 @@ from explainer_dsl import syntax as s
 from explainer_dsl.checker import check
 from explainer_dsl.cli import ALL_TARGETS, manifest
 from explainer_dsl.diagnostics import BeatError
+from explainer_dsl.ir import WELCH_KINDS, WELCH_ROWS
 from explainer_dsl.kinetic import DEFAULT_CURVE
 from explainer_dsl.lexer import lex
 from explainer_dsl.parser import parse
@@ -51,7 +52,8 @@ def compact(source):
         return source
     lines = source.splitlines()
     title = lines[deck.span.line - 1].split("{")[0].strip()
-    title = re.sub(r" : Explainer<1:1, (.+)>$", r" \1", title)
+    default_aspect = "3:4" if any(isinstance(b, s.Beat) and b.kind in WELCH_KINDS for b in deck.stmts) else "1:1"
+    title = re.sub(rf" : Explainer<{default_aspect}, (.+)>$", r" \1", title)
     output = lines[:deck.span.line - 1] + [title + " {"] if program.captures else [title + " {"]
     holds = Counter(p.items[0].value for b in deck.stmts if isinstance(b, s.Beat) for p in b.props if p.name == "for")
     hold = next((v for v, count in holds.most_common(1) if count > 1), None)
@@ -60,6 +62,10 @@ def compact(source):
     default_cut = False
     for b in deck.stmts:
         line = lines[b.span.line - 1].strip()
+        if isinstance(b, s.WelchStage):
+            # A studio declaration can span multiple lines. Keep the whole block.
+            output.extend(lines[b.span.line - 1:b.end_line])
+            continue
         if not isinstance(b, s.Beat):
             if line == "voice af_heart @ 1.65x":
                 continue
@@ -77,6 +83,13 @@ def compact(source):
             stop = next(t for t in tokens if t.kind in (";", "}", "nl"))
             raw = raw[:stop.span.col - 1].strip()
             value = raw[len(p.name):].lstrip(": ")
+            if b.kind in WELCH_KINDS:
+                # Only elide names already in positional order. String content is opaque.
+                keys = ("zoom", "yaw", "pitch") if p.name == "camera_dolly" else ("", "", "color", "face")
+                for key, item in reversed(list(zip(keys, p.items))):
+                    if isinstance(item, s.Named) and item.name == key:
+                        raw = raw[:item.span.col-p.span.col] + raw[item.value.span.col-p.span.col:]
+                value = raw[len(p.name):].lstrip(": ")
             if p.name == "transition" and value == "cut":
                 if not default_cut:
                     output.append("  transition cut")
@@ -110,6 +123,20 @@ def compact(source):
             output.append(inline)
         else:
             output.append("  " + head + (": " + clock if clock else "") + " {")
+            if b.kind in WELCH_KINDS:
+                # Keep related rows and the two lines of the conclusion together.
+                row = WELCH_ROWS[b.kind] + " "
+                packed = []
+                for field in fields:
+                    paired = packed and (
+                        (packed[-1].startswith(row) and field.startswith(row))
+                        or (packed[-1].startswith("takeaway ") and field.startswith("detail "))
+                    )
+                    if paired and len(packed[-1]) + len(field) + 6 <= 130:
+                        packed[-1] += "; " + field
+                    else:
+                        packed.append(field)
+                fields = packed
             output.extend("    " + field for field in fields)
             output.append("  }")
     return "\n".join([*output, "}", ""])

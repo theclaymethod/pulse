@@ -54,7 +54,9 @@ DEMO_KINDS: dict[str, dict] = {"demo_stage": {"seconds": (1.6, 3.4), "caps": {"t
 
 EDUCATION_KINDS = {kind: {"seconds": (2.0, 3.4), "caps": {"title": 6}} for kind in TEMPLATES}
 SVG_KINDS: dict[str, dict] = {**DATAVIZ_KINDS, **EDUCATION_KINDS}
-ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS, **DEMO_KINDS}
+WELCH_ROWS = {"tensor_cube": "cube", "exploded_stack": "layer", "pipeline_flow": "stage", "bar_risers": "bar"}
+WELCH_KINDS = {kind: {"seconds": (1.2, 8.0), "caps": {"title": 8}} for kind in WELCH_ROWS}
+ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS, **DEMO_KINDS, **WELCH_KINDS}
 
 
 def swiss_minimum(kind: str) -> float:
@@ -67,6 +69,9 @@ def grid_seconds(speech: float) -> float:
 
 def swiss_beat_seconds(kind: str, speech: float) -> float:
     """Length of a voiced beat. The checker and the renderer share this clock."""
+    if kind in WELCH_KINDS:
+        # Continuous 3D shots hold for the entire recorded line, including native-speed packs.
+        return max(WELCH_KINDS[kind]["seconds"][0], grid_seconds(speech))
     return min(max(swiss_minimum(kind), grid_seconds(speech)), MAX_VOICED_SECONDS)
 
 
@@ -150,6 +155,7 @@ class DeckIR:
     effects: set[str]
     hash: str = ""
     music: str | None = None
+    theme: str | None = None
 
     @property
     def ops(self) -> list[OpCall]:

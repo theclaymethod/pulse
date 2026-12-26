@@ -16,7 +16,8 @@ testpaths = ["tests"]
 markers = ["render: runs the real fast-explainer renderer"]
 
 [tool.setuptools]
-packages = ["explainer_dsl"]
+packages = ["explainer_dsl", "explainer_dsl.welch_assets"]
 
 [tool.setuptools.package-data]
 explainer_dsl = ["*.css", "*.js", "*.beat", "*.wgsl", "dsp/*.mjs", "fframes_project/*.toml", "fframes_project/*.in"]
+"explainer_dsl.welch_assets" = ["*.woff2", "*.LICENSE", "*.js", "*.json"]

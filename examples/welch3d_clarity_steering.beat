@@ -1,0 +1,81 @@
+deck "How Clarity updates a forecast" : Explainer<3:4, 23s..33s> {
+  theme "welch3d"
+  voice "science-female" @ 1.00x
+  music none
+  emit portrait
+  use m = metrics("evidence/clarity_steering.json")
+  let drop = abs(pct(m.forecast.history, m.forecast.steered))
+  welch_stage { camera_dolly(1.04, 14, 2) }
+
+  tensor_cube "Can Clarity predict" {
+    subtitle "your next lab result?"
+    ratio off
+    cube "Training" m.forecast.train cobalt
+    cube "Held-out test" m.forecast.test emerald
+    takeaway "We tested on simulated patients."
+    detail "Cube volume shows group size."
+    say "Can Clarity predict your next lab result? We tested it on simulated patients."
+  }
+
+  exploded_stack "A starting point" {
+    subtitle "Clarity’s base state vector, z₀"
+    layer "Estimate" "Likely levels" color=cobalt
+    layer "Uncertainty" "Room for error" color=amber
+    layer "Context" "Past events" color=emerald
+    camera_dolly(zoom=1.03, yaw=-12, pitch=4)
+    takeaway "What do we know so far?"
+    detail "Past tests help set the starting estimate."
+    say "Past tests set a starting estimate, called the base state vector."
+  }
+
+  pipeline_flow "A late lab result" {
+    subtitle "The event stream keeps both dates."
+    stage "Blood drawn" "Sample collected" color=cobalt
+    stage "Lab reports" "Result arrives" color=amber
+    stage "Replay" "Update history" color=emerald
+    takeaway "The sample date matters."
+    detail "Clarity replays events from that date."
+    say "When a result arrives late, Clarity rewinds to the blood draw."
+  }
+
+  exploded_stack "Steering the forecast" {
+    subtitle "A small model learns from past misses."
+    layer "Baseline" "Where to start" color=amber face=sliders
+    layer "Drift" "How levels shift" color=vermilion face=wave
+    layer "Uncertainty" "How wide a range" color=cobalt face=bell
+    camera_dolly(zoom=1.05, yaw=16, pitch=-3)
+    takeaway "Corrections have limits."
+    detail "The filter caps each adjustment."
+    say "A small model learns to steer the forecast by correcting repeated mistakes."
+  }
+
+  bar_risers "How far off was it?" {
+    subtitle "{m.forecast.horizon}-day ApoB forecast error in mg/dL"
+    bar "Without steering" round(m.forecast.history, 2) cobalt
+    bar "With steering" round(m.forecast.steered, 2) emerald
+    takeaway "{drop} lower error"
+    detail "RMSE gives bigger misses more weight."
+    camera_dolly(zoom=1.04, yaw=-17, pitch=2)
+    say "For this blood protein, steering cut prediction error by a third."
+  }
+
+  pipeline_flow "What should we ask?" {
+    subtitle "A separate simulation with {m.intake.people} people"
+    stage "Clues" "Initial answers" color=vermilion face=sliders
+    stage "Rank" "Compare questions" color=amber face=matrix
+    stage "Ask" "Best next clue" color=emerald face=route
+    camera_dolly(zoom=1.05, yaw=-14, pitch=3)
+    takeaway "Expected information gain"
+    detail "EIG estimates how much an answer helps."
+    say "In another simulation, we ranked questions by how much each answer could teach us."
+  }
+
+  bar_risers "Fewer steps to learn" {
+    subtitle "Average steps to {m.intake.target} model certainty"
+    bar "Generic" m.intake.generic amber
+    bar "Condition EIG" m.intake.eig emerald
+    takeaway "Generic took {m.intake.speedup}× as many steps."
+    detail "These results apply to simulations only."
+    say "Targeted questions reached the same certainty in about three steps instead of seven."
+  }
+}

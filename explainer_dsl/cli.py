@@ -117,6 +117,8 @@ def build(
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
+    if deck.theme == "welch3d" and (backend == "fframes" or not issubclass(HANDLERS[target], video.Video)):
+        raise ValueError("welch3d requires a browser video target, try beat render --target portrait")
     if backend and not issubclass(HANDLERS[target], video.Video):
         raise ValueError(f"{backend} requires a video target")
     if backend == "fframes":
@@ -173,6 +175,8 @@ def build_all(
     backend: str | None = None,
 ):
     deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
+    if deck.theme == "welch3d":
+        raise ValueError("welch3d requires a single browser video target, try --target portrait")
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
@@ -330,6 +334,9 @@ def _observe_build(trace, built, strict):
 def _run(argv, trace) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
+    new = commands.add_parser("new", help="create a deck and its example measurements")
+    new.add_argument("--template", choices=("welch3d",), required=True)
+    new.add_argument("file", type=Path)
     for name, text in (
         ("check", "typecheck a deck"),
         ("trace", "print the effect trace"),
@@ -430,6 +437,15 @@ def _run(argv, trace) -> int:
         i = argv.index("--to")
         argv = ["export", *argv[i:i+2], *argv[1:i], *argv[i+2:]]
     args = parser.parse_args(argv)
+    if args.command == "new":
+        from .welch3d import scaffold
+        try:
+            metrics = scaffold(args.file)
+        except (OSError, ValueError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        print(f"Created {args.file} and {metrics}")
+        return 0
     if args.command == "export":
         if args.directory and args.out:
             export.error("specify the output directory once")

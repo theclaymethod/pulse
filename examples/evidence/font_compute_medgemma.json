@@ -1,0 +1,19 @@
+{
+  "sources": [
+    "PORTFOLIO-300, medfont-welchlabs-3d 6e4e38ae, metrics.json. File sizes, ratio and latency are independently rounded. MedFont-Bench is a specialist.",
+    "PORTFOLIO-296, Font-Renderer Compute Frontier a22d7cc2, measured Chromium Metal results on M5 Pro, post 5878. The SVG and WebGPU experiments are separate."
+  ],
+  "base": {
+    "version": 2, "params": 7996156490, "size": {"value":16,"unit":"GB"},
+    "ms": 75.9, "exam": {"value":60.4,"unit":"%"}
+  },
+  "font": {
+    "glyphs": 44502, "size": {"value":545,"unit":"KB"}, "reportedRatio": 29330,
+    "ms": 0.938, "speedup": 80.9, "exam": {"value":30.8,"unit":"%"}, "questions": 644
+  },
+  "atlas": {"perPixel": 4, "millions": 100.66, "gops": 4.25},
+  "frontier": {
+    "mib": 128, "rejectedExtraBytes": 4, "shards": 33, "weights": 8858302464,
+    "layers": 165, "ms": 192.5, "axes": 256, "gposMillions": 64.72
+  }
+}

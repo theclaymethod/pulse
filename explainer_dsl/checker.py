@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -18,13 +19,14 @@ from .dialogue import normalize_dialogue_speaker
 from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, DEMO_KINDS, EVIDENCE_SHARE,
-                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WPM_RANGE, BeatIR,
+                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WELCH_KINDS, WELCH_ROWS, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
 from .kinetic import MotionTypo, PRIMITIVES, PRIMITIVE_ALIASES, TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
 from .parser import DEMO_ACTIONS, parse
 from .styles import STYLES
 from .timing import auto_tempo, deck_wpm, qwen_seconds, words
+from .welch3d import STUDIO_PROPS, check_studio, lower_welch
 
 QWEN_TEMPO_RANGE = (1.25, 2.1)
 QWEN_NAMES = {"qwen3", "qwen", "qwen3-tts", "v3"}
@@ -35,6 +37,8 @@ SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
 COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
 PROPS = {
+    **{kind: (*STUDIO_PROPS, row, "subtitle", "takeaway", "detail",
+              *(("ratio",) if kind == "tensor_cube" else ())) for kind, row in WELCH_ROWS.items()},
     **{k: tuple(t.fields.split()) + (("row",) if t.rows[1] else ()) for k, t in TEMPLATES.items()},
     "hook": ("kicker", "description"),
     "delta": ("unit", "chip"),
@@ -55,7 +59,7 @@ PROPS = {
     "waterfall_delta": ("unit", "base", "step", "total", "source"),
     "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
-REPEATABLE = {"bar", "line", "row", "item", "point", "step", "motion", *DEMO_ACTIONS} - {"device_switch"}
+REPEATABLE = {*WELCH_ROWS.values(), "line", "row", "item", "point", "step", "motion", *DEMO_ACTIONS} - {"device_switch"}
 KIND_ALIASES = {"intro": "hook", "title": "hook", "teaser": "hook", "outro": "stamp", "end": "stamp", "cta": "stamp",
                 "chart": "bar_compare", "bar_chart": "bar_compare", "comparison": "split",
                 "stat": "callout", "quote": "quote_evidence", "screenshot": "proof"}
@@ -380,7 +384,8 @@ class Checker:
             self.beat.evidence += sorted(value.sources)
         return value
 
-    def text(self, node, cap: int | None, field: str, grounded=True, check_numerals=True) -> str:
+    def text(self, node, cap: int | None, field: str, grounded=True, check_numerals=True,
+             *, formatter: Callable[[NumV], str] | None = None) -> str:
         if not isinstance(node, s.Str):
             self.err("E0105", f"{field} must be a string", node.span, "expected Text")
             return ""
@@ -404,6 +409,8 @@ class Checker:
             value = self.number(s.Ref(path, span))
             if grounded:
                 value = self.ground(s.Ref(path, span), value, field)
+            if value and formatter:
+                return formatter(value)
             return value.shown if value else match.group(0)
 
         shown = INTERPOLATION.sub(expand, node.value)
@@ -621,7 +628,8 @@ class Checker:
         beat = self.beat = BeatIR(index, node.kind, {"type": node.kind}, None, 0.0, 0.0, node.span)
         card = beat.card
         props: dict[str, list[s.Prop]] = {}
-        allowed = PROPS[node.kind] + COMMON_PROPS
+        common = ("say", "for", "transition", "enter", "host", "speaker") if node.kind in WELCH_KINDS else COMMON_PROPS
+        allowed = PROPS[node.kind] + common
         if node.kind in ("proof", "hook", "callout"):
             allowed += ("media", "clip", "crop", "loupe")
         for prop in node.props:
@@ -635,9 +643,11 @@ class Checker:
             elif prop.name in props and prop.name not in REPEATABLE:
                 self.err("E0102", f"`{prop.name}` is set twice", prop.span, "second value")
             else:
-                if prop.name != "motion" and prop.name not in DEMO_ACTIONS and any(isinstance(x, s.Named) for x in prop.items):
+                if (prop.name != "motion" and prop.name not in DEMO_ACTIONS
+                        and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], "camera_dolly"))
+                        and any(isinstance(x, s.Named) for x in prop.items)):
                     self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
-                             "", "only motions and demo actions take key=value options")
+                             "", "this property takes positional values")
                     continue
                 props.setdefault(prop.name, []).append(prop)
 
@@ -683,6 +693,8 @@ class Checker:
             for name in {"crop", "loupe"} & props.keys():
                 self.err("E0104", f"`{name}` on `{node.kind}` needs `media:` or `clip:`", props[name][0].span)
         match node.kind:
+            case kind if kind in WELCH_KINDS:
+                lower_welch(self, node, props, beat, self.studio)
             case "hook":
                 if head("s", 'hook "Thesis"'):
                     card["text"] = self.text(items[0], caps["text"], "text")
@@ -1230,7 +1242,9 @@ class Checker:
         speech = qwen_seconds(beat.say, self.tempo) if modeled else spoken_seconds(beat.say, pace)
         # A Swiss card stretches with its voice line, so only the renderer's cut is a hard stop.
         hard_limit = MAX_VOICED_SECONDS + VOICE_GRACE if modeled else limit
-        if self.native_voice:
+        if beat.kind in WELCH_KINDS:
+            hard_limit = high
+        elif self.native_voice:
             hard_limit = MAX_VOICED_SECONDS - SNAP
         if speech > hard_limit:
             have = words(beat.say)
@@ -1284,9 +1298,12 @@ class Checker:
 
     def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
              fit_tempo: bool = False) -> DeckIR:
-        aspect = node.aspect or "1:1"
-        if aspect not in ASPECTS:
-            self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(ASPECTS)}>")
+        has_studio = any(isinstance(scen, s.Beat) and scen.kind in WELCH_KINDS for scen in node.stmts)
+        theme, self.studio = check_studio(self, node, has_studio)
+        aspects = (*ASPECTS, "3:4") if has_studio else ASPECTS
+        aspect = node.aspect or ("3:4" if has_studio else "1:1")
+        if aspect not in aspects:
+            self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(aspects)}>")
         budget = DEFAULT_BUDGET
         if node.budget:
             low, high = node.budget
@@ -1318,7 +1335,7 @@ class Checker:
         self.qwen = (engine or voice).lower() in QWEN_NAMES
         self.native_voice = not self.qwen and voice in VOICE_ROTATION and tempo == 1
         self.voice = voice
-        self.swiss = self.native_voice or style is not None or profile is not None or any(
+        self.swiss = has_studio or self.native_voice or style is not None or profile is not None or any(
             stmt.kind in SVG_KINDS or stmt.kind in DEMO_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)
             for stmt in node.stmts if isinstance(stmt, s.Beat))
         beats: list[BeatIR] = []
@@ -1375,7 +1392,7 @@ class Checker:
             if beat.kind in DEMO_KINDS:
                 self.demo_actions(beat, node_beat)
         targets = [getattr(self.handlers.get(name), "aspect", None) for name in emits]
-        self.demo_shots(beats, list(dict.fromkeys([shape for shape in targets if shape] or [aspect if aspect in ASPECTS else "1:1"])))
+        self.demo_shots(beats, list(dict.fromkeys([shape for shape in targets if shape] or [aspect if aspect in aspects else "1:1"])))
         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
         if self.qwen and self.voiced:
             wpm = deck_wpm([(beat.say, beat.seconds) for beat, _ in self.voiced])
@@ -1407,6 +1424,9 @@ class Checker:
         for stmt in node.stmts:
             if isinstance(stmt, s.Emit):
                 for ref in stmt.targets:
+                    if has_studio and ref.path[0] in ("essay", "sheet"):
+                        self.err("E0501", "welch3d requires a browser video target", ref.span,
+                                 "WebGL stage", "try emit portrait")
                     handler = self.handlers.get(ref.path[0])
                     missing = sorted(effects - handler.handles) if handler else []
                     if missing:
@@ -1414,9 +1434,9 @@ class Checker:
                                  f"unhandled effect {missing[0]}", "pick another target or drop the statement that performs it")
 
         evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, CaptureV, MetricsV))}
-        deck = DeckIR(node.title.value, aspect if aspect in ASPECTS else "1:1", voice, tempo, wpm, pace, beats, evidence,
+        deck = DeckIR(node.title.value, aspect if aspect in aspects else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
-                      publish, emits, round(clock, 2), effects, music=music)
+                      publish, emits, round(clock, 2), effects, music=music, theme=theme)
         by_path = {e.path: f"sha256:{e.sha256}" for e in evidence.values()}
         for beat in beats:
             body = json.dumps([beat.kind, beat.say, [[c.effect, c.op, c.args] for c in beat.ops]], sort_keys=True)
@@ -1438,7 +1458,7 @@ class Checker:
         state = "open"
         for beat in beats:
             if state == "open":
-                if beat.kind != "hook":
+                if beat.kind != "hook" and beat.kind not in WELCH_KINDS:
                     self.err("E0401", f"deck opens with `{beat.kind}`, not a cold open", beat.span,
                              "expected ColdOpen at t = 0.0s", "the first beat is a hook that states the thesis")
                 state = "body"
@@ -1446,13 +1466,18 @@ class Checker:
                 self.err("E0404", f"`{beat.kind}` comes after the resolution", beat.span, "Deck<Closed> takes no more beats",
                          "the resolution is the last beat")
                 break
-            elif beat.kind == "hook" and beats[0].kind == "hook":
+            elif beat.kind == "hook" and (beats[0].kind == "hook" or beats[0].kind in WELCH_KINDS):
                 self.err("E0404", "a second cold open", beat.span, "ColdOpen is consumed at t = 0.0s",
                          "use a callout, or `enter wipe` for a topic change")
-            if resolves(beat) and beat is not beats[0]:
+            if beat is beats[-1] and beat.kind in WELCH_KINDS and beat.card.get("takeaway"):
+                state = "closed"
+            elif resolves(beat) and beat is not beats[0]:
                 state = "closed"
         if state != "closed":
-            self.err("E0403", "deck never resolves", beats[-1].span, "expected Resolution, found Deck<Body>",
+            studio_end = beats[-1].kind in WELCH_KINDS
+            self.err("E0403", "final 3D scene needs a takeaway" if studio_end else "deck never resolves",
+                     beats[-1].span, "expected Resolution, found Deck<Body>",
+                     'add `takeaway "What changed"`' if studio_end else
                      "close with `stamp`, `takeaway_stamp` or a `flag` with `chosen`")
         grounded = sum(beat.grounded for beat in beats)
         if grounded / len(beats) < EVIDENCE_SHARE - 1e-9:

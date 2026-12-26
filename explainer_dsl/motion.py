@@ -307,6 +307,7 @@ def build_xfade_filter(
 # Shared JS injected into headless Chromium pages for deterministic 60fps seeking.
 MOTION_SEEK_JS = COVER_JS + "".join(Path(__file__).with_name(name).read_text() for name in ("kinetic.js", "demo.js")) + """
 window.ready = 0;
+let updateWelch;
 let updateKinetic = () => {};
 let updateDemo = () => [];
 function _clamp01(p) { return p <= 0 ? 0 : p >= 1 ? 1 : p; }
@@ -367,6 +368,7 @@ function updateMotionNodes(sec) {
   }
 }
 window.seek = function(sec) {
+  if (updateWelch) { updateWelch(sec); return 1; }
   for (const a of document.getAnimations({subtree: true})) {
     a.pause();
     a.currentTime = sec * 1000;
@@ -385,6 +387,7 @@ window.seek = function(sec) {
   return 1;
 };
 document.fonts.ready.then(async () => {
+  if (window.setupWelch) updateWelch = await window.setupWelch();
   pauseAll();
   prepareCover();
   updateKinetic = setupKinetic();

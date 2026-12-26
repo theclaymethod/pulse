@@ -1,0 +1,8 @@
+{
+  "source": "Worked example. Raw bytes = count × bits per weight / 8. Excludes metadata and scale factors.",
+  "count": 1048576,
+  "wide": 16,
+  "narrow": 4,
+  "before": { "value": 2, "unit": "MiB" },
+  "after": { "value": 512, "unit": "KiB" }
+}

@@ -1,0 +1,18 @@
+{
+  "forecast": {
+    "source": "CTX-PROD-386, biomarker-world-model c76d4b38, out/clarity_event_stream.json and docs/research/event-stream-and-foundation-steering.md (Matched experiment)",
+    "train": 1200,
+    "test": 800,
+    "horizon": 90,
+    "history": 27.291133999748872,
+    "steered": 17.89639853331413
+  },
+  "intake": {
+    "source": "CTX-PROD-385, biomarker-world-model ea98fa66, docs/research/clarity-epistemic-score-and-medical-priors.md section 5.1, intake_scenario.aggregate (independently rounded)",
+    "people": 240,
+    "target": { "value": 85, "unit": "%" },
+    "generic": 7.21,
+    "eig": 2.96,
+    "speedup": 2.43
+  }
+}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from . import syntax as s
 from .diagnostics import BeatError, Diagnostic, suggest
-from .ir import ALL_TARGETS
+from .ir import ALL_TARGETS, WELCH_KINDS
 from .kinetic import PRIMITIVES
 from .lexer import Token, lex
 
@@ -171,6 +171,9 @@ class Parser:
     def statement(self):
         self.prefix = ()
         head = self.expect("id", "a statement")
+        if head.text == "theme":
+            theme = self.expect("str", 'a theme such as "welch3d"')
+            return s.Theme(theme.text, head.span.to(theme.span))
         if head.text == "voice":
             if self.tok.kind == "str":
                 name = self.next()
@@ -210,6 +213,8 @@ class Parser:
             card = self.expect("str", "a card id string")
             return s.Publish(s.Str(card.text, card.span), head.span)
         items = (self.demo_call(head), *self.items()) if head.text == "demo_stage" and self.tok.kind == "(" else self.items()
+        if head.text == "welch_stage" and (items or self.tok.kind != "{"):
+            self.error("welch_stage takes a block of studio defaults", head)
         props = []
         if self.tok.kind == ":":
             self.next()
@@ -234,7 +239,9 @@ class Parser:
                 if self.tok.kind not in ("nl", ";", "}"):
                     self.error(f"unexpected {self.tok.text!r} in {head.text}", help="separate properties with ; or a newline")
                 self.skip_breaks()
-            self.next()
+            close = self.next()
+            if head.text == "welch_stage":
+                return s.WelchStage(tuple(props), head.span, close.span.line)
         if self.hold and not any(p.name in ("say", "for") for p in props):
             props.append(self.hold)
         if self.transition and not any(p.name in ("transition", "enter") for p in props):
@@ -267,6 +274,10 @@ class Parser:
         name = self.tok
         if kind == "scene":
             self.expect("id", "a GPU layer")
+            args, _ = self.arguments(name.text, layer=True)
+            return [s.Prop(name.text, args, name.span)]
+        if (kind in WELCH_KINDS or kind == "welch_stage") and self.word("camera_dolly"):
+            self.next()
             args, _ = self.arguments(name.text, layer=True)
             return [s.Prop(name.text, args, name.span)]
         if name.kind == "id" and name.text in PRIMITIVES:

@@ -7,7 +7,7 @@ from typing import Mapping
 from .diagnostics import Diagnostic, Span
 from .poster import subtitle
 from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
-from .ir import ASPECTS, DATAVIZ_KINDS, DEMO_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, DeckIR
+from .ir import ASPECTS, DATAVIZ_KINDS, DEMO_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, WELCH_KINDS, DeckIR
 
 # Default Swiss-editorial palette shared across Beat v1.1 data-viz & cards.
 PALETTE = {
@@ -201,7 +201,11 @@ def check_deck_craft(
 
     # 1. Static hold & dead-zone ceiling (mirrors video-eval holds > 3.5s)
     for beat in deck.beats:
-        if beat.seconds > MAX_HOLD_SECONDS + 1e-6:
+        # A locked bar shot settles after its initial rise. Other studio shots
+        # also have continuous voxel lighting, packets or moving spotlights.
+        locked_bars = (beat.kind == "bar_risers" and beat.card.get("studio", {}).get("camera")
+                       == {"zoom": 1, "yaw": 0, "pitch": 0})
+        if (beat.kind not in WELCH_KINDS or locked_bars) and beat.seconds > MAX_HOLD_SECONDS + 1e-6:
             diags.append(Diagnostic(
                 "E0601",
                 f"beat `{beat.kind}` runs {beat.seconds:.1f}s, exceeding {MAX_HOLD_SECONDS:g}s static hold ceiling",
@@ -219,6 +223,11 @@ def check_deck_craft(
         if beat.card.get("plate") or (beat.kind == "proof" and not swiss):
             # A crop reframes the whole plate. A loupe alone leaves most of the frame as it was.
             surface = (digests.get(beat.card.get("media"), beat.card.get("media")), tuple(beat.card.get("crop", ())))
+        elif beat.kind in WELCH_KINDS:
+            # A dolly, a stream or a rise is time-varying across this shot.
+            start = beat.start
+            previous = beat.kind
+            continue
         elif beat.kind in DEMO_KINDS:
             # Each demo beat moves the camera, the page or an annotation, but one that does nothing is still a hold.
             surface = (beat.kind, beat.index if beat.card["demo"]["actions"] else "still")

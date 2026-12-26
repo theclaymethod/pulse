@@ -1,0 +1,20 @@
+{
+  "sources": [
+    "PORTFOLIO-304, byo-cartridge-font a0c75e30. WOFF2 byte counts before/after display tables. Both files pass OTS and recover identical ROM bytes.",
+    "inspector.py, pack_rom.py, player.js, verify_shape.py with hb_budget.cc. Peak 8/524288 operations. GSUB inspects banks. WasmBoy maps them.",
+    "Chromium 161, .scratch/final-fps.log, mean across five chapters at 1440 px. Font display mode."
+  ],
+  "storage": {
+    "rom": {"value": 1048576, "unit": "B"},
+    "base": {"value": 335984, "unit": "B"},
+    "display": {"value": 337532, "unit": "B"}
+  },
+  "font": {
+    "banks": 64, "commands": 76, "peakOps": 8, "budget": 524288,
+    "side": 2, "shades": 4, "glyphs": 256, "palettes": 3
+  },
+  "frame": {
+    "width": 160, "height": 144, "desktopFps": 59.70342461332464,
+    "canvas": 0
+  }
+}

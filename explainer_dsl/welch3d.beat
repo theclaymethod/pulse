@@ -1,0 +1,48 @@
+// Raw weight storage at two bit depths. The companion JSON contains the inputs.
+deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
+  theme "welch3d"
+  welch_stage {
+    camera_dolly(1.04, 12, 2)
+  }
+  voice "science-female" @ 1.00x
+  music none
+  emit portrait
+  use m = metrics("welch3d.metrics.json")
+
+  tensor_cube "Same weights," {
+    subtitle "less memory"
+    cube "Original" m.before cobalt
+    cube "Packed" m.after emerald
+    takeaway "Volume shows storage."
+    detail "Both cubes hold {m.count} weights."
+    say "How can the same number of weights take a quarter of the space?"
+  }
+
+  exploded_stack "Inside a model" {
+    subtitle "Each layer stores numbers called weights."
+    layer "Input" "Read a signal" cobalt matrix
+    layer "Hidden" "Mix the signals" amber sliders
+    layer "Output" "Make a prediction" emerald wave
+    camera_dolly(1.03, -12, 3)
+    takeaway "Each weight adjusts a signal."
+    say "Inside each layer, weights control how strongly signals pass through."
+  }
+
+  pipeline_flow "Quantization" {
+    subtitle "Use fewer bits for each weight."
+    stage "Read" "Original weights" cobalt
+    stage "Round" "Nearest level" amber
+    stage "Pack" "Store the codes" emerald
+    takeaway "Rounding trades away precision."
+    say "Quantization means rounding each weight so it fits in fewer bits."
+  }
+
+  bar_risers "Bits per weight" {
+    subtitle "Raw storage, excluding packing overhead"
+    bar "Original" m.wide cobalt
+    bar "Packed" m.narrow emerald
+    takeaway "One quarter of the storage"
+    detail "Check accuracy after rounding."
+    say "Four bits replace sixteen. Now check how much accuracy you kept."
+  }
+}

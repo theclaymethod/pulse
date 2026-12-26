@@ -1626,7 +1626,12 @@ def render_v11_video(
             ])
         else:
             listing = work / "concat.txt"
-            listing.write_text("".join(f"file '{e['segment']}'\n" for e in timeline))
+            # Use the frame counts we encoded. Inferred MP4 durations can shift
+            # the next segment by a fraction of a frame at a hard cut.
+            listing.write_text("".join(
+                f"file '{e['segment']}'\nduration {e['frames'] / FPS:.9f}\n"
+                for e in timeline
+            ))
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 "-f", "concat", "-safe", "0", "-i", listing,

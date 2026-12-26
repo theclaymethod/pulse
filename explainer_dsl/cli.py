@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import agent_evals as evs
 from . import pages, publish, video  # noqa: F401  (registers handlers)
 from .asr_gate import (
     DEFAULT_MAX_WER,
@@ -19,7 +20,7 @@ from .demo_capture import CaptureError, capture_all, describe, load_scripts
 from .diagnostics import BeatError, render
 from .effects import HANDLERS, run
 from .eval_runner import EvalReceipt, evaluate_video
-from .ir import DeckIR
+from .ir import ALL_TARGETS, DeckIR
 from .styles import STYLES
 
 SUFFIX = {
@@ -31,15 +32,19 @@ SUFFIX = {
     "essay": ".html",
     "sheet": ".pdf",
 }
-ALL_TARGETS = ("square", "reel", "landscape", "essay", "sheet")
 DEFAULT_TARGET = {"1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
-                 fit_tempo: bool = False) -> tuple[DeckIR, str]:
+                 fit_tempo: bool = False, *, trace: evs.Trace | None = None) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
+    if trace:
+        trace.source = source
     deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style, fit_tempo=fit_tempo)
+    if trace:
+        trace.deck = deck
+        trace.diagnostics(warnings)
     return deck, render(warnings, source, str(path)) if warnings else ""
 
 
@@ -106,8 +111,9 @@ def build(
     run_eval: bool = False,
     strict_eval: bool = False,
     fit_tempo: bool = False,
+    trace: evs.Trace | None = None,
 ):
-    deck, warnings = compile_file(path, engine, profile, style, fit_tempo)
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     out = _target_out(path, target, out, multi=False)
     built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval)
@@ -126,6 +132,7 @@ def _build_target(deck, path, target, out, engine, music, profile, style, run_ev
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
         eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
+        built.video_eval = eval_receipt
         built.receipt["video_eval_score"] = str(eval_receipt.score)
         built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
         if strict_eval and not eval_receipt.ok:
@@ -147,8 +154,9 @@ def build_all(
     run_eval: bool = False,
     strict_eval: bool = False,
     fit_tempo: bool = False,
+    trace: evs.Trace | None = None,
 ):
-    deck, warnings = compile_file(path, engine, profile, style, fit_tempo)
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace)
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
@@ -241,7 +249,69 @@ def publish_deck(
     return deck, built, warnings
 
 
+def _eval_action(action, argv, trace):
+    parser = argparse.ArgumentParser(prog=f"beat eval {action}")
+    parser.add_argument("--json", action="store_true", dest="as_json")
+    if action == "score":
+        parser.add_argument("--video", type=Path, required=True)
+        parser.add_argument("--scores", required=True, help="1-5 each, ordered " + " / ".join(evs.AXES))
+        parser.add_argument("--note", default="")
+        parser.add_argument("--beat", type=Path)
+        parser.add_argument("--commit")
+        parser.add_argument("--voice")
+        parser.add_argument("--backend")
+    args = parser.parse_args(argv)
+    if action == "score":
+        trace.path = args.beat
+        data = evs.score(args)
+        trace.backend = data["backend"]
+    elif action == "report":
+        data = evs.report(evs.observations())
+    else:
+        data = evs.meta(evs.observations(), evs.read(evs.scores_path()))
+    evs.display(action, data, args.as_json)
+    return 0
+
+
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] not in evs.COMMANDS:
+        return _run(argv, None)
+    action = argv[1] if argv[0] == "eval" and len(argv) > 1 and argv[1] in evs.ACTIONS else None
+    trace = evs.Trace(f"eval {action}" if action else argv[0])
+    status = 1
+    try:
+        status = _eval_action(action, argv[2:], trace) if action else _run(argv, trace)
+    except SystemExit as exc:
+        status = exc.code
+        if status:
+            trace.errors.append(("CLI_USAGE", "invalid arguments"))
+        raise
+    except (OSError, ValueError) as exc:
+        trace.errors.append(("IO" if isinstance(exc, OSError) else "INVALID_INPUT", str(exc)))
+        print(f"error: {exc}", file=sys.stderr)
+    except Exception as exc:
+        trace.errors.append(("INTERNAL", type(exc).__name__))
+        raise
+    finally:
+        if status or "--help" not in argv and "-h" not in argv:
+            trace.finish(status)
+    return status
+
+
+def _observe_build(trace, built, strict):
+    trace.backend = trace.backend or built.target
+    trace.warnings.extend(line for line in built.log.splitlines() if line.startswith("warning:"))
+    if built.video_eval:
+        trace.evaluation(built.video_eval, strict)
+    elif not built.ok:
+        trace.errors.append(("RENDER", built.log or f"{built.target} failed"))
+    if built.ok and built.path.suffix.lower() == ".mp4":
+        trace.videos.append((built.path, built.target, built.receipt.get("voice")))
+        print("Score 1-5 (Hook / Type&Motion / Voice / Pacing / Visuals) + 1-line note", file=sys.stderr)
+
+
+def _run(argv, trace) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (
@@ -269,7 +339,8 @@ def main(argv=None) -> int:
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
 
-    ev = commands.add_parser("eval", help="score a rendered MP4 (or build+score a .beat deck) with video-eval")
+    ev = commands.add_parser("eval", help="evaluate video or run report, score, meta",
+                             epilog="Also: beat eval report | score --video clip.mp4 --scores 4/5/5/4/5 | meta")
     ev.add_argument("file", type=Path, help="rendered .mp4 file or .beat source")
     ev.add_argument("--deck", type=Path, help="optional .beat source when evaluating an .mp4")
     ev.add_argument("--target", choices=["square", "portrait", "reel", "landscape", "all"], help="target when given a .beat file")
@@ -320,6 +391,9 @@ def main(argv=None) -> int:
 
     commands.add_parser("targets", help="list handlers and the effects they handle")
     args = parser.parse_args(argv)
+    if trace:
+        trace.path = getattr(args, "deck", None) or args.file
+        trace.backend = getattr(args, "target", None) or {"check": "checker", "eval": "video-eval"}.get(args.command)
 
     if args.command == "targets":
         for name, cls in sorted(HANDLERS.items()):
@@ -347,12 +421,13 @@ def main(argv=None) -> int:
                     profile=args.profile, style=args.style,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
-                    fit_tempo=args.fit_tempo,
+                    fit_tempo=args.fit_tempo, trace=trace,
                 )
                 if warnings:
                     print(warnings, file=sys.stderr)
                 print(summary(deck))
                 for built in results:
+                    _observe_build(trace, built, args.strict_eval)
                     print(built.log if built.log or not built.ok else f"ok=1 {built.target}={built.path}")
                 return 0 if all(b.ok for b in results) else 1
             deck, built, warnings = build(
@@ -364,10 +439,11 @@ def main(argv=None) -> int:
                 profile=args.profile, style=args.style,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
-                fit_tempo=args.fit_tempo,
+                fit_tempo=args.fit_tempo, trace=trace,
             )
             if warnings:
                 print(warnings, file=sys.stderr)
+            _observe_build(trace, built, args.strict_eval)
             print(summary(deck))
             print(built.log if built.log or not built.ok else f"ok=1 {built.target}={built.path}")
             return 0 if built.ok else 1
@@ -383,33 +459,15 @@ def main(argv=None) -> int:
                         args.out if len(targets) == 1 else None,
                         profile=args.profile, style=args.style,
                         run_eval=True,
-                        strict_eval=args.strict,
+                        strict_eval=args.strict, trace=trace,
                     )
                     if warnings:
                         print(warnings, file=sys.stderr)
-                    if not built.path.is_file():
-                        print(built.log, file=sys.stderr)
+                    _observe_build(trace, built, True)
+                    if not built.video_eval:
+                        print(built.log or "error: no video evaluation receipt", file=sys.stderr)
                         return 1
-                    report = built.files.get("eval")
-                    if report and Path(report).is_file():
-                        data = json.loads(Path(report).read_text())
-                        rec = EvalReceipt(
-                            video=built.path,
-                            score=int(data.get("score", 0)),
-                            ok=(int(data.get("score", 0)) == 100) if args.strict else built.ok,
-                            aspect=str(data.get("stream", {}).get("aspect", "")),
-                            fps=float(data.get("stream", {}).get("fps", 0.0)),
-                            decode_errors=int(data.get("picture", {}).get("decode_errors", 0)),
-                            black_frames=int(data.get("picture", {}).get("black_frames", 0)),
-                            cyan_pixels=int(data.get("picture", {}).get("cyan_pixels", 0)),
-                            lufs=(data.get("audio") or {}).get("lufs"),
-                            true_peak_dbtp=(data.get("audio") or {}).get("true_peak_dbtp"),
-                            failed_checks=[k for k, v in data.get("checks", {}).items() if not v],
-                            failed_review=[k for k, v in data.get("review", {}).items() if not v],
-                            raw=data,
-                            report_path=Path(report),
-                        )
-                        receipts.append(rec)
+                    receipts.append(built.video_eval)
                 if args.as_json:
                     print(json.dumps([r.raw for r in receipts] if len(receipts) > 1 else receipts[0].raw, indent=2))
                 else:
@@ -421,6 +479,7 @@ def main(argv=None) -> int:
             if args.run_asr is not None:
                 eval_kwargs["run_asr"] = args.run_asr
             receipt = evaluate_video(args.file, **eval_kwargs)
+            trace.evaluation(receipt)
             if args.as_json:
                 print(json.dumps(receipt.raw if receipt.raw else {"error": receipt.error}, indent=2))
             else:
@@ -486,7 +545,7 @@ def main(argv=None) -> int:
 
         deck, warnings = compile_file(
             args.file, getattr(args, "voice", None), getattr(args, "profile", None), getattr(args, "style", None),
-            getattr(args, "fit_tempo", False)
+            getattr(args, "fit_tempo", False), trace=trace
         )
         if warnings:
             print(warnings, file=sys.stderr)
@@ -495,7 +554,10 @@ def main(argv=None) -> int:
         print(summary(deck))
         return 0
     except BeatError as error:
-        print(render(error.diagnostics, args.file.read_text(), str(args.file)), file=sys.stderr)
+        if trace:
+            trace.diagnostics(error.diagnostics)
+        source = trace.source if trace and trace.source is not None else args.file.read_text()
+        print(render(error.diagnostics, source, str(args.file)), file=sys.stderr)
         return 1
     except CaptureError as error:
         print(f"error[E0802]: {error}", file=sys.stderr)

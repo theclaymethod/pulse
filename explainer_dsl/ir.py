@@ -7,6 +7,7 @@ from .diagnostics import Span
 from .education import TEMPLATES
 
 ASPECTS = ("1:1", "9:16", "16:9")
+ALL_TARGETS = ("square", "reel", "landscape", "essay", "sheet")
 WPM_RANGE = (220, 310)
 DEFAULT_TEMPO = 1.65
 # Measured from renderer receipts: 289 wpm at 1.65x, 316 wpm at 1.75x, silences trimmed.

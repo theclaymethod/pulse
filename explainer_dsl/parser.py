@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from . import syntax as s
-from .diagnostics import BeatError, Diagnostic
+from .diagnostics import BeatError, Diagnostic, suggest
+from .ir import ALL_TARGETS
+from .kinetic import PRIMITIVES
 from .lexer import Token, lex
 
 DEMO_ACTIONS = ("zoom_focus", "cursor_path", "click_ripple", "play", "spotlight_mask", "callout_pin", "device_switch")
@@ -17,6 +19,9 @@ class Parser:
         self.tokens = tokens
         self.at = 0
         self.problems = problems
+        self.hold: s.Prop | None = None
+        self.transition: s.Prop | None = None
+        self.prefix: tuple[str, ...] = ()
 
     @property
     def tok(self) -> Token:
@@ -60,7 +65,8 @@ class Parser:
                 elif self.word("capture"):
                     program.captures.append(self.capture())
                 else:
-                    self.error(f"expected `deck`, `capture` or `effect`, found {self.tok.text!r}")
+                    self.error(f"expected `deck`, `capture` or `effect`, found {self.tok.text!r}",
+                               help=suggest(self.tok.text, ("deck", "effect", "capture")))
             except Stop:
                 while self.tok.kind not in ("nl", "eof"):
                     self.next()
@@ -112,7 +118,9 @@ class Parser:
         self.next()
         title = self.expect("str", "a deck title string")
         deck = s.Deck(s.Str(title.text, title.span), title.span)
-        if self.tok.kind == ":":
+        if self.tok.kind == "num":
+            deck.budget = self.budget()
+        elif self.tok.kind == ":":
             self.next()
             self.expect("id", "`Explainer`")
             self.expect("<")
@@ -123,16 +131,23 @@ class Parser:
             deck.aspect_span = first.span.to(second.span)
             if self.tok.kind == ",":
                 self.next()
-                low = self.expect("num", "a duration such as 10s")
-                self.expect("..")
-                high = self.expect("num", "a duration such as 30s")
-                deck.budget = (s.Num(low.value, low.unit, low.span), s.Num(high.value, high.unit, high.span))
+                deck.budget = self.budget()
             self.expect(">")
         self.expect("{")
         self.skip_breaks()
         while self.tok.kind not in ("}", "eof"):
             try:
-                deck.stmts.append(self.statement())
+                if self.word("hold"):
+                    token = self.next()
+                    duration = self.expect("num", "a hold in seconds, such as 2.5s")
+                    if duration.unit != "s" or duration.value <= 0:
+                        self.error("hold needs positive seconds", duration, "try `hold 2.5s`")
+                    self.hold = s.Prop("for", (s.Num(duration.value, duration.unit, duration.span),), token.span)
+                elif self.word("transition"):
+                    token = self.next()
+                    self.transition = s.Prop("transition", (self.primary(),), token.span)
+                else:
+                    deck.stmts.append(self.statement())
                 if self.tok.kind not in ("nl", ";", "}", "eof"):
                     self.error(f"unexpected {self.tok.text!r}", help="one statement per line, or separate with ;")
             except Stop:
@@ -142,12 +157,19 @@ class Parser:
                     self.next()
             self.skip_breaks()
         if self.tok.kind == "eof":
-            self.problems.append(Diagnostic("E0002", "deck is missing its closing }", self.tok.span))
+            self.error("deck is missing its closing }", help="add `}` after the last scene")
         else:
             self.next()
         return deck
 
+    def budget(self):
+        low = self.expect("num", "a duration such as 10s")
+        self.expect("..")
+        high = self.expect("num", "a duration such as 30s")
+        return (s.Num(low.value, low.unit, low.span), s.Num(high.value, high.unit, high.span))
+
     def statement(self):
+        self.prefix = ()
         head = self.expect("id", "a statement")
         if head.text == "voice":
             if self.tok.kind == "str":
@@ -168,12 +190,18 @@ class Parser:
             return s.Music(name.text, head.span.to(name.span))
         if head.text in ("use", "let"):
             name = self.expect("id", "a name")
+            if head.text == "use" and self.tok.kind == "str":
+                path = self.primary()
+                kind = "metrics" if path.value.lower().endswith((".json", ".csv")) else "file"
+                return s.Use(name.text, s.Call(kind, (path,), path.span), name.span)
             self.expect("=")
             value = self.expr()
             node = s.Use if head.text == "use" else s.Let
             return node(name.text, value, name.span)
         if head.text == "emit":
             targets = [self.expect("id", "a target name")]
+            if targets[0].text == "all":
+                return s.Emit(tuple(s.Ref((t,), targets[0].span) for t in ALL_TARGETS), head.span)
             while self.tok.kind == ",":
                 self.next()
                 targets.append(self.expect("id", "a target name"))
@@ -183,22 +211,34 @@ class Parser:
             return s.Publish(s.Str(card.text, card.span), head.span)
         items = (self.demo_call(head), *self.items()) if head.text == "demo_stage" and self.tok.kind == "(" else self.items()
         props = []
+        if self.tok.kind == ":":
+            self.next()
+            if self.tok.kind in ("str", "num"):
+                value = self.primary()
+                props.append(s.Prop("say" if isinstance(value, s.Str) else "for", (value,), value.span))
+            if not props or self.tok.kind == ",":
+                if props:
+                    self.next()
+                while True:
+                    props.extend(self.properties(head.text))
+                    if self.tok.kind != ",":
+                        break
+                    self.next()
         if self.tok.kind == "{":
             self.next()
             self.skip_breaks()
             while self.tok.kind != "}":
-                name = self.expect("id", "a property name")
-                if name.text in ("media", "clip", "crop", "loupe", "surface", "transition", "host", "speaker", "motion") and self.tok.kind == ":":
-                    self.next()
-                if name.text in DEMO_ACTIONS and self.tok.kind == "(":
-                    value = (self.demo_call(name), *self.items(named=True))
-                else:
-                    value = self.items(named=name.text == "motion")
-                props.append(s.Prop(name.text, value, name.span))
+                if self.tok.kind == "eof":
+                    self.error(f"{head.text} is missing its closing }}", help="close the scene with `}`")
+                props.extend(self.properties(head.text))
                 if self.tok.kind not in ("nl", ";", "}"):
-                    self.error(f"unexpected {self.tok.text!r} in {name.text}")
+                    self.error(f"unexpected {self.tok.text!r} in {head.text}", help="separate properties with ; or a newline")
                 self.skip_breaks()
             self.next()
+        if self.hold and not any(p.name in ("say", "for") for p in props):
+            props.append(self.hold)
+        if self.transition and not any(p.name in ("transition", "enter") for p in props):
+            props.append(self.transition)
         return s.Beat(head.text, items, tuple(props), head.span)
 
     def demo_call(self, name: Token) -> s.Call:
@@ -223,6 +263,31 @@ class Parser:
                 self.error(f"expected , or ) in call to {name}")
         return tuple(args), self.next()
 
+    def properties(self, kind: str) -> list[s.Prop]:
+        name = self.tok
+        if name.kind == "id" and name.text in PRIMITIVES:
+            return [s.Prop("motion", self.items(named=True), name.span)]
+        self.expect("id", "a property name")
+        if self.tok.kind == ":":
+            self.next()
+        if name.text == "from":
+            prefix = self.primary()
+            if not isinstance(prefix, s.Ref):
+                self.error("expected an evidence path after `from`", name, "try `from m.results`")
+            self.prefix = prefix.path
+            return []
+        if name.text in DEMO_ACTIONS and self.tok.kind == "(":
+            values = (self.demo_call(name), *self.items(named=True))
+            return [s.Prop(name.text, values, name.span)]
+        # Keep key=value options on mistyped motions so the checker can point to the name.
+        values = self.items(named=True)
+        if name.text in ("rows", "lines") and values:
+            return [s.Prop(name.text[:-1], (value,), value.span) for value in values]
+        if kind == "stamp" and name.text in ("done", "live") and values:
+            state = s.Ref((name.text.upper(),), name.span)
+            return [s.Prop("item", (value, state), value.span) for value in values]
+        return [s.Prop(name.text, values, name.span)]
+
     def argument(self, named: bool):
         if named and self.tok.kind == "id" and self.tokens[self.at + 1].kind == "=":
             key = self.next()
@@ -235,7 +300,7 @@ class Parser:
         while True:
             if self.tok.kind == "->":
                 found.append(s.Arrow(self.next().span))
-            elif self.tok.kind in ("str", "num", "id", "(", "[", "-"):
+            elif self.tok.kind in ("str", "num", "id", "(", "[", "-", "."):
                 found.append(self.argument(named))
             else:
                 return tuple(found)
@@ -258,6 +323,10 @@ class Parser:
 
     def primary(self) -> s.Expr:
         token = self.tok
+        if token.kind == ".":
+            if not self.prefix:
+                self.error("relative field without a source", help="add `from m.results` earlier in this scene")
+            return self.reference(self.prefix, token.span, relative=True)
         if token.kind == "str":
             self.next()
             return s.Str(token.text, token.span)
@@ -292,14 +361,17 @@ class Parser:
             if self.tok.kind == "(" and self.tok.span.line == token.span.line and self.tok.span.col == token.span.end:
                 args, close = self.arguments(token.text)
                 return s.Call(token.text, args, token.span.to(close.span))
-            path, span = [token.text], token.span
-            while self.tok.kind == "." and self.tok.span.col == span.end:
-                self.next()
-                part = self.expect("id", "a field name")
-                path.append(part.text)
-                span = span.to(part.span)
-            return s.Ref(tuple(path), span)
+            return self.reference((token.text,), token.span)
         self.error(f"expected a value, found {token.text!r}")
+
+    def reference(self, path, span, relative=False):
+        while self.tok.kind == "." and (relative or self.tok.span.col == span.end):
+            relative = False
+            self.next()
+            part = self.expect("id", "a field name")
+            path += (part.text,)
+            span = span.to(part.span)
+        return s.Ref(path, span)
 
 
 def parse(source: str) -> s.Program:

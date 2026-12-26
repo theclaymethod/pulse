@@ -81,7 +81,8 @@ def lex(source: str) -> tuple[list[Token], list[Diagnostic]]:
                         break
                 else:
                     if ch != EM_DASH:
-                        problems.append(Diagnostic("E0002", f"unexpected character {ch!r}", Span(number, i + 1, i + 2)))
+                        help = 'use straight double quotes, as in "Title"' if ch in "'‘’“”" else ""
+                        problems.append(Diagnostic("E0002", f"unexpected character {ch!r}", Span(number, i + 1, i + 2), help=help))
                     i += 1
         tokens.append(Token("nl", "\n", Span(number, len(line) + 1, len(line) + 2)))
     tokens.append(Token("eof", "", Span(max(1, len(lines)), 1, 2)))

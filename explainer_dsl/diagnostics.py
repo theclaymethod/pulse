@@ -1,6 +1,29 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+
+
+def _distance(a: str, b: str) -> int:
+    """Levenshtein distance, keeping just the previous row."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        previous, row = row, [i]
+        for j, y in enumerate(b, 1):
+            row.append(min(previous[j] + 1, row[-1] + 1, previous[j - 1] + (x != y)))
+    return row[-1]
+
+
+def suggest(name: str, choices: Iterable[str], aliases: dict[str, str] | None = None) -> str:
+    """Recommend a legal spelling in this context without accepting a typo."""
+    options = sorted(set(choices))
+    if not options:
+        return ""
+    key = name.lower().replace("-", "_")
+    best = (aliases or {}).get(key)
+    if best not in options:
+        best = min(options, key=lambda candidate: _distance(key[:80], candidate.lower()))
+    return f"Did you mean `{best}`?"
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,6 @@
+{
+  "word": "SECOND",
+  "letters": 6,
+  "interval": {"value": 20, "unit": "ms"},
+  "fps": 60
+}

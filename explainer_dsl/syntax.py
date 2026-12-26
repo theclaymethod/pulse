@@ -33,9 +33,16 @@ class Bin:
 
 
 @dataclass(frozen=True)
+class Named:
+    name: str
+    value: "Expr"
+    span: Span
+
+
+@dataclass(frozen=True)
 class Call:
     name: str
-    args: tuple["Expr", ...]
+    args: tuple["Expr | Named", ...]
     span: Span
 
 
@@ -51,7 +58,7 @@ class Arrow:
 
 
 Expr = Str | Num | Ref | Bin | Call | Tup
-Item = Expr | Arrow
+Item = Expr | Arrow | Named
 
 
 @dataclass(frozen=True)

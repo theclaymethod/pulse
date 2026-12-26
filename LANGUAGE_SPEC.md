@@ -110,7 +110,7 @@ stmt      := "voice" name ("@" Number)?
            | "publish" String
            | beat
 beat      := kind item* ("{" prop (";" | newline) ... "}")?
-prop      := name item*
+prop      := name item* | motion
 item      := expr | "->"
 expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("." name)*
            | "claim" "(" expr ")" | "round" "(" expr ("," expr)? ")" | "(" expr ("," expr)* ")"
@@ -118,7 +118,113 @@ expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("
 
 One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
 
-Beat kinds are the twelve `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+The original twelve Beat kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+
+### Kinetic type and motion
+
+A repeatable `motion` property belongs to a beat. The checker resolves the beat's text, evidence and voice line before checking its motions. Video handlers receive the checked declarations with `Render.show`. Print and essay handlers retain the final text and values.
+
+```beat
+hook "One *second.*" {
+  motion: word_slam enter ease=weighty stagger(120ms, from=start)
+  motion: camera_dolly(1.05, 0, -12) duration=1.35s
+  motion: mask_rise exit
+  say "How long is one second?"
+}
+callout "Bounce." {
+  motion: char_cascade stagger(23, from=center) ease=spring(600, 44, 1)
+  motion: path_draw(0.6s) on=word("spring")
+  say "Watch it spring back into place."
+}
+```
+
+```text
+motion    := "motion" ":"? primitive option*
+primitive := "word_slam" | "mask_rise" | "track_expand" | "char_cascade"
+           | "split_reveal" | "morph_num"
+           | "camera_dolly" "(" scale "," pan_x "," pan_y ")"
+           | "path_draw" "(" time ("," String)? ")"
+option    := "enter" | "exit" | "at" "=" time | "on" "=" "word" "(" String ")"
+           | "duration" "=" time | "ease" "=" (preset | "linear" | "cubic" | "sine" | "expo" | spring)
+           | spring | ("stagger" "=")? stagger
+preset    := "editorial" | "snappy" | "weighty" | "whip" | "gentle" | "quint" | "glide" | "roll"
+spring    := "spring" "(" stiffness "," damping "," mass ")"
+stagger   := "stagger" "(" step_ms ("," "from" "=" ("start" | "center" | "end"))? ")"
+time      := Number ("s" | "ms")
+```
+
+| Primitive | What moves |
+| --- | --- |
+| `word_slam` | Each word drops 0.38 em and settles from 1.06 to 1.00 scale. It is fully opaque after 30% of the travel. |
+| `mask_rise` | Each word rises through an edge that stays fixed on the page, just below the descenders. Tracking opens by 0.025 em as it lands. |
+| `track_expand` | Letters spread outward from each word's center with a 0.12 em lift, fading in from the middle. Line breaks never change. |
+| `char_cascade` | Grapheme clusters rise 0.5 em and turn 6 degrees into place as one overlapping wave. |
+| `split_reveal` | A hairline draws from the center, then divides and rides both edges of an opening that starts 60 ms later. |
+| `morph_num` | A tabular counter interpolates a callout stat from zero, a delta from its before value, or a stat odometer from its baseline. HTML digits roll in fixed tabular columns, so units never shift, and each figure dwells before it snaps to the next. The reading never passes the checked value. Units and the final display string come from the checked card. |
+| `camera_dolly(scale, pan_x, pan_y)` | The stage moves to an absolute scale and offset about its center. Scale is 0.1 to 10. Signed pan values are pixels, optionally suffixed with `px`, up to 4096 in either direction. |
+| `path_draw(duration)` | A normalized dash reveals stroked SVG paths or draws an underline on a card without one. An optional second argument supplies an SVG path in a 1080 by 1440 viewBox, e.g. `path_draw(0.4s, "M80 970 Q540 890 990 940")`. Use absolute M, L, Q, C and Z with one coordinate set per command. |
+
+The first five primitives target the headline or title, including educational SVG titles. Text-only hooks, callouts and flags use a fitted poster layout for type and counter motions. A headline, counter or path may have one entrance and one exit. Camera moves can retarget a moving camera. Each new move takes the position and velocity of the previous move at the cue. A timed move absorbs that velocity over its own duration.
+
+**Timing.** Choose one cue per motion. `enter` is the default at beat time zero. The existing beat property `enter cut` or `enter wipe` still controls the cut between cards. `at` is an offset within the beat. `exit` starts early enough for the duration and final stagger delay to finish on the last frame before the cut. Exiting type, counters and paths reverse their reveal. An exiting dolly moves toward its specified destination.
+
+`on=word("spring")` matches the first whole word in the beat's `say` line, ignoring case and surrounding punctuation. A renderer may supply beat-relative alignment entries in `card["_word_timings"]`, such as `[{"word":"spring","start":0.42}]`. Without a matching alignment Beat uses the zero-based word index divided by the word count, multiplied by measured speech duration. A preview without recorded speech uses the beat duration.
+
+**Curves.** Each primitive has a default, so most motions need no `ease`. Presets are named for how they feel.
+
+| Preset | Spring `(k, c, m)` | Overshoot | Settles | Bezier when `duration` is set | Default for |
+| --- | --- | --- | --- | --- | --- |
+| `editorial` | 324, 36, 1 | none | 0.41s | 0.17, 0.09, 0.13, 1.02 | `split_reveal` |
+| `snappy` | 625, 50, 1 | none | 0.30s | 0.17, 0.09, 0.13, 1.02 | `char_cascade` |
+| `weighty` | 720, 48, 1.5 | 3.5% | 0.32s | 0.21, 0.06, 0.12, 1.26 | `word_slam` |
+| `whip` | 920, 39, 0.8 | 3.9% | 0.21s | 0.22, 0.04, 0.1, 1.26 | |
+| `gentle` | 121, 22, 1 | none | 0.68s | 0.17, 0.09, 0.13, 1.02 | `track_expand` |
+| `quint` | | none | 0.60s | 0.16, 1, 0.3, 1 | `mask_rise` |
+| `glide` | | none | 0.90s | 0.45, 0, 0.2, 1 | `camera_dolly`, `path_draw` |
+| `roll` | | none | 0.90s | 0.3, 0, 0.1, 1 | `morph_num` |
+
+A preset with a spring runs on its physical clock. Adding `duration` swaps in the bezier fitted to that spring, stretched to the requested time. `linear`, `cubic`, `sine` and `expo` remain available and default to 0.5 seconds.
+
+**Exits.** Without a `duration`, an exit takes 65% of the entrance time. Preset exits accelerate away on `cubic-bezier(0.3, 0, 0.8, 0.15)` and the preset only sets the pace. An exiting camera keeps its own curve because it is not leaving. An explicit `duration`, timed ease or `spring(...)` is used as written.
+
+**Delay.** A path takes its duration in the call. `stagger(80ms)` and `stagger(80)` both average 80 milliseconds between adjacent words or letters. Gaps shrink by up to 20% either side of that average along the wave, and the first-to-last span is exact. `char_cascade` defaults to 23 ms, or less when the beat is short. The allowed range is 0 to 1000 ms, subject to the beat budget. The default origin is start. Center begins with the middle letter or pair and proceeds outward. End reverses the order.
+
+`spring(k, c, m)` solves `m x'' + c x' + k (x - goal) = 0` in seconds. Each parameter must be finite and between 0.0001 and 1000000. The solver handles underdamped, critical and overdamped motion. A spring evolves on its physical clock until interrupted or cut, and comes to rest within 0.01% of its travel. Duration reserves scheduling time for exits and staggers. It does not rescale a spring. The checker reports invalid parameters, missing targets, unknown primitives, conflicting cues and invalid stagger ranges as `E0701`.
+
+**Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
+
+Render the [showcase](examples/kinetic_type_showcase.beat) with `bin/beat render examples/kinetic_type_showcase.beat -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `BEAT_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `BEAT_VOICE_CACHE` sets the local speech cache directory.
+
+### Educational SVG cards
+
+[The showcase deck](examples/templates_20_showcase.beat) runs all twenty forms. Each takes a quoted title of up to six words and 36 characters, plus `say` or `for` with a 2.0 to 3.4 second budget. The same source drives square, portrait, landscape, essay and print output.
+
+| Kind | Fields | Repeated row arguments |
+| --- | --- | --- |
+| `active_evidence` | source, active | 2 to 5 excerpt lines |
+| `doc_redaction` | source, active | 3 to 5 lines (reveal is visual only) |
+| `equation_morph` | active | 2 to 4 symbol and meaning pairs |
+| `split_before_after` | before, after | None |
+| `timeline_scrubber` | active | 3 to 5 date and event pairs |
+| `mechanism_explode` | active | 3 to 5 component names, top first |
+| `step_pipeline` | active | 3 to 5 stage names |
+| `myth_vs_reality` | myth, reality | None |
+| `quote_evidence` | quote, speaker, date, source | None |
+| `stat_odometer` | baseline, stat, goal | None |
+| `code_spotlight` | active, note | 2 to 6 code lines |
+| `decision_tree` | yes, no, chosen | None |
+| `funnel_flow` | None | 3 to 5 label and value pairs |
+| `spectrum_gauge` | left, right | 1 to 3 label and percentage pairs |
+| `layer_stack` | active | 3 to 5 layer names, top first |
+| `node_network` | active | 4 to 6 node names and target index |
+| `versus_matrix` | cols (2 or 3 names) | 3 capability labels and marks |
+| `map_callout` | origin, destination, distance, bearing | None |
+| `citation_strip` | source | 2 to 4 label and metric pairs |
+| `takeaway_stamp` | verdict | 3 proof lines (closes the deck) |
+
+### Dual-host VoxCPM2-8bit dialogue
+
+Any beat may set `speaker "british-editorial"` (or any voice/alias in the 7-voice VoxCPM2-8bit `VOICE_ROTATION`: `studio-narrator`, `british-editorial`, `science-female`, `cinematic-trailer`, `founder-engineer`, `warm-female-host`, `kinetic-creator`). Dialogue mode loads `mlx-community/VoxCPM2-8bit` once, applies head/tail-only trimming with `warm_broadcast` DSP (zero `stop_periods=-1`, zero `qwen3`, zero `kokoro`), displays an active-host speaker badge on rendered frames, and provides `explainer_dsl.dialogue` for standalone equal-power 120 ms crossfaded WAV mixes mastered to -14.0 LUFS.
 
 ---
 
@@ -181,14 +287,14 @@ Claims are **linear**: one `let x = claim(...)`, any number of uses, exactly one
 The deck is a value that moves through three states and must end in the last one:
 
 ```
-Deck<Open>  --hook-->  Deck<Body>  --stamp | flag with chosen-->  Deck<Closed>
+Deck<Open>  --hook-->  Deck<Body>  --stamp | takeaway_stamp | flag with chosen-->  Deck<Closed>
 ```
 
 | Rule | Code |
 |---|---|
 | The first beat is a `hook`, the cold open, at `t = 0.0s` | `E0401` |
 | At least one third of beats are grounded in verified evidence | `E0402` |
-| The deck ends in a resolution: `stamp` (what shipped) or a decided `flag` | `E0403` |
+| The deck ends in a resolution: `stamp`, `takeaway_stamp` or a decided `flag` | `E0403` |
 | No second cold open, no beat after the resolution | `E0404` |
 
 ---

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .dataviz import KIND_KICKERS, _delta_pill_text, render_dataviz_svg
 from .effects import SIGNATURES, Handler, Multi, register
-from .ir import DATAVIZ_KINDS
+from .ir import EDUCATION_KINDS, SVG_KINDS
 from .video import Built
 from .styles import STYLES
 
@@ -240,6 +240,8 @@ def _(page, card, moves):
 
 def _draw_dataviz(page, card, moves):
     kind = card["type"]
+    if kind in EDUCATION_KINDS:
+        return f'<div class="dvsvg">{render_dataviz_svg(card, 820, 780)}</div>'
     kicker = "" if page.style else f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
     delta = f"<span class='tag'>{esc(_delta_pill_text(card['delta']))}</span>" if card.get("delta") else ""
     src = f"<div class='sub'>{esc(card['source'])}</div>" if card.get("source") else ""
@@ -247,7 +249,7 @@ def _draw_dataviz(page, card, moves):
     return f"<div class='dvhead'>{kicker}{delta}</div><div class='mid'>{rich(card.get('title', ''))}</div><div class='dvsvg'>{svg}</div>{src}"
 
 
-for _dv_kind in DATAVIZ_KINDS:
+for _dv_kind in SVG_KINDS:
     draw.when(_dv_kind, Page)(_draw_dataviz)
 
 

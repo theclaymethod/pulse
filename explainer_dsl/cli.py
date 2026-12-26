@@ -23,6 +23,7 @@ from .styles import STYLES
 
 SUFFIX = {
     "square": ".mp4",
+    "portrait": ".mp4",
     "reel": ".mp4",
     "landscape": ".mp4",
     "wide": ".mp4",
@@ -270,7 +271,7 @@ def main(argv=None) -> int:
     ev = commands.add_parser("eval", help="score a rendered MP4 (or build+score a .beat deck) with video-eval")
     ev.add_argument("file", type=Path, help="rendered .mp4 file or .beat source")
     ev.add_argument("--deck", type=Path, help="optional .beat source when evaluating an .mp4")
-    ev.add_argument("--target", choices=["square", "reel", "landscape", "all"], help="target when given a .beat file")
+    ev.add_argument("--target", choices=["square", "portrait", "reel", "landscape", "all"], help="target when given a .beat file")
     ev.add_argument("-o", "--out", type=Path, help="optional output path for JSON report or built video")
     ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
     ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")

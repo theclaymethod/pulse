@@ -1,0 +1,5 @@
+{
+  "description": "Illustrative Cartesian route in km, east and north components 3 and 4.",
+  "distance": {"value": 5, "unit": "km"},
+  "bearing": 36.87
+}

@@ -6,7 +6,7 @@ from typing import Mapping
 
 from .diagnostics import Diagnostic, Span
 from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
-from .ir import ASPECTS, DATAVIZ_KINDS, MAX_HOLD_SECONDS, DeckIR
+from .ir import ASPECTS, DATAVIZ_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, DeckIR
 
 # Default Swiss-editorial palette shared across Beat v1.1 data-viz & cards.
 PALETTE = {
@@ -187,7 +187,7 @@ def check_deck_craft(
             surface = beat.card["surface"]
         elif swiss and beat.kind == "stamp":
             surface = "ink"
-        elif beat.kind in DATAVIZ_KINDS or beat.kind in {"flag", "stamp"}:
+        elif beat.kind in SVG_KINDS or beat.kind in {"flag", "stamp"}:
             surface = beat.kind
         elif swiss:
             # The Swiss fallback for legacy proof/flow/code is a paper title.

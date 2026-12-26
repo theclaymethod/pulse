@@ -9,11 +9,12 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .audio import VOICE_ROTATION
 from .checker import spoken_seconds
 from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .geometry import reproject_proof
-from .ir import DATAVIZ_KINDS, WPM_RANGE
+from .ir import SVG_KINDS, WPM_RANGE
 
 
 @dataclass
@@ -108,13 +109,20 @@ class Video(Handler):
         self.out.parent.mkdir(parents=True, exist_ok=True)
         deck_json = self.out.with_suffix(".deck.json")
         lowered = self.lowered()
+        # Allow a local native-speed pack for renders of legacy decks with the default voice.
+        pack = os.environ.get("BEAT_NATIVE_VOICE") if self.render and not self.engine and self.deck.voice == "af_heart" else None
+        if pack:
+            if pack not in VOICE_ROTATION:
+                raise ValueError(f"unknown BEAT_NATIVE_VOICE {pack!r}")
+            lowered["voice"] = {"name": pack, "tempo": 1.0}
         deck_json.write_text(json.dumps(lowered, indent=1))
         built = Built(self.name, self.out, True, files={"deck": deck_json})
         if not self.render:
             return built
-        uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
-        uses_motion = any(card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
-        if self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
+        uses_dataviz = any(card.get("type") in SVG_KINDS for card in lowered["cards"])
+        uses_motion = any(card.get("motion") or card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
+        native = self.resolved == "3:4" or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
+        if native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 lowered,
                 self.out,
@@ -157,6 +165,11 @@ class Video(Handler):
 @register
 class Square(Video):
     name, aspect, summary = "square", "1:1", "1080x1080 voiced MP4"
+
+
+@register
+class Portrait(Video):
+    name, aspect, summary = "portrait", "3:4", "1080x1440 voiced MP4"
 
 
 @register

@@ -27,8 +27,11 @@ from .audio import (
     synth_voices as _audio_synth_voices,
 )
 from .craft_checks import PALETTE, contrast_ratio
+from .dialogue import HOST_BADGE_STYLES, host_display_name
+from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS, swiss_beat_seconds, swiss_minimum
+from .ir import DATAVIZ_KINDS, EDUCATION_KINDS, swiss_beat_seconds, swiss_minimum
+from .kinetic import bind_motion
 from .motion import (
     KINETIC_EASE,
     MOTION_SEEK_JS,
@@ -708,6 +711,7 @@ def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool
 
 
 DATAVIZ_SVG_RENDERERS = {
+    **dict.fromkeys(EDUCATION_KINDS, render_education),
     "bar_compare": render_bar_compare_svg,
     "pareto_scatter": render_pareto_scatter_svg,
     "spark_trend": render_spark_trend_svg,
@@ -725,8 +729,10 @@ KIND_KICKERS = {
 
 
 def render_dataviz_svg(card: dict, width: int = 840, height: int = 500, animate: bool = False, *, style: str | None = None) -> str:
-    """Render any of the 5 Beat v1.1 data-viz primitives to a crisp Swiss-editorial SVG."""
+    """Render any Beat data-viz or educational SVG primitive to a crisp Swiss-editorial SVG."""
     kind = card["type"]
+    if kind in EDUCATION_KINDS:
+        return render_education(card, width, height, animate=animate)
     palette = STYLES[style].colors if style else PALETTE
     return DATAVIZ_SVG_RENDERERS[kind](card, width, height, animate=animate, palette=palette)
 
@@ -769,8 +775,61 @@ def _progress_html(beat_index: int, total_beats: int, seconds: float, track_cls:
     )
 
 
+def _card_host(card: dict) -> str | None:
+    return card.get("_voice_speaker") or card.get("host") or (None if card.get("type") == "quote_evidence" else card.get("speaker"))
+
+
+def _speaker_badge_html(card: dict, speaker_order: list[str] | None = None, *, is_edu: bool = False) -> str:
+    """Render a crisp active-host pill for dual-host VoxCPM2 dialogue beats."""
+    speaker = _card_host(card)
+    if not speaker:
+        return ""
+    order = speaker_order or [speaker]
+    slot = order.index(speaker) % len(HOST_BADGE_STYLES) if speaker in order else 0
+    st = HOST_BADGE_STYLES[slot]
+    label = host_display_name(speaker).upper()
+    pos_cls = "spbadge edu" if is_edu else "spbadge"
+    return (
+        f"<div class='{pos_cls}' style='background:{st['bg']};color:{st['fg']};"
+        f"{_anim('popIn', 0.24, 0.02, SPRING_EASE)}'>"
+        f"<span class='spdot' style='background:{st['dot']}'></span>"
+        f"<span class='sprole'>{st['role']}</span>"
+        f"<span class='spname'>{esc(label)}</span>"
+        f"</div>"
+    )
+
+
 def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
-               *, style: str | None = None) -> tuple[str, list[tuple]]:
+               *, style: str | None = None, speaker_order: list[str] | None = None,
+               structured: bool = False, plate_image: str = "") -> tuple[str, list[tuple]]:
+    body, cues = _template_html(card, aspect, profile, beat_index, total_beats, seconds,
+                                style=style, speaker_order=speaker_order, structured=structured,
+                                plate_image=plate_image)
+    if not card.get("motion"):
+        return body, cues
+    actions = bind_motion(card, seconds)
+    data = esc(json.dumps({"actions": actions, "seconds": seconds}, separators=(",", ":")))
+    poster = card["type"] in ("hook", "callout", "flag") and not card.get("plate") and any(
+        m["kind"] not in ("camera_dolly", "path_draw") for m in actions
+    )
+    cls = "type-poster " if poster else ""
+    body = body.replace("<div class='stage ", f"<div data-beat-motion='{data}' class='stage {cls}", 1)
+    drawings = [m for m in actions if m["kind"] == "path_draw"]
+    path = next((m["path"] for m in drawings if m.get("path")), None)
+    if drawings and (path or not re.search(r"<path\b[^>]*\bstroke=", body)):
+        path = path or "M102 1085 Q398 990 977 1021"
+        stroke = (
+            "<svg class='beat-stroke' viewBox='0 0 1080 1440' fill='none'>"
+            f"<path d='{esc(path)}' stroke='currentColor' stroke-width='15' stroke-linecap='round' stroke-linejoin='round'/>"
+            "</svg>"
+        )
+        body = body.removesuffix("</div>") + stroke + "</div>"
+    return body, cues
+
+
+def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
+                   *, style: str | None, speaker_order: list[str] | None,
+                   structured: bool, plate_image: str) -> tuple[str, list[tuple]]:
     palette = STYLES[style].colors if style else PALETTE
     w, h = ASPECT_DIMS[aspect]
     m = safe_margins(aspect, profile)
@@ -783,6 +842,21 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
     track = "prog light" if kind == "stamp" else "prog"
     progress = _progress_html(beat_index, total_beats, seconds, track, styled=bool(style))
     ambient = _ambient_layer(w, h, palette, seed=beat_index)
+    speaker_badge = _speaker_badge_html(card, speaker_order, is_edu=(kind in EDUCATION_KINDS))
+    if kind in EDUCATION_KINDS:
+        # Reserve top strip when a speaker badge is shown so SVG title stays clean and unoccluded.
+        badge_pad = 54 if speaker_badge else 0
+        svg_h = max(240, sh - badge_pad - 18)
+        svg = render_dataviz_svg(card, sw, svg_h, animate=True)
+        body = (
+            f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
+            f"{ambient}"
+            f"{speaker_badge}"
+            f"<div class='edubox'>{svg}</div>"
+            f"{progress}"
+            f"</div>"
+        )
+        return body, [(0.1, "tick", 0), (0.38, "land"), (0.68, "sweep")]
     if card.get("plate"):
         x, y, pw, ph = plate_rect(card, aspect, profile)
         headline = rich(card.get("headline") or card.get("text", ""))
@@ -793,7 +867,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='mask-clip'><h1 style='font-size:{title_fs}px;{_anim('headlineRise', 0.18, 0.04, KINETIC_EASE)}'>{headline}</h1></div>"
             f"</div>"
             f"<div class='plate' style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
-            f"'></div>{progress}</div>"
+            f"'>{plate_image}</div>{progress}</div>"
         )
         return body, [(0.12, "land")]
 
@@ -824,6 +898,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
             f"<div class='toprule' style='{_anim('drawRule', 0.36, 0.0, OUT_EASE)}'></div>"
+            f"{speaker_badge}"
             f"<div class='hookwrap'>"
             f"{kicker_html}"
             f"<div class='delta-row' style='{_anim('fadeIn', 0.22, 0.04)}'>"
@@ -860,6 +935,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
             f"<div class='topband' style='{_anim('drawRule', 0.34, 0.0, OUT_EASE)}'>"
+            f"{speaker_badge}"
             f"<div class='meta' style='{_anim('fadeIn', 0.18, 0.0)}'>{meta}</div>"
             f"<div class='headrow'><div class='mask-clip'><h1 style='font-size:{title_fs}px;{_anim('headlineRise', 0.18, 0.04, KINETIC_EASE)}'>{rich(card.get('title', ''))}</h1></div>{delta_html}</div>"
             f"</div>"
@@ -877,6 +953,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
             f"<div class='toprule' style='{_anim('drawRule', 0.36, 0.0, OUT_EASE)}'></div>"
+            f"{speaker_badge}"
             f"<div class='hookwrap'>{kicker}<div class='mask-clip'><div class='hero' style='font-size:{hero_fs}px;{_anim('headlineRise', 0.22, 0.04, KINETIC_EASE)}'>{rich(card['text'])}</div></div></div>"
             f"{progress}"
             f"</div>"
@@ -934,19 +1011,22 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='stage ink' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
             f"<div class='toprule light' style='{_anim('drawRule', 0.36, 0.0, OUT_EASE)}'></div>"
+            f"{speaker_badge}"
             f"{title}<div class='srows'>{items_html}</div>"
             f"{progress}"
             f"</div>"
         )
         return body, cues
 
-    if style:
+    if style or structured or card.get("motion"):
         # Share the page renderer for structured cards without a native animation.
-        from .pages import Sheet
+        from .pages import CSS, Sheet
         moves = [("box", card["box"])] if "box" in card else []
         if lens := card.get("loupe"):
             moves.append(("loupe", {**lens, "origin": lens["from"]}))
         content = Sheet(style=style).card({"card": card, "moves": moves})
+        if not style:
+            content = f"<style>{CSS}</style>{content}"
         return (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{content}{progress}</div>", [(0.12, "land")]
@@ -962,6 +1042,42 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         f"{progress}</div>"
     )
     return body, cues
+
+
+MOTION_CSS = """
+.stage[data-beat-motion] .beat-stroke{position:absolute;inset:0;width:100%;height:100%;color:currentColor}
+.stage[data-beat-motion] .mask-clip{overflow:visible}
+.stage[data-beat-motion] .bigstat{animation:none!important}
+.stage.type-poster *{animation:none!important;transition:none!important}
+.stage.type-poster .ambient,.stage.type-poster .toprule,.stage.type-poster .prog{display:none}
+.stage.type-poster .hookwrap{align-items:center;justify-content:center;gap:2vh;text-align:center}
+.type-poster .mask-clip{width:max-content}
+.type-poster .hero,.type-poster .anim-num,.type-poster .choice{
+  display:block;font-family:Geist,'Helvetica Neue',Arial,sans-serif;font-weight:900;
+  white-space:nowrap;letter-spacing:-.037em;line-height:1;word-spacing:normal;
+}
+.type-poster .anim-num{font-variant-numeric:tabular-nums;line-height:.9;letter-spacing:-.027em}
+.type-poster .bigstat{color:inherit}
+.beat-digit{display:inline-block;clip-path:inset(0 -.06em)}
+.beat-digit>span{display:inline-block;position:relative;min-width:100%;text-align:center}
+.beat-digit>span::before,.beat-digit>span::after{position:absolute;left:0;width:100%;text-align:center}
+.beat-digit>span::before{content:attr(data-above);bottom:118%}
+.beat-digit>span::after{content:attr(data-below);top:118%}
+.stage.type-poster .hero .hl,.stage.type-poster .choice.on{
+  display:block;font:italic 1em/.98 'Times New Roman',serif;letter-spacing:-.045em;
+  background:none;padding:0;color:var(--highlight,var(--accent));
+}
+.type-poster .choices{margin:0;justify-content:center;flex-wrap:wrap}
+.type-poster .choice{text-transform:none;border:0;padding:0}
+.type-poster .beat-stroke{color:var(--highlight)}
+.type-poster .src{margin-left:0}
+.type-poster.paper{--highlight:#e94723}
+.type-poster.ink{--highlight:#d7fa72}
+.type-poster.flagbg{--highlight:#e94723}
+.type-poster.accent{--highlight:#f7f3eb}
+.type-poster.ink .anim-num{color:var(--highlight)}
+.type-poster.accent .anim-num{color:inherit}
+"""
 
 
 def _page_css(w: int, h: int, style: str | None = None, profile: str = "v11") -> str:
@@ -1015,6 +1131,13 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 .flagbg .hl{{background:{p['ink']};color:{p['flag']};padding:0 8px}}
 .dpill{{flex:none;background:{p['accent']};color:{p['paper']};font-family:'Geist Mono',Menlo,monospace;font-size:24px;font-weight:700;padding:10px 18px;letter-spacing:0.02em;white-space:nowrap}}
 .chartbox{{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 0}}
+.edubox{{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}}
+.edubox>svg{{width:100%;height:100%;display:block}}
+.spbadge{{align-self:flex-start;display:inline-flex;align-items:center;gap:10px;padding:7px 15px;font-family:'Geist Mono',Menlo,monospace;font-size:18px;font-weight:700;letter-spacing:0.06em;margin-bottom:8px;flex:none;border:2px solid {p['ink']}}}
+.spbadge.edu{{margin-bottom:6px}}
+.spdot{{width:10px;height:10px;border-radius:50%;flex:none}}
+.sprole{{opacity:0.78}}
+.spname{{letter-spacing:0.04em}}
 .hookwrap{{flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px}}
 .hero{{font-weight:700;line-height:1;letter-spacing:-0.016em;word-spacing:0.05em;text-wrap:balance}}
 .bigstat{{font-size:168px;font-weight:700;line-height:0.88;letter-spacing:-0.025em;color:{p['accent']}}}
@@ -1033,12 +1156,17 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 """
 
     if not style:
-        return css
+        return css + MOTION_CSS + """
+.stage .card{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}
+.stage.type-poster.paper,.stage.type-poster.flagbg{background:#f6f2e9;color:#161716}
+.stage.type-poster.accent{background:#ff572c;color:#161716}
+.stage.type-poster.ink{background:#171916;color:#f6f2e9}
+"""
     from .pages import CSS
-    aspect = "1:1" if w == h else "16:9" if w > h else "9:16"
+    aspect = "1:1" if w == h else "16:9" if w > h else "3:4" if w * 4 == h * 3 else "9:16"
     margins = safe_margins(aspect, profile)
     panel = " ".join(f"{margins[side] - 32}px" for side in ("top", "right", "bottom", "left"))
-    return CSS + css + STYLES[style].stylesheet() + f"""
+    return CSS + css + STYLES[style].stylesheet() + MOTION_CSS + f"""
 .stage{{--panel:{panel}}}
 .stage .card{{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}}
 .stage .card:not(.proof,.split){{padding:4%;container-type:size}}
@@ -1062,6 +1190,7 @@ class _ChromeCDP:
                 chrome,
                 "--headless=new",
                 "--disable-gpu",
+                "--disable-partial-raster",
                 "--hide-scrollbars",
                 "--no-first-run",
                 "--remote-debugging-port=0",
@@ -1195,6 +1324,19 @@ def _build_soundtrack(
     return _audio_build_soundtrack(timeline, total_frames, work, fps=FPS, music=music, target_lufs=target_lufs)
 
 
+def _dolly_plate(card: dict, work: Path, index: int, frames: int, aspect: str, profile: str) -> str:
+    """Move the plate into the seekable stage so a dolly moves footage and typography together."""
+    w, h = ASPECT_DIMS[aspect]
+    x, y, pw, ph = plate_rect(card, aspect, profile)
+    folder = work / f"plate_{index}"
+    folder.mkdir()
+    filters = plate_filter(card, aspect, profile, f"crop={pw}:{ph}:{x}:{y}:exact=1,format=rgb24", fps=FPS)
+    _run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=s={w}x{h}:r={FPS}",
+          *filters, "-frames:v", frames, "-start_number", 0, folder / "%04d.png"])
+    return (f"<img data-frames='{frames}' data-fps='{FPS}' data-folder='{folder.name}' "
+            "style='display:block;width:100%;height:100%'>")
+
+
 def render_v11_video(
     lowered_deck: dict,
     out_path: Path,
@@ -1223,6 +1365,8 @@ def render_v11_video(
     with tempfile.TemporaryDirectory(prefix="beat-v11-render-") as tmp:
         work = Path(tmp)
         voice_label = _synth_voices(cards, voice_name, tempo, engine, work)
+        speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
+        kinetic = any(c.get("motion") for c in cards)
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
@@ -1231,7 +1375,10 @@ def render_v11_video(
             else:
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
             frames = round(sec * FPS / GRID) * GRID
-            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS, style=style)
+            dolly_plate = card.get("plate") and any(m["kind"] == "camera_dolly" for m in card.get("motion", []))
+            image = _dolly_plate(card, work, idx, frames, aspect, profile) if dolly_plate else ""
+            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS,
+                                    style=style, speaker_order=speaker_order, structured=kinetic, plate_image=image)
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
             motion_frames = frames
@@ -1242,6 +1389,7 @@ def render_v11_video(
                 "frames": frames,
                 "seconds": frames / FPS,
                 "motion": motion_frames,
+                "dolly_plate": dolly_plate,
                 "body": body,
                 "cues": cues,
             })
@@ -1268,9 +1416,9 @@ def render_v11_video(
                     fdir = work / f"frames_{e['index']:02d}"
                     fdir.mkdir(exist_ok=True)
                     browser.open(html_file)
+                    lead = 0 if e["card"].get("motion") else LEAD
                     for n in range(e["motion"]):
-                        t_sec = LEAD + (n / FPS)
-                        browser.evaluate(f"window.seek({t_sec:.5f})")
+                        browser.evaluate(f"window.seek({lead} + {n}/{FPS})")
                         browser.shot(fdir / f"{n:04d}.png")
                     e["frames_dir"] = fdir
             finally:
@@ -1293,7 +1441,7 @@ def render_v11_video(
             seg = work / f"seg_{e['index']:02d}.mp4"
             seg_frames = e["frames"] + e["pad_tail_frames"]
             filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
-            if e["card"].get("plate"):
+            if e["card"].get("plate") and not e["dolly_plate"]:
                 filters = plate_filter(
                     e["card"], aspect, profile, yuv,
                     duration_s=seg_frames / FPS, fps=FPS, ken_burns=True,

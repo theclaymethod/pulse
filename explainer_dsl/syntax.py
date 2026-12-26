@@ -51,7 +51,16 @@ class Arrow:
 
 
 Expr = Str | Num | Ref | Bin | Call | Tup
-Item = Expr | Arrow
+
+
+@dataclass(frozen=True)
+class NamedArg:
+    name: str
+    value: Expr
+    span: Span
+
+
+Item = Expr | Arrow | NamedArg
 
 
 @dataclass(frozen=True)

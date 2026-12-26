@@ -170,12 +170,28 @@ class Parser:
                 name = self.expect("id", "a property name")
                 if name.text in ("media", "clip", "crop", "loupe", "surface", "transition", "host", "speaker") and self.tok.kind == ":":
                     self.next()
-                props.append(s.Prop(name.text, self.items(), name.span))
+                args = self.layer_args() if head.text == "scene" else self.items()
+                props.append(s.Prop(name.text, args, name.span))
                 if self.tok.kind not in ("nl", ";", "}"):
                     self.error(f"unexpected {self.tok.text!r} in {name.text}")
                 self.skip_breaks()
             self.next()
         return s.Beat(head.text, items, tuple(props), head.span)
+
+    def layer_args(self) -> tuple[s.Item, ...]:
+        self.expect("(")
+        args = []
+        while self.tok.kind != ")":
+            if self.tok.kind == "id" and self.tokens[self.at + 1].kind == "=":
+                key = self.next()
+                self.next()
+                args.append(s.NamedArg(key.text, self.expr(), key.span))
+            else:
+                args.append(self.expr())
+            if self.tok.kind != ")":
+                self.expect(",")
+        self.next()
+        return tuple(args)
 
     def items(self) -> tuple[s.Item, ...]:
         found: list[s.Item] = []

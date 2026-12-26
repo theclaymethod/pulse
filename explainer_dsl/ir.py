@@ -127,3 +127,18 @@ class DeckIR:
     @property
     def evidence_share(self) -> float:
         return sum(b.grounded for b in self.beats) / len(self.beats) if self.beats else 0.0
+
+
+@dataclass(frozen=True)
+class GpuLayer:
+    kind: str
+    args: dict[str, float | str]
+    span: Span
+
+
+@dataclass(frozen=True)
+class SceneIR:
+    start: float
+    seconds: float
+    background: str
+    layers: tuple[GpuLayer, ...]

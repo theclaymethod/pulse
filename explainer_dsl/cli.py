@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -309,6 +310,15 @@ def main(argv=None) -> int:
     for cmd in ("check", "build", "render", "eval", "watch", "publish"):
         commands.choices[cmd].add_argument("--style", choices=tuple(STYLES), help="visual style when compiling a deck")
 
+    gpu = commands.add_parser("webgpu", help="compile Beat scenes to WGSL or render a silent MP4")
+    gpu.add_argument("file", type=Path)
+    gpu.add_argument("-o", "--out", type=Path, required=True, help="output .wgsl or .mp4")
+    gpu.add_argument("--width", type=int, default=1080)
+    gpu.add_argument("--height", type=int, default=1440)
+    gpu.add_argument("--fps", type=int, default=60)
+    gpu.add_argument("--crf", type=int, default=16)
+    gpu.add_argument("--font-dir", type=Path, help="directory containing regular.ttf, bold.ttf, italic.ttf, black.ttf")
+
     commands.add_parser("targets", help="list handlers and the effects they handle")
     args = parser.parse_args(argv)
 
@@ -318,6 +328,37 @@ def main(argv=None) -> int:
         return 0
 
     try:
+        if args.command == "check":
+            from .parser import parse
+            from .syntax import Beat
+            from .webgpu_compiler import check_scenes
+            program = parse(args.file.read_text())
+            if program.deck and any(isinstance(s, Beat) and s.kind == "scene" for s in program.deck.stmts):
+                scenes = check_scenes(program)
+                print(f"ok=1 scenes={len(scenes)} seconds={sum(s.seconds for s in scenes):g}")
+                return 0
+
+        if args.command == "webgpu":
+            from .webgpu_compiler import Compiled, compile_beat
+            from .webgpu_renderer import render_video
+            try:
+                if args.file.suffix == ".wgsl":
+                    if args.out.suffix != ".mp4":
+                        gpu.error("a compiled shader needs .mp4 output")
+                    program = Compiled.read(args.file)
+                else:
+                    program = compile_beat(args.file.read_text(), args.width, args.height, font_dir=args.font_dir)
+                if args.out.suffix == ".wgsl":
+                    program.write(args.out)
+                    print(f"compiled {program.seconds:g}s to {args.out}")
+                elif args.out.suffix == ".mp4":
+                    print(json.dumps(render_video(program, args.out, args.fps, args.crf)))
+                else:
+                    gpu.error("expected .wgsl or .mp4 output")
+            except (ValueError, OSError, ImportError, subprocess.CalledProcessError) as exc:
+                print(f"webgpu: {exc}", file=sys.stderr)
+                return 1
+            return 0
         if args.command in ("build", "render"):
             if args.target == "all":
                 deck, results, warnings = build_all(

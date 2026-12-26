@@ -1,0 +1,152 @@
+deck "Visual explanations" : Explainer<1:1, 40s..60s> {
+  emit square, reel, landscape, essay, sheet
+  use m = metrics("evidence/font_benchmarks.json")
+  use route = metrics("evidence/route.json")
+  hook "Twenty ways to *explain*" { for 1.5s }
+  active_evidence "The right to learn" {
+    source "Universal Declaration of Human Rights, Art. 26"
+    row "Everyone has the right"
+    row "to education."
+    row "Education shall be free,"
+    row "at least in the elementary"
+    row "and fundamental stages."
+    active 2
+    for 2.5s
+  }
+  doc_redaction "What changed?" {
+    source "TypeMan size report"
+    row "Initial build: {m.bridge.raw_kb}"
+    row "Remove unused glyphs"
+    row "Shipped: {m.bridge.shipped_kb}"
+    active 3
+    for 2.5s
+  }
+  equation_morph "Force depends on mass" {
+    row "F" "Force"
+    row "= m" "Mass"
+    row "× a" "Acceleration"
+    active 2
+    for 2.5s
+  }
+  split_before_after "A smaller font" {
+    before "{m.bridge.raw_kb}"
+    after "{m.bridge.shipped_kb}"
+    for 2.5s
+  }
+  timeline_scrubber "The web takes shape" {
+    row "1989" "First proposal"
+    row "1990" "First browser"
+    row "1991" "Public release"
+    row "1993" "Royalty-free use"
+    active 3
+    for 2.5s
+  }
+  mechanism_explode "Inside a camera" {
+    row "Lens"
+    row "Filter"
+    row "Sensor"
+    row "Circuit board"
+    active 3
+    for 2.5s
+  }
+  step_pipeline "From text to pixels" {
+    row "Decode"
+    row "Shape"
+    row "Rasterize"
+    row "Paint"
+    active 2
+    for 2.5s
+  }
+  myth_vs_reality "What is a glyph?" {
+    myth "One letter, one glyph"
+    reality "A ligature can join letters"
+    for 2.5s
+  }
+  quote_evidence "The point of computing" {
+    quote "The purpose of computing is insight, not numbers."
+    speaker "Richard Hamming"
+    date "1962"
+    source "Numerical Methods for Scientists and Engineers"
+    for 2.5s
+  }
+  stat_odometer "TypeMan frame rate" {
+    baseline m.fps_trend.s0
+    stat m.fps_trend.s4
+    goal m.bounds.fps_max
+    for 2.5s
+  }
+  code_spotlight "Cache the result" {
+    row "def shape(text):"
+    row "    if text not in cache:"
+    row "        cache[text] = run(text)"
+    row "    return cache[text]"
+    note "Only compute on a miss"
+    active 3
+    for 2.5s
+  }
+  decision_tree "Is the glyph cached?" {
+    yes "Reuse it"
+    no "Draw it"
+    chosen yes
+    for 2.5s
+  }
+  funnel_flow "Where bytes disappear" {
+    row "Original" m.bridge.raw_kb
+    row "Prune" m.bridge.raw_kb + m.bridge.prune_kb
+    row "Share" m.bridge.raw_kb + m.bridge.prune_kb + m.bridge.share_kb
+    row "Ship" m.bridge.shipped_kb
+    for 2.5s
+  }
+  spectrum_gauge "Model accuracy" {
+    left "No matches"
+    right "Perfect"
+    row "BitNet" m.pareto.bitnet1_acc
+    row "Student" m.pareto.student_acc
+    for 2.5s
+  }
+  layer_stack "The rendering stack" {
+    row "Application"
+    row "Layout"
+    row "Rasterizer"
+    row "Display"
+    active 2
+    for 2.5s
+  }
+  node_network "How a request travels" {
+    row "Client" 2
+    row "Router" 3
+    row "Server" 4
+    row "Cache" 5
+    row "Reply" 1
+    active 2
+    for 2.5s
+  }
+  versus_matrix "Which image format?" {
+    cols "JPEG" "PNG" "SVG"
+    row "Vector" no no yes
+    row "Alpha" no yes yes
+    row "Lossless" no yes yes
+    for 2.5s
+  }
+  map_callout "Across the valley" {
+    origin "Base camp"
+    destination "Summit"
+    distance route.distance
+    bearing route.bearing
+    for 2.5s
+  }
+  citation_strip "Check the benchmark" {
+    source "font_benchmarks.json"
+    row "Shipped size" m.bridge.shipped_kb
+    row "Frame rate" m.fps_trend.s4
+    row "Shaping time" m.latency.typeman
+    for 2.5s
+  }
+  takeaway_stamp "Make the claim testable" {
+    row "Name the source"
+    row "Show the change"
+    row "Check the result"
+    verdict "Testable"
+    for 2.5s
+  }
+}

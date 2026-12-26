@@ -13,7 +13,7 @@ from .checker import spoken_seconds
 from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .geometry import reproject_proof
-from .ir import DATAVIZ_KINDS, WPM_RANGE
+from .ir import SVG_KINDS, WPM_RANGE
 
 
 @dataclass
@@ -112,7 +112,7 @@ class Video(Handler):
         built = Built(self.name, self.out, True, files={"deck": deck_json})
         if not self.render:
             return built
-        uses_dataviz = any(card.get("type") in DATAVIZ_KINDS for card in lowered["cards"])
+        uses_dataviz = any(card.get("type") in SVG_KINDS for card in lowered["cards"])
         uses_motion = any(card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
         if self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(

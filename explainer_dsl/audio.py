@@ -624,6 +624,44 @@ def synth_voices(
     voiced = [c for c in cards if c.get("voice")]
     if not voiced:
         return "none"
+    if any(c.get("host") or (c.get("type") != "quote_evidence" and c.get("speaker")) for c in voiced):
+        from .dialogue import normalize_dialogue_speaker, synthesize_dialogue_turns
+
+        cache = cache_dir or VOICE_CACHE
+        turns: list[tuple[str, str]] = []
+        alias_map = _discover_voice_pack_aliases()
+        raw_default = (voice_name or "").strip().lower()
+        fallback_speaker = (
+            alias_map[raw_default]
+            if raw_default in alias_map and alias_map[raw_default] in VOXCPM2_VOICE_PACK_NAMES
+            else DEFAULT_VOICE
+        )
+        for card in voiced:
+            raw_sp = card.get("host") or (None if card.get("type") == "quote_evidence" else card.get("speaker")) or fallback_speaker
+            sp = normalize_dialogue_speaker(str(raw_sp))
+            card["host"] = sp
+            turns.append((sp, str(card["voice"])))
+        entries = synthesize_dialogue_turns(
+            turns,
+            work,
+            tempo=tempo,
+            cache_dir=cache,
+            normalize_text=normalize,
+        )
+        for card, entry in zip(voiced, entries):
+            card["_voice_spoken"] = entry["spoken"]
+            card["_voice_wav"] = str(entry["wav"])
+            card["_voice_seconds"] = entry["seconds"]
+            card["_voice_speaker"] = entry["speaker"]
+        if asr_gate or os.environ.get("BEAT_ASR_GATE") == "1":
+            verify_cards_asr(
+                voiced,
+                max_wer=max_wer,
+                min_numeric_recall=min_numeric_recall,
+                transcriber=asr_transcriber,
+            )
+        speakers = list(dict.fromkeys(e["speaker"] for e in entries))
+        return f"voxcpm2:{'+'.join(speakers)}"
     profile = resolve_voice_profile(voice_name=voice_name, engine=engine)
     cache = cache_dir or VOICE_CACHE
     cache.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 
 from .diagnostics import Span
+from .education import TEMPLATES
 
 ASPECTS = ("1:1", "9:16", "16:9")
 WPM_RANGE = (220, 310)
@@ -47,11 +48,13 @@ DATAVIZ_KINDS: dict[str, dict] = {
     "matrix_heatmap": {"seconds": (2.0, 3.2), "caps": {"title": 5, "source": 4}},
 }
 
-ALL_KINDS: dict[str, dict] = {**KINDS, **DATAVIZ_KINDS}
+EDUCATION_KINDS = {kind: {"seconds": (2.0, 3.4), "caps": {"title": 6}} for kind in TEMPLATES}
+SVG_KINDS: dict[str, dict] = {**DATAVIZ_KINDS, **EDUCATION_KINDS}
+ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS}
 
 
 def swiss_minimum(kind: str) -> float:
-    return 1.4 if kind == "hook" else 2.0 if kind in DATAVIZ_KINDS else 1.6
+    return 1.4 if kind == "hook" else 2.0 if kind in SVG_KINDS else 1.6
 
 
 def grid_seconds(speech: float) -> float:

@@ -12,9 +12,11 @@ from . import syntax as s
 from .audio import cached_qwen_seconds
 from .craft_checks import check_deck_craft
 from .diagnostics import BeatError, Diagnostic, Span
+from .dialogue import normalize_dialogue_speaker
+from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
-                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WPM_RANGE, BeatIR,
+                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
 from .motion import TRANSITIONS, normalize_transition
 from .parser import parse
@@ -28,8 +30,9 @@ CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
 SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
-COMMON_PROPS = ("say", "for", "enter", "transition")
+COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker")
 PROPS = {
+    **{k: tuple(t.fields.split()) + (("row",) if t.rows[1] else ()) for k, t in TEMPLATES.items()},
     "hook": ("kicker",),
     "delta": ("unit", "chip"),
     "proof": ("badge", "crop", "pan", "start", "speed", "loupe", "box"),
@@ -737,6 +740,12 @@ class Checker:
                     card["chosen"] = self.text(prop.items[0], 3, "chosen", check_numerals=False)
                     if card["chosen"] not in card.get("choices", []):
                         self.err("E0105", "`chosen` must be one of `choices`", prop.items[0].span)
+            case kind if kind in TEMPLATES:
+                if head("s", f'{kind} "Title"'):
+                    card["title"] = self.text(items[0], caps["title"], "title")
+                    if not card["title"].strip() or len(card["title"]) > 36:
+                        self.err("E0201", "title needs 1 to 36 characters", items[0].span)
+                lower_education(self, node, card, props)
             case "stamp":
                 if head("s?", 'stamp "Title" { item "Thing" DONE }') and items:
                     card["title"] = self.text(items[0], caps["title"], "title")
@@ -1039,6 +1048,22 @@ class Checker:
             else:
                 self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
                          f"expected {' | '.join(TRANSITIONS)}")
+        host_prop = one("host") or (None if node.kind == "quote_evidence" else one("speaker"))
+        if host_prop:
+            raw_sp = host_prop.items[0]
+            if isinstance(raw_sp, s.Str):
+                raw_name = raw_sp.value
+            elif isinstance(raw_sp, s.Ref) and len(raw_sp.path) == 1:
+                raw_name = raw_sp.path[0]
+            else:
+                raw_name = None
+            if raw_name is None:
+                self.err("E0105", 'host/speaker must be a VoxCPM2 voice name (e.g. "british-editorial")', raw_sp.span)
+            else:
+                try:
+                    card["host"] = normalize_dialogue_speaker(raw_name)
+                except ValueError as err:
+                    self.err("E0105", str(err), raw_sp.span)
         low, high = spec["seconds"]
         say, held = one("say"), one("for")
         if say and held:
@@ -1183,7 +1208,7 @@ class Checker:
         self.qwen = (engine or voice).lower() in QWEN_NAMES
         self.voice = voice
         self.swiss = style is not None or profile is not None or any(
-            stmt.kind in DATAVIZ_KINDS or any(prop.name in ("media", "clip") for prop in stmt.props)
+            stmt.kind in SVG_KINDS or any(prop.name in ("media", "clip") for prop in stmt.props)
             for stmt in node.stmts if isinstance(stmt, s.Beat))
         beats: list[BeatIR] = []
         nodes: list[s.Beat] = []
@@ -1272,7 +1297,7 @@ class Checker:
             self.err("E0401", "deck has no cold open", node.title.span, "Deck<Open> never left its first state",
                      'the first beat is a hook: hook "Thesis" { say "..." }')
             return
-        resolves = lambda beat: beat.kind == "stamp" or (beat.kind == "flag" and "chosen" in beat.card)
+        resolves = lambda beat: beat.kind in ("stamp", "takeaway_stamp") or (beat.kind == "flag" and "chosen" in beat.card)
         state = "open"
         for beat in beats:
             if state == "open":
@@ -1291,7 +1316,7 @@ class Checker:
                 state = "closed"
         if state != "closed":
             self.err("E0403", "deck never resolves", beats[-1].span, "expected Resolution, found Deck<Body>",
-                     "close with `stamp` (what shipped) or a `flag` with `chosen` (the decision)")
+                     "close with `stamp`, `takeaway_stamp` or a `flag` with `chosen`")
         grounded = sum(beat.grounded for beat in beats)
         if grounded / len(beats) < EVIDENCE_SHARE - 1e-9:
             need = math.ceil(len(beats) * EVIDENCE_SHARE)

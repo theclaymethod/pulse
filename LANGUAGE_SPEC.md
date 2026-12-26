@@ -118,7 +118,38 @@ expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("
 
 One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
 
-Beat kinds are the twelve `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+The original twelve Beat kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+
+### Educational SVG cards
+
+[The showcase deck](examples/templates_20_showcase.beat) runs all twenty forms. Each takes a quoted title of up to six words and 36 characters, plus `say` or `for` with a 2.0 to 3.4 second budget. The same source drives square, portrait, landscape, essay and print output.
+
+| Kind | Fields | Repeated row arguments |
+| --- | --- | --- |
+| `active_evidence` | source, active | 2 to 5 excerpt lines |
+| `doc_redaction` | source, active | 3 to 5 lines (reveal is visual only) |
+| `equation_morph` | active | 2 to 4 symbol and meaning pairs |
+| `split_before_after` | before, after | None |
+| `timeline_scrubber` | active | 3 to 5 date and event pairs |
+| `mechanism_explode` | active | 3 to 5 component names, top first |
+| `step_pipeline` | active | 3 to 5 stage names |
+| `myth_vs_reality` | myth, reality | None |
+| `quote_evidence` | quote, speaker, date, source | None |
+| `stat_odometer` | baseline, stat, goal | None |
+| `code_spotlight` | active, note | 2 to 6 code lines |
+| `decision_tree` | yes, no, chosen | None |
+| `funnel_flow` | None | 3 to 5 label and value pairs |
+| `spectrum_gauge` | left, right | 1 to 3 label and percentage pairs |
+| `layer_stack` | active | 3 to 5 layer names, top first |
+| `node_network` | active | 4 to 6 node names and target index |
+| `versus_matrix` | cols (2 or 3 names) | 3 capability labels and marks |
+| `map_callout` | origin, destination, distance, bearing | None |
+| `citation_strip` | source | 2 to 4 label and metric pairs |
+| `takeaway_stamp` | verdict | 3 proof lines (closes the deck) |
+
+### Dual-host VoxCPM2-8bit dialogue
+
+Any beat may set `speaker "british-editorial"` (or any voice/alias in the 7-voice VoxCPM2-8bit `VOICE_ROTATION`: `studio-narrator`, `british-editorial`, `science-female`, `cinematic-trailer`, `founder-engineer`, `warm-female-host`, `kinetic-creator`). Dialogue mode loads `mlx-community/VoxCPM2-8bit` once, applies head/tail-only trimming with `warm_broadcast` DSP (zero `stop_periods=-1`, zero `qwen3`, zero `kokoro`), displays an active-host speaker badge on rendered frames, and provides `explainer_dsl.dialogue` for standalone equal-power 120 ms crossfaded WAV mixes mastered to -14.0 LUFS.
 
 ---
 
@@ -181,14 +212,14 @@ Claims are **linear**: one `let x = claim(...)`, any number of uses, exactly one
 The deck is a value that moves through three states and must end in the last one:
 
 ```
-Deck<Open>  --hook-->  Deck<Body>  --stamp | flag with chosen-->  Deck<Closed>
+Deck<Open>  --hook-->  Deck<Body>  --stamp | takeaway_stamp | flag with chosen-->  Deck<Closed>
 ```
 
 | Rule | Code |
 |---|---|
 | The first beat is a `hook`, the cold open, at `t = 0.0s` | `E0401` |
 | At least one third of beats are grounded in verified evidence | `E0402` |
-| The deck ends in a resolution: `stamp` (what shipped) or a decided `flag` | `E0403` |
+| The deck ends in a resolution: `stamp`, `takeaway_stamp` or a decided `flag` | `E0403` |
 | No second cold open, no beat after the resolution | `E0404` |
 
 ---

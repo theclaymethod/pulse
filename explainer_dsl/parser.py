@@ -245,17 +245,17 @@ class Parser:
         args, close = self.arguments(name.text)
         return s.Call(name.text, args, name.span.to(close.span))
 
-    def arguments(self, name: str) -> tuple[tuple[s.Expr | s.Named, ...], Token]:
+    def arguments(self, name: str, *, layer: bool = False) -> tuple[tuple[s.Expr | s.Named, ...], Token]:
         """The parenthesized arguments of a call, and its closing token."""
         self.expect("(")
         args = []
         while self.tok.kind != ")":
-            if name in NAMED_CALLS:
+            if layer or name in NAMED_CALLS:
                 self.skip_breaks()
             if self.word("sha") and args:
                 self.next()
-            args.append(self.argument(name in NAMED_CALLS))
-            if name in NAMED_CALLS:
+            args.append(self.argument(layer or name in NAMED_CALLS))
+            if layer or name in NAMED_CALLS:
                 self.skip_breaks()
             if self.tok.kind == ",":
                 self.next()
@@ -265,6 +265,10 @@ class Parser:
 
     def properties(self, kind: str) -> list[s.Prop]:
         name = self.tok
+        if kind == "scene":
+            self.expect("id", "a GPU layer")
+            args, _ = self.arguments(name.text, layer=True)
+            return [s.Prop(name.text, args, name.span)]
         if name.kind == "id" and name.text in PRIMITIVES:
             return [s.Prop("motion", self.items(named=True), name.span)]
         self.expect("id", "a property name")

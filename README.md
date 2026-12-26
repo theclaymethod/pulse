@@ -105,3 +105,52 @@ PYTHONPATH=. .venv/bin/pytest -q
 ```
 
 Installed CLI wrapper: `~/.local/bin/beat`. Needs `python3` 3.11 or newer. Video targets need `~/.local/bin/fast-explainer` or Google Chrome + `ffmpeg`; `beat eval` uses `~/.local/bin/video-eval`.
+
+### Compile timed scenes to WebGPU
+
+The experimental `webgpu` command runs silent scene decks on a native WebGPU adapter. A scene deck uses Beat's lexer, parser and diagnostics. Each scene has an explicit duration and optional background. Keep conventional narrated cards in a separate deck.
+
+```beat
+deck "Turn" {
+  scene 5s "#090712" {
+    sdf_morph(from=circle, to=grid, radius=390, smooth_k=0.8, contours=22, color="#774cff")
+    gpu_particles(72000, field=curl, radius=320, color="#fd805a")
+    gpu_text_layer("Turn", size=138, x=60, y=80, stiffness=120, damping=13)
+    bloom(0.3)
+    dof(0.5)
+  }
+}
+```
+
+Run from the checkout with Python 3.13, FFmpeg and a WebGPU adapter. The optional dependencies below leave the standard Beat commands unchanged.
+
+```sh
+uv venv --python 3.13 .scratch/venv
+source .scratch/venv/bin/activate
+uv pip install wgpu==0.33.0 pillow==13.0.0
+bin/beat check examples/webgpu_showcase.beat
+bin/beat webgpu examples/webgpu_showcase.beat -o .scratch/showcase.wgsl
+bin/beat webgpu .scratch/showcase.wgsl -o .scratch/beat_webgpu_compiler_demo.mp4 --crf 19
+```
+
+A `.beat` input can render directly to MP4. For a compiled build, keep the emitted WGSL, JSON draw manifest and R8 text atlas together. Font rasterization happens once on the CPU. Compilation uses Helvetica Neue on macOS or DejaVu Sans elsewhere. Supply `--font-dir` with files named after the weights used in the deck to override these fonts. The showcase typography was fitted on macOS.
+
+- Default output is 1080 × 1440 at 60 fps. Set `--width` and `--height` at compilation and `--fps` at encoding. Coordinates and sizes are pixels, relative to the upper left. Shape and particle coordinates specify a center. Text and bars use a top-left origin.
+- Use `start=0.5s` and `end=2s` for scene-local visibility. Layers draw in groups, first shapes and bars, then additive particles, then text. Each frame reads a single 16-byte uniform with seconds at offset zero. The compute pass regenerates positions from particle indices and time, so seeking needs no simulation warmup.
+- `sdf_morph` blends the distance fields of `circle`, `box`, `ring` or `grid`. Set `duration` for the blend time and `smooth_k` for endpoint easing. `sdf_boolean(op=smooth_union, a=ring, b=box)` also supports `union` and `subtract`. Here `smooth_k` sets the join radius in normalized coordinates. Set `contours` above zero for luminous distance bands.
+- `gpu_particles` supports `curl`, `orbital` and `vortex`. `gpu_text_layer` supports `regular`, `bold`, `black` and `italic`. The WGSL unit-step spring handles all damping regimes. Set `rise=0` to show type immediately. `gpu_bar(width=600, duration=2s)` fills linearly.
+- Effects accept amounts from 0 to 1. `dof` softens particles by depth and `kinetic_blur` samples moving text. The optional final pass applies `camera_dolly`, `chromatic_aberration`, `bloom`, `vignette` and `film_grain`.
+
+#### Reproduce the frame benchmark
+
+Install Chrome and run `uv pip install playwright==1.66.1 pytest`, then `python -m tools.benchmark_webgpu`. The script writes the videos, timing breakdowns and independent pixel comparisons to `.scratch/`. Run `python -m pytest tests/test_webgpu_compiler.py` for the compiler and native pipeline checks. The macOS proof builder, `python -m tools.build_webgpu_proof`, reads the receipts and four frames of the encoded showcase. The showcase itself records the original measurements below.
+
+All paths render the same four lines of spring-driven type from `examples/webgpu_benchmark.beat`, using 300 frames at 1080 × 1440 and 60 fps. The DOM benchmark uses Beat's page CSS and seek clock with a text-only DOM translation. The CDP run uses Beat's existing Chrome client and PNG capture method. The Playwright run uses the same Chrome executable and page. Both write PNG sequences. Native WebGPU maps three buffers in rotation and streams packed RGBA to FFmpeg. All paths use libx264, veryfast, CRF 16 and BT.709. Timing includes source processing, startup and encoding through the finished MP4. Browser teardown and verification are separate.
+
+| Renderer | Frames/s | ms/frame | Elapsed |
+| --- | ---: | ---: | ---: |
+| Playwright DOM | 15.2778 | 65.4546 | 19.6364 s |
+| Beat Chrome CDP | 15.0095 | 66.6246 | 19.9874 s |
+| Beat WebGPU on Metal | 35.6938 | 28.0161 | 8.4048 s |
+
+One sequential run on a shared Apple M1 Max measured 2.3363× the throughput of Playwright. Screenshot capture and PNG writes took 14.7472 s for Playwright and 16.5718 s for CDP. Two WebGPU renders of the moving text at 2.500 s matched all 1,555,200 RGBA pixels. Advancing 250 ms changed 88,706 pixels. This checks repeatability on this device. Font rasterization and driver math may differ across machines.

@@ -44,11 +44,15 @@ def factor_paths(fields):
 
 def compact(source):
     """Rewrite the corpus's simple one-line fields, preserving strings verbatim."""
-    deck = parse(source).deck
+    program = parse(source)
+    deck = program.deck
+    if any(isinstance(b, s.Beat) and b.kind == "scene" for b in deck.stmts):
+        # The GPU layer language has no card properties to abbreviate.
+        return source
     lines = source.splitlines()
     title = lines[deck.span.line - 1].split("{")[0].strip()
     title = re.sub(r" : Explainer<1:1, (.+)>$", r" \1", title)
-    output = [title + " {"]
+    output = lines[:deck.span.line - 1] + [title + " {"] if program.captures else [title + " {"]
     holds = Counter(p.items[0].value for b in deck.stmts if isinstance(b, s.Beat) for p in b.props if p.name == "for")
     hold = next((v for v, count in holds.most_common(1) if count > 1), None)
     if hold:
@@ -112,7 +116,9 @@ def compact(source):
 
 
 def measure(source):
-    tokens, errors = lex(source)
+    # Only the deck is rewritten. Capture instructions run separately in Chromium.
+    deck = parse(source).deck
+    tokens, errors = lex("\n".join(source.splitlines()[deck.span.line - 1:]))
     assert not errors
     live = [t for t in tokens if t.kind not in ("nl", "eof")]
     return Counter(lines=len({t.span.line for t in live}), tokens=len(live),
@@ -181,9 +187,13 @@ def recovery():
 
 def benchmark():
     totals = [Counter(), Counter()]
-    decks = {}
+    decks, gpu_decks = {}, {}
     for path in sorted(EXAMPLES.glob("*.beat")):
         original = path.read_text()
+        if any(isinstance(b, s.Beat) and b.kind == "scene" for b in parse(original).deck.stmts):
+            from explainer_dsl.webgpu_compiler import parse_scenes
+            gpu_decks[path.name] = dict(scenes=len(parse_scenes(original)), **measure(original))
+            continue
         short = compact(original)
         assert result(original) == result(short), f"changed semantics for {path.name}"
         pair = [measure(original), measure(short)]
@@ -192,7 +202,7 @@ def benchmark():
             total.update(counts)
     probes = list(recovery())
     missed = [f"{group}/{typo}" for group, typo, ok in probes if not ok]
-    return dict(decks=decks, before=totals[0], after=totals[1],
+    return dict(decks=decks, gpu_decks=gpu_decks, before=totals[0], after=totals[1],
                 reduction_pct={k: round(100 * (1 - totals[1][k] / n), 2) for k, n in totals[0].items()},
                 probes=len(probes), recovered=len(probes) - len(missed), missed=missed)
 

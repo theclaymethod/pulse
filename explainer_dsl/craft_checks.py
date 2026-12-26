@@ -6,7 +6,7 @@ from typing import Mapping
 
 from .diagnostics import Diagnostic, Span
 from .geometry import ASPECT_DIMS, margin_violations, safe_box, safe_margins
-from .ir import ASPECTS, DATAVIZ_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, DeckIR
+from .ir import ASPECTS, DATAVIZ_KINDS, DEMO_KINDS, MAX_HOLD_SECONDS, SVG_KINDS, DeckIR
 
 # Default Swiss-editorial palette shared across Beat v1.1 data-viz & cards.
 PALETTE = {
@@ -183,6 +183,9 @@ def check_deck_craft(
         if beat.card.get("plate") or (beat.kind == "proof" and not swiss):
             # A crop reframes the whole plate. A loupe alone leaves most of the frame as it was.
             surface = (digests.get(beat.card.get("media"), beat.card.get("media")), tuple(beat.card.get("crop", ())))
+        elif beat.kind in DEMO_KINDS:
+            # Each demo beat moves the camera, the page or an annotation, but one that does nothing is still a hold.
+            surface = (beat.kind, beat.index if beat.card["demo"]["actions"] else "still")
         elif beat.card.get("surface"):
             surface = beat.card["surface"]
         elif swiss and beat.kind == "stamp":

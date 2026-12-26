@@ -84,9 +84,8 @@ function cueStart(m, seconds, n = 1) {
 }
 
 // Sample each previous segment at its interruption, carrying velocity into the next spring.
-function cameraTrack(moves, seconds) {
+function cameraTrack(moves, seconds, rest = [[1, 0], [0, 0], [0, 0]]) {
   const keys = moves.map(m => ({m, at: cueStart(m, seconds)})).sort((a, b) => a.at - b.at);
-  const rest = [[1, 0], [0, 0], [0, 0]];
   const evaluate = (key, t) => key ? key.initial.map(([x, v], i) =>
     sampleMotion(key.m, t - key.at, x, v, key.m.dolly[i])) : rest;
   keys.forEach((key, i) => { key.initial = evaluate(keys[i - 1], key.at); });
@@ -344,7 +343,7 @@ function setupKinetic() {
   const {actions, seconds} = JSON.parse(stage.dataset.beatMotion);
   document.body.style.backgroundColor = getComputedStyle(stage).backgroundColor;
   // Skia snaps an axis-aligned baseline to whole pixels, so slow moves judder. This imperceptible tilt opts out.
-  if (!stage.querySelector('.plate')) stage.style.rotate = '0.03deg';
+  if (!stage.querySelector('.plate, .demo-region')) stage.style.rotate = '0.03deg';
   const byKind = kind => actions.filter(m => m.kind === kind);
   const updates = [];
   const title = stage.querySelector('.hero,h1,.edubox svg text,.card .mid,.card .tag.plain');

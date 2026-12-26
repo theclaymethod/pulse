@@ -48,9 +48,12 @@ DATAVIZ_KINDS: dict[str, dict] = {
     "matrix_heatmap": {"seconds": (2.0, 3.2), "caps": {"title": 5, "source": 4}},
 }
 
+# A device replaying a live capture. See demo.py for its camera, cursor and annotations.
+DEMO_KINDS: dict[str, dict] = {"demo_stage": {"seconds": (1.6, 3.4), "caps": {"title": 5}}}
+
 EDUCATION_KINDS = {kind: {"seconds": (2.0, 3.4), "caps": {"title": 6}} for kind in TEMPLATES}
 SVG_KINDS: dict[str, dict] = {**DATAVIZ_KINDS, **EDUCATION_KINDS}
-ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS}
+ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS, **DEMO_KINDS}
 
 
 def swiss_minimum(kind: str) -> float:

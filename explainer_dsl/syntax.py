@@ -77,6 +77,14 @@ class Beat:
 
 
 @dataclass(frozen=True)
+class Capture:
+    """Browser steps run by `beat demo capture`. The deck itself never performs them."""
+    name: Str
+    steps: tuple[Prop, ...]
+    span: Span
+
+
+@dataclass(frozen=True)
 class Use:
     name: str
     source: Expr
@@ -142,4 +150,5 @@ class Deck:
 @dataclass
 class Program:
     effects: list[EffectDecl] = field(default_factory=list)
+    captures: list[Capture] = field(default_factory=list)
     deck: Deck | None = None

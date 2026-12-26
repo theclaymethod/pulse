@@ -881,6 +881,26 @@ def generate_m2_felt_piano(out_wav: Path, total_seconds: float, timeline: list[d
     return out_wav
 
 
+def generate_foley(out_wav: Path, total_seconds: float, timeline: list[dict], fps: int = 60) -> bool:
+    """Quiet clicks and keystrokes for product demo cues. Returns False when the deck has none."""
+    cues = [(e["start"] / fps + when, kind) for e in timeline for when, kind, *_ in e.get("cues", ()) if kind in ("click", "key")]
+    if not cues:
+        return False
+    rng = random.Random(24)
+    count = round(total_seconds * SR)
+    track = [0.0] * count
+    click = [a + b for a, b in zip(_tone(1650, 0.03, 190, ((1, 0.5), (2.7, 0.25)), 0.0004), _noise(0.03, 260, rng, dark=0.3))]
+    keys = [[0.6 * a + b for a, b in zip(_tone(pitch, 0.035, 130, ((1, 0.35), (2.3, 0.2)), 0.0006), _noise(0.035, 190, rng, dark=0.6))]
+            for pitch in (420, 465, 390, 505, 440)]
+    for n, (at, kind) in enumerate(cues):
+        sound, gain = (click, 0.55) if kind == "click" else (keys[n * 3 % len(keys)], 0.17 + 0.05 * (n % 3))
+        start = round(at * SR)
+        for i, value in enumerate(sound[:max(0, count - start)]):
+            track[start + i] += value * gain
+    _write_stereo_wav(out_wav, track, track, fade_s=0.01)
+    return True
+
+
 def generate_m3_xspace(out_wav: Path, total_seconds: float, bpm: int = 124) -> Path:
     """M3: x-space Bun/JS DSP + Schroeder room reverb."""
     bun = bun_path()
@@ -987,6 +1007,13 @@ def build_soundtrack(
     graph.append(f"{labels}amix=inputs={len(clips)}:normalize=0,apad=whole_dur={total},pan=stereo|c0=c0|c1=c0[v]")
     _run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-t", total, "-ar", SR, said_raw])
     normalize(said_raw, said, target_lufs)
+    foley = work / "foley.wav"
+    if generate_foley(foley, total, timeline, fps):
+        dry = work / "voice_dry.wav"
+        said.rename(dry)
+        _run(["ffmpeg", "-v", "error", "-y", "-i", dry, "-i", foley, "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0[m]",
+              "-map", "[m]", "-ar", SR, said_raw])
+        normalize(said_raw, said, target_lufs)
 
     if music_profile.preset == "none":
         shutil.copy2(said, bed)

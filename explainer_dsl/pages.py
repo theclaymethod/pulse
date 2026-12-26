@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .dataviz import KIND_KICKERS, _delta_pill_text, render_dataviz_svg
+from .demo import closing_still
 from .effects import SIGNATURES, Handler, Multi, register
 from .ir import EDUCATION_KINDS, SVG_KINDS
 from .video import Built
@@ -238,6 +239,16 @@ def _(page, card, moves):
     return f"{titled(card)}<div class='items'>{items}</div>"
 
 
+@draw.when("demo_stage", Page)
+def _(page, card, moves):
+    """A page cannot play the shot, so it shows the state the beat ends on and boxes what it points at."""
+    beats = page.deck.beats
+    index = next(i for i, beat in enumerate(beats) if beat.card is card or beat.card == card)
+    image, box, name = closing_still([beat.card for beat in beats], [beat.seconds for beat in beats], index)
+    title = f"<div class='band'><div class='mid'>{rich(card['title'])}</div></div>" if card.get("title") else ""
+    return title + media({"media": str(image)}, [("box", {"rect": box, "label": name})] if box else [])
+
+
 def _draw_dataviz(page, card, moves):
     kind = card["type"]
     if kind in EDUCATION_KINDS:
@@ -272,7 +283,7 @@ mark{background:none;color:var(--accent)}
 .figure small{font-size:.3em;color:var(--grey);letter-spacing:0}
 .to{color:var(--accent);font-weight:700}
 .stat{font-size:26cqw;font-weight:700;letter-spacing:-.05em;line-height:.9;color:var(--accent)}
-.card.proof,.card.split{padding:0;gap:0;justify-content:flex-start}
+.card.proof,.card.split,.card.demo_stage{padding:0;gap:0;justify-content:flex-start}
 .band{padding:4cqw 5cqw;display:flex;flex-direction:column;gap:2cqw;border-bottom:1px solid var(--ink)}
 .media{position:relative;overflow:hidden;flex:1;min-height:0;background:var(--mute);cursor:crosshair}
 .media .frame{position:relative;display:block}

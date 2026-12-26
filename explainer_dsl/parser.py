@@ -4,6 +4,9 @@ from . import syntax as s
 from .diagnostics import BeatError, Diagnostic
 from .lexer import Token, lex
 
+DEMO_ACTIONS = ("zoom_focus", "cursor_path", "click_ripple", "play", "spotlight_mask", "callout_pin", "device_switch")
+NAMED_CALLS = ("stagger", "demo_stage", *DEMO_ACTIONS)
+
 
 class Stop(Exception):
     pass
@@ -54,8 +57,10 @@ class Parser:
                     if program.deck:
                         self.error("a file holds one deck")
                     program.deck = self.deck()
+                elif self.word("capture"):
+                    program.captures.append(self.capture())
                 else:
-                    self.error(f"expected `deck` or `effect`, found {self.tok.text!r}")
+                    self.error(f"expected `deck`, `capture` or `effect`, found {self.tok.text!r}")
             except Stop:
                 while self.tok.kind not in ("nl", "eof"):
                     self.next()
@@ -87,6 +92,21 @@ class Parser:
             self.skip_breaks()
         self.expect("}")
         return s.EffectDecl(name.text, tuple(ops), start.span.to(name.span))
+
+    def capture(self) -> s.Capture:
+        start = self.next()
+        name = self.expect("str", "a capture name string")
+        self.expect("{")
+        steps = []
+        self.skip_breaks()
+        while self.tok.kind != "}":
+            step = self.expect("id", "a capture step")
+            steps.append(s.Prop(step.text, self.items(), step.span))
+            if self.tok.kind not in ("nl", ";", "}"):
+                self.error(f"unexpected {self.tok.text!r} in {step.text}")
+            self.skip_breaks()
+        self.next()
+        return s.Capture(s.Str(name.text, name.span), tuple(steps), start.span.to(name.span))
 
     def deck(self) -> s.Deck:
         self.next()
@@ -161,7 +181,7 @@ class Parser:
         if head.text == "publish":
             card = self.expect("str", "a card id string")
             return s.Publish(s.Str(card.text, card.span), head.span)
-        items = self.items()
+        items = (self.demo_call(head), *self.items()) if head.text == "demo_stage" and self.tok.kind == "(" else self.items()
         props = []
         if self.tok.kind == "{":
             self.next()
@@ -170,12 +190,38 @@ class Parser:
                 name = self.expect("id", "a property name")
                 if name.text in ("media", "clip", "crop", "loupe", "surface", "transition", "host", "speaker", "motion") and self.tok.kind == ":":
                     self.next()
-                props.append(s.Prop(name.text, self.items(named=name.text == "motion"), name.span))
+                if name.text in DEMO_ACTIONS and self.tok.kind == "(":
+                    value = (self.demo_call(name), *self.items(named=True))
+                else:
+                    value = self.items(named=name.text == "motion")
+                props.append(s.Prop(name.text, value, name.span))
                 if self.tok.kind not in ("nl", ";", "}"):
                     self.error(f"unexpected {self.tok.text!r} in {name.text}")
                 self.skip_breaks()
             self.next()
         return s.Beat(head.text, items, tuple(props), head.span)
+
+    def demo_call(self, name: Token) -> s.Call:
+        args, close = self.arguments(name.text)
+        return s.Call(name.text, args, name.span.to(close.span))
+
+    def arguments(self, name: str) -> tuple[tuple[s.Expr | s.Named, ...], Token]:
+        """The parenthesized arguments of a call, and its closing token."""
+        self.expect("(")
+        args = []
+        while self.tok.kind != ")":
+            if name in NAMED_CALLS:
+                self.skip_breaks()
+            if self.word("sha") and args:
+                self.next()
+            args.append(self.argument(name in NAMED_CALLS))
+            if name in NAMED_CALLS:
+                self.skip_breaks()
+            if self.tok.kind == ",":
+                self.next()
+            elif self.tok.kind != ")":
+                self.error(f"expected , or ) in call to {name}")
+        return tuple(args), self.next()
 
     def argument(self, named: bool):
         if named and self.tok.kind == "id" and self.tokens[self.at + 1].kind == "=":
@@ -244,18 +290,8 @@ class Parser:
         if token.kind == "id":
             self.next()
             if self.tok.kind == "(" and self.tok.span.line == token.span.line and self.tok.span.col == token.span.end:
-                self.next()
-                args = []
-                while self.tok.kind != ")":
-                    if self.tok.kind == "id" and self.tok.text == "sha" and args:
-                        self.next()
-                    args.append(self.argument(token.text == "stagger"))
-                    if self.tok.kind == ",":
-                        self.next()
-                    elif self.tok.kind != ")":
-                        self.error(f"expected , or ) in call to {token.text}")
-                close = self.next()
-                return s.Call(token.text, tuple(args), token.span.to(close.span))
+                args, close = self.arguments(token.text)
+                return s.Call(token.text, args, token.span.to(close.span))
             path, span = [token.text], token.span
             while self.tok.kind == "." and self.tok.span.col == span.end:
                 self.next()
@@ -272,6 +308,6 @@ def parse(source: str) -> s.Program:
     if problems:
         syntax = [d for d in problems if d.code == "E0002"]
         raise BeatError([d for d in problems if d.code != "E0002"] + syntax[:1])
-    if not program.deck and not program.effects:
+    if not program.deck and not program.effects and not program.captures:
         raise BeatError([Diagnostic("E0002", "file has no deck", tokens[-1].span, "", 'start with: deck "Title" { ... }')])
     return program

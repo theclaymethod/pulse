@@ -100,12 +100,13 @@ The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line
 ### Grammar
 
 ```
-program   := effect* deck
+program   := (effect | capture)* deck?
+capture   := "capture" String "{" step* "}"
 effect    := "effect" Name "{" (op "(" (name ":" Type),* ")" ("->" Type)?)* "}"
 deck      := "deck" String (":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
 stmt      := "voice" name ("@" Number)?
            | "emit" name ("," name)*
-           | "use" name "=" ("file" | "metrics") "(" String ("," "sha" String)? ")"
+           | "use" name "=" ("file" | "metrics" | "table" | "capture") "(" String ("," "sha" String)? ")"
            | "let" name "=" expr
            | "publish" String
            | beat
@@ -194,6 +195,86 @@ A preset with a spring runs on its physical clock. Adding `duration` swaps in th
 **Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
 
 Render the [showcase](examples/kinetic_type_showcase.beat) with `bin/beat render examples/kinetic_type_showcase.beat -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `BEAT_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `BEAT_VOICE_CACHE` sets the local speech cache directory.
+
+### Product demos
+
+A product demo has two halves in one file. A `capture` block says how to drive a live page. `demo_stage` beats film what was recorded. [The Font Lab demo](examples/font_lab_demo.beat) holds both.
+
+```
+beat demo capture examples/font_lab_demo.beat    # drive the page, write captures/<name>/
+beat demo inspect examples/captures/font-lab     # list recorded states and targets
+beat render examples/font_lab_demo.beat -o out/font_lab_demo.mp4
+```
+
+No primitive takes a pixel position. A deck names a target, and its place comes from the box the browser reported at that step.
+
+**Capture.** Needs Playwright (`pip install 'explainer-dsl[demo]'`). It uses the installed Chrome when there is one.
+
+```beat
+capture "site" {
+  url "https://example.com"
+  viewport desktop                 // desktop is 1440x900 @2x, mobile is 390x844 @3x, or (width, height)
+  js_enabled false
+  select search "#q"
+
+  goto                             // or goto("pricing"), relative to url
+  click(search)
+  type(search, "fonts", 60)        // text, milliseconds per key
+  scroll(600)                      // to y, recorded at 60 fps
+  snapshot("results")
+}
+```
+
+The other steps are `wait(ms)` and `hover(target)`. A step also accepts a CSS selector in quotes. Optional settings are `device`, `scale` and `color_scheme`. The same script can be YAML or JSON with `url`, `viewport`, `js_enabled`, `selectors` and `steps`, or a `captures` list. Blocks that share a name become devices of one capture.
+
+Each run writes PNG states and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. A target that is missing, covered or outside the viewport stops the capture.
+
+**Stage.** `demo_stage` is a beat. Its budget is 1.6 to 3.4 seconds and its title holds 5 words on one line.
+
+```beat
+use site = capture("captures/site")
+
+demo_stage(capture=site, frame=browser, tilt_x=9, tilt_y=-13) "Find *anything*" {
+  zoom_focus(target="search", scale=2.2) on=word("find")
+  cursor_path(to="search")
+  click_ripple(at="search")
+  play()
+  spotlight_mask(target="search")
+  callout_pin(target="search", label="Live search", side=bottom)
+  say "Find anything by typing a word."
+}
+```
+
+| Primitive | What it does |
+| --- | --- |
+| `demo_stage(capture, frame, tilt_x, tilt_y, shadow, device, state)` | Sets a recorded device on a stage. `frame` is `browser`, `macbook`, `iphone` or `frameless`. Tilt is up to 20 degrees and flattens as the camera closes in. `shadow` is `soft`, `deep` or `none`. |
+| `zoom_focus(target, scale=1.8, curve=glide)` | Moves the camera to a target. Scale is 1 to 4 times the fitted device. The whole target stays inside the safe area, so a scale too large for it is held lower and reported. `target="page"` pulls back out. |
+| `cursor_path(to, from, curve=snappy)` | Carries the pointer along an arc and ends just off the label's center. It always starts where the pointer is. `from` only confirms that position. |
+| `click_ripple(at, style=ring)` | Clicks on arrival and moves the page to the recorded result. `press` also dips the control. A mobile page shows a fingertip and needs no cursor. |
+| `play(to)` | Plays the next recorded typing or scroll, or everything up to a snapshot. |
+| `spotlight_mask(target, dim=0.55, radius=12)` | Dims everything but the target and follows it through zooms and scrolls. |
+| `callout_pin(target, label, side=bottom)` | Pins a label of up to 5 words with a leader. The words use the `mask_rise` curve. |
+| `device_switch(from, to, state, curve=editorial)` | Narrows one device into another while the page reflows. The second opens on the snapshot of the same name unless `state` says otherwise. One switch per shot. |
+
+**One shot.** Neighboring `demo_stage` beats with the same stage arguments and a cut between them are one continuous take. Camera, cursor and page carry on across the cut, so a new beat is a new line of narration and not a new scene. Spotlights and pins leave with their beat.
+
+**Timing.** Each action takes `at=0.4s`, `on=word("find")` or neither, plus an optional `duration=`. Without a cue, actions follow each other: a click lands 0.1 seconds after the cursor, `play` follows the click, and a spotlight or pin waits until the camera has mostly landed. The renderer resolves the shot again against the recorded voice. Clicks and keys add quiet sound cues.
+
+The checker walks every shot at every size the deck emits.
+
+| Code | Rule |
+| --- | --- |
+| `E0801` | A declaration is malformed or impossible: a bad argument, a click before the cursor arrives, a page that would run backwards, typing that cannot fit |
+| `E0802` | The capture is missing, or an image changed since it was recorded |
+| `E0803` | The target, snapshot or device was not recorded, or is not on screen at that moment |
+| `E0804` | Zoom scale is outside 1 to 4 |
+| `E0805` | A callout has no room on that side, or overlaps another |
+| `W0805` | A callout is up for under a second |
+| `W0806` | A zoom is held below its requested scale |
+| `W0807` | A ripple has no recorded click, or a click skips recorded frames |
+| `W0808` | A zoom enlarges the recording past its pixels. Raise `scale` in the capture |
+
+`essay` and `sheet` print the page as each beat leaves it, with the pinned target boxed.
 
 ### Educational SVG cards
 

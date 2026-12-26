@@ -1,0 +1,61 @@
+# Two temporary vaults keep the phone and desktop sessions independent.
+captures:
+  - name: sherpa
+    url: http://127.0.0.1:45410/
+    cmd: env PORT=45410 node ~/dev/sherpa/.wt-hdhp-product/scripts/demo.mjs
+    viewport: [390, 760]
+    selectors: &record
+      unlock: '#unlock button[type="submit"]'
+      mri: '.data-row:has-text("Knee MRI"):has-text("$580")'
+      savings: 'h1:has-text("Paying directly saves $580 today.")'
+      hospital: '.quote-line:has-text("Hospital outpatient") .price:has-text("$1,060")'
+      center: '.quote-line.best .price:has-text("$480")'
+    steps:
+      - goto
+      - click: unlock
+      - expect_visible: mri
+      - snapshot: home
+      - click: mri
+      - expect_visible: savings
+      - expect_visible: hospital
+      - expect_visible: center
+      - snapshot: comparison
+  - name: sherpa
+    url: http://127.0.0.1:45411/
+    cmd: env PORT=45411 node ~/dev/sherpa/.wt-hdhp-product/scripts/demo.mjs
+    viewport: [1280, 1080]
+    deviceScaleFactor: 3
+    selectors:
+      <<: *record
+      quotes: .quote-list
+      fees: '.quote-line.best button.summary'
+      breakdown: '.quote-line.best ui-collapsible'
+      reading: '.quote-line.best .lines > div:has-text("Professional reading"):has-text("$50")'
+      prepare: '[data-action="advise"]'
+      letter: '#guide-letter:has-text("Good Faith Estimate")'
+      local: '.guide-consent:has-text("Kept on this computer")'
+      ways: 'button:has-text("Other ways to use ChatGPT")'
+      paste: 'button:has-text("Paste a redacted brief")'
+      brief: '#guide-brief:has-text("$1,060"):has-text("$480"):has-text("[MEMBER_A]"):has-text("[PLAN_1]"):not(:has-text("Maya")):not(:has-text("Summit")):not(:has-text("2026")):not(:has-text("73721"))'
+    steps:
+      - goto
+      - click: unlock
+      - expect_visible: mri
+      - snapshot: home
+      - click: mri
+      - expect_visible: savings
+      - expect_visible: hospital
+      - expect_visible: center
+      - snapshot: comparison
+      - click: fees
+      - expect_visible: reading
+      - snapshot: [expanded, breakdown]
+      - click: fees
+      - click: prepare
+      - expect_visible: local
+      - expect_visible: letter
+      - snapshot: draft
+      - click: ways
+      - click: paste
+      - expect_visible: brief
+      - snapshot: [redacted, brief]

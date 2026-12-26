@@ -1,0 +1,48 @@
+deck "Sherpa’s MRI comparison" : Explainer<3:4, 17s..32s> {
+  voice "studio-narrator" @ 1.00x
+  music none
+  emit portrait
+  use sherpa = capture("captures/sherpa")
+
+  hook "Sherpa *One MRI, two prices*" {
+    description "The brief keeps both prices and leaves out Maya’s name."
+    request "Compare MRI prices and preview a redacted draft."
+    proves "Open the quotes on mobile."
+    proves "Match them on desktop."
+    proves "Open the fee breakdown."
+    proves "Draft a call script."
+    proves "Review the redacted brief."
+    say "Maya has two prices for the same knee scan. Can she check what is included and ask for help without sharing her name?"
+  }
+
+  demo_stage(capture=sherpa, device=mobile, state=home, frame=iphone) "The cash price" {
+    play(to=comparison) at=0.15s duration=0.62s
+    say "Maya opens her two quotes on her phone."
+  }
+  demo_stage(capture=sherpa, device=desktop, state=home, frame=frameless) "The same two quotes" {
+    play(to=comparison) at=0.12s duration=0.8s
+    zoom_focus(target=quotes, scale=1.43) at=0.96s duration=0.5s
+    say "On desktop, the same scan costs less in cash."
+  }
+  demo_stage(capture=sherpa, device=desktop, state=comparison, frame=frameless) "Inside the cash quote" {
+    play(to=expanded) duration=0.78s
+    zoom_focus(target=reading, scale=2.98) at=0.79s duration=0.56s
+    spotlight_mask(target=reading, dim=0.38, radius=12) at=1.31s
+    say "The cash quote includes a fifty dollar reading."
+  }
+  demo_stage(capture=sherpa, device=desktop, state=expanded, frame=frameless) "A script for the call" {
+    play(to=draft) duration=1.2s
+    cursor_path(to=local) at=1.21s duration=0.44s
+    zoom_focus(target=letter, scale=2.46) at=1.37s duration=0.5s
+    say "Sherpa drafts a call script on her computer."
+  }
+  demo_stage(capture=sherpa, device=desktop, state=draft, frame=frameless) "A redacted brief" {
+    play(to=redacted) duration=1.02s
+    zoom_focus(target=brief, scale=3.3) at=1.03s duration=0.52s
+    spotlight_mask(target=brief, dim=0.86, radius=12) at=1.29s
+    say "The brief hides her name and keeps both prices."
+  }
+  callout "Same quotes. *Nothing sent.*" {
+    say "The quotes match. Nothing was sent."
+  }
+}

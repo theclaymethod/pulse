@@ -128,6 +128,14 @@ beat ship --from-e2e examples/neural-foundry.e2e.yaml -o out/neural-foundry.mp4
 
 The [Foundry journey](examples/neural-foundry.e2e.yaml) starts Neural Foundry v2 on loopback, drives Kart Circuit, checks the input after driving and rewinding, and opens Raw Text. It expects the Foundry checkout at `~/dev/neural-foundry-unified/.wt-foundry-v2` with Bun dependencies installed and the Rust WebAssembly target ready. Edit `cmd` for a different checkout. The [companion deck](examples/neural-foundry.beat) supplies the narration and framing.
 
+For a two-device example, run the [Sherpa journey](examples/sherpa.e2e.yaml) with Sherpa at `~/dev/sherpa/.wt-hdhp-product` (revision `60eb6a06`, Node dependencies installed).
+
+```sh
+beat ship --from-e2e examples/sherpa.e2e.yaml -o out/sherpa.mp4
+```
+
+Beat starts two offline demos on loopback ports 45410 and 45411. Each gets its own fictional household. The [walkthrough](examples/sherpa.beat) compares the same MRI quotes on mobile and desktop, opens the fee breakdown and previews the redacted brief. It stops before sharing anything. Beat shuts down both demos after capture.
+
 `beat capture --from-e2e` runs the same pipeline. Both commands always record fresh browser evidence. Pass a Beat capture script named `tour.e2e.yaml`, `tour.yaml` or `tour.json` beside `tour.beat`, or pass the deck explicitly as a positional argument. A single `.beat` file with embedded capture blocks also works. Use `beat demo capture` for capture alone.
 
 Each `play(to=...)` follows the recorded pointer, shows click feedback and displays explicit key presses. The proof card uses original screenshots from the same take. Match `proof_sources` in the ship receipt with each beat's `capture` in the render manifest by SHA-256.

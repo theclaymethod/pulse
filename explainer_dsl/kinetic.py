@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from . import syntax as s
+from .diagnostics import Span, suggest
 from .ir import BeatIR, Motion, Spring, Stagger
 
 TYPE_MOTIONS = ("word_slam", "mask_rise", "track_expand", "char_cascade", "split_reveal")
@@ -39,7 +40,23 @@ EXIT_RATIO = 0.65
 CASCADE_MS = 23
 TIMED_EASES = ("linear", "cubic", "sine", "expo")
 EASES = (*TIMED_EASES, *CURVES, "spring")
+MOTION_OPTIONS = ("at", "on", "ease", "duration", "stagger")
+PRIMITIVE_ALIASES = {"slam": "word_slam", "rise": "mask_rise", "cascade": "char_cascade",
+                     "tracking": "track_expand", "reveal": "split_reveal", "counter": "morph_num",
+                     "number_morph": "morph_num", "dolly": "camera_dolly", "draw": "path_draw"}
+EASE_ALIASES = {"snap": "snappy", "soft": "gentle", "smooth": "glide", "heavy": "weighty",
+                "bounce": "weighty", "elastic": "whip", "ease_out": "quint"}
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+
+
+class MotionTypo(ValueError):
+    def __init__(self, message, node, choices, aliases=None):
+        super().__init__(message)
+        name = node.name if isinstance(node, s.Named) else node.value if isinstance(node, s.Str) else _name(node)
+        self.span = node.span
+        if isinstance(node, s.Call) and name not in choices:
+            self.span = Span(node.span.line, node.span.col, node.span.col + len(name))
+        self.hint = suggest(name, choices, aliases)
 
 
 def _words(text: str) -> list[str]:
@@ -51,6 +68,8 @@ def _name(node) -> str:
         return node.path[0]
     if isinstance(node, s.Call):
         return node.name
+    if isinstance(node, s.Bin) and node.op == "-":
+        return f"{_name(node.left)}-{_name(node.right)}"
     return ""
 
 
@@ -99,11 +118,13 @@ def _stagger(node) -> Stagger:
     origin = "start"
     if len(node.args) == 2:
         key = node.args[1]
+        if isinstance(key, s.Named) and key.name != "from":
+            raise MotionTypo(f"unknown stagger option `{key.name}`", key, ("from",))
         if not isinstance(key, s.Named) or key.name != "from" or not isinstance(key.value, s.Ref):
             raise ValueError("expected stagger(step_ms, from=start|center|end)")
         origin = _name(key.value)
         if origin not in ("start", "center", "end"):
-            raise ValueError("stagger origin must be start, center or end")
+            raise MotionTypo("stagger origin must be start, center or end", key.value, ("start", "center", "end"))
     return Stagger(step, origin)
 
 
@@ -112,14 +133,20 @@ def _options(items) -> dict:
     for item in items:
         if isinstance(item, s.Named):
             key, value = item.name, item.value
-            if key not in ("at", "on", "ease", "duration", "stagger"):
-                raise ValueError(f"unknown motion option `{key}`")
+            if key not in MOTION_OPTIONS:
+                raise MotionTypo(f"unknown motion option `{key}`", item, MOTION_OPTIONS,
+                                 {"delay": "at", "curve": "ease", "easing": "ease", "dur": "duration"})
         elif isinstance(item, s.Ref) and _name(item) in ("enter", "exit"):
             key, value = "cue", item
         elif isinstance(item, s.Call) and item.name in ("stagger", "spring"):
             key, value = ("ease" if item.name == "spring" else "stagger"), item
+        elif isinstance(item, s.Num):
+            key, value = "duration", item
+        elif isinstance(item, s.Ref) and _name(item) in EASES:
+            key, value = "ease", item
         else:
-            raise ValueError("expected enter, exit, at=, on=, duration=, ease=, spring(...) or stagger(...)")
+            raise MotionTypo("expected a motion cue, duration, easing or stagger", item,
+                             ("enter", "exit", "stagger", *EASES), EASE_ALIASES)
         if key in options:
             raise ValueError(f"duplicate motion option `{key}`")
         options[key] = value
@@ -135,7 +162,7 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
     head, *tail = prop.items
     kind = _name(head)
     if kind not in PRIMITIVES:
-        raise ValueError(f"unknown motion primitive `{kind}`, expected {' | '.join(PRIMITIVES)}")
+        raise MotionTypo(f"unknown motion primitive `{kind}`", head, PRIMITIVES, PRIMITIVE_ALIASES)
     args = head.args if isinstance(head, s.Call) else ()
     opt = _options(tail)
     dolly = path = None
@@ -171,6 +198,8 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
             raise ValueError(f"at must be inside the {beat.seconds:g}s beat")
     if "on" in opt:
         call = opt["on"]
+        if isinstance(call, s.Call) and call.name != "word":
+            raise MotionTypo("expected a spoken word cue", call, ("word",))
         if not isinstance(call, s.Call) or call.name != "word" or len(call.args) != 1 or not isinstance(call.args[0], s.Str):
             raise ValueError('expected on=word("spoken word")')
         word = call.args[0].value.casefold().replace("’", "'")
@@ -182,7 +211,7 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
     ease_node = opt.get("ease")
     ease = _name(ease_node) if ease_node is not None else DEFAULT_CURVE[kind]
     if ease not in EASES or (ease != "spring" and isinstance(ease_node, s.Call)):
-        raise ValueError(f"invalid motion easing, expected {' | '.join(EASES)}")
+        raise MotionTypo(f"invalid motion easing, expected {' | '.join(EASES)}", ease_node, EASES, EASE_ALIASES)
     curve = CURVES.get(ease)
     leaving = cue == "exit" and kind != "camera_dolly"
     bezier = None

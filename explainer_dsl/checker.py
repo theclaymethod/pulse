@@ -11,14 +11,14 @@ from pathlib import Path
 from . import syntax as s
 from .audio import VOICE_ROTATION, cached_qwen_seconds
 from .craft_checks import check_deck_craft
-from .diagnostics import BeatError, Diagnostic, Span
+from .diagnostics import BeatError, Diagnostic, Span, suggest
 from .dialogue import normalize_dialogue_speaker
 from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
-from .kinetic import TYPE_MOTIONS, check_motion
+from .kinetic import MotionTypo, PRIMITIVES, PRIMITIVE_ALIASES, TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
 from .parser import parse
 from .styles import STYLES
@@ -53,6 +53,11 @@ PROPS = {
     "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
 REPEATABLE = {"bar", "line", "row", "item", "point", "step", "motion"}
+KIND_ALIASES = {"intro": "hook", "title": "hook", "teaser": "hook", "outro": "stamp", "end": "stamp", "cta": "stamp",
+                "chart": "bar_compare", "bar_chart": "bar_compare", "comparison": "split",
+                "stat": "callout", "quote": "quote_evidence", "screenshot": "proof"}
+PROP_ALIASES = {"voiceover": "say", "narration": "say", "duration": "for", "hold": "for",
+                "animation": "motion", "image": "media", "video": "clip", "zoom": "loupe"}
 CSV_NUM_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)([%A-Za-z]*)$")
 INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
 MONTHS = (
@@ -224,9 +229,8 @@ class Checker:
     def lookup(self, node: s.Ref):
         name = node.path[0]
         if name not in self.env:
-            close = [known for known in self.env if known.startswith(name[:2])]
             self.err("E0101", f"unknown name `{name}`", node.span, "not declared in this deck",
-                     f"did you mean `{close[0]}`?" if close else "declare it with `use` or `let` above this line")
+                     suggest(name, self.env) or "declare it with `use` or `let` above this line")
             return None
         self.used.add(name)
         value = self.env[name]
@@ -237,8 +241,9 @@ class Checker:
             for depth, key in enumerate(node.path[1:], 1):
                 if not isinstance(data, dict) or key not in data:
                     have = ", ".join(sorted(data)[:6]) if isinstance(data, dict) else "a leaf value"
+                    hint = suggest(key, data) if isinstance(data, dict) else ""
                     self.err("E0303", f"metric `{'.'.join(node.path[:depth + 1])}` is not in {Path(value.evidence.path).name}",
-                             node.span, "Proof<Verified> needs a measured value", f"keys here: {have}")
+                             node.span, "Proof<Verified> needs a measured value", f"{hint} keys here: {have}".strip())
                     return None
                 data = data[key]
             unit = ""
@@ -487,7 +492,8 @@ class Checker:
     def word(self, node, choices: tuple[str, ...], what: str) -> str | None:
         if isinstance(node, s.Ref) and len(node.path) == 1 and node.path[0] in choices:
             return node.path[0]
-        self.err("E0105", f"{what} must be one of {' | '.join(choices)}", node.span, f"expected {' | '.join(choices)}")
+        hint = suggest(node.path[0], choices) if isinstance(node, s.Ref) else ""
+        self.err("E0105", f"{what} must be one of {' | '.join(choices)}", node.span, f"expected {' | '.join(choices)}", hint)
         return None
 
     def labels(self, items, low: int, high: int, cap: int, field: str, owner: Span, arrows: bool) -> list[str]:
@@ -540,9 +546,8 @@ class Checker:
 
     def lower(self, node: s.Beat, index: int) -> BeatIR | None:
         if node.kind not in ALL_KINDS:
-            close = [kind for kind in ALL_KINDS if kind[0] == node.kind[0]]
             self.err("E0101", f"unknown beat kind `{node.kind}`", node.span, "not a card template",
-                     f"did you mean `{close[0]}`?" if close else f"kinds: {' '.join(ALL_KINDS)}")
+                     suggest(node.kind, ALL_KINDS, KIND_ALIASES))
             return None
         spec = ALL_KINDS[node.kind]
         caps = spec["caps"]
@@ -554,11 +559,19 @@ class Checker:
             allowed += ("media", "clip", "crop", "loupe")
         for prop in node.props:
             if prop.name not in allowed:
+                shorthand = [k + "s" for k in ("line", "row") if k in allowed]
+                if node.kind == "stamp":
+                    shorthand.extend(("done", "live"))
+                hint = suggest(prop.name, (*allowed, *shorthand, "from", *PRIMITIVES), PROP_ALIASES | PRIMITIVE_ALIASES)
                 self.err("E0103", f"`{node.kind}` has no property `{prop.name}`", prop.span, "unknown property",
-                         f"allowed: {' '.join(allowed)}")
+                         f"{hint} allowed: {' '.join(allowed)}")
             elif prop.name in props and prop.name not in REPEATABLE:
                 self.err("E0102", f"`{prop.name}` is set twice", prop.span, "second value")
             else:
+                if prop.name != "motion" and any(isinstance(x, s.Named) for x in prop.items):
+                    self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
+                             "", "only motions take key=value options")
+                    continue
                 props.setdefault(prop.name, []).append(prop)
 
         def one(name: str, count: int | None = 1) -> s.Prop | None:
@@ -1032,7 +1045,7 @@ class Checker:
                 except ValueError:
                     tname = None
                     self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
-                             f"expected {' | '.join(TRANSITIONS)}")
+                             f"expected {' | '.join(TRANSITIONS)}", suggest(raw_t.path[0], TRANSITIONS))
                 if tname:
                     card["transition"] = tname
                     if tname == "wipeleft":
@@ -1043,7 +1056,7 @@ class Checker:
                 except ValueError:
                     tname = None
                     self.err("E0105", f"transition must be one of {' | '.join(TRANSITIONS)}", raw_t.span,
-                             f"expected {' | '.join(TRANSITIONS)}")
+                             f"expected {' | '.join(TRANSITIONS)}", suggest(raw_t.value, TRANSITIONS))
                 if tname:
                     card["transition"] = tname
             else:
@@ -1260,6 +1273,8 @@ class Checker:
                         raise ValueError(f"duplicate motion for {target}, use one entrance and one exit")
                     targets.add(slot)
                     motions.append(motion)
+                except MotionTypo as error:
+                    self.err("E0701", str(error), error.span, "", error.hint)
                 except ValueError as error:
                     self.err("E0701", str(error), prop.items[0].span if prop.items else prop.span)
             if motions:
@@ -1289,7 +1304,8 @@ class Checker:
             clock += beat.seconds
         if beats and not budget[0] <= clock <= budget[1]:
             self.err("E0204", f"deck runs about {clock:.1f}s, budget is {budget[0]:g}s to {budget[1]:g}s", node.title.span,
-                     f"Explainer<Sec in {budget[0]:g}..{budget[1]:g}>", "cut beats or shorten voice lines")
+                     f"Explainer<Sec in {budget[0]:g}..{budget[1]:g}>",
+                     "add a beat or lengthen a hold" if clock < budget[0] else "cut beats or shorten voice lines")
 
         effects = {"Render", "Camera"} | ({"Voice"} if any(b.say for b in beats) else set()) | ({"Publish"} if publish else set())
         for stmt in node.stmts:

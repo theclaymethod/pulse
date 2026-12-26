@@ -102,23 +102,67 @@ The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line
 ```
 program   := effect* deck
 effect    := "effect" Name "{" (op "(" (name ":" Type),* ")" ("->" Type)?)* "}"
-deck      := "deck" String (":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
+deck      := "deck" String (dur ".." dur | ":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
 stmt      := "voice" name ("@" Number)?
-           | "emit" name ("," name)*
-           | "use" name "=" ("file" | "metrics") "(" String ("," "sha" String)? ")"
+           | "emit" ("all" | name ("," name)*)
+           | "hold" dur | "transition" name
+           | "use" name (String | "=" ("file" | "metrics" | "table") "(" String ("," "sha" String)? ")")
            | "let" name "=" expr
            | "publish" String
            | beat
-beat      := kind item* ("{" prop (";" | newline) ... "}")?
-prop      := name item* | motion
+beat      := kind item* (":" inline)? ("{" prop (";" | newline) ... "}")?
+inline    := (String | dur | prop) ("," prop)*
+prop      := name ":"? item* | motion | "from" name ("." name)*
 item      := expr | "->"
-expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("." name)*
+expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | "."? name ("." name)*
            | "claim" "(" expr ")" | "round" "(" expr ("," expr)? ")" | "(" expr ("," expr)* ")"
 ```
 
 One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
 
 The original twelve Beat kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+
+### Compact scenes
+
+The following form compiles to the same deck as [minimal.beat](examples/minimal.beat) when saved beside it.
+
+```beat
+deck "Smallest honest deck" {
+  use diag "evidence/diagnostics.png"
+  use m "evidence/metrics.json"
+  hook "Typed explainers *work*": "This deck passed the typechecker."
+  proof diag "Real compiler *output*": "This capture is real compiler output.", badge "Real"
+  callout "Tests *passing*": "Every test in the suite passes.", stat m.tests.passed, source "pytest"
+  stamp "Compiled": "Parsed, checked and rendered.", done "Parsed" "Checked", live "Rendered"
+}
+```
+
+The parser expands these forms before checking evidence, scene lengths and narrative order.
+
+| Short form | Meaning |
+|---|---|
+| `deck "Title" 12s..30s {` | Use the default 1:1 aspect with a custom deck budget. Keep the typed header for other aspects. |
+| `use m "results.json"` | Infer metrics for JSON and CSV, or media for other paths. Use the long constructor to pin a digest. |
+| `emit all` | Declare square, reel, landscape, essay and sheet in that order. As with an explicit list, select `--target all` to build all five. |
+| `hook "Title": "Spoken line."` | Expand a string after the colon to `say`. A duration such as `: 1.5s` expands to `for`. Follow it with comma-separated properties or a block. |
+| `hold 2.5s` | Apply a silent duration to following beats without `for` or `say`. Each kind still checks its own budget. Without a default, missing timing is still E0104. |
+| `transition cut` at deck level | Set the transition for following scenes. A local `transition` or `enter` wins. Like `hold`, this lasts until the next setting or end of deck. |
+| `rows "A" "B"` or `lines "A" "B"` | Expand into one row or code line per value. Use separate `row` fields for multi-column data. |
+| `done "A" "B", live "C"` | Expand to three stamp items with explicit DONE or LIVE states. |
+| `from m.latency` inside a scene | Resolve `.fast` as `m.latency.fast` in subsequent property expressions in this scene. Absolute paths and string interpolation keep their normal meaning. |
+| `word_slam snappy 0.4s` | Equivalent to `motion: word_slam ease=snappy duration=0.4s`. An explicit duration still changes how a named spring runs. |
+
+For example, the following fragment uses a shared path and a silent hold. The first dot in each row selects a field in the JSON object named by `from`.
+
+```beat
+hold 2.5s
+bar_compare "Shaping latency" {
+  from m.latency
+  row "HabitCounter" .habit
+  row "MiniMaze" .minimaze
+  winner min
+}
+```
 
 ### Kinetic type and motion
 
@@ -139,14 +183,14 @@ callout "Bounce." {
 ```
 
 ```text
-motion    := "motion" ":"? primitive option*
+motion    := ("motion" ":"?)? primitive option*
 primitive := "word_slam" | "mask_rise" | "track_expand" | "char_cascade"
            | "split_reveal" | "morph_num"
            | "camera_dolly" "(" scale "," pan_x "," pan_y ")"
            | "path_draw" "(" time ("," String)? ")"
 option    := "enter" | "exit" | "at" "=" time | "on" "=" "word" "(" String ")"
            | "duration" "=" time | "ease" "=" (preset | "linear" | "cubic" | "sine" | "expo" | spring)
-           | spring | ("stagger" "=")? stagger
+           | time | preset | "linear" | "cubic" | "sine" | "expo" | spring | ("stagger" "=")? stagger
 preset    := "editorial" | "snappy" | "weighty" | "whip" | "gentle" | "quint" | "glide" | "roll"
 spring    := "spring" "(" stiffness "," damping "," mass ")"
 stagger   := "stagger" "(" step_ms ("," "from" "=" ("start" | "center" | "end"))? ")"
@@ -360,6 +404,14 @@ error[E0301]: unverified claim `speedup` used as stat with no caveat
 
 A failed `use` poisons its name so one missing file produces one error, not one per use.
 
+Unknown beat kinds, fields, motion primitives, options and easings suggest a legal spelling using contextual aliases and Levenshtein distance. For example, `motion: word_slam ease=snppy` underlines `snppy` and asks “Did you mean `snappy`?” The author chooses whether to apply the fix.
+
+### Local authoring feedback
+
+`beat check`, `build`, `render` and `eval` append local JSONL observations to `~/.beat/evals/traces.jsonl`. Set `BEAT_EVAL_LOG` to a custom path or `off`. Run `beat eval report` to inspect first attempts, retries, failing rules, warnings and primitive coverage. Record owner feedback with `beat eval score --video clip.mp4 --scores 4/5/5/4/5 --beat story.beat`. Score in the order Hook / Type&Motion / Voice / Pacing / Visuals. Each axis ranges from 1 to 5. Run `beat eval meta` to compare the scores with successful source revisions and inspect which errors preceded retries.
+
+See [the evidence and measurement rules](docs/AGENT_USABILITY_EVAL.md) for sample limits, rubric metadata, opt-out behavior and a reproducible benchmark.
+
 ---
 
 ## 6. The prototype
@@ -442,7 +494,7 @@ In rough order of value:
 4. **Handlers in Beat.** `handler Essay for Voice, Camera { speak(text) { emit paragraph(text); resume(0s) } }`. This needs functions and resumable continuations, and it is the step that makes Beat a language and not a checked config format.
 5. **Motifs.** `motif before_after(a: Evidence, b: Evidence) -> Beat*` for reusable two or three beat patterns, typed by the narrative states they consume and produce.
 6. **A real fframes or Raea backend.** The effect boundary is already the right seam. A handler that emits a Rust `Video` impl would test whether it holds.
-7. **Agent loop.** Diagnostics are already shaped for an agent: code, span, expected type, fix. Measure how many attempts an agent needs to reach `ok=1` with and without the checker. That number is the real test of the thesis, and it is not measured yet.
+7. **Agent loop.** Use the local attempt ledger to compare changes in recovery over time. A controlled study would still be needed to attribute a change to the checker.
 
 ## 9. Open questions for you
 

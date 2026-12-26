@@ -13,6 +13,7 @@ from .audio import VOICE_ROTATION
 from .checker import spoken_seconds
 from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
+from .eval_runner import EvalReceipt
 from .geometry import reproject_proof
 from .ir import SVG_KINDS, WPM_RANGE
 
@@ -26,6 +27,7 @@ class Built:
     files: dict = field(default_factory=dict)
     log: str = ""
     measured: list = field(default_factory=list)
+    video_eval: EvalReceipt | None = None
 
 
 def renderer_path() -> str | None:

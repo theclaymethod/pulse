@@ -16,8 +16,11 @@ from explainer_dsl.audio import (
     VOICE_CHOICES,
     VOICE_PACK_HOME,
     VOICE_RANK,
+    VOICE_ROTATION,
+    VOXCPM2_CFG_VALUE,
     VOXCPM2_INFERENCE_TIMESTEPS,
     VOXCPM2_MODEL_ID,
+    WARM_BROADCAST_EQ_FILTER,
     _mlx_synth_batch,
     _voice_trim_filter,
     build_soundtrack,
@@ -211,6 +214,23 @@ def test_build_soundtrack_ducks_and_hits_target_lufs(tmp_path: Path):
         ("studio", "voxcpm2", "studio-narrator"),
         ("voice8", "voxcpm2", "studio-narrator"),
         ("voxcpm2", "voxcpm2", "studio-narrator"),
+        ("british-editorial", "voxcpm2", "british-editorial"),
+        ("british", "voxcpm2", "british-editorial"),
+        ("editorial", "voxcpm2", "british-editorial"),
+        ("science-female", "voxcpm2", "science-female"),
+        ("science", "voxcpm2", "science-female"),
+        ("cinematic-trailer", "voxcpm2", "cinematic-trailer"),
+        ("cinematic", "voxcpm2", "cinematic-trailer"),
+        ("trailer", "voxcpm2", "cinematic-trailer"),
+        ("founder-engineer", "voxcpm2", "founder-engineer"),
+        ("founder", "voxcpm2", "founder-engineer"),
+        ("engineer", "voxcpm2", "founder-engineer"),
+        ("warm-female-host", "voxcpm2", "warm-female-host"),
+        ("warm-host", "voxcpm2", "warm-female-host"),
+        ("female-host", "voxcpm2", "warm-female-host"),
+        ("kinetic-creator", "voxcpm2", "kinetic-creator"),
+        ("kinetic", "voxcpm2", "kinetic-creator"),
+        ("creator", "voxcpm2", "kinetic-creator"),
         ("ainthony", "chatterbox", "ainthony"),
         ("daimon", "chatterbox", "daimon"),
         ("damon", "chatterbox", "daimon"),
@@ -228,12 +248,29 @@ def test_voice_pack_voices_resolve_with_reference_wav(requested: str, expected_e
     assert prof.fallback_from is None
     assert prof.ref_audio is not None
     assert Path(prof.ref_audio).is_file()
+    assert Path(prof.ref_audio) == VOICE_PACK_HOME / "voices" / expected_voice / "reference.wav"
     assert prof.label == f"{expected_engine}:{expected_voice}"
     if expected_engine == "voxcpm2":
-        assert prof.inference_timesteps == 14
+        assert prof.inference_timesteps == 16
+        assert prof.cfg_value == 2.5
+        assert prof.dsp == "warm_broadcast"
 
 
-@pytest.mark.parametrize("voice_name", ["studio-narrator", "ainthony", "daimon", "herzog"])
+@pytest.mark.parametrize(
+    "voice_name",
+    [
+        "studio-narrator",
+        "british-editorial",
+        "science-female",
+        "cinematic-trailer",
+        "founder-engineer",
+        "warm-female-host",
+        "kinetic-creator",
+        "ainthony",
+        "daimon",
+        "herzog",
+    ],
+)
 def test_voice_pack_voices_fallback_when_ref_or_mlx_missing(tmp_path: Path, voice_name: str):
     # Missing reference.wav falls back cleanly to Kokoro am_michael.
     fb_missing_ref = resolve_voice_profile(voice_name, mlx_ok=True, kokoro_ok=True, voice_pack_home=tmp_path)
@@ -253,22 +290,57 @@ def test_voice_pack_voices_fallback_when_ref_or_mlx_missing(tmp_path: Path, voic
 
 
 def test_voice_pack_manifest_and_refs_present():
+    import json
+
     assert VOICE_PACK_HOME.is_dir()
-    for name in ("studio-narrator", "ainthony", "daimon", "herzog"):
+    manifest_data = json.loads((VOICE_PACK_HOME / "manifest.json").read_text())
+    voices_meta = manifest_data["voices"]
+    round2_voices = (
+        "british-editorial",
+        "science-female",
+        "cinematic-trailer",
+        "founder-engineer",
+        "warm-female-host",
+        "kinetic-creator",
+    )
+    for name in (*VOICE_ROTATION, "ainthony", "daimon", "herzog"):
         ref = voice_pack_ref_path(name)
         assert ref is not None and ref.is_file(), f"missing reference wav for {name}: {ref}"
+        assert (VOICE_PACK_HOME / "voices" / name / "reference.txt").is_file()
+    for name in round2_voices:
+        meta = voices_meta[name]
+        assert meta["engine"] == "voxcpm2-8bit"
+        assert meta["model_id"] == "mlx-community/VoxCPM2-8bit"
+        assert meta["sample_rate"] == 48000
+        assert meta["cfg_value"] == 2.5
+        assert meta["inference_timesteps"] == 16
+        assert meta["dsp"] == "warm_broadcast"
+        assert meta["use_case"]
+        assert meta["aliases"]
 
 
 def test_default_voice_is_studio_narrator_and_never_qwen3(tmp_path: Path):
     assert DEFAULT_VOICE == "studio-narrator"
+    assert VOICE_ROTATION == (
+        "studio-narrator",
+        "british-editorial",
+        "science-female",
+        "cinematic-trailer",
+        "founder-engineer",
+        "warm-female-host",
+        "kinetic-creator",
+    )
     assert VOICE_RANK == ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
     assert "qwen3" not in VOICE_RANK
+    assert "qwen3" not in VOICE_ROTATION
 
     # Default with mlx + studio-narrator ref picks voxcpm2:studio-narrator.
     default_prof = resolve_voice_profile(None, None, mlx_ok=True, kokoro_ok=True)
     assert default_prof.engine == "voxcpm2"
     assert default_prof.voice == "studio-narrator"
-    assert default_prof.inference_timesteps == 14
+    assert default_prof.inference_timesteps == 16
+    assert default_prof.cfg_value == 2.5
+    assert default_prof.dsp == "warm_broadcast"
     assert default_prof.ref_audio is not None and Path(default_prof.ref_audio).is_file()
     assert default_prof.fallback_from is None
 
@@ -309,7 +381,8 @@ def test_default_voice_is_studio_narrator_and_never_qwen3(tmp_path: Path):
 
 def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     assert VOXCPM2_MODEL_ID == "mlx-community/VoxCPM2-8bit"
-    assert VOXCPM2_INFERENCE_TIMESTEPS == 14
+    assert VOXCPM2_INFERENCE_TIMESTEPS == 16
+    assert VOXCPM2_CFG_VALUE == 2.5
     assert "stop_periods=-1" not in HEAD_TAIL_TRIM_FILTER
     assert "areverse" in HEAD_TAIL_TRIM_FILTER
 
@@ -317,11 +390,15 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     assert "stop_periods=-1" not in f_native
     assert "atempo=" not in f_native
 
+    f_warm = _voice_trim_filter(1.0, dsp="warm_broadcast")
+    assert "stop_periods=-1" not in f_warm
+    assert WARM_BROADCAST_EQ_FILTER in f_warm
+
     f_fast = _voice_trim_filter(1.5)
     assert "stop_periods=-1" not in f_fast
     assert "atempo=1.5" in f_fast
 
-    # Verify _mlx_synth_batch sends expected model_id, ref_audio, and inference_timesteps to mlx-audio python.
+    # Verify _mlx_synth_batch sends expected model_id, ref_audio, cfg_value, and inference_timesteps to mlx-audio python.
     recorded_runs: list[tuple[list, str | None]] = []
 
     def fake_run(cmd, stdin=None):
@@ -331,9 +408,10 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     _mlx_synth_batch(
         [{"text": "Hello world.", "out": str(tmp_path / "out.wav")}],
         "voxcpm2",
-        "studio-narrator",
-        ref_audio=str(VOICE_PACK_HOME / "voices/studio-narrator/reference.wav"),
-        inference_timesteps=14,
+        "british-editorial",
+        ref_audio=str(VOICE_PACK_HOME / "voices/british-editorial/reference.wav"),
+        inference_timesteps=16,
+        cfg_value=2.5,
     )
     assert len(recorded_runs) == 1
     cmd, stdin_json = recorded_runs[0]
@@ -343,20 +421,22 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     import json
     payload = json.loads(stdin_json)
     assert payload["model_id"] == "mlx-community/VoxCPM2-8bit"
-    assert payload["inference_timesteps"] == 14
-    assert payload["ref_audio"].endswith("voices/studio-narrator/reference.wav")
+    assert payload["inference_timesteps"] == 16
+    assert payload["cfg_value"] == 2.5
+    assert payload["ref_audio"].endswith("voices/british-editorial/reference.wav")
 
-    # Verify synth_voices routes default "" -> voxcpm2:studio-narrator and runs real ffmpeg head/tail trim.
+    # Verify synth_voices routes default "" and all rotating voices -> voxcpm2 with real ffmpeg head/tail trim + warm_broadcast.
     monkeypatch.undo()
     seen_calls: list[dict] = []
 
-    def fake_mlx_batch(jobs, engine, speaker, python_path=None, *, ref_audio=None, inference_timesteps=None):
+    def fake_mlx_batch(jobs, engine, speaker, python_path=None, *, ref_audio=None, inference_timesteps=None, cfg_value=None):
         seen_calls.append({
             "jobs": jobs,
             "engine": engine,
             "speaker": speaker,
             "ref_audio": ref_audio,
             "inference_timesteps": inference_timesteps,
+            "cfg_value": cfg_value,
         })
         for job in jobs:
             _write_test_voice(Path(job["out"]), seconds=0.6)
@@ -369,7 +449,27 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     assert len(seen_calls) == 1
     assert seen_calls[0]["engine"] == "voxcpm2"
     assert seen_calls[0]["speaker"] == "studio-narrator"
-    assert seen_calls[0]["inference_timesteps"] == 14
+    assert seen_calls[0]["inference_timesteps"] == 16
+    assert seen_calls[0]["cfg_value"] == 2.5
     assert seen_calls[0]["ref_audio"].endswith("voices/studio-narrator/reference.wav")
     assert Path(cards[0]["_voice_wav"]).is_file()
     assert cards[0]["_voice_seconds"] > 0.4
+
+    for idx, voice_name in enumerate(VOICE_ROTATION, start=1):
+        sub_cards = [{"type": "callout", "voice": f"Roster check {idx} for {voice_name}."}]
+        sub_label = synth_voices(
+            sub_cards,
+            voice_name,
+            1.0,
+            None,
+            tmp_path / f"work_{voice_name}",
+            cache_dir=tmp_path / f"cache_{voice_name}",
+        )
+        assert sub_label == f"voxcpm2:{voice_name}"
+        call = seen_calls[-1]
+        assert call["engine"] == "voxcpm2"
+        assert call["speaker"] == voice_name
+        assert call["inference_timesteps"] == 16
+        assert call["cfg_value"] == 2.5
+        assert call["ref_audio"].endswith(f"voices/{voice_name}/reference.wav")
+        assert Path(sub_cards[0]["_voice_wav"]).is_file()

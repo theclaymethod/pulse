@@ -35,6 +35,15 @@ VOICE_PACK_HOME = Path.home() / "dev/voice-pack"
 M3_SCRIPT = Path(__file__).parent / "dsp/m3_xspace.mjs"
 
 DEFAULT_VOICE = "studio-narrator"
+VOICE_ROTATION = (
+    "studio-narrator",
+    "british-editorial",
+    "science-female",
+    "cinematic-trailer",
+    "founder-engineer",
+    "warm-female-host",
+    "kinetic-creator",
+)
 VOICE_RANK = ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
 MUSIC_RANK = ("m3", "m1", "m2")
 
@@ -43,8 +52,8 @@ QWEN3_DEFAULT_SPEAKER = "Ryan"
 QWEN3_DEFAULT_INSTRUCT = "crisp, energetic tech-explainer narrator"
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
 VOXCPM2_MODEL_ID = "mlx-community/VoxCPM2-8bit"
-VOXCPM2_INFERENCE_TIMESTEPS = 14
-VOXCPM2_CFG_VALUE = 2.0
+VOXCPM2_INFERENCE_TIMESTEPS = 16
+VOXCPM2_CFG_VALUE = 2.5
 VOXCPM2_MAX_TOKENS = 1200
 VOXCPM2_DEFAULT_INSTRUCT = (
     "A warm, articulate man in his early thirties speaking naturally and conversationally "
@@ -57,12 +66,34 @@ HEAD_TAIL_TRIM_FILTER = (
     "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.08,"
     "areverse"
 )
+WARM_BROADCAST_EQ_FILTER = (
+    "highpass=f=80,"
+    "acompressor=threshold=-18dB:ratio=2:attack=10:release=120:makeup=1"
+)
+VOXCPM2_VOICE_PACK_NAMES = frozenset(VOICE_ROTATION)
 
 VOICE_PACK_ALIASES = {
     "studio-narrator": "studio-narrator",
     "studio": "studio-narrator",
     "voice8": "studio-narrator",
     "voxcpm2": "studio-narrator",
+    "british-editorial": "british-editorial",
+    "british": "british-editorial",
+    "editorial": "british-editorial",
+    "science-female": "science-female",
+    "science": "science-female",
+    "cinematic-trailer": "cinematic-trailer",
+    "cinematic": "cinematic-trailer",
+    "trailer": "cinematic-trailer",
+    "founder-engineer": "founder-engineer",
+    "founder": "founder-engineer",
+    "engineer": "founder-engineer",
+    "warm-female-host": "warm-female-host",
+    "warm-host": "warm-female-host",
+    "female-host": "warm-female-host",
+    "kinetic-creator": "kinetic-creator",
+    "kinetic": "kinetic-creator",
+    "creator": "kinetic-creator",
     "ainthony": "ainthony",
     "daimon": "daimon",
     "damon": "daimon",
@@ -110,12 +141,16 @@ def voice_pack_ref_path(voice_name: str, pack_home: Path | None = None) -> Path 
     return root / "voices" / canonical / "reference.wav"
 
 
-def _voice_pack_meta(canonical: str, pack_home: Path | None = None) -> tuple[str, int | None]:
-    """Return (engine, inference_timesteps) for a voice-pack entry."""
+def _voice_pack_meta(
+    canonical: str, pack_home: Path | None = None
+) -> tuple[str, int | None, float | None, str | None]:
+    """Return (engine, inference_timesteps, cfg_value, dsp) for a voice-pack entry."""
     root = pack_home or VOICE_PACK_HOME
     manifest = root / "manifest.json"
     raw_engine = ""
     steps: int | None = None
+    cfg: float | None = None
+    dsp: str | None = None
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text())
@@ -123,20 +158,30 @@ def _voice_pack_meta(canonical: str, pack_home: Path | None = None) -> tuple[str
             raw_engine = str(entry.get("engine") or "").strip().lower()
             if entry.get("inference_timesteps") is not None:
                 steps = int(entry["inference_timesteps"])
+            if entry.get("cfg_value") is not None:
+                cfg = float(entry["cfg_value"])
+            if entry.get("dsp"):
+                dsp = str(entry["dsp"]).strip().lower()
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
-    if raw_engine in ("voxcpm2", "voxcpm2-8bit"):
-        return "voxcpm2", steps or VOXCPM2_INFERENCE_TIMESTEPS
+    if raw_engine in ("voxcpm2", "voxcpm2-8bit") or (
+        not raw_engine and canonical in VOXCPM2_VOICE_PACK_NAMES
+    ):
+        return (
+            "voxcpm2",
+            steps or VOXCPM2_INFERENCE_TIMESTEPS,
+            cfg if cfg is not None else VOXCPM2_CFG_VALUE,
+            dsp or "warm_broadcast",
+        )
     if raw_engine in ("chatterbox", "chatterbox-turbo-4bit"):
-        return "chatterbox", None
-    if canonical == "studio-narrator":
-        return "voxcpm2", steps or VOXCPM2_INFERENCE_TIMESTEPS
-    return "chatterbox", None
+        return "chatterbox", None, None, dsp
+    return "chatterbox", None, None, dsp
 
 
 VOICE_CHOICES = tuple(
     dict.fromkeys((
-        "studio-narrator", "studio", "voice8", "voxcpm2",
+        *VOICE_ROTATION,
+        "studio", "voice8", "voxcpm2",
         "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1", "qwen3", "v3",
         "daimon", "damon", "herzog", "herzogpt", "herzog307",
         *sorted(_discover_voice_pack_aliases().keys()),
@@ -175,7 +220,8 @@ _MUSIC_ALIASES = {
 }
 
 _RESERVED_VOICE_TOKENS = frozenset({
-    "voxcpm2", "voxcpm2-8bit", "studio", "studio-narrator", "voice8",
+    "voxcpm2", "voxcpm2-8bit", "studio", "voice8",
+    *VOICE_ROTATION,
     "qwen3", "qwen", "qwen3-tts", "v3",
     "chatterbox", "v4",
     "kokoro", "v2", "v1",
@@ -191,6 +237,8 @@ class VoiceProfile:
     fallback_from: str | None = None
     ref_audio: str | None = None
     inference_timesteps: int | None = None
+    cfg_value: float | None = None
+    dsp: str | None = None
 
     @property
     def label(self) -> str:
@@ -264,12 +312,14 @@ def resolve_voice_profile(
             ref_path = voice_pack_ref_path(pack_voice, pack_home)
             if not mlx_available or ref_path is None or not ref_path.is_file():
                 return _fallback_to_kokoro_or_say(pack_voice, kokoro_ok=kokoro_available)
-            pack_engine, pack_steps = _voice_pack_meta(pack_voice, pack_home)
+            pack_engine, pack_steps, pack_cfg, pack_dsp = _voice_pack_meta(pack_voice, pack_home)
             return VoiceProfile(
                 engine=pack_engine,
                 voice=pack_voice,
                 ref_audio=str(ref_path),
                 inference_timesteps=pack_steps,
+                cfg_value=pack_cfg,
+                dsp=pack_dsp,
             )
 
     if raw_engine:
@@ -281,12 +331,14 @@ def resolve_voice_profile(
     elif not raw_voice_l:
         ref_path = voice_pack_ref_path(DEFAULT_VOICE, pack_home)
         if mlx_available and ref_path is not None and ref_path.is_file():
-            def_engine, def_steps = _voice_pack_meta(DEFAULT_VOICE, pack_home)
+            def_engine, def_steps, def_cfg, def_dsp = _voice_pack_meta(DEFAULT_VOICE, pack_home)
             return VoiceProfile(
                 engine=def_engine,
                 voice=DEFAULT_VOICE,
                 ref_audio=str(ref_path),
                 inference_timesteps=def_steps,
+                cfg_value=def_cfg,
+                dsp=def_dsp,
             )
         if mlx_available:
             ainthony_ref = voice_pack_ref_path("ainthony", pack_home)
@@ -308,11 +360,14 @@ def resolve_voice_profile(
         target = pack_aliases.get(raw_voice_l, DEFAULT_VOICE)
         ref_path = voice_pack_ref_path(target, pack_home)
         if ref_path is not None and ref_path.is_file():
+            _, target_steps, target_cfg, target_dsp = _voice_pack_meta(target, pack_home)
             return VoiceProfile(
                 engine="voxcpm2",
                 voice=target,
                 ref_audio=str(ref_path),
-                inference_timesteps=VOXCPM2_INFERENCE_TIMESTEPS,
+                inference_timesteps=target_steps or VOXCPM2_INFERENCE_TIMESTEPS,
+                cfg_value=target_cfg if target_cfg is not None else VOXCPM2_CFG_VALUE,
+                dsp=target_dsp or "warm_broadcast",
             )
         if raw_voice_l in pack_aliases and target != DEFAULT_VOICE:
             return _fallback_to_kokoro_or_say(target, kokoro_ok=kokoro_available)
@@ -320,6 +375,8 @@ def resolve_voice_profile(
             engine="voxcpm2",
             voice="default",
             inference_timesteps=VOXCPM2_INFERENCE_TIMESTEPS,
+            cfg_value=VOXCPM2_CFG_VALUE,
+            dsp="warm_broadcast",
         )
 
     if canonical == "qwen3":
@@ -373,6 +430,7 @@ def _mlx_synth_batch(
     *,
     ref_audio: str | None = None,
     inference_timesteps: int | None = None,
+    cfg_value: float | None = None,
 ):
     py = python_path or MLX_AUDIO_PYTHON
     if engine == "qwen3":
@@ -435,8 +493,8 @@ from mlx_audio.tts.utils import load_model
 payload = json.load(sys.stdin)
 model = load_model(payload["model_id"])
 gen_kwargs = {
-    "inference_timesteps": int(payload.get("inference_timesteps", 14)),
-    "cfg_value": float(payload.get("cfg_value", 2.0)),
+    "inference_timesteps": int(payload.get("inference_timesteps", 16)),
+    "cfg_value": float(payload.get("cfg_value", 2.5)),
     "max_tokens": int(payload.get("max_tokens", 1200)),
 }
 if payload.get("ref_audio"):
@@ -459,7 +517,7 @@ for job in payload["jobs"]:
         payload = {
             "model_id": VOXCPM2_MODEL_ID,
             "inference_timesteps": inference_timesteps if inference_timesteps is not None else VOXCPM2_INFERENCE_TIMESTEPS,
-            "cfg_value": VOXCPM2_CFG_VALUE,
+            "cfg_value": cfg_value if cfg_value is not None else VOXCPM2_CFG_VALUE,
             "max_tokens": VOXCPM2_MAX_TOKENS,
             "jobs": jobs,
         }
@@ -472,12 +530,14 @@ for job in payload["jobs"]:
     _run([py, "-c", script], stdin=json.dumps(payload))
 
 
-def _voice_trim_filter(tempo: float) -> str:
-    """Head/tail-only dead-air trim (zero stop_periods=-1) plus optional tempo and edge fades."""
+def _voice_trim_filter(tempo: float, *, dsp: str | None = None) -> str:
+    """Head/tail-only dead-air trim (zero stop_periods=-1), optional tempo, edge fades, and optional DSP."""
     parts = [HEAD_TAIL_TRIM_FILTER]
     if abs(tempo - 1.0) > 1e-4:
         parts.append(f"atempo={tempo}")
     parts.append("afade=t=in:d=0.010,areverse,afade=t=in:d=0.025,areverse")
+    if dsp == "warm_broadcast":
+        parts.append(WARM_BROADCAST_EQ_FILTER)
     return ",".join(parts)
 
 
@@ -492,6 +552,9 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
     elif profile.engine == "voxcpm2":
         key_parts.append(VOXCPM2_MODEL_ID)
         key_parts.append(profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS)
+        key_parts.append(profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE)
+        if profile.dsp:
+            key_parts.append(profile.dsp)
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
     key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
@@ -582,6 +645,7 @@ def synth_voices(
             batch_kwargs: dict = {"ref_audio": profile.ref_audio}
             if profile.engine == "voxcpm2":
                 batch_kwargs["inference_timesteps"] = profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS
+                batch_kwargs["cfg_value"] = profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE
             _mlx_synth_batch(jobs, profile.engine, profile.voice, **batch_kwargs)
         elif profile.engine == "kokoro":
             jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for _, raw, spoken in todo]
@@ -589,7 +653,7 @@ def synth_voices(
         else:
             for _, raw, spoken in todo:
                 _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, spoken])
-        trim_filter = _voice_trim_filter(tempo)
+        trim_filter = _voice_trim_filter(tempo, dsp=profile.dsp)
         for card, raw, _ in todo:
             _run([
                 "ffmpeg", "-v", "error", "-y", "-i", raw, "-af",

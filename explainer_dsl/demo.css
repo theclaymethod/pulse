@@ -45,3 +45,9 @@
 .stage.demo .demo-region .cursor{z-index:9;width:58px;height:58px;transform-origin:16% 9%;overflow:visible;filter:drop-shadow(0 3px 4px rgba(20,18,12,.3))}
 .stage.demo .demo-region .finger{z-index:9;width:0;height:0}
 .stage.demo .demo-region .finger::before{content:'';position:absolute;left:-42px;top:-42px;width:84px;height:84px;border-radius:50%;background:rgba(29,29,27,.22);border:3px solid rgba(255,255,255,.85)}
+.stage.demo .cursor-halo{position:absolute;left:0;top:0;z-index:7;width:132px;height:132px;border-radius:50%;border:3px solid #ff693e;background:radial-gradient(transparent 28%,#ff6a332b 70%);box-shadow:0 0 0 3px #fff9,0 2px 18px #29140540;pointer-events:none}
+.stage.demo .demo-head h1{width:max-content}
+.stage.demo .demo-keys{position:absolute;right:0;top:31px;display:flex;align-items:center;gap:10px;z-index:10;pointer-events:none}
+.stage.demo .demo-region>.demo-keys{top:auto;bottom:94px;right:50%;transform:translateX(50%)}
+.stage.demo .demo-keys kbd{padding:0 22px;min-width:76px;text-align:center;border-radius:40px;background:#deddd4;color:#34362f;font:600 40px/76px 'Helvetica Neue',Arial,sans-serif;letter-spacing:-.025em;white-space:nowrap;box-sizing:border-box}
+.stage.demo .demo-keys kbd.current{background:#20251f;color:#fff}

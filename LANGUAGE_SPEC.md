@@ -393,6 +393,12 @@ capture "site" {
 
 The other steps are `wait(ms)`, `hover(target)` and `key("Enter")`. A targeted step also accepts a CSS selector in quotes. Optional settings include `device`, `deviceScaleFactor` (also `scale`) and `color_scheme`. Set `cmd` to an argument list or a quoted command and `url` to a loopback page to run a server during capture. The command runs from the deck or script directory. The same settings work in YAML and JSON, with `selectors` and `steps` mappings or a top-level `captures` list. Blocks that share a name become devices of one capture.
 
+**End-to-end capture.** Run `beat capture --from-e2e tour.e2e.yaml` or `beat ship --from-e2e tour.e2e.yaml` with a narrated `tour.beat` beside it. Both run the steps again and require the deck's demo stages to use the freshly recorded captures. An explicit deck path overrides the naming convention. The script owns the server working directory. The deck owns the `captures/` directory and output paths.
+
+Use `expect_visible(target)` to wait for a control and `expect_value(target, "text")` to check a form field. A failed check stops the recording before it replaces existing evidence. Use `snapshot(name, target)` to frame that element on the proof card. The video keeps the full screenshot. Without a target, the card fits the entire viewport. With more than three demo beats, the card uses the first, middle and last.
+
+Explicit `key("w")`, `key("Backspace")` and `key("Cmd+K")` steps show up in a short history of at most four keys. Use `type` for prose without key labels. The capture manifest stores explicit keys and pointer coordinates. Use sample data suitable for sharing in the recorded page.
+
 Recording writes PNG states, a 60 fps MP4 plate for each device and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. The browser disables WebGL and WebGL2. A WebGL request or a target that is missing, covered or outside the viewport stops the capture. Render and ship reuse verified plate and state files when the capture declaration matches. Use `beat ship --refresh-capture` after changes to a live app.
 
 **Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Beat holds the cover for at least five seconds and extends it to fit the copy or optional `say` line. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
@@ -419,7 +425,7 @@ demo_stage(capture=site, frame=browser, tilt_x=9, tilt_y=-13) "Find *anything*" 
 | `zoom_focus(target, scale=1.8, curve=glide)` | Moves the camera to a target. Scale is 1 to 4 times the fitted device. The whole target stays inside the safe area, so a scale too large for it is held lower and reported. `target="page"` pulls back out. |
 | `cursor_path(to, from, curve=snappy)` | Carries the pointer along an arc and ends just off the label's center. It always starts where the pointer is. `from` only confirms that position. |
 | `click_ripple(at, style=ring)` | Clicks on arrival and moves the page to the recorded result. `press` also dips the control. A mobile page shows a fingertip and needs no cursor. |
-| `play(to)` | Plays the next recorded typing or scroll, or everything up to a snapshot. |
+| `play(to)` | Plays the next typing, key or scroll step, or everything up to a snapshot. Recorded hovers and clicks carry a spring-driven halo. |
 | `spotlight_mask(target, dim=0.55, radius=12)` | Dims everything but the target and follows it through zooms and scrolls. |
 | `callout_pin(target, label, side=bottom)` | Pins a label of up to 5 words with a leader. The words use the `mask_rise` curve. |
 | `device_switch(from, to, state, curve=editorial)` | Narrows one device into another while the page reflows. The second opens on the snapshot of the same name unless `state` says otherwise. One switch per shot. |

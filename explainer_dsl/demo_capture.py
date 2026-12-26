@@ -38,9 +38,11 @@ ACTIONS = {
     "scroll": ("y", "duration_ms"),
     "hover": ("target",),
     "key": ("key",),
-    "snapshot": ("name",),
+    "expect_visible": ("target",),
+    "expect_value": ("target", "value"),
+    "snapshot": ("name", "target"),
 }
-REQUIRED = {"goto": 0, "type": 2}
+REQUIRED = {"goto": 0, "type": 2, "expect_value": 2}
 DEFAULTS = {"cadence_ms": 60.0, "duration_ms": 600.0}
 SETTINGS = ("url", "viewport", "device", "js_enabled", "scale", "selectors", "steps", "name", "color_scheme",
             "cmd", "deviceScaleFactor")
@@ -124,9 +126,9 @@ def _step(raw) -> Step:
         args = dict(zip(fields, values))
     if unknown := sorted(set(args) - set(fields)):
         raise CaptureError(f"{action} has no argument {', '.join(unknown)}, expected ({', '.join(fields)})")
-    if missing := [f for f in fields[:REQUIRED.get(action, 1)] if args.get(f) in (None, "")]:
+    if missing := [f for f in fields[:REQUIRED.get(action, 1)] if args.get(f) is None or (f != "value" and args[f] == "")]:
         raise CaptureError(f"{action} needs {', '.join(missing)}")
-    for key in ("target", "text", "name", "url", "key"):
+    for key in ("target", "text", "name", "url", "key", "value"):
         if key in args and not isinstance(args[key], str):
             raise CaptureError(f"{action} {key} must be text, got {args[key]!r}")
     limits = {"ms": (0, 30_000), "cadence_ms": (1, 2_000), "duration_ms": (0, 10_000), "y": (0, 1_000_000)}
@@ -192,7 +194,7 @@ def build_script(data: dict, default_name: str) -> CaptureScript:
     scale = _number(data.get("deviceScaleFactor", data.get("scale", PIXEL_SCALE[form])), "deviceScaleFactor", 1, 4)
     return CaptureScript(name, url, device, size, scale, js, scheme,
                          {str(k): v for k, v in selectors.items()}, tuple(_step(raw) for raw in steps),
-                         tuple(command or ()))
+                         tuple(os.path.expanduser(arg) for arg in command or ()))
 
 
 def _literal(node):
@@ -257,7 +259,7 @@ def load_scripts(path: Path, *, optional: bool = False) -> list[CaptureScript]:
         entries = data["captures"] if isinstance(data, dict) and "captures" in data else [data]
         if not isinstance(entries, list):
             raise CaptureError("captures must be a list")
-        scripts = [build_script(entry, path.stem) for entry in entries]
+        scripts = [build_script(entry, path.stem.removesuffix(".e2e")) for entry in entries]
     seen = set()
     for script in scripts:
         if (script.name, script.device) in seen:
@@ -327,7 +329,8 @@ class _Recorder:
         self.locate(target).click(trial=True, position={"x": point[0] - box["x"], "y": point[1] - box["y"]}, timeout=MAX_TIMEOUT_MS)
         return self.box(target)
 
-    def record(self, action: str, *, target: str | None = None, name: str | None = None, step: int):
+    def record(self, action: str, *, target: str | None = None, name: str | None = None, step: int,
+               point: tuple[float, float] | None = None, key: str | None = None):
         if len(self.states) >= MAX_FRAMES:
             raise CaptureError(f"capture passed {MAX_FRAMES} frames, shorten the typing or scrolling")
         index = len(self.states)
@@ -345,6 +348,10 @@ class _Recorder:
             state["target"] = target
         if name:
             state["name"] = name
+        if point is not None:
+            state["point"] = point
+        if key is not None:
+            state["key"] = key
         self.states.append(state)
 
     def settle(self):
@@ -370,13 +377,14 @@ class _Recorder:
         # A link navigates a moment after the click returns.
         self.page.wait_for_timeout(250)
         self.settle()
+        return point
 
     def hover(self, target: str, step: int):
         point = cursor_point(self.reach(target, "hover"))
         if not self.touch():
             self.page.mouse.move(*point)
             self.settle()
-        self.record("hover", target=target, step=step)
+        self.record("hover", target=target, step=step, point=None if self.touch() else point)
 
     def run(self):
         for number, step in enumerate(self.script.steps):
@@ -394,8 +402,8 @@ class _Recorder:
                     self.hover(args["target"], number)
                 case "click":
                     self.hover(args["target"], number)
-                    self.press(args["target"])
-                    self.record("click", target=args["target"], step=number)
+                    point = self.press(args["target"])
+                    self.record("click", target=args["target"], step=number, point=point)
                 case "type":
                     field_box = self.locate(args["target"])
                     if not field_box.evaluate("el => el === document.activeElement"):
@@ -407,14 +415,29 @@ class _Recorder:
                 case "scroll":
                     self.scroll(args["y"], args["duration_ms"], number)
                 case "key":
-                    self.page.keyboard.press(args["key"])
+                    key = re.sub(r"\b(?:Cmd|Command)(?=\+)", "Meta", args["key"], flags=re.I)
+                    if key.startswith("Meta+") and key[-2:-1] == "+":
+                        key = key[:-1] + key[-1].lower()
+                    private = self.page.evaluate("document.activeElement?.type === 'password'")
+                    self.page.keyboard.press(key)
                     self.settle()
-                    self.record("key", step=number)
+                    self.record("key", step=number, key=None if private else key)
+                case "expect_visible":
+                    self.locate(args["target"]).wait_for(state="visible", timeout=MAX_TIMEOUT_MS)
+                case "expect_value":
+                    from playwright.sync_api import expect
+                    try:
+                        expect(self.locate(args["target"])).to_have_value(args["value"], timeout=MAX_TIMEOUT_MS)
+                    except AssertionError as error:
+                        raise CaptureError(f"{self.script.name} step {number + 1}: unexpected value for {args['target']}") from error
                 case "snapshot":
                     if any(state.get("name") == args["name"] for state in self.states):
                         raise CaptureError(f"snapshot name `{args['name']}` is used twice")
                     self.settle()
-                    self.record("snapshot", name=args["name"], step=number)
+                    target = args.get("target")
+                    self.record("snapshot", target=target, name=args["name"], step=number)
+                    if target and not self.states[-1]["rects"].get(target, {}).get("visible"):
+                        raise CaptureError(f"snapshot {args['name']}: proof target {target} is not in view")
 
     def scroll(self, y: float, duration_ms: float, step: int):
         start = self.page.evaluate("scrollY")
@@ -505,11 +528,24 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def replay_times(states: list[dict], start_ms: float = 0) -> list[float]:
+    """Give instantaneous input events screen time on both the plate and the narrated timeline."""
+    times = []
+    extra = 0.0
+    for state in states:
+        if "point" in state:
+            extra += 0.65 if state["action"] == "hover" else 0.15
+        if "key" in state:
+            extra += 0.60
+        times.append((state["at_ms"] - start_ms) / 1000 + extra)
+    return times
+
+
 def _make_plate(folder: Path, device: str, track: dict) -> dict:
     states = track["states"]
     at = [0]
-    for state in states[1:]:
-        at.append(max(at[-1] + 1, round(state["at_ms"] * SCROLL_FPS / 1000)))
+    for instant in replay_times(states[1:]):
+        at.append(max(at[-1] + 1, round(instant * SCROLL_FPS)))
     end = at[-1] + SCROLL_FPS // 2
     plate = folder / f"{device}.mp4"
     listing = folder / f"{device}.ffconcat"
@@ -550,7 +586,7 @@ def capture_all(scripts: list[CaptureScript], out: Path, *, cwd: Path | None = N
             url = urlsplit(item["url"])
             if url.scheme == "file" and (source := Path(unquote(url.path))).is_file():
                 item["source_sha256"] = _digest(source)
-        key = hashlib.sha256(json.dumps([1, plates, inputs], sort_keys=True).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([2, plates, inputs], sort_keys=True).encode()).hexdigest()
         manifest = out / name / MANIFEST
         if cached and manifest.is_file():
             try:

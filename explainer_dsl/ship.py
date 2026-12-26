@@ -87,6 +87,22 @@ def _frame(path: Path, number: int, out: Path):
 def _contact_picks(measured: list[dict], count: int, *, has_cover: bool) -> list[int]:
     live = measured[1:] if has_cover else measured
     slots = 11 if has_cover else 12
+    if has_cover and any(row.get("inputs") for row in live):
+        # Sample each input just after it lands, plus each settled result.
+        picks = {0}
+        for row in live:
+            end = row["frame"] + row["frames"] - 1
+            picks.add(max(row["frame"], end - FPS // 4))
+            for event in row.get("inputs", ()):
+                picks.add(min(end, event["frame"] + FPS // 8))
+        if len(picks) <= 12 and count - live[0]["frame"] >= 11:
+            if len(picks) < 12:
+                picks.add(live[0]["frame"])
+            while len(picks) < 12:
+                ordered = sorted(picks)[1:] + [count]
+                a, b = max(zip(ordered, ordered[1:]), key=lambda pair: pair[1] - pair[0])
+                picks.add((a + b) // 2)
+            return sorted(picks)
     if len(live) > slots or count < 12:
         return [(2 * i + 1) * count // 24 for i in range(12)]
     per_shot, extra = divmod(slots, len(live))
@@ -99,8 +115,37 @@ def _contact_picks(measured: list[dict], count: int, *, has_cover: bool) -> list
     return picks
 
 
-def _proof_card(deck, sources: list[Path], out: Path):
-    from PIL import Image, ImageDraw, ImageFont
+def _capture_print(deck, measured: list[dict]) -> list[dict]:
+    """Resolve the render's final live states, never a second visit or a video decode."""
+    from .demo_capture import load_manifest
+
+    sources = []
+    manifests = {}
+    for beat, timing in zip(deck.beats, measured, strict=True):
+        if not (ref := timing.get("capture")):
+            continue
+        path = Path(beat.card["demo"]["capture"])
+        if path not in manifests:
+            manifests[path] = load_manifest(path)
+        track = manifests[path]["devices"][ref["device"]]
+        if track.get("webgl_contexts") != 0:
+            raise ValueError(f"unverified capture for {beat.id}, record again")
+        state = track["states"][ref["state"]]
+        if state["sha256"] != ref["sha256"]:
+            raise ValueError(f"capture changed during render for {beat.id}")
+        source = {**ref, "beat": beat.id, "image": str(path.parent / state["image"]),
+                  "title": beat.card.get("title", "").replace("*", "")}
+        if state["action"] == "snapshot" and state.get("target"):
+            rect = state["rects"][state["target"]]
+            scale = track["viewport"]["scale"]
+            source["crop"] = [round(v * scale) for v in
+                              (rect["x"], rect["y"], rect["x"] + rect["w"], rect["y"] + rect["h"])]
+        sources.append(source)
+    return sources if len(sources) <= 3 else [sources[0], sources[len(sources) // 2], sources[-1]]
+
+
+def _proof_card(deck, sources: list[dict], out: Path):
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
 
     def font(size: int, bold: bool = False):
         names = ("/System/Library/Fonts/HelveticaNeue.ttc", "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")
@@ -114,9 +159,16 @@ def _proof_card(deck, sources: list[Path], out: Path):
     paper, ink = "#f6f2e9", "#22241f"
     canvas = Image.new("RGB", (1080, 1350), paper)
     draw = ImageDraw.Draw(canvas)
-    width = 936
-    left = 72
-    top = 70
+    pictures = []
+    for source in sources:
+        with Image.open(source["image"]) as frame:
+            if "crop" in source:
+                x, y, right, bottom = source["crop"]
+                frame = frame.crop((max(0, x), max(0, y), min(frame.width, right), min(frame.height, bottom)))
+            pictures.append(frame.convert("RGB"))
+    wide = len(pictures) == 3 and all(pic.width > pic.height for pic in pictures)
+    left, top = (108, 48) if wide else (72, 70)
+    width = 1080 - left * 2
     title = deck.title.replace("*", "")
     for size in range(78, 27, -2):
         heading = font(size, bold=True)
@@ -125,8 +177,10 @@ def _proof_card(deck, sources: list[Path], out: Path):
     if heading.getlength(title) > width:
         raise ValueError("proof card title is too long to fit")
     draw.text((left, top), title, fill=ink, font=heading, anchor="lt")
-    draw.line((left, 177, 1008, 177), fill="#a49e91", width=2)
-    description = deck.beats[0].card.get("request") or deck.beats[0].card.get("description")
+    description = deck.beats[0].card.get("description") or deck.beats[0].card.get("request")
+    if not wide:
+        draw.line((left, 177, 1080 - left, 177), fill="#a49e91", width=2)
+    start = 158
     if description:
         body = font(33)
         words = description.split()
@@ -139,17 +193,28 @@ def _proof_card(deck, sources: list[Path], out: Path):
                 lines[-1] = line
         if len(lines) > 3:
             raise ValueError("proof card request needs to fit three lines")
-        draw.multiline_text((left, 208), "\n".join(lines), fill="#424b40", font=body, spacing=8)
+        draw.multiline_text((left, 129 if wide else 208), "\n".join(lines), fill="#424b40", font=body, spacing=8)
+        start += len(lines) * 42
     if len(sources) == 1:
         boxes = [(180, 326, 720, 960)]
     elif len(sources) == 2:
         boxes = [(72, 430, 450, 600), (558, 430, 450, 600)]
+    elif wide:
+        hero = (1300 - start - 120) * 2 // 3
+        boxes = [(left, start, width, hero), (left, start + hero + 72, 420, hero // 2),
+                 (552, start + hero + 72, 420, hero // 2)]
     else:
         boxes = [(72, 374, 594, 792), (684, 329, 324, 432), (684, 779, 324, 432)]
-    for path, (x, y, w, h) in zip(sources, boxes, strict=True):
-        with Image.open(path) as frame:
-            canvas.paste(frame.resize((w, h), Image.Resampling.LANCZOS), (x, y))
-        draw.rectangle((x, y, x + w - 1, y + h - 1), outline="#a49e91", width=1)
+    for picture, source, (x, y, w, h) in zip(pictures, sources, boxes, strict=True):
+        fitted = ImageOps.contain(picture, (w, h), Image.Resampling.LANCZOS)
+        x += (w - fitted.width) // 2
+        y += (h - fitted.height) // 2
+        canvas.paste(fitted, (x, y))
+        if wide and (caption := source.get("title")):
+            label = font(32, bold=True)
+            if label.getlength(caption) > w:
+                label = font(int(31 * w / label.getlength(caption)), bold=True)
+            draw.text((x, y + fitted.height + 15), caption, fill=ink, font=label, anchor="lt")
     canvas.save(out)
 
 
@@ -199,14 +264,17 @@ def package(deck, built, command: str, proof: Path, *, whisper: bool = False) ->
         _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", movie,
               "-vf", f"select={select},scale=360:480:flags=lanczos,tile=4x3:padding=8:margin=8:color=0xf6f2e9",
               "-frames:v", "1", "-update", "1", contact], "contact sheet")
-        candidates = measured[1:-1] or measured
-        if len(candidates) > 3:
-            candidates = [candidates[0], candidates[len(candidates) // 2], candidates[-1]]
-        sources = []
-        for n, timing in enumerate(candidates):
-            frame = work / f"proof-{n}.png"
-            _frame(movie, timing["frame"] + int(timing["frames"] * 0.72), frame)
-            sources.append(frame)
+        sources = _capture_print(deck, measured)
+        if sources:
+            result["proof_sources"] = sources
+        else:
+            candidates = measured[1:-1] or measured
+            if len(candidates) > 3:
+                candidates = [candidates[0], candidates[len(candidates) // 2], candidates[-1]]
+            for n, timing in enumerate(candidates):
+                frame = work / f"proof-{n}.png"
+                _frame(movie, timing["frame"] + int(timing["frames"] * 0.72), frame)
+                sources.append({"image": str(frame)})
         _proof_card(deck, sources, proof)
     result["files"] = {k: str(v) for k, v in {"video": movie, "proof": proof, "frame_zero": poster, "contact": contact}.items()}
     result["webgl_contexts"] = 0

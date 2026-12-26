@@ -110,7 +110,7 @@ stmt      := "voice" name ("@" Number)?
            | "publish" String
            | beat
 beat      := kind item* ("{" prop (";" | newline) ... "}")?
-prop      := name item*
+prop      := name item* | motion
 item      := expr | "->"
 expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("." name)*
            | "claim" "(" expr ")" | "round" "(" expr ("," expr)? ")" | "(" expr ("," expr)* ")"
@@ -119,6 +119,63 @@ expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | name ("
 One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
 
 The original twelve Beat kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+
+### Kinetic type and motion
+
+A repeatable `motion` property belongs to a beat. The checker resolves the beat's text, evidence and voice line before checking its motions. Video handlers receive the checked declarations with `Render.show`. Print and essay handlers retain the final text and values.
+
+```beat
+hook "One *second.*" {
+  motion: word_slam enter spring(295, 23, 1) stagger(175ms, from=start)
+  motion: camera_dolly(1.07, 0, -12) at=0.0s duration=1.35s ease=sine
+  motion: mask_rise exit duration=0.18s
+  say "How long is one second?"
+}
+callout "Bounce." {
+  motion: char_cascade stagger(55, from=center) ease=spring(210, 16, 1)
+  motion: path_draw(0.6s) on=word("spring")
+  say "Watch it spring back into place."
+}
+```
+
+```text
+motion    := "motion" ":"? primitive option*
+primitive := "word_slam" | "mask_rise" | "track_expand" | "char_cascade"
+           | "split_reveal" | "morph_num"
+           | "camera_dolly" "(" scale "," pan_x "," pan_y ")"
+           | "path_draw" "(" time ("," String)? ")"
+option    := "enter" | "exit" | "at" "=" time | "on" "=" "word" "(" String ")"
+           | "duration" "=" time | "ease" "=" ("linear" | "cubic" | "sine" | "expo" | spring)
+           | spring | ("stagger" "=")? stagger
+spring    := "spring" "(" stiffness "," damping "," mass ")"
+stagger   := "stagger" "(" step_ms ("," "from" "=" ("start" | "center" | "end"))? ")"
+time      := Number ("s" | "ms")
+```
+
+| Primitive | What moves |
+| --- | --- |
+| `word_slam` | Each word drops into place from a larger scale. |
+| `mask_rise` | Each word rises through a clipping edge. |
+| `track_expand` | Letters spread outward from each word's center without changing the line breaks. |
+| `char_cascade` | Grapheme clusters rise and rotate into place. |
+| `split_reveal` | A horizontal opening expands from the middle of the headline. |
+| `morph_num` | A tabular counter interpolates a callout stat from zero, a delta from its before value, or a stat odometer from its baseline. Units and the final display string come from the checked card. |
+| `camera_dolly(scale, pan_x, pan_y)` | The stage moves to an absolute scale and offset about its center. Scale is 0.1 to 10. Signed pan values are pixels, optionally suffixed with `px`, up to 4096 in either direction. |
+| `path_draw(duration)` | A normalized dash reveals stroked SVG paths or draws an underline on a card without one. An optional second argument supplies an SVG path in a 1080 by 1440 viewBox, e.g. `path_draw(0.4s, "M80 970 Q540 890 990 940")`. Use absolute M, L, Q, C and Z with one coordinate set per command. |
+
+The first five primitives target the headline or title, including educational SVG titles. Text-only hooks, callouts and flags use a fitted poster layout for type and counter motions. A headline, counter or path may have one entrance and one exit. Camera moves can retarget a moving camera. Each new spring takes the position and velocity of the previous move at the cue.
+
+**Timing.** Choose one cue per motion. `enter` is the default at beat time zero. The existing beat property `enter cut` or `enter wipe` still controls the cut between cards. `at` is an offset within the beat. `exit` starts early enough for the duration and final stagger delay to fit before the cut. Exiting type, counters and paths reverse their reveal. An exiting dolly moves toward its specified destination.
+
+`on=word("spring")` matches the first whole word in the beat's `say` line, ignoring case and surrounding punctuation. A renderer may supply beat-relative alignment entries in `card["_word_timings"]`, such as `[{"word":"spring","start":0.42}]`. Without a matching alignment Beat uses the zero-based word index divided by the word count, multiplied by measured speech duration. A preview without recorded speech uses the beat duration.
+
+**Easing and delay.** Duration defaults to 0.5 seconds with cubic ease-out. A path takes its duration in the call. `stagger(80ms)` and `stagger(80)` both delay adjacent words or letters by 80 milliseconds. The allowed range is 0 to 1000 ms, subject to the beat budget. The default origin is start. Center begins with the middle letter or pair and proceeds outward. End reverses the order.
+
+`spring(k, c, m)` solves `m x'' + c x' + k (x - goal) = 0` in seconds. Each parameter must be finite and between 0.0001 and 1000000. The solver handles underdamped, critical and overdamped motion. A spring evolves on its physical clock until interrupted or cut. Duration reserves scheduling time for exits and staggers. It does not rescale a spring. The checker reports invalid parameters, missing targets, unknown primitives, conflicting cues and invalid stagger ranges as `E0701`.
+
+**Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
+
+Render the [showcase](examples/kinetic_type_showcase.beat) with `bin/beat render examples/kinetic_type_showcase.beat -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `BEAT_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `BEAT_VOICE_CACHE` sets the local speech cache directory.
 
 ### Educational SVG cards
 

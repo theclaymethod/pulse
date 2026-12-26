@@ -5,11 +5,11 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import syntax as s
-from .audio import cached_qwen_seconds
+from .audio import VOICE_ROTATION, cached_qwen_seconds
 from .craft_checks import check_deck_craft
 from .diagnostics import BeatError, Diagnostic, Span
 from .dialogue import normalize_dialogue_speaker
@@ -18,6 +18,7 @@ from .effects import HANDLERS, op
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
+from .kinetic import TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
 from .parser import parse
 from .styles import STYLES
@@ -30,7 +31,7 @@ CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
 SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
-COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker")
+COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
 PROPS = {
     **{k: tuple(t.fields.split()) + (("row",) if t.rows[1] else ()) for k, t in TEMPLATES.items()},
     "hook": ("kicker",),
@@ -51,7 +52,7 @@ PROPS = {
     "waterfall_delta": ("unit", "base", "step", "total", "source"),
     "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
-REPEATABLE = {"bar", "line", "row", "item", "point", "step"}
+REPEATABLE = {"bar", "line", "row", "item", "point", "step", "motion"}
 CSV_NUM_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)([%A-Za-z]*)$")
 INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
 MONTHS = (
@@ -1124,6 +1125,8 @@ class Checker:
         speech = qwen_seconds(beat.say, self.tempo) if modeled else spoken_seconds(beat.say, pace)
         # A Swiss card stretches with its voice line, so only the renderer's cut is a hard stop.
         hard_limit = MAX_VOICED_SECONDS + VOICE_GRACE if modeled else limit
+        if self.native_voice:
+            hard_limit = MAX_VOICED_SECONDS - SNAP
         if speech > hard_limit:
             have = words(beat.say)
             self.err("E0202", f"voice line runs about {speech:.1f}s, {beat.kind} allows {hard_limit:g}s", span,
@@ -1198,6 +1201,8 @@ class Checker:
                         if stmt.tempo.unit != "x" or not slow <= tempo <= fast:
                             self.err("E0203", f"{shown} is outside the qwen3 range", stmt.tempo.span,
                                      f"Tempo<{slow:g}x..{fast:g}x>", "try 1.9x, or let --auto-tempo pick")
+                    elif voice in VOICE_ROTATION and tempo == 1 and stmt.tempo.unit == "x":
+                        pass  # VoxCPM2 voice packs support native, unwarped narration.
                     else:
                         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
                         if stmt.tempo.unit != "x" or not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
@@ -1206,9 +1211,10 @@ class Checker:
             elif isinstance(stmt, s.Music):
                 music = stmt.name
         self.qwen = (engine or voice).lower() in QWEN_NAMES
+        self.native_voice = not self.qwen and voice in VOICE_ROTATION and tempo == 1
         self.voice = voice
-        self.swiss = style is not None or profile is not None or any(
-            stmt.kind in SVG_KINDS or any(prop.name in ("media", "clip") for prop in stmt.props)
+        self.swiss = self.native_voice or style is not None or profile is not None or any(
+            stmt.kind in SVG_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)
             for stmt in node.stmts if isinstance(stmt, s.Beat))
         beats: list[BeatIR] = []
         nodes: list[s.Beat] = []
@@ -1237,9 +1243,28 @@ class Checker:
         elif fit_tempo and self.voiced:
             tempo = auto_tempo([(beat.kind, beat.say, self.line_limit(beat.kind)) for beat, _ in self.voiced])
         self.tempo = tempo
-        pace = max(1, round(PACE_WPM * tempo / PACE_TEMPO))
+        pace = SPEECH_WPM_PER_TEMPO if self.native_voice else max(1, round(PACE_WPM * tempo / PACE_TEMPO))
         for beat, span in self.voiced:
             self.clock_voice(beat, span, pace)
+        for beat, node_beat in zip(beats, nodes):
+            motions = []
+            targets = set()
+            for prop in node_beat.props:
+                if prop.name != "motion":
+                    continue
+                try:
+                    motion = check_motion(prop, beat)
+                    target = "headline" if motion.kind in TYPE_MOTIONS else motion.kind
+                    slot = (target, motion.cue == "exit")
+                    if slot in targets and target != "camera_dolly":
+                        raise ValueError(f"duplicate motion for {target}, use one entrance and one exit")
+                    targets.add(slot)
+                    motions.append(motion)
+                except ValueError as error:
+                    self.err("E0701", str(error), prop.items[0].span if prop.items else prop.span)
+            if motions:
+                beat.motion = tuple(motions)
+                beat.card["motion"] = [asdict(motion) for motion in motions]
         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
         if self.qwen and self.voiced:
             wpm = deck_wpm([(beat.say, beat.seconds) for beat, _ in self.voiced])

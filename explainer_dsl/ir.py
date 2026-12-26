@@ -76,6 +76,35 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Spring:
+    stiffness: float
+    damping: float
+    mass: float
+
+
+@dataclass(frozen=True)
+class Stagger:
+    step_ms: float
+    origin: str
+
+
+@dataclass(frozen=True)
+class Motion:
+    kind: str
+    duration: float
+    cue: str = "enter"
+    at: float = 0.0
+    word: str | None = None
+    word_index: int = 0
+    word_count: int = 0
+    ease: str = "cubic"
+    spring: Spring | None = None
+    stagger: Stagger | None = None
+    dolly: tuple[float, float, float] | None = None
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class OpCall:
     effect: str
     op: str
@@ -95,6 +124,7 @@ class BeatIR:
     claims: list[str] = field(default_factory=list)
     grounded: bool = False
     ops: list[OpCall] = field(default_factory=list)
+    motion: tuple[Motion, ...] = ()
     id: str = ""
 
 

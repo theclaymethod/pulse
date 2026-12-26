@@ -168,22 +168,29 @@ class Parser:
             self.skip_breaks()
             while self.tok.kind != "}":
                 name = self.expect("id", "a property name")
-                if name.text in ("media", "clip", "crop", "loupe", "surface", "transition", "host", "speaker") and self.tok.kind == ":":
+                if name.text in ("media", "clip", "crop", "loupe", "surface", "transition", "host", "speaker", "motion") and self.tok.kind == ":":
                     self.next()
-                props.append(s.Prop(name.text, self.items(), name.span))
+                props.append(s.Prop(name.text, self.items(named=name.text == "motion"), name.span))
                 if self.tok.kind not in ("nl", ";", "}"):
                     self.error(f"unexpected {self.tok.text!r} in {name.text}")
                 self.skip_breaks()
             self.next()
         return s.Beat(head.text, items, tuple(props), head.span)
 
-    def items(self) -> tuple[s.Item, ...]:
+    def argument(self, named: bool):
+        if named and self.tok.kind == "id" and self.tokens[self.at + 1].kind == "=":
+            key = self.next()
+            self.next()
+            return s.Named(key.text, self.expr(), key.span)
+        return self.expr()
+
+    def items(self, *, named: bool = False) -> tuple[s.Item, ...]:
         found: list[s.Item] = []
         while True:
             if self.tok.kind == "->":
                 found.append(s.Arrow(self.next().span))
             elif self.tok.kind in ("str", "num", "id", "(", "[", "-"):
-                found.append(self.expr())
+                found.append(self.argument(named))
             else:
                 return tuple(found)
 
@@ -242,7 +249,7 @@ class Parser:
                 while self.tok.kind != ")":
                     if self.tok.kind == "id" and self.tok.text == "sha" and args:
                         self.next()
-                    args.append(self.expr())
+                    args.append(self.argument(token.text == "stagger"))
                     if self.tok.kind == ",":
                         self.next()
                     elif self.tok.kind != ")":

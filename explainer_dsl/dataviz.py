@@ -31,6 +31,7 @@ from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
 from .ir import DATAVIZ_KINDS, EDUCATION_KINDS, swiss_beat_seconds, swiss_minimum
+from .kinetic import bind_motion
 from .motion import (
     KINETIC_EASE,
     MOTION_SEEK_JS,
@@ -799,7 +800,36 @@ def _speaker_badge_html(card: dict, speaker_order: list[str] | None = None, *, i
 
 
 def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
-               *, style: str | None = None, speaker_order: list[str] | None = None) -> tuple[str, list[tuple]]:
+               *, style: str | None = None, speaker_order: list[str] | None = None,
+               structured: bool = False, plate_image: str = "") -> tuple[str, list[tuple]]:
+    body, cues = _template_html(card, aspect, profile, beat_index, total_beats, seconds,
+                                style=style, speaker_order=speaker_order, structured=structured,
+                                plate_image=plate_image)
+    if not card.get("motion"):
+        return body, cues
+    actions = bind_motion(card, seconds)
+    data = esc(json.dumps({"actions": actions, "seconds": seconds}, separators=(",", ":")))
+    poster = card["type"] in ("hook", "callout", "flag") and not card.get("plate") and any(
+        m["kind"] not in ("camera_dolly", "path_draw") for m in actions
+    )
+    cls = "type-poster " if poster else ""
+    body = body.replace("<div class='stage ", f"<div data-beat-motion='{data}' class='stage {cls}", 1)
+    drawings = [m for m in actions if m["kind"] == "path_draw"]
+    path = next((m["path"] for m in drawings if m.get("path")), None)
+    if drawings and (path or not re.search(r"<path\b[^>]*\bstroke=", body)):
+        path = path or "M102 1085 Q398 990 977 1021"
+        stroke = (
+            "<svg class='beat-stroke' viewBox='0 0 1080 1440' fill='none'>"
+            f"<path d='{esc(path)}' stroke='currentColor' stroke-width='15' stroke-linecap='round' stroke-linejoin='round'/>"
+            "</svg>"
+        )
+        body = body.removesuffix("</div>") + stroke + "</div>"
+    return body, cues
+
+
+def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
+                   *, style: str | None, speaker_order: list[str] | None,
+                   structured: bool, plate_image: str) -> tuple[str, list[tuple]]:
     palette = STYLES[style].colors if style else PALETTE
     w, h = ASPECT_DIMS[aspect]
     m = safe_margins(aspect, profile)
@@ -837,7 +867,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             f"<div class='mask-clip'><h1 style='font-size:{title_fs}px;{_anim('headlineRise', 0.18, 0.04, KINETIC_EASE)}'>{headline}</h1></div>"
             f"</div>"
             f"<div class='plate' style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
-            f"'></div>{progress}</div>"
+            f"'>{plate_image}</div>{progress}</div>"
         )
         return body, [(0.12, "land")]
 
@@ -988,13 +1018,15 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         )
         return body, cues
 
-    if style:
+    if style or structured or card.get("motion"):
         # Share the page renderer for structured cards without a native animation.
-        from .pages import Sheet
+        from .pages import CSS, Sheet
         moves = [("box", card["box"])] if "box" in card else []
         if lens := card.get("loupe"):
             moves.append(("loupe", {**lens, "origin": lens["from"]}))
         content = Sheet(style=style).card({"card": card, "moves": moves})
+        if not style:
+            content = f"<style>{CSS}</style>{content}"
         return (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{content}{progress}</div>", [(0.12, "land")]
@@ -1010,6 +1042,37 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         f"{progress}</div>"
     )
     return body, cues
+
+
+MOTION_CSS = """
+.stage[data-beat-motion] .beat-stroke{position:absolute;inset:0;width:100%;height:100%;color:currentColor}
+.stage[data-beat-motion] .mask-clip{overflow:visible}
+.stage[data-beat-motion] .bigstat{animation:none!important}
+.stage.type-poster *{animation:none!important;transition:none!important}
+.stage.type-poster .ambient,.stage.type-poster .toprule,.stage.type-poster .prog{display:none}
+.stage.type-poster .hookwrap{align-items:center;justify-content:center;gap:2vh;text-align:center}
+.type-poster .mask-clip{width:max-content}
+.type-poster .hero,.type-poster .anim-num,.type-poster .choice{
+  display:block;font-family:Geist,'Helvetica Neue',Arial,sans-serif;font-weight:900;
+  white-space:nowrap;letter-spacing:-.037em;line-height:1;word-spacing:normal;
+}
+.type-poster .anim-num{font-variant-numeric:tabular-nums;line-height:.9;letter-spacing:-.027em}
+.type-poster .bigstat{color:inherit}
+.stage.type-poster .hero .hl,.stage.type-poster .choice.on{
+  display:block;font:italic 1em/.98 'Times New Roman',serif;letter-spacing:-.045em;
+  background:none;padding:0;color:var(--highlight,var(--accent));
+}
+.type-poster .choices{margin:0;justify-content:center;flex-wrap:wrap}
+.type-poster .choice{text-transform:none;border:0;padding:0}
+.type-poster .beat-stroke{color:var(--highlight)}
+.type-poster .src{margin-left:0}
+.type-poster.paper{--highlight:#e94723}
+.type-poster.ink{--highlight:#d7fa72}
+.type-poster.flagbg{--highlight:#e94723}
+.type-poster.accent{--highlight:#f7f3eb}
+.type-poster.ink .anim-num{color:var(--highlight)}
+.type-poster.accent .anim-num{color:inherit}
+"""
 
 
 def _page_css(w: int, h: int, style: str | None = None, profile: str = "v11") -> str:
@@ -1088,12 +1151,17 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 """
 
     if not style:
-        return css
+        return css + MOTION_CSS + """
+.stage .card{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}
+.stage.type-poster.paper,.stage.type-poster.flagbg{background:#f6f2e9;color:#161716}
+.stage.type-poster.accent{background:#ff572c;color:#161716}
+.stage.type-poster.ink{background:#171916;color:#f6f2e9}
+"""
     from .pages import CSS
-    aspect = "1:1" if w == h else "16:9" if w > h else "9:16"
+    aspect = "1:1" if w == h else "16:9" if w > h else "3:4" if w * 4 == h * 3 else "9:16"
     margins = safe_margins(aspect, profile)
     panel = " ".join(f"{margins[side] - 32}px" for side in ("top", "right", "bottom", "left"))
-    return CSS + css + STYLES[style].stylesheet() + f"""
+    return CSS + css + STYLES[style].stylesheet() + MOTION_CSS + f"""
 .stage{{--panel:{panel}}}
 .stage .card{{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}}
 .stage .card:not(.proof,.split){{padding:4%;container-type:size}}
@@ -1250,6 +1318,19 @@ def _build_soundtrack(
     return _audio_build_soundtrack(timeline, total_frames, work, fps=FPS, music=music, target_lufs=target_lufs)
 
 
+def _dolly_plate(card: dict, work: Path, index: int, frames: int, aspect: str, profile: str) -> str:
+    """Move the plate into the seekable stage so a dolly moves footage and typography together."""
+    w, h = ASPECT_DIMS[aspect]
+    x, y, pw, ph = plate_rect(card, aspect, profile)
+    folder = work / f"plate_{index}"
+    folder.mkdir()
+    filters = plate_filter(card, aspect, profile, f"crop={pw}:{ph}:{x}:{y}:exact=1,format=rgb24", fps=FPS)
+    _run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=s={w}x{h}:r={FPS}",
+          *filters, "-frames:v", frames, "-start_number", 0, folder / "%04d.png"])
+    return (f"<img data-frames='{frames}' data-fps='{FPS}' data-folder='{folder.name}' "
+            "style='display:block;width:100%;height:100%'>")
+
+
 def render_v11_video(
     lowered_deck: dict,
     out_path: Path,
@@ -1279,6 +1360,7 @@ def render_v11_video(
         work = Path(tmp)
         voice_label = _synth_voices(cards, voice_name, tempo, engine, work)
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
+        kinetic = any(c.get("motion") for c in cards)
         timeline: list[dict] = []
         cursor = 0
         for idx, card in enumerate(cards):
@@ -1287,7 +1369,10 @@ def render_v11_video(
             else:
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
             frames = round(sec * FPS / GRID) * GRID
-            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS, style=style, speaker_order=speaker_order)
+            dolly_plate = card.get("plate") and any(m["kind"] == "camera_dolly" for m in card.get("motion", []))
+            image = _dolly_plate(card, work, idx, frames, aspect, profile) if dolly_plate else ""
+            body, cues = _card_html(card, aspect, profile, idx, len(cards), frames / FPS,
+                                    style=style, speaker_order=speaker_order, structured=kinetic, plate_image=image)
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
             motion_frames = frames
@@ -1298,6 +1383,7 @@ def render_v11_video(
                 "frames": frames,
                 "seconds": frames / FPS,
                 "motion": motion_frames,
+                "dolly_plate": dolly_plate,
                 "body": body,
                 "cues": cues,
             })
@@ -1324,9 +1410,9 @@ def render_v11_video(
                     fdir = work / f"frames_{e['index']:02d}"
                     fdir.mkdir(exist_ok=True)
                     browser.open(html_file)
+                    lead = 0 if e["card"].get("motion") else LEAD
                     for n in range(e["motion"]):
-                        t_sec = LEAD + (n / FPS)
-                        browser.evaluate(f"window.seek({t_sec:.5f})")
+                        browser.evaluate(f"window.seek({lead} + {n}/{FPS})")
                         browser.shot(fdir / f"{n:04d}.png")
                     e["frames_dir"] = fdir
             finally:
@@ -1349,7 +1435,7 @@ def render_v11_video(
             seg = work / f"seg_{e['index']:02d}.mp4"
             seg_frames = e["frames"] + e["pad_tail_frames"]
             filters = ["-vf", f"tpad=stop_mode=clone:stop=-1,{yuv}"]
-            if e["card"].get("plate"):
+            if e["card"].get("plate") and not e["dolly_plate"]:
                 filters = plate_filter(
                     e["card"], aspect, profile, yuv,
                     duration_s=seg_frames / FPS, fps=FPS, ken_burns=True,

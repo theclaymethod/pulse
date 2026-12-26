@@ -6,6 +6,8 @@ from html import escape
 from math import cos, hypot, pi, radians, sin
 from textwrap import wrap
 
+from .motion import anim_num_attrs
+
 INK, PAPER, WHITE = "#182128", "#f2f0ea", "#ffffff"
 RED, BLUE, GREEN = "#b32e15", "#1748ad", "#006149"
 YELLOW, RULE, GRAY = "#ffda45", "#d6d6ce", "#49535c"
@@ -260,7 +262,8 @@ def render_education(card, width, height, animate=False):
         start, value, goal = (card[k] for k in ("baseline", "stat", "goal"))
         unit = card["unit"]
         rect(22, 213, 855, 387, INK)
-        if animate:
+        morph = animate and any(m["kind"] == "morph_num" for m in card.get("motion", []))
+        if animate and not morph:
             for i in range(10):
                 val = start + (value - start) * i / 10
                 center(
@@ -275,9 +278,9 @@ def render_education(card, width, height, animate=False):
             add(
                 "<style>@keyframes eduCount{0%,100%{opacity:0}1%,99%{opacity:1}}</style>"
             )
-        center(
-            450, 478, f"{value:g} {unit}", 141, WHITE, 793, motion("fadeIn", 0.8, 0.05)
-        )
+        final = f"{value:g} {unit}"
+        attrs = anim_num_attrs(final, start=start) if morph else motion("fadeIn", 0.8, 0.05)
+        center(450, 478, final, 141, WHITE, 793, attrs)
         rect(22, 600, 855, 32, RULE)
         rect(22, 600, 855 * value / goal, 32, BLUE, motion("growX", 0, 0.91))
         rect(22, 687, 382, 98, YELLOW)

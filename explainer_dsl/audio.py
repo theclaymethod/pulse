@@ -28,7 +28,7 @@ from .asr_gate import (
 from .tts_normalize import normalize_for_tts
 
 SR = 48000
-VOICE_CACHE = Path.home() / ".cache/fast-explainer/voice"
+VOICE_CACHE = Path(os.environ.get("BEAT_VOICE_CACHE", Path.home() / ".cache/fast-explainer/voice"))
 MLX_AUDIO_PYTHON = Path.home() / ".venvs/mlx-audio/bin/python"
 EXPLAINER_CARDS_HOME = Path.home() / "dev/explainer-cards"
 VOICE_PACK_HOME = Path.home() / "dev/voice-pack"

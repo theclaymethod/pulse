@@ -1640,6 +1640,12 @@ def render_v11_video(
         if not poster["ok"]:
             raise ValueError(f"opening poster failed: {poster['error']}")
         lufs, peak = _loudness(out_path)
+        black_check = ""
+        if not paced:  # Ship measures black frames with vforge.
+            scan = _run(["ffmpeg", "-nostdin", "-v", "info", "-xerror", "-i", out_path,
+                         "-map", "0:v:0", "-vf", "blackframe=amount=98:threshold=38", "-f", "null", "-"])
+            black_frames = len(re.findall(r"Parsed_blackframe[^\n]*?frame:\d+", scan.stderr))
+            black_check = f" black:{black_frames}"
         measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2),
                      **({"id": e["card"]["id"], "frame": e["start"], "frames": e["frames"],
                          "voice_seconds": e["card"].get("_voice_seconds", 0)} if paced else {})} for e in timeline]
@@ -1672,6 +1678,7 @@ def render_v11_video(
                 f"ok=1 mp4={out_path} contact={contact} profile={profile} "
                 f"video={w}x{h}@{FPS} seconds={total_frames / FPS:.2f} cards={len(timeline)} "
                 f"transitions={len(transitions_used)} "
-                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} checks=decode:0 render_s={elapsed}"
+                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} "
+                f"checks=decode:0{black_check} render_s={elapsed}"
             ),
         }

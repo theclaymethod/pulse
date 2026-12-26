@@ -3,6 +3,7 @@ deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
   theme "welch3d"
   welch_stage {
     camera_dolly(1.04, 12, 2)
+    camera_orbit(yaw=30, pitch=4)
   }
   voice "science-female" @ 1.00x
   music none
@@ -13,6 +14,8 @@ deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
     subtitle "less memory"
     cube "Original" m.before cobalt
     cube "Packed" m.after emerald
+    cutaway: true
+    slice_plane(0.5 - 0.5 * cos(u * 6.283))
     takeaway "Volume shows storage."
     detail "Both cubes hold {m.count} weights."
     say "How can the same number of weights take a quarter of the space?"
@@ -20,9 +23,10 @@ deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
 
   exploded_stack "Inside a model" {
     subtitle "Each layer stores numbers called weights."
-    layer "Input" "Read a signal" cobalt matrix
-    layer "Hidden" "Mix the signals" amber sliders
-    layer "Output" "Make a prediction" emerald wave
+    layer "Input" "Read a signal" cobalt subframe=custom_canvas(grid=6, nodes=[(0,0.5), (0.5,0.5 + 0.34 * sin(t * 4)), (1,0.5)])
+    layer "Hidden" "Mix the signals" amber subframe=matrix_mul(size=4, rate=4)
+    layer "Output" "Make a prediction" emerald subframe=spark_telemetry(metric=wave)
+    focus_slab "Hidden"
     camera_dolly(1.03, -12, 3)
     takeaway "Each weight adjusts a signal."
     say "Inside each layer, weights control how strongly signals pass through."
@@ -30,9 +34,10 @@ deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
 
   pipeline_flow "Quantization" {
     subtitle "Use fewer bits for each weight."
-    stage "Read" "Original weights" cobalt
-    stage "Round" "Nearest level" amber
-    stage "Pack" "Store the codes" emerald
+    stage "Read" "Original weights" cobalt subframe=tensor_slice(size=4)
+    stage "Round" "Nearest level" amber subframe=custom_canvas(grid=4, bars=[0.4, 0.7, 0.5 + 0.2 * cos(t), 0.3])
+    stage "Pack" "Store the codes" emerald subframe=bitstream(header="INT4")
+    focus_slab "Pack"
     takeaway "Rounding trades away precision."
     say "Quantization means rounding each weight so it fits in fewer bits."
   }

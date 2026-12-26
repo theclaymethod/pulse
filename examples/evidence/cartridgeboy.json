@@ -11,7 +11,7 @@
   },
   "font": {
     "banks": 64, "commands": 76, "peakOps": 8, "budget": 524288,
-    "side": 2, "shades": 4, "glyphs": 256, "palettes": 3
+    "bitsPerPixel": 2, "side": 2, "shades": 4, "glyphs": 256, "palettes": 3
   },
   "frame": {
     "width": 160, "height": 144, "desktopFps": 59.70342461332464,

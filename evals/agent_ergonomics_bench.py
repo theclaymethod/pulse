@@ -19,6 +19,7 @@ from explainer_dsl.ir import WELCH_KINDS, WELCH_ROWS
 from explainer_dsl.kinetic import DEFAULT_CURVE
 from explainer_dsl.lexer import lex
 from explainer_dsl.parser import parse
+from explainer_dsl.subframes import PARAMETERS
 
 EXAMPLES = ROOT / "examples"
 
@@ -85,8 +86,15 @@ def compact(source):
             value = raw[len(p.name):].lstrip(": ")
             if b.kind in WELCH_KINDS:
                 # Only elide names already in positional order. String content is opaque.
-                keys = ("zoom", "yaw", "pitch") if p.name == "camera_dolly" else ("", "", "color", "face")
-                for key, item in reversed(list(zip(keys, p.items))):
+                surface = "subframe" if any(isinstance(v, s.Named) and v.name == "subframe" for v in p.items) else "face"
+                keys = {"camera_dolly": ("zoom", "yaw", "pitch"), "camera_orbit": ("yaw", "pitch")}.get(
+                    p.name, ("", "", "color", surface))
+                pairs = list(zip(keys, p.items))
+                for _, item in pairs.copy():
+                    value_node = item.value if isinstance(item, s.Named) else item
+                    if isinstance(value_node, s.Call) and value_node.name in PARAMETERS:
+                        pairs.extend(zip(PARAMETERS[value_node.name], value_node.args))
+                for key, item in sorted(pairs, key=lambda pair: pair[1].span.col, reverse=True):
                     if isinstance(item, s.Named) and item.name == key:
                         raw = raw[:item.span.col-p.span.col] + raw[item.value.span.col-p.span.col:]
                 value = raw[len(p.name):].lstrip(": ")

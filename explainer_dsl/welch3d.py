@@ -1,4 +1,4 @@
-"""Checked studio settings, scene data and offline WebGL assets for Welch stages."""
+"""Checked studio settings, scene data and offline WebGPU assets for Welch stages."""
 
 from __future__ import annotations
 
@@ -13,11 +13,12 @@ from typing import TYPE_CHECKING
 
 from . import syntax as s
 from .ir import WELCH_ROWS, BeatIR
+from .subframes import Signal, Subframe, expression, subframe
 
 if TYPE_CHECKING:
     from .checker import Checker, NumV
 
-STUDIO_PROPS = ("camera_dolly",)
+STUDIO_PROPS = ("camera_dolly", "camera_orbit")
 FACES = ("wave", "matrix", "bell", "sliders", "route", "banks", "quad", "swatches", "atlas", "bits", "raster")
 PALETTE = {
     "cobalt": "#5B8DEF",
@@ -64,6 +65,7 @@ class Layer:
     color: str
     description: str
     symbol: str | None = None
+    subframe: Subframe | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,10 @@ class StudioScene:
     rows: tuple[Measure | Layer, ...]
     poster: bool
     ratio: str = ""
+    focus: int | None = None
+    framing: str = "roundtrip"
+    cutaway: bool = False
+    plane: Signal | None = None
 
 
 def _options(check: Checker, values: tuple[s.Item, ...], keys: tuple[str, ...]) -> dict:
@@ -95,6 +101,17 @@ def _options(check: Checker, values: tuple[s.Item, ...], keys: tuple[str, ...]) 
 
 
 def _camera(check: Checker, prop: s.Prop, fallback: Dolly) -> Dolly:
+    if prop.name == "camera_orbit":
+        options = _options(check, prop.items, ("yaw", "pitch"))
+        yaw = options.get("yaw")
+        pitch = options.get("pitch", s.Num(0, "", prop.span))
+        if not all(
+            isinstance(v, s.Num) and not v.unit and abs(v.value) <= limit
+            for v, limit in ((yaw, 60), (pitch, 10))
+        ):
+            check.err("E0901", "camera_orbit needs yaw ±60 and optional pitch ±10 degrees", prop.span)
+            return fallback
+        return Dolly(fallback.zoom, yaw.value, pitch.value)
     bounds = ((0.9, 1.08), (-18, 18), (-6, 6))
     axes = ("zoom", "yaw", "pitch")
     options = _options(check, prop.items, axes)
@@ -128,13 +145,17 @@ def check_studio(check: Checker, deck: s.Deck, enabled: bool) -> tuple[str | Non
             if stmt.name != "welch3d":
                 check.err("E0901", 'expected theme "welch3d"', stmt.span)
             continue
-        for i, prop in enumerate(stmt.props):
-            if prop.name != "camera_dolly":
-                check.err("E0901", "welch_stage accepts camera_dolly(zoom, yaw, pitch)", prop.span)
-            elif i:
+        settings = {}
+        for prop in stmt.props:
+            if prop.name not in STUDIO_PROPS:
+                check.err("E0901", "welch_stage accepts camera_dolly and camera_orbit", prop.span)
+            elif prop.name in settings:
                 check.err("E0102", "duplicate studio camera", prop.span)
             else:
-                camera = _camera(check, prop, camera)
+                settings[prop.name] = prop
+        for name in STUDIO_PROPS:
+            if name in settings:
+                camera = _camera(check, settings[name], camera)
     return ("welch3d" if enabled else None), camera
 
 
@@ -205,8 +226,9 @@ def lower_welch(
             "poster must start composed",
             "add subtitle and remove entrance effects",
         )
-    if "camera_dolly" in props:
-        camera = _camera(check, props["camera_dolly"][0], camera)
+    for key in STUDIO_PROPS:
+        if key in props:
+            camera = _camera(check, props[key][0], camera)
     if "enter" not in props and "transition" not in props:
         card["enter"] = "cut"
 
@@ -224,7 +246,12 @@ def lower_welch(
             check.err("E0902", f'expected {row} "label" {shape} color', item.span)
             continue
         name, value, *style = item.items
-        opts = _options(check, style, ("color",) if measures else ("color", "face"))
+        surface = (
+            "subframe"
+            if any(isinstance(v, s.Call) or (isinstance(v, s.Named) and v.name == "subframe") for v in style)
+            else "face"
+        )
+        opts = _options(check, style, ("color",) if measures else ("color", surface))
         if "color" not in opts:
             check.err("E0902", f"{row} needs a color", item.span)
             continue
@@ -232,7 +259,8 @@ def lower_welch(
         color = check.word(opts["color"], tuple(PALETTE), "studio color") or "ivory"
         if not measures:
             symbol = check.word(opts["face"], FACES, "face") if "face" in opts else None
-            layers.append(Layer(label, color, _label(check, value, "description", 22), symbol))
+            animated = subframe(check, opts["subframe"]) if "subframe" in opts else None
+            layers.append(Layer(label, color, _label(check, value, "description", 22), symbol, animated))
             continue
         number = check.ground_dataviz(value, check.number(value), row)
         if not number:
@@ -280,7 +308,36 @@ def lower_welch(
         if row == "cube" and len(readings) == 2 and show_ratio:
             factor = readings[0][2] / readings[1][2]
             ratio = f"{factor:,.2f}".rstrip("0").rstrip(".") + "×" if factor >= 0.01 else f"{factor:.3g}×"
-    card["studio"] = asdict(StudioScene(camera, tuple(layers), poster, ratio))
+    focus, framing = None, "roundtrip"
+    if "focus_slab" in props:
+        prop = props["focus_slab"][0]
+        if len(prop.items) not in (1, 2) or not isinstance(prop.items[0], s.Str):
+            check.err("E0904", 'use focus_slab "layer name" with an optional camera move', prop.span)
+        else:
+            target = _label(check, prop.items[0], "focus_slab", 21)
+            matches = [i for i, layer in enumerate(layers) if layer.label == target]
+            if len(matches) != 1:
+                check.err("E0904", f"focus_slab needs one unique layer or stage named {target!r}", prop.span)
+            else:
+                focus = matches[0]
+            if len(prop.items) == 2:
+                framing = check.word(prop.items[1], ("roundtrip", "arrive", "stay", "depart"), "camera move")
+    cutaway, plane = "slice_plane" in props, None
+    if "cutaway" in props:
+        prop = props["cutaway"][0]
+        if len(prop.items) == 1:
+            cutaway = check.word(prop.items[0], ("true", "false"), "cutaway") == "true"
+        else:
+            check.err("E0904", "cutaway needs true or false", prop.span)
+    if "slice_plane" in props:
+        prop = props["slice_plane"][0]
+        if not cutaway or len(prop.items) != 1:
+            check.err("E0904", "slice_plane needs one expression and an enabled cutaway", prop.span)
+        else:
+            plane = expression(check, prop.items[0])
+            if isinstance(plane, (float, int)) and not 0 <= plane <= 1:
+                check.err("E0904", "slice_plane must be in 0..1", prop.span)
+    card["studio"] = asdict(StudioScene(camera, tuple(layers), poster, ratio, focus, framing, cutaway, plane))
 
 
 @lru_cache(maxsize=1)
@@ -293,9 +350,9 @@ def _assets() -> str:
         fonts += (
             f"@font-face{{font-family:{face};src:url(data:font/woff2;base64,{data});font-weight:100 900}}"
         )
-    three = (vendor / "three.min.js").read_text()
-    studio = (root / "welch3d.js").read_text()
-    return f"<style>{fonts}</style><script>{three}\n{studio}</script>"
+    shader = (root / "welch3d.wgsl").read_text()
+    studio = "\n".join((root / file).read_text() for file in ("welch_gpu.js", "subframes.js", "welch3d.js"))
+    return f'<style>{fonts}</style><script id="welchShader" type="text/wgsl">{shader}</script><script>{studio}</script>'
 
 
 def stage_html(card: dict, width: int, height: int, seconds: float) -> str:

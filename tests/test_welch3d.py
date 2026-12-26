@@ -1,4 +1,4 @@
-"""Exercise the public script, checked output, and real seekable WebGL scene."""
+"""Exercise the public script, checked output, and real seekable WebGPU scene."""
 
 import json
 import shutil
@@ -162,7 +162,7 @@ def test_frame_zero_and_nonmonotonic_seek(tmp_path):
     if not chrome:
         pytest.skip("Chrome or Chromium required")
     deck, _ = compile_file(EXAMPLE)
-    browser = _ChromeCDP(chrome, 1080, 1440, webgl=True)
+    browser = _ChromeCDP(chrome, 1080, 1440, webgpu=True)
     try:
         for i in (0, 1, 2, 4):
             beat = deck.beats[i]

@@ -226,17 +226,18 @@ def load_scripts(path: Path) -> list[CaptureScript]:
 
 
 @contextmanager
-def chromium():
+def chromium(*, webgpu: bool = False):
     """A headless browser that always closes, preferring the installed Chrome over a download."""
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError as error:
         raise CaptureError("capture needs Playwright: pip install 'explainer-dsl[demo]'") from error
     with sync_playwright() as driver:
+        options = {"args": ["--enable-gpu", "--enable-unsafe-webgpu", "--disable-webgl"]} if webgpu else {}
         try:
-            browser = driver.chromium.launch(channel="chrome")
+            browser = driver.chromium.launch(channel="chrome", **options)
         except Error:
-            browser = driver.chromium.launch()
+            browser = driver.chromium.launch(**options)
         try:
             yield browser
         finally:

@@ -38,7 +38,8 @@ PLATE_ZOOM = (1.2, 6.0)
 COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
 PROPS = {
     **{kind: (*STUDIO_PROPS, row, "subtitle", "takeaway", "detail",
-              *(("ratio",) if kind == "tensor_cube" else ())) for kind, row in WELCH_ROWS.items()},
+              *(("ratio", "cutaway", "slice_plane") if kind == "tensor_cube" else ()),
+              *(("focus_slab",) if row in ("stage", "layer") else ())) for kind, row in WELCH_ROWS.items()},
     **{k: tuple(t.fields.split()) + (("row",) if t.rows[1] else ()) for k, t in TEMPLATES.items()},
     "hook": ("kicker", "description"),
     "delta": ("unit", "chip"),
@@ -644,7 +645,7 @@ class Checker:
                 self.err("E0102", f"`{prop.name}` is set twice", prop.span, "second value")
             else:
                 if (prop.name != "motion" and prop.name not in DEMO_ACTIONS
-                        and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], "camera_dolly"))
+                        and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], *STUDIO_PROPS))
                         and any(isinstance(x, s.Named) for x in prop.items)):
                     self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
                              "", "this property takes positional values")
@@ -1426,7 +1427,7 @@ class Checker:
                 for ref in stmt.targets:
                     if has_studio and ref.path[0] in ("essay", "sheet"):
                         self.err("E0501", "welch3d requires a browser video target", ref.span,
-                                 "WebGL stage", "try emit portrait")
+                                 "WebGPU stage", "try emit portrait")
                     handler = self.handlers.get(ref.path[0])
                     missing = sorted(effects - handler.handles) if handler else []
                     if missing:

@@ -13,7 +13,6 @@ import shutil
 import socket
 import struct
 import subprocess
-import sys
 import tempfile
 import time
 import wave
@@ -1239,10 +1238,9 @@ DEMO_CSS = Path(__file__).with_name("demo.css").read_text()
 # ---------------------------------------------------------------------------
 
 class _ChromeCDP:
-    def __init__(self, chrome: str, width: int, height: int, *, webgl: bool = False):
+    def __init__(self, chrome: str, width: int, height: int, *, webgpu: bool = False):
         self.profile = tempfile.mkdtemp(prefix="beat-v11-chrome-")
-        gpu = ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=metal" if sys.platform == "darwin"
-               else "--enable-unsafe-swiftshader"] if webgl else ["--disable-gpu"]
+        gpu = ["--enable-gpu", "--enable-unsafe-webgpu", "--disable-webgl"] if webgpu else ["--disable-gpu"]
         self.process = subprocess.Popen(
             [
                 chrome,
@@ -1342,8 +1340,10 @@ class _ChromeCDP:
     def open(self, page: Path):
         self.call("Page.navigate", {"url": page.as_uri()})
         deadline = time.time() + 20
-        ready = f"location.pathname.endsWith('{page.name}') && document.readyState === 'complete' ? window.ready : 0"
-        while self.evaluate(ready) != 1:
+        ready = f"location.pathname.endsWith('{page.name}') && document.readyState === 'complete' ? (window.studioError || window.ready) : 0"
+        while (state := self.evaluate(ready)) != 1:
+            if isinstance(state, str):
+                raise RuntimeError(f"WebGPU stage: {state}")
             if time.time() > deadline:
                 raise RuntimeError(f"page did not become ready: {page}")
             time.sleep(0.02)
@@ -1469,12 +1469,12 @@ def render_v11_video(
                 return
             from contextlib import ExitStack
             with ExitStack() as stack:
+                webgpu = any(e["card"]["type"] in WELCH_KINDS for e in entries)
                 if playwright:
                     from .demo_capture import chromium
-                    page = stack.enter_context(chromium()).new_page(viewport={"width": w, "height": h})
+                    page = stack.enter_context(chromium(webgpu=webgpu)).new_page(viewport={"width": w, "height": h})
                 else:
-                    webgl = any(e["card"]["type"] in WELCH_KINDS for e in entries)
-                    browser = _ChromeCDP(chrome, w, h, webgl=webgl)
+                    browser = _ChromeCDP(chrome, w, h, webgpu=webgpu)
                     stack.callback(browser.close)
                 for e in entries:
                     html_file = work / f"card_{e['index']:02d}.html"
@@ -1486,7 +1486,9 @@ def render_v11_video(
                     fdir.mkdir(exist_ok=True)
                     if playwright:
                         page.goto(html_file.as_uri())
-                        page.wait_for_function("window.ready === 1")
+                        page.wait_for_function("window.ready === 1 || !!window.studioError")
+                        if error := page.evaluate("window.studioError"):
+                            raise RuntimeError(f"WebGPU stage: {error}")
                     else:
                         browser.open(html_file)
                     studio = e["card"]["type"] in WELCH_KINDS
@@ -1495,7 +1497,7 @@ def render_v11_video(
                         seek = f"window.seek({lead} + {n}/{FPS})"
                         frame = fdir / f"{n:04d}.png"
                         if studio:
-                            # The studio composites WebGL and annotations onto a single opaque canvas.
+                            # The studio composites WebGPU and annotations onto a single opaque canvas.
                             capture = f"({seek}, document.querySelector('[data-welch]').toDataURL('image/jpeg', .99).split(',')[1])"
                             encoded = page.evaluate(capture) if playwright else browser.evaluate(capture)
                             frame.with_suffix(".jpg").write_bytes(base64.b64decode(encoded))

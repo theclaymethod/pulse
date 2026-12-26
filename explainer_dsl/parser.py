@@ -5,9 +5,10 @@ from .diagnostics import BeatError, Diagnostic, suggest
 from .ir import ALL_TARGETS, WELCH_KINDS
 from .kinetic import PRIMITIVES
 from .lexer import Token, lex
+from .subframes import PARAMETERS as SUBFRAMES
 
 DEMO_ACTIONS = ("zoom_focus", "cursor_path", "click_ripple", "play", "spotlight_mask", "callout_pin", "device_switch")
-NAMED_CALLS = ("stagger", "demo_stage", *DEMO_ACTIONS)
+NAMED_CALLS = ("stagger", "demo_stage", *DEMO_ACTIONS, *SUBFRAMES)
 
 
 class Stop(Exception):
@@ -276,7 +277,7 @@ class Parser:
             self.expect("id", "a GPU layer")
             args, _ = self.arguments(name.text, layer=True)
             return [s.Prop(name.text, args, name.span)]
-        if (kind in WELCH_KINDS or kind == "welch_stage") and self.word("camera_dolly"):
+        if (kind in WELCH_KINDS or kind == "welch_stage") and name.text in ("camera_dolly", "camera_orbit", "slice_plane"):
             self.next()
             args, _ = self.arguments(name.text, layer=True)
             return [s.Prop(name.text, args, name.span)]

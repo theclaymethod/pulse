@@ -387,7 +387,17 @@ window.seek = function(sec) {
   return 1;
 };
 document.fonts.ready.then(async () => {
-  if (window.setupWelch) updateWelch = await window.setupWelch();
+  if (window.setupWelch) {
+    try { updateWelch = await window.setupWelch(); }
+    catch (error) {
+      window.studioError = String(error);
+      const status = document.createElement("p");
+      status.textContent = "WebGPU required";
+      status.style.cssText = "color:#F4EFE6;background:#0B0E14;padding:2em;font:32px system-ui";
+      document.querySelector("[data-welch]").replaceWith(status);
+      return;
+    }
+  }
   pauseAll();
   prepareCover();
   updateKinetic = setupKinetic();

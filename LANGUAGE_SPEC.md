@@ -281,6 +281,45 @@ Use one `welch_stage` per deck to set the default orbit. A scene can override it
 
 Each scene needs a quoted title and either `say` or `for` (1.2–8 seconds). The first scene requires a distinct `subtitle` and a cut. Its objects and type start fully visible, including expanded layers or full-height bars. A final 3D scene closes the deck with `takeaway`. Add `detail` for a second explanatory line. The usual evidence checks still apply.
 
+#### Animated surfaces and camera moves
+
+Each `layer` or `stage` accepts either a static `face` or a `subframe` call. The renderer uploads each animated surface at 1536×1024 to a WebGPU texture array. It stays on the slab as the camera moves. The studio needs native WebGPU in Chromium. If the browser lacks a usable hardware adapter, the page displays “WebGPU required” and capture stops.
+
+```beat
+exploded_stack "Inside a lookup" {
+  subtitle "A bank stores one section of data."
+  layer "ROMC" "Bank reads" color=cobalt subframe=memory_banks(banks=64, rate=3)
+  layer "GSUB" "Inspect a bank" amber code_trace(["Read command", "Match bank", "Draw diagram"])
+  layer "COLR" "Paint a tile" emerald glyph_tiles(assemble, 27)
+  focus_slab "ROMC"
+  camera_orbit(yaw=38, pitch=5)
+  takeaway "The diagram identifies the selected bank."
+  for 5s
+}
+```
+
+`focus_slab` selects one unique label. With no second argument, the camera moves from the full assembly to the selected surface, holds, and pulls back out. Use `arrive` to end close, `stay` to keep the camera close for a whole shot, or `depart` to start close and finish wide. A target can be any layer or pipeline stage, including a static face.
+
+Set `camera_orbit(yaw, pitch)` in a scene or in `welch_stage`. Yaw is bounded to ±60° and optional pitch to ±10°. It replaces the dolly angles and keeps the zoom. Wide sweeps over 18° center on the studio view. Add `cutaway: true` to a `tensor_cube` to expose the layers inside both cubes. The default opens and closes over the shot. `slice_plane(0.5 - 0.5 * cos(u * 6.283))` sets an explicit cut and implies `cutaway: true`. Zero leaves the cube intact and one gives the deepest cut.
+
+| Call | Surface and controls |
+| --- | --- |
+| `matrix_mul(size=4)` | Highlight a row and column and the corresponding dot product. Square size 2–12. |
+| `tensor_slice(size=4)` | Step through signed eight-bit channel products for R, G, B and A. Same size bounds. |
+| `memory_banks(banks=64, bank_bytes=16384)` | Select a bank, follow its read arc and count the offset in bytes. Supports 1–256 banks and 1–16,777,216 bytes per bank. |
+| `glyph_tiles(mode=pack, tile=27)` | Follow the same byte (0–255) through `patch`, `pack`, `atlas`, `assemble`, `palette`, `scan` or `frame`. Default mode is `scan`. |
+| `bitstream(header="SFNT")`, `hex_stream(header="COLR")` | Scroll synthetic bytes in binary or hex. Highlight the header (1–8 characters) and show the sum modulo 256. |
+| `shader_graph(passes=["Input", "Filter", "Output"])` | Show a wave passing through 2–4 stages. Each pass name can have up to 16 characters. |
+| `code_trace(lines=["Read", "Match", "Emit"])` | Highlight 2–7 lines in order. Each line can have up to 32 characters. Lines are display text. |
+| `spark_telemetry(metric=wave)` | Animate an illustrative `wave`, `latency` histogram or `tokens` gauge. |
+| `custom_canvas(grid=8, bars=[0.6, 0.5 + 0.4 * sin(t)], nodes=[(0,0.2), (u,0.8)])` | Draw an optional 2–32 division grid with 1–32 bars, 1–24 connected points, or both. Coordinates run from zero to one with the origin at bottom left. |
+
+The table lists positional options in order. For instance, `subframe=glyph_tiles(mode=atlas, tile=27)` and the positional surface `glyph_tiles(atlas, 27)` are equivalent. Numeric parameters can refer to unitless evidence such as `banks=m.font.banks`. Surface examples use illustrative activity. Use measured evidence in labels for performance claims.
+
+All calls also accept named `rate` (0.05–32, default 2) and `phase` (0–1, default 0). At the default rate, a stepper advances twice per second, a glyph sequence spans one shot, and custom expressions see elapsed seconds as `t`. Changing the rate scales those clocks, and phase adds an initial offset. The adjacent bus lanes use the sending and receiving clocks. The variable `u` always measures shot progress from zero to one.
+
+Custom coordinates and slice planes accept numbers, bindings, `t`, `u`, arithmetic, and the functions `sin`, `cos`, `abs` and `fract`. Divide only by a nonzero constant. Beat checks the expression tree before rendering and clamps the resulting coordinates to 0–1. Scripts cannot run arbitrary JavaScript. See the [full walkthrough](examples/welch3d_cartridgeboy_v2_subframes.beat) for a four-shade patch packed in reading order into the byte `00 01 10 11`, selecting glyph 27.
+
 ### Product demos
 
 A product demo has two halves in one file. A `capture` block says how to drive a live page. `demo_stage` beats film what was recorded. [The Font Lab demo](examples/font_lab_demo.beat) holds both.

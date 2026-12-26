@@ -31,15 +31,18 @@ bin/beat render storage.beat -o storage.mp4
 
 The starter compares weight storage at two bit depths. Edit the narration in `storage.beat` and the measurements in `storage.metrics.json`. Beat creates both files together and refuses to overwrite either. The first scene is a complete poster at time zero.
 
-Use the browser video backend with WebGL 2, FFmpeg and the local VoxCPM2 science-female voice. The default portrait render is 1080×1440 at 60 fps. Three.js and the fonts ship with Beat. No web server or package download is needed for the graphics.
+Use Chromium with hardware WebGPU, FFmpeg and the local VoxCPM2 science-female voice. The default portrait render is 1080×1440 at 60 fps. The native WGSL shaders and fonts ship with Beat. The renderer works offline and shows “WebGPU required” when it cannot acquire a hardware adapter.
+
+To watch a single four-pixel patch turn into a glyph, render the [CartridgeBOY walkthrough](examples/welch3d_cartridgeboy_v2_subframes.beat). Its `focus_slab` moves, animated surfaces and cutaway are all written in Beat. The lighthouse is generated from geometric shapes and uses no game assets.
 
 See the [3D scene reference](LANGUAGE_SPEC.md#welch-3d-studio) and the [Clarity example](examples/welch3d_clarity_steering.beat). Its [measurements](examples/evidence/clarity_steering.json) come from two separate simulations. One measures forecast error and the other counts questions to reach a certainty threshold.
 
-Render either font explainer from the checked-in decks and their adjacent evidence folder.
+Render the font explainers from the checked-in decks and their adjacent evidence folder.
 
 ```sh
 bin/beat render examples/welch3d_font_compute_medgemma.beat -o out/font-compute.mp4
 bin/beat render examples/welch3d_cartridgeboy.beat -o out/cartridgeboy.mp4
+bin/beat render examples/welch3d_cartridgeboy_v2_subframes.beat -o out/subframes.mp4
 ```
 
 [Font compute](examples/welch3d_font_compute_medgemma.beat) separates the MedFont specialist comparison from the SVG and sharded WebGPU experiments. [CartridgeBOY](examples/welch3d_cartridgeboy.beat) draws the architecture using generated patterns. Its only input is [aggregate measurements](examples/evidence/cartridgeboy.json). Keep cartridges and packed fonts private. Neither is needed for the render.

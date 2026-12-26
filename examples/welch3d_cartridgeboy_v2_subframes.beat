@@ -1,0 +1,121 @@
+// The landscape and bank activity are procedural. No game data is read.
+deck "How a font draws a Game Boy screen" : Explainer<3:4, 34s..53s> {
+  theme "welch3d"
+  welch_stage {
+    camera_dolly(zoom=1.04, yaw=12, pitch=3)
+    camera_orbit(yaw=38, pitch=6)
+  }
+  voice "science-female" @ 1.00x
+  music none
+  emit portrait
+  use m = metrics("evidence/cartridgeboy.json")
+  let overhead = m.storage.display - m.storage.base
+  let across = m.frame.width / m.font.side
+  let down = m.frame.height / m.font.side
+  let tiles = across * down
+  let fps = round(m.frame.desktopFps, 1)
+  let pixels = m.font.side * m.font.side
+  let bits = m.font.bitsPerPixel
+  let byte = bits * pixels
+  let sample = 0 * 64 + 1 * 16 + 2 * 4 + 3
+
+  tensor_cube "How can a font" {
+    subtitle "draw a Game Boy game?"
+    cube "Cartridge" m.storage.rom color=cobalt
+    cube "Base font" m.storage.base color=emerald
+    cutaway: true
+    slice_plane(0.5 - 0.48 * cos(u * 6.283))
+    camera_orbit(yaw=24, pitch=5)
+    takeaway "CartridgeBOY stores the game in a font."
+    detail "Here’s how that font also draws the screen."
+    say "This font holds a Game Boy game. But how does it draw the screen?"
+  }
+  exploded_stack "Inside the font" {
+    subtitle "ROMC stores the cartridge in {m.font.banks} banks."
+    layer "ROMC" "Cartridge data" color=cobalt subframe=memory_banks(banks=m.font.banks, rate=3)
+    layer "GSUB" "Bank inspector" color=amber subframe=code_trace(lines=["Read command", "Match bank", "Show diagram"])
+    layer "COLR" "Tile shapes" color=emerald subframe=glyph_tiles(mode=atlas)
+    layer "CPAL" "Tile colors" color=vermilion subframe=glyph_tiles(mode=palette)
+    focus_slab "ROMC"
+    takeaway "A bank is one section of game data."
+    detail "Select a bank to read a different section."
+    say "The cartridge fits into sixty four sections called banks."
+  }
+  exploded_stack "Which bank is this?" {
+    subtitle "GSUB swaps an inspector command for a diagram."
+    layer "ROMC" "Cartridge data" color=cobalt subframe=memory_banks(banks=m.font.banks, rate=3)
+    layer "GSUB" "Bank inspector" color=amber subframe=code_trace(lines=["Read command", "Match bank", "Show diagram"], rate=1.3)
+    layer "COLR" "Tile shapes" color=emerald subframe=glyph_tiles(mode=atlas)
+    layer "CPAL" "Tile colors" color=vermilion subframe=glyph_tiles(mode=palette)
+    focus_slab "GSUB"
+    camera_orbit(yaw=-35, pitch=4)
+    takeaway "The font lets you inspect a bank."
+    detail "The emulator runs the game and produces pixels."
+    say "The font lets you inspect each bank. An emulator runs the game."
+  }
+  pipeline_flow "Start with four pixels" {
+    subtitle "The emulator sends a {m.frame.width} × {m.frame.height} picture."
+    stage "Pixels" "One frame" color=emerald subframe=glyph_tiles(mode=patch, tile=sample)
+    stage "Tile code" "Pack the shades" color=amber subframe=glyph_tiles(mode=pack, tile=sample)
+    stage "Glyph" "Find the match" color=cobalt subframe=glyph_tiles(mode=atlas, tile=sample)
+    focus_slab "Pixels" arrive
+    takeaway "Zoom in on one {m.font.side} × {m.font.side} square."
+    detail "Read across the top row, then the bottom."
+    say "Look at this tiny square. Four pixels, each with four possible shades."
+  }
+  pipeline_flow "Give each shade two bits" {
+    subtitle "From lightest to darkest, in reading order"
+    stage "Tile code" "Pack the shades" color=amber subframe=glyph_tiles(mode=pack, tile=sample)
+    stage "Glyph" "Find the match" color=cobalt subframe=glyph_tiles(mode=atlas, tile=sample)
+    focus_slab "Tile code" stay
+    takeaway "{bits} bits × {pixels} pixels = {byte} bits"
+    detail "That’s one byte for the entire square."
+    say "Two bits tell you the shade. Join all four pairs to make one byte."
+  }
+  pipeline_flow "Find the matching glyph" {
+    subtitle "A glyph is one shape the font can draw."
+    stage "Glyph" "Find the match" color=cobalt subframe=glyph_tiles(mode=atlas, tile=sample)
+    stage "COLR" "Place outlines" color=emerald subframe=glyph_tiles(mode=assemble, tile=sample)
+    focus_slab "Glyph" stay
+    takeaway "{m.font.shades} × {m.font.shades} × {m.font.shades} × {m.font.shades} = {m.font.glyphs} patterns"
+    detail "Every possible square has exactly one match."
+    say "Four choices per pixel give two hundred and fifty six patterns. Ours is number twenty seven."
+  }
+  exploded_stack "Build it from four squares" {
+    subtitle "COLR places one outline in each corner."
+    layer "COLR" "Shared outlines" color=emerald subframe=glyph_tiles(mode=assemble, tile=sample)
+    layer "CPAL" "Shade colors" color=amber subframe=glyph_tiles(mode=palette, tile=sample)
+    focus_slab "COLR" arrive
+    camera_orbit(yaw=-30, pitch=4)
+    takeaway "The same {pixels} outlines make every glyph."
+    detail "Only the shade assigned to each corner changes."
+    say "The font builds every glyph from the same four squares, one per corner."
+  }
+  exploded_stack "Swap the colors" {
+    subtitle "CPAL gives each shade its color."
+    layer "COLR" "Shared outlines" color=emerald subframe=glyph_tiles(mode=assemble, tile=sample)
+    layer "CPAL" "Shade colors" color=amber subframe=glyph_tiles(mode=palette, tile=sample)
+    focus_slab "CPAL" arrive
+    takeaway "The display adds just {overhead}."
+    detail "All {m.font.glyphs} patterns share shapes and palettes."
+    say "Swap the palette, keep the shapes. The whole display adds about a kilobyte and a half."
+  }
+  pipeline_flow "Draw a row at a time" {
+    subtitle "Each glyph covers a {m.font.side} × {m.font.side} patch."
+    stage "Glyph" "One square" color=amber subframe=glyph_tiles(mode=atlas, tile=sample)
+    stage "Display" "Draw every row" color=emerald subframe=glyph_tiles(mode=scan, tile=sample)
+    focus_slab "Display" stay
+    takeaway "{across} across × {down} down = {tiles} glyphs"
+    detail "Together they fill the {m.frame.width} × {m.frame.height} screen."
+    say "Zoom back out. Eighty glyphs across, seventy two rows down. Now you have the whole picture."
+  }
+  pipeline_flow "A picture made of type" {
+    subtitle "CartridgeBOY’s font display in Chromium"
+    stage "Tile codes" "Choose glyphs" color=cobalt subframe=glyph_tiles(mode=atlas, tile=sample)
+    stage "Display" "Draw the frame" color=emerald subframe=glyph_tiles(mode=frame, tile=sample)
+    focus_slab "Display" depart
+    takeaway "{fps} frames per second"
+    detail "Desktop average with {m.frame.canvas} <canvas> elements."
+    say "The browser draws it like text, nearly sixty times a second."
+  }
+}

@@ -8,86 +8,88 @@ deck "How long is one second?" {
   let left = timing.fps * (1 - span / 1000ms)
 
   hook "One *second.*" {
-    motion: word_slam enter spring(295, 23, 1) stagger(175ms)
-    motion: path_draw(1s, "M540 119 C667 119 667 307 540 307 C413 307 413 119 540 119 M540 151 L540 213 L581 233") at=0.0s ease=linear
-    motion: camera_dolly(1.07, 0, -12) at=0.0s duration=1.35s ease=sine
-    motion: mask_rise exit duration=0.18s
+    motion: word_slam enter stagger(120ms)
+    motion: path_draw(0.75s, "M540 119 C667 119 667 307 540 307 C413 307 413 119 540 119 M540 151 L540 213 L581 233")
+    motion: camera_dolly(1.05, 0, -12) duration=1.35s
+    motion: mask_rise exit
+    motion: path_draw(0.3s) exit
     say "How long is one second?"
   }
   callout "Blink." {
     surface: accent
     transition: cut
-    motion: split_reveal enter duration=0.25s
+    motion: split_reveal enter
     motion: path_draw(0.45s, "M354 397 Q539 228 726 397 Q539 567 354 397 M540 334 C621 334 621 460 540 460 C459 460 459 334 540 334") enter
-    motion: split_reveal exit duration=0.28s
-    motion: camera_dolly(1.12, 0, 0) on=word("miss") spring(380, 20, 1)
+    motion: split_reveal exit
+    motion: path_draw(0.24s) exit
+    motion: camera_dolly(1.09, 0, 0) on=word("miss") ease=whip
     say "Blink, and you miss it."
   }
   callout "*breathe*" {
     surface: ink
     transition: cut
-    motion: track_expand at=0s duration=1.45s ease=sine
-    motion: camera_dolly(1.06, 0, -12) enter duration=1.5s ease=sine
+    motion: track_expand ease=gentle duration=1.4s
+    motion: camera_dolly(1.05, 0, -12) duration=1.55s
     say "Or give it room to breathe."
   }
   callout "SECOND" {
     transition: cut
-    motion: char_cascade at=0s stagger(100ms, from=start) spring(310, 19, 1)
-    motion: camera_dolly(1.06, 0, -20) enter duration=1.7s ease=sine
-    motion: path_draw(0.5s, "M182 886 L182 919 L300 919 L300 886 M322 886 L322 919 L442 919 L442 886 M464 886 L464 919 L592 919 L592 886 M614 886 L614 919 L754 919 L754 886 M776 886 L776 919 L903 919 L903 886") on=word("six") ease=linear
+    motion: char_cascade stagger(20ms, from=start)
+    motion: camera_dolly(1.05, 0, -20) duration=1.7s
+    motion: path_draw(0.5s, "M182 886 L182 919 L300 919 L300 886 M322 886 L322 919 L442 919 L442 886 M464 886 L464 919 L592 919 L592 886 M614 886 L614 919 L754 919 L754 886 M776 886 L776 919 L903 919 L903 886") on=word("six")
     say "Take the six letters in second."
   }
   callout "between letters" {
     surface: ink
     transition: cut
     stat timing.interval
-    motion: morph_num at=0.0s duration=1.15s ease=sine
-    motion: mask_rise enter stagger(135ms, from=end)
-    motion: camera_dolly(1.07, 0, -18) enter duration=2.1s ease=sine
-    say "Start each letter a hundred milliseconds apart."
+    motion: morph_num duration=1.1s
+    motion: mask_rise enter stagger(70ms)
+    motion: camera_dolly(1.05, 0, -18) duration=2.1s
+    say "Start the letters twenty milliseconds apart."
   }
   callout "gaps" {
     surface: accent
     transition: cut
     stat gaps
-    motion: char_cascade enter stagger(95ms, from=center) spring(245, 17, 1)
-    motion: morph_num enter duration=1.2s ease=linear
-    motion: camera_dolly(1.09, 0, 12) on=word("five") spring(220, 15, 1)
+    motion: char_cascade enter stagger(23ms, from=center) ease=whip
+    motion: morph_num
+    motion: camera_dolly(1.07, 0, 12) on=word("five") ease=editorial
     say "Six letters leave five gaps."
   }
   callout "first to last" {
     transition: cut
     stat span
-    motion: morph_num enter duration=0.5s ease=linear
-    motion: word_slam enter stagger(100ms, from=start) spring(285, 21, 1)
-    motion: path_draw(0.55s) on=word("second")
-    motion: camera_dolly(1.06, 0, -25) enter duration=1.5s ease=sine
-    say "That's half a second, right there."
+    motion: morph_num enter duration=0.8s
+    motion: word_slam enter stagger(60ms, from=start)
+    motion: path_draw(0.5s) on=word("second")
+    motion: camera_dolly(1.05, 0, -25) duration=1.5s
+    say "That's a tenth of a second, right there."
   }
   callout "frames left" {
     surface: ink
     transition: cut
     stat left
-    motion: morph_num enter duration=0.5s ease=linear
-    motion: mask_rise enter duration=0.47s stagger(110ms)
-    motion: camera_dolly(1.1, 0, -24) at=0.5s spring(180, 14, 1)
-    motion: camera_dolly(1, 0, 0) at=0.86s spring(220, 20, 1)
-    say "That leaves thirty frames for the bounce."
+    motion: morph_num
+    motion: mask_rise enter stagger(60ms)
+    motion: camera_dolly(1.08, 0, -24) at=0.5s ease=editorial
+    motion: camera_dolly(1, 0, 0) at=0.9s ease=gentle
+    say "That leaves fifty-four frames for the bounce."
   }
   callout "Bounce." {
     surface: accent
     transition: cut
-    motion: word_slam enter spring(210, 11, 1)
-    motion: path_draw(1.13s, "M102 1035 C124 858 339 848 390 1142 C406 966 610 980 627 1142 C658 1040 767 1059 785 1142 Q824 1058 871 1142 Q896 1100 924 1142 L980 1142") on=word("spring") ease=linear
-    motion: camera_dolly(1.08, 0, -35) enter duration=1.7s ease=sine
+    motion: word_slam enter
+    motion: path_draw(1.1s, "M102 1035 C124 858 339 848 390 1142 C406 966 610 980 627 1142 C658 1040 767 1059 785 1142 Q824 1058 871 1142 Q896 1100 924 1142 L980 1142") on=word("spring")
+    motion: camera_dolly(1.05, 0, -30) duration=1.8s
     say "Watch it spring back into place."
   }
   flag "Same second." {
     transition: cut
     choices "Different rhythm."
     chosen "Different rhythm."
-    motion: mask_rise enter stagger(160ms) spring(250, 22, 1)
-    motion: camera_dolly(1.06, 0, 0) enter duration=1.8s ease=sine
+    motion: mask_rise enter stagger(90ms)
+    motion: camera_dolly(1.05, 0, 0) duration=1.8s
     say "Same second, completely different rhythm."
   }
 }

@@ -3,13 +3,42 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 
 from . import syntax as s
 from .ir import BeatIR, Motion, Spring, Stagger
 
 TYPE_MOTIONS = ("word_slam", "mask_rise", "track_expand", "char_cascade", "split_reveal")
 PRIMITIVES = (*TYPE_MOTIONS, "morph_num", "camera_dolly", "path_draw")
-EASES = ("linear", "cubic", "sine", "expo", "spring")
+
+
+@dataclass(frozen=True)
+class Curve:
+    """A named character. An explicit duration swaps the spring for its fitted bezier."""
+    seconds: float
+    bezier: tuple[float, float, float, float]
+    spring: Spring | None = None
+
+
+CURVES = {
+    "editorial": Curve(0.41, (0.17, 0.09, 0.13, 1.02), Spring(324, 36, 1)),
+    "snappy": Curve(0.30, (0.17, 0.09, 0.13, 1.02), Spring(625, 50, 1)),
+    "weighty": Curve(0.32, (0.21, 0.06, 0.12, 1.26), Spring(720, 48, 1.5)),
+    "whip": Curve(0.21, (0.22, 0.04, 0.1, 1.26), Spring(920, 39, 0.8)),
+    "gentle": Curve(0.68, (0.17, 0.09, 0.13, 1.02), Spring(121, 22, 1)),
+    "quint": Curve(0.60, (0.16, 1, 0.3, 1)),
+    "glide": Curve(0.90, (0.45, 0, 0.2, 1)),
+    "roll": Curve(0.90, (0.3, 0, 0.1, 1)),
+}
+DEFAULT_CURVE = {
+    "word_slam": "weighty", "mask_rise": "quint", "track_expand": "gentle", "char_cascade": "snappy",
+    "split_reveal": "editorial", "morph_num": "roll", "camera_dolly": "glide", "path_draw": "glide",
+}
+EXIT_BEZIER = (0.3, 0, 0.8, 0.15)
+EXIT_RATIO = 0.65
+CASCADE_MS = 23
+TIMED_EASES = ("linear", "cubic", "sine", "expo")
+EASES = (*TIMED_EASES, *CURVES, "spring")
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 
 
@@ -151,25 +180,44 @@ def check_motion(prop: s.Prop, beat: BeatIR) -> Motion:
         cue, index, count = "word", words.index(word), len(words)
 
     ease_node = opt.get("ease")
-    ease = _name(ease_node) if ease_node is not None else "cubic"
+    ease = _name(ease_node) if ease_node is not None else DEFAULT_CURVE[kind]
     if ease not in EASES or (ease != "spring" and isinstance(ease_node, s.Call)):
         raise ValueError(f"invalid motion easing, expected {' | '.join(EASES)}")
-    spring = _spring(ease_node) if ease == "spring" else None
+    curve = CURVES.get(ease)
+    leaving = cue == "exit" and kind != "camera_dolly"
+    bezier = None
+    if curve is None:
+        spring = _spring(ease_node) if ease == "spring" else None
+    elif leaving:
+        spring, bezier = None, EXIT_BEZIER
+    else:
+        spring = None if "duration" in opt else curve.spring
+        bezier = None if spring else curve.bezier
     stagger = _stagger(opt["stagger"]) if "stagger" in opt else None
     if stagger and kind not in ("word_slam", "mask_rise", "char_cascade", "track_expand"):
         raise ValueError(f"{kind} has no words or letters to stagger")
-    duration = _seconds(opt["duration"], "duration") if "duration" in opt else 0.5
+    if "duration" in opt:
+        duration = _seconds(opt["duration"], "duration")
+    else:
+        duration = curve.seconds if curve else 0.5
+        if leaving and not spring:
+            duration = round(duration * EXIT_RATIO, 4)
     if not 0 < duration <= beat.seconds + 1e-9:
         raise ValueError(f"motion duration must be positive and fit the {beat.seconds:g}s beat")
+    text = title.replace("*", "")
+    start = beat.seconds * index / count if count else at
+    if kind == "char_cascade" and not stagger and not leaving:
+        gaps = max(1, len("".join(text.split())) - 1)
+        room = 1000 * (beat.seconds - start - duration)
+        if room > 0:
+            stagger = Stagger(min(CASCADE_MS, math.floor(room / gaps)), "start")
     if stagger:
-        text = title.replace("*", "")
         n = len(text.split()) if kind in ("word_slam", "mask_rise") else len("".join(text.split()))
         steps = (n - 1) // 2 if stagger.origin == "center" else n - 1
-        start = beat.seconds * index / count if count else at
         if start + steps * stagger.step_ms / 1000 + duration > beat.seconds + 1e-9:
             raise ValueError("stagger would put the last element outside this beat")
     return Motion(kind=kind, duration=duration, cue=cue, at=at, word=word, word_index=index,
-                  word_count=count, ease=ease, spring=spring, stagger=stagger, dolly=dolly, path=path)
+                  word_count=count, ease=ease, spring=spring, bezier=bezier, stagger=stagger, dolly=dolly, path=path)
 
 
 def bind_motion(card: dict, seconds: float) -> list[dict]:

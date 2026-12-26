@@ -1058,6 +1058,11 @@ MOTION_CSS = """
 }
 .type-poster .anim-num{font-variant-numeric:tabular-nums;line-height:.9;letter-spacing:-.027em}
 .type-poster .bigstat{color:inherit}
+.beat-digit{display:inline-block;clip-path:inset(0 -.06em)}
+.beat-digit>span{display:inline-block;position:relative;min-width:100%;text-align:center}
+.beat-digit>span::before,.beat-digit>span::after{position:absolute;left:0;width:100%;text-align:center}
+.beat-digit>span::before{content:attr(data-above);bottom:118%}
+.beat-digit>span::after{content:attr(data-below);top:118%}
 .stage.type-poster .hero .hl,.stage.type-poster .choice.on{
   display:block;font:italic 1em/.98 'Times New Roman',serif;letter-spacing:-.045em;
   background:none;padding:0;color:var(--highlight,var(--accent));
@@ -1185,6 +1190,7 @@ class _ChromeCDP:
                 chrome,
                 "--headless=new",
                 "--disable-gpu",
+                "--disable-partial-raster",
                 "--hide-scrollbars",
                 "--no-first-run",
                 "--remote-debugging-port=0",

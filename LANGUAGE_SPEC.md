@@ -126,13 +126,13 @@ A repeatable `motion` property belongs to a beat. The checker resolves the beat'
 
 ```beat
 hook "One *second.*" {
-  motion: word_slam enter spring(295, 23, 1) stagger(175ms, from=start)
-  motion: camera_dolly(1.07, 0, -12) at=0.0s duration=1.35s ease=sine
-  motion: mask_rise exit duration=0.18s
+  motion: word_slam enter ease=weighty stagger(120ms, from=start)
+  motion: camera_dolly(1.05, 0, -12) duration=1.35s
+  motion: mask_rise exit
   say "How long is one second?"
 }
 callout "Bounce." {
-  motion: char_cascade stagger(55, from=center) ease=spring(210, 16, 1)
+  motion: char_cascade stagger(23, from=center) ease=spring(600, 44, 1)
   motion: path_draw(0.6s) on=word("spring")
   say "Watch it spring back into place."
 }
@@ -145,8 +145,9 @@ primitive := "word_slam" | "mask_rise" | "track_expand" | "char_cascade"
            | "camera_dolly" "(" scale "," pan_x "," pan_y ")"
            | "path_draw" "(" time ("," String)? ")"
 option    := "enter" | "exit" | "at" "=" time | "on" "=" "word" "(" String ")"
-           | "duration" "=" time | "ease" "=" ("linear" | "cubic" | "sine" | "expo" | spring)
+           | "duration" "=" time | "ease" "=" (preset | "linear" | "cubic" | "sine" | "expo" | spring)
            | spring | ("stagger" "=")? stagger
+preset    := "editorial" | "snappy" | "weighty" | "whip" | "gentle" | "quint" | "glide" | "roll"
 spring    := "spring" "(" stiffness "," damping "," mass ")"
 stagger   := "stagger" "(" step_ms ("," "from" "=" ("start" | "center" | "end"))? ")"
 time      := Number ("s" | "ms")
@@ -154,24 +155,41 @@ time      := Number ("s" | "ms")
 
 | Primitive | What moves |
 | --- | --- |
-| `word_slam` | Each word drops into place from a larger scale. |
-| `mask_rise` | Each word rises through a clipping edge. |
-| `track_expand` | Letters spread outward from each word's center without changing the line breaks. |
-| `char_cascade` | Grapheme clusters rise and rotate into place. |
-| `split_reveal` | A horizontal opening expands from the middle of the headline. |
-| `morph_num` | A tabular counter interpolates a callout stat from zero, a delta from its before value, or a stat odometer from its baseline. Units and the final display string come from the checked card. |
+| `word_slam` | Each word drops 0.38 em and settles from 1.06 to 1.00 scale. It is fully opaque after 30% of the travel. |
+| `mask_rise` | Each word rises through an edge that stays fixed on the page, just below the descenders. Tracking opens by 0.025 em as it lands. |
+| `track_expand` | Letters spread outward from each word's center with a 0.12 em lift, fading in from the middle. Line breaks never change. |
+| `char_cascade` | Grapheme clusters rise 0.5 em and turn 6 degrees into place as one overlapping wave. |
+| `split_reveal` | A hairline draws from the center, then divides and rides both edges of an opening that starts 60 ms later. |
+| `morph_num` | A tabular counter interpolates a callout stat from zero, a delta from its before value, or a stat odometer from its baseline. HTML digits roll in fixed tabular columns, so units never shift, and each figure dwells before it snaps to the next. The reading never passes the checked value. Units and the final display string come from the checked card. |
 | `camera_dolly(scale, pan_x, pan_y)` | The stage moves to an absolute scale and offset about its center. Scale is 0.1 to 10. Signed pan values are pixels, optionally suffixed with `px`, up to 4096 in either direction. |
 | `path_draw(duration)` | A normalized dash reveals stroked SVG paths or draws an underline on a card without one. An optional second argument supplies an SVG path in a 1080 by 1440 viewBox, e.g. `path_draw(0.4s, "M80 970 Q540 890 990 940")`. Use absolute M, L, Q, C and Z with one coordinate set per command. |
 
-The first five primitives target the headline or title, including educational SVG titles. Text-only hooks, callouts and flags use a fitted poster layout for type and counter motions. A headline, counter or path may have one entrance and one exit. Camera moves can retarget a moving camera. Each new spring takes the position and velocity of the previous move at the cue.
+The first five primitives target the headline or title, including educational SVG titles. Text-only hooks, callouts and flags use a fitted poster layout for type and counter motions. A headline, counter or path may have one entrance and one exit. Camera moves can retarget a moving camera. Each new move takes the position and velocity of the previous move at the cue. A timed move absorbs that velocity over its own duration.
 
-**Timing.** Choose one cue per motion. `enter` is the default at beat time zero. The existing beat property `enter cut` or `enter wipe` still controls the cut between cards. `at` is an offset within the beat. `exit` starts early enough for the duration and final stagger delay to fit before the cut. Exiting type, counters and paths reverse their reveal. An exiting dolly moves toward its specified destination.
+**Timing.** Choose one cue per motion. `enter` is the default at beat time zero. The existing beat property `enter cut` or `enter wipe` still controls the cut between cards. `at` is an offset within the beat. `exit` starts early enough for the duration and final stagger delay to finish on the last frame before the cut. Exiting type, counters and paths reverse their reveal. An exiting dolly moves toward its specified destination.
 
 `on=word("spring")` matches the first whole word in the beat's `say` line, ignoring case and surrounding punctuation. A renderer may supply beat-relative alignment entries in `card["_word_timings"]`, such as `[{"word":"spring","start":0.42}]`. Without a matching alignment Beat uses the zero-based word index divided by the word count, multiplied by measured speech duration. A preview without recorded speech uses the beat duration.
 
-**Easing and delay.** Duration defaults to 0.5 seconds with cubic ease-out. A path takes its duration in the call. `stagger(80ms)` and `stagger(80)` both delay adjacent words or letters by 80 milliseconds. The allowed range is 0 to 1000 ms, subject to the beat budget. The default origin is start. Center begins with the middle letter or pair and proceeds outward. End reverses the order.
+**Curves.** Each primitive has a default, so most motions need no `ease`. Presets are named for how they feel.
 
-`spring(k, c, m)` solves `m x'' + c x' + k (x - goal) = 0` in seconds. Each parameter must be finite and between 0.0001 and 1000000. The solver handles underdamped, critical and overdamped motion. A spring evolves on its physical clock until interrupted or cut. Duration reserves scheduling time for exits and staggers. It does not rescale a spring. The checker reports invalid parameters, missing targets, unknown primitives, conflicting cues and invalid stagger ranges as `E0701`.
+| Preset | Spring `(k, c, m)` | Overshoot | Settles | Bezier when `duration` is set | Default for |
+| --- | --- | --- | --- | --- | --- |
+| `editorial` | 324, 36, 1 | none | 0.41s | 0.17, 0.09, 0.13, 1.02 | `split_reveal` |
+| `snappy` | 625, 50, 1 | none | 0.30s | 0.17, 0.09, 0.13, 1.02 | `char_cascade` |
+| `weighty` | 720, 48, 1.5 | 3.5% | 0.32s | 0.21, 0.06, 0.12, 1.26 | `word_slam` |
+| `whip` | 920, 39, 0.8 | 3.9% | 0.21s | 0.22, 0.04, 0.1, 1.26 | |
+| `gentle` | 121, 22, 1 | none | 0.68s | 0.17, 0.09, 0.13, 1.02 | `track_expand` |
+| `quint` | | none | 0.60s | 0.16, 1, 0.3, 1 | `mask_rise` |
+| `glide` | | none | 0.90s | 0.45, 0, 0.2, 1 | `camera_dolly`, `path_draw` |
+| `roll` | | none | 0.90s | 0.3, 0, 0.1, 1 | `morph_num` |
+
+A preset with a spring runs on its physical clock. Adding `duration` swaps in the bezier fitted to that spring, stretched to the requested time. `linear`, `cubic`, `sine` and `expo` remain available and default to 0.5 seconds.
+
+**Exits.** Without a `duration`, an exit takes 65% of the entrance time. Preset exits accelerate away on `cubic-bezier(0.3, 0, 0.8, 0.15)` and the preset only sets the pace. An exiting camera keeps its own curve because it is not leaving. An explicit `duration`, timed ease or `spring(...)` is used as written.
+
+**Delay.** A path takes its duration in the call. `stagger(80ms)` and `stagger(80)` both average 80 milliseconds between adjacent words or letters. Gaps shrink by up to 20% either side of that average along the wave, and the first-to-last span is exact. `char_cascade` defaults to 23 ms, or less when the beat is short. The allowed range is 0 to 1000 ms, subject to the beat budget. The default origin is start. Center begins with the middle letter or pair and proceeds outward. End reverses the order.
+
+`spring(k, c, m)` solves `m x'' + c x' + k (x - goal) = 0` in seconds. Each parameter must be finite and between 0.0001 and 1000000. The solver handles underdamped, critical and overdamped motion. A spring evolves on its physical clock until interrupted or cut, and comes to rest within 0.01% of its travel. Duration reserves scheduling time for exits and staggers. It does not rescale a spring. The checker reports invalid parameters, missing targets, unknown primitives, conflicting cues and invalid stagger ranges as `E0701`.
 
 **Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
 

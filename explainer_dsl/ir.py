@@ -99,6 +99,7 @@ class Motion:
     word_count: int = 0
     ease: str = "cubic"
     spring: Spring | None = None
+    bezier: tuple[float, float, float, float] | None = None
     stagger: Stagger | None = None
     dolly: tuple[float, float, float] | None = None
     path: str | None = None

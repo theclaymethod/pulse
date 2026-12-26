@@ -60,10 +60,10 @@ def test_showcase_is_grounded_and_covers_all_primitives(tmp_path):
     data = json.loads(result.files["deck"].read_text())
     assert data["aspect"] == "3:4"
     interval, gaps, span, frames = [b.card["stat"] for b in deck.beats if "stat" in b.card]
-    assert interval == "100ms" and gaps == "5" and span == "500ms" and frames == "30"
+    assert interval == "20ms" and gaps == "5" and span == "100ms" and frames == "54"
     cascade = deck.beats[3]
-    assert cascade.motion[0].stagger.step_ms * (len(cascade.card["text"]) - 1) == 500
-    assert int(frames) == FPS / 2
+    assert cascade.motion[0].stagger.step_ms * (len(cascade.card["text"]) - 1) == 100
+    assert int(frames) == FPS * 0.9
 
 
 def test_word_cues_use_first_aligned_match_then_measured_proportion(accepts):

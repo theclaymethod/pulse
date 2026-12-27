@@ -155,16 +155,13 @@ window.welchGPU = async function (canvas, sources, shader, options) {
         cinema.prepare(encoder, sample);
       }
       const pass = encoder.beginRenderPass({
-        colorAttachments: [
-          cinema?.attachments.scene ?? {
-            view: color,
-            loadOp: 'clear',
-            storeOp: 'discard',
-            resolveTarget: context.getCurrentTexture().createView(),
-            clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
-          },
-          ...(cinema ? [cinema.attachments.motion] : []),
-        ],
+        colorAttachments: cinema?.attachments ?? [{
+          view: color,
+          loadOp: 'clear',
+          storeOp: 'discard',
+          resolveTarget: context.getCurrentTexture().createView(),
+          clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
+        }],
         depthStencilAttachment: {
           view: depth,
           depthLoadOp: 'clear',

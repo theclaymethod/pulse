@@ -15,7 +15,8 @@ from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .eval_runner import EvalReceipt
 from .geometry import reproject_proof
-from .ir import DEMO_KINDS, SVG_KINDS, WELCH_KINDS, WPM_RANGE
+from .ir import ALL_KINDS, DEMO_KINDS, PACE_TEMPO, SVG_KINDS, WELCH_KINDS, WPM_RANGE
+from .json_checker import json_budget
 
 
 @dataclass
@@ -36,6 +37,45 @@ def renderer_path() -> str | None:
         return override
     local = Path.home() / ".local/bin/fast-explainer"
     return str(local) if local.exists() else shutil.which("fast-explainer")
+
+
+def _native_result(built: Built, result: dict) -> Built:
+    built.ok = bool(result["ok"])
+    built.receipt = result["receipt"]
+    built.measured = result["measured"]
+    built.log = result["log"]
+    if result.get("contact"):
+        built.files["contact"] = result["contact"]
+    return built
+
+
+def render_json(deck: dict, source: Path, target: str, out: Path, *, aspect: str, engine: str | None,
+                profile: str, music: str | None, style: str | None, playwright: bool, shutter_samples: int) -> Built:
+    """Send an already checked Direct JSON deck through the native video backend."""
+    data = copy.deepcopy(deck)
+    data["aspect"] = aspect
+    if style:
+        data["style"] = style
+    if shutter_samples != 1 and not any(c["type"] in WELCH_KINDS for c in data["cards"]):
+        raise ValueError("--shutter-samples requires a welch3d browser video")
+    voice = data.setdefault("voice", {})
+    voice.setdefault("tempo", PACE_TEMPO)
+    for i, card in enumerate(data["cards"]):
+        if card["type"] not in ALL_KINDS:
+            raise ValueError(f"cards[{i}]: no native renderer for {card['type']!r}")
+        if "say" in card:
+            card["voice"] = card.pop("say")
+        panels = (card["a"], card["b"]) if card["type"] == "split" else (card,)
+        for spec in panels:
+            if "media" in spec:
+                media = spec["media"]
+                path = media["path"] if isinstance(media, dict) else media
+                spec["media"] = str((source.parent / path).resolve())
+    result = render_v11_video(
+        data, out, aspect=aspect, engine=engine, profile=profile, music=music,
+        playwright=playwright, shutter_samples=shutter_samples, duration_budget=json_budget(data),
+    )
+    return _native_result(Built(target, out, True, files={"deck": source}), result)
 
 
 class Video(Handler):
@@ -145,14 +185,9 @@ class Video(Handler):
                 profile=self.profile or "v11",
                 music=self.music or self.deck.music,
                 duration_budget=self.deck.budget if self.measured_pacing else None,
+                paced=self.measured_pacing,
             )
-            built.ok = bool(result["ok"])
-            built.receipt = result["receipt"]
-            built.measured = result["measured"]
-            built.log = result["log"]
-            if result.get("contact"):
-                built.files["contact"] = result["contact"]
-            return built
+            return _native_result(built, result)
         binary = renderer_path()
         if not binary:
             return Built(self.name, self.out, False, files=built.files, log="fast-explainer is not installed")

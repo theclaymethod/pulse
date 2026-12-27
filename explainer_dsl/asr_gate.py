@@ -314,7 +314,7 @@ def canonicalize_for_asr(text: str) -> list[str]:
     return _WORD_RE.findall(expanded)
 
 
-def _parse_word_number_span(tokens: list[str], start: int) -> tuple[str | None, int]:
+def parse_word_number_span(tokens: list[str], start: int) -> tuple[str | None, int]:
     """Parse a contiguous run of English number words starting at `start` into a canonical string."""
     idx = start
     n = len(tokens)
@@ -402,7 +402,7 @@ def extract_numeric_entities(text: str) -> list[str]:
     entities: list[str] = []
     i = 0
     while i < len(tokens):
-        val, next_i = _parse_word_number_span(tokens, i)
+        val, next_i = parse_word_number_span(tokens, i)
         if val is not None:
             entities.append(val)
             i = next_i
@@ -655,7 +655,7 @@ def extract_reference_script(deck_path: Path) -> str:
     if path.suffix.lower() == ".json":
         data = json.loads(path.read_text())
         cards = data.get("cards", [])
-        lines = [str(c["voice"]).strip() for c in cards if c.get("voice")]
+        lines = [str(line).strip() for c in cards if (line := c.get("voice") or c.get("say"))]
         return " ".join(lines)
     if path.suffix.lower() == ".beat":
         from .checker import check

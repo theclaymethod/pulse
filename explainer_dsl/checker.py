@@ -18,6 +18,7 @@ from .diagnostics import BeatError, Diagnostic, Span, suggest
 from .dialogue import normalize_dialogue_speaker
 from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
+from .grounding import INTERPOLATION, Metric, card_metrics, find_bare_numerals, measurements, mentions
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, DEMO_KINDS, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WELCH_KINDS, WELCH_ROWS, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, grid_seconds, swiss_beat_seconds)
@@ -69,38 +70,6 @@ KIND_ALIASES = {"intro": "hook", "title": "hook", "teaser": "hook", "outro": "st
 PROP_ALIASES = {"voiceover": "say", "narration": "say", "duration": "for", "hold": "for",
                 "animation": "motion", "image": "media", "video": "clip", "zoom": "loupe"}
 CSV_NUM_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)([%A-Za-z]*)$")
-INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
-MONTHS = (
-    r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
-    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?"
-)
-NUMERAL_OPT_OUTS = (
-    INTERPOLATION,
-    re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"),
-    re.compile(rf"\b(?:{MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b", re.I),
-    re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{MONTHS})\.?(?:,?\s+\d{{4}})?\b", re.I),
-    re.compile(rf"\b(?:{MONTHS})\.?\s+\d{{4}}\b", re.I),
-    re.compile(r"\bQ[1-4](?:\s+\d{4}|'\d{2})?\b"),
-    re.compile(r"\b[vV]\d+(?:\.\d+)*(?:-[A-Za-z0-9.]+)?\b"),
-    re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\d+\b"),
-    re.compile(r"\b[EW]\d{4}\b"),
-    re.compile(r"\b(?:H\.?26[45]|HTTP/\d(?:\.\d)?|MP[34]|AV1|VP9|Base64|ES\d+|WebGL\d*|CSS\d+|HTML\d+)\b", re.I),
-    re.compile(r"\b(?:1:1|9:16|16:9|4:3|3:2)\b"),
-    # Identifiers that contain digits but measure nothing: HTTP status classes, part
-    # names such as "15-key" or "64-bit", and operator applications such as "PLUS 2 2".
-    re.compile(r"\b[1-5]xx\b"),
-    re.compile(r"\b\d+-(?:key|bit|pin|note|tone|digit|way)\b"),
-    re.compile(r"\b[A-Z]{2,}(?: \d{1,3}){2,}(?![\w%]|[.,]\d)"),
-)
-BARE_NUMERAL = re.compile(r"(?<![A-Za-z0-9_])(?:[$€£~+]|(?<!\w)-)?\d[\d,]*(?:\.\d+)?(?:[%xX]|[A-Za-z]+)?")
-
-
-def find_bare_numerals(raw: str) -> list[tuple[str, int, int]]:
-    """Find bare numeric literals inside a quoted string, ignoring interpolations and version/date tokens."""
-    masked = raw
-    for pattern in NUMERAL_OPT_OUTS:
-        masked = pattern.sub(lambda m: " " * len(m.group(0)), masked)
-    return [(m.group(0), m.start(), m.end()) for m in BARE_NUMERAL.finditer(masked)]
 
 
 def spoken_seconds(text: str, pace: int) -> float:
@@ -1251,6 +1220,36 @@ class Checker:
             else:
                 card["loupe"] = lens
 
+    def check_narration(self, beats: list[BeatIR], nodes: list[s.Beat]):
+        # Interpolations already passed through text() and ground(). Check the
+        # remaining literal speech against actual measurements, never bare lets.
+        facts = set()
+        for name, value in self.env.items():
+            if isinstance(value, MetricsV):
+                facts.update(measurements(value.data))
+            elif isinstance(value, NumV) and (value.prov == "verified" or name in self.caveats):
+                facts.add(Metric.of(value.value, value.unit))
+        for beat, node in zip(beats, nodes):
+            if not beat.say:
+                continue
+            line = next(prop.items[0] for prop in node.props if prop.name == "say")
+            local = set(card_metrics(beat.card))
+            # A spoken restatement of a bound claim shares its pending caveat
+            # obligation. The existing E0301 points at the original claim use.
+            for name in beat.claims:
+                value = self.env.get(name)
+                if isinstance(value, NumV):
+                    local.add(Metric.of(value.value, value.unit))
+            for mention in mentions(line.value):
+                if mention.supported(facts, chart=beat.kind in DATAVIZ_KINDS) or mention.supported(local, chart=True):
+                    continue
+                start = line.span.col + 1 + mention.start
+                token = line.value[mention.start:mention.end]
+                self.err("E0308", f"unverified numeral `{token}` in say",
+                         Span(line.span.line, start, start + len(token)),
+                         "narration needs a measured or bound value",
+                         "use {m.field} from metrics(...) or table(...), or remove the unsupported figure")
+
     def line_limit(self, kind: str) -> float:
         """Longest narration a card should carry: its pacing budget, or the renderer's cut if that comes first."""
         limit = ALL_KINDS[kind]["seconds"][1] + VOICE_GRACE
@@ -1421,6 +1420,7 @@ class Checker:
                     beats.append(beat)
                     nodes.append(stmt)
 
+        self.check_narration(beats, nodes)
         if fit_tempo and not self.qwen:
             self.warn("W0609", f"--auto-tempo only models qwen3, so {voice} keeps {tempo:g}x", node.title.span,
                       "Tempo unchanged", "add --voice qwen3")

@@ -1550,6 +1550,10 @@ def _rendering_beat(entry: dict):
         raise ValueError(f"beat {entry['index'] + 1} ({name}): {error}") from error
 
 
+class DurationBudgetError(ValueError):
+    """The audio-locked timeline is outside the requested duration range."""
+
+
 def render_v11_video(
     lowered_deck: dict,
     out_path: Path,
@@ -1561,6 +1565,7 @@ def render_v11_video(
     playwright: bool = False,
     shutter_samples: int = 1,
     duration_budget: tuple[float, float] | None = None,
+    paced: bool = False,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1580,7 +1585,6 @@ def render_v11_video(
 
     with tempfile.TemporaryDirectory(prefix=".beat-render-", dir=out_path.parent.resolve()) as tmp:
         work = Path(tmp)
-        paced = duration_budget is not None
         voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
                        if paced else _synth_voices(cards, voice_name, tempo, engine, work))
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
@@ -1604,7 +1608,6 @@ def render_v11_video(
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
             frames = (math.ceil(sec * FPS - 1e-6) if paced else round(sec * FPS / GRID) * GRID)
             dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
-            image = _dolly_plate(card, work, idx, frames, aspect, profile) if dolly_plate else ""
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
             motion_frames = 1 if "proves" in card or closing else frames
@@ -1618,20 +1621,23 @@ def render_v11_video(
                 "seconds": frames / FPS,
                 "motion": motion_frames,
                 "dolly_plate": dolly_plate,
-                "image": image,
             })
             cursor += frames
         if duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
-            raise ValueError(f"measured duration {cursor / FPS:.2f}s is outside the deck budget "
-                             f"{duration_budget[0]:g}s..{duration_budget[1]:g}s")
+            raise DurationBudgetError(
+                f"measured duration {cursor / FPS:.2f}s is outside the deck budget "
+                f"{duration_budget[0]:g}s..{duration_budget[1]:g}s"
+            )
         attach_shots(timeline, aspect, profile, strict=paced)
         for e in timeline:
             with _rendering_beat(e):
+                image = (_dolly_plate(e["card"], work, e["index"], e["frames"], aspect, profile)
+                         if e["dolly_plate"] else "")
                 if proof_claims and e is timeline[-1] and e["card"]["type"] == "callout":
                     e["body"], e["cues"] = cover_html(e["card"], "", closing=True), []
                 else:
                     e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
-                                                     speaker_order=speaker_order, structured=True, plate_image=e.pop("image"),
+                                                     speaker_order=speaker_order, structured=True, plate_image=image,
                                                      shutter_samples=shutter_samples)
                 if (caption := e["card"].get("proof_caption")) and e["card"]["type"] not in WELCH_KINDS:
                     e["body"] += f'<div class="proof-caption">{esc(caption)}</div>'

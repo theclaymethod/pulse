@@ -64,6 +64,10 @@ def manifest(deck: DeckIR, built=None, eval_receipt: EvalReceipt | None = None) 
         "claims": deck.claims,
         "publish": deck.publish,
     }
+    return _with_receipt(data, built, eval_receipt)
+
+
+def _with_receipt(data, built, eval_receipt):
     if built:
         data["target"] = built.target
         data["receipt"] = built.receipt
@@ -166,18 +170,22 @@ def _build_target(deck, path, target, out, engine, music, profile, style, run_ev
     built = run(deck, handler)
     if deck.style:
         built.receipt["style"] = deck.style
-    eval_receipt = None
-    if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
-        eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval, mode=eval_mode, aspect=cls.aspect)
-        built.video_eval = eval_receipt
-        built.receipt["video_eval_score"] = str(eval_receipt.score)
-        built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
-        if strict_eval and not eval_receipt.ok:
-            built.ok = False
-        if eval_receipt.report_path:
-            built.files["eval"] = eval_receipt.report_path
-    out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, eval_receipt), indent=1))
+    if run_eval and issubclass(cls, video.Video):
+        _evaluate_build(built, path, strict_eval, aspect=cls.aspect, mode=eval_mode)
+    out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, built.video_eval), indent=1))
     return built
+
+
+def _evaluate_build(built, path, strict_eval, *, aspect, mode="standard"):
+    if built.ok and built.path.is_file():
+        receipt = evaluate_video(built.path, deck=path, strict=strict_eval, mode=mode, aspect=aspect)
+        built.video_eval = receipt
+        built.receipt["video_eval_score"] = str(receipt.score)
+        built.log = (built.log + "\n" + receipt.summary_line()).strip()
+        if strict_eval and not receipt.ok:
+            built.ok = False
+        if receipt.report_path:
+            built.files["eval"] = receipt.report_path
 
 
 def build_all(
@@ -400,6 +408,57 @@ def _ship(args, trace):
     return 0
 
 
+def _json_command(args, trace) -> int:
+    from dataclasses import asdict
+    from .dataviz import DurationBudgetError
+    from .json_checker import load_checked_json
+
+    deck, errors = load_checked_json(args.file, evidence=args.evidence)
+    trace.errors.extend((d.code, d.message) for d in errors)
+    checking = args.command in ("check", "check-json")
+    if checking and args.json:
+        print(json.dumps({"ok": not errors, "diagnostics": [asdict(d) for d in errors]}))
+        return int(bool(errors))
+    if errors:
+        for d in errors:
+            print(f"error[{d.code}]: {args.file} {d.path}: {d.message}\n  help: {d.help}", file=sys.stderr)
+        return 1
+    if checking:
+        print(f"ok=1 file={args.file}")
+        return 0
+
+    if not 1 <= args.shutter_samples <= 32:
+        raise ValueError("--shutter-samples must be in 1..32")
+    target = args.target or DEFAULT_TARGET[deck.get("aspect", "1:1")]
+    if SUFFIX.get(target) != ".mp4" or args.backend not in (None, "playwright"):
+        raise ValueError("JSON builds require a single native video target (square, portrait, feed, reel or landscape)")
+    out = _target_out(args.file, target, args.out, multi=False)
+    if out.suffix.lower() != ".mp4":
+        raise ValueError("JSON builds require an .mp4 output")
+    outputs = (out, out.with_suffix(".eval.json"), out.with_suffix(".manifest.json"), out.with_name(out.stem + "-contact.png"))
+    if args.file.resolve() in {p.resolve() for p in outputs}:
+        raise ValueError("output sidecar would overwrite the source deck, choose a different -o path")
+    try:
+        built = video.render_json(
+            deck, args.file, target, out, aspect=HANDLERS[target].aspect, engine=args.voice,
+            profile=args.profile or "v11", music=args.music, style=args.style,
+            playwright=args.backend == "playwright", shutter_samples=args.shutter_samples,
+        )
+    except DurationBudgetError as error:
+        trace.errors.append(("E0204", str(error)))
+        print(f"error[E0204]: {args.file} budget: {error}", file=sys.stderr)
+        return 1
+    except RuntimeError as error:
+        raise ValueError(str(error)) from error
+    _evaluate_build(built, args.file, args.strict_eval, aspect=HANDLERS[target].aspect)
+    data = {"source": str(args.file), "evidence": deck.get("evidence", {}), "attachments": args.evidence,
+            "budget": deck.get("budget")}
+    out.with_suffix(".manifest.json").write_text(json.dumps(_with_receipt(data, built, built.video_eval), indent=1))
+    _observe_build(trace, built, args.strict_eval)
+    print(built.log)
+    return int(not built.ok)
+
+
 def _run(argv, trace) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -425,29 +484,39 @@ def _run(argv, trace) -> int:
         ("check", "typecheck a deck"),
         ("trace", "print the effect trace"),
         ("build", "typecheck, then run a handler"),
+        ("build-json", "check a JSON deck, render native video and evaluate it"),
         ("render", "alias for build"),
     ):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("file", type=Path)
 
+    preflight = commands.add_parser("check-json", help="check JSON deck evidence, copy and timing without rendering")
+    preflight.add_argument("file", type=Path, help="fast-explainer or lowered Beat deck.json")
+    for cmd in ("check-json", "check", "build", "build-json", "render"):
+        commands.choices[cmd].add_argument("--evidence", action="append", default=[], metavar="FILE",
+                                           help="attach JSON/CSV metrics relative to a JSON deck (repeatable)")
+    for cmd in ("check", "check-json"):
+        commands.choices[cmd].add_argument("--json", action="store_true", help="print JSON deck diagnostics as JSON")
     commands.choices["check"].add_argument("--profile", choices=["v10", "v11"])
     commands.choices["check"].add_argument("--voice", choices=list(VOICE_CHOICES))
     for cmd_name in ("check", "build", "render"):
         commands.choices[cmd_name].add_argument(
             "--auto-tempo", dest="fit_tempo", action="store_true",
             help="replace the deck's qwen3 tempo with the 1.35x..2.05x value that best fits 220-245 wpm and every line budget")
-    for cmd_name in ("build", "render"):
+    for cmd_name in ("build", "build-json", "render"):
         make = commands.choices[cmd_name]
-        make.add_argument("--backend", choices=("playwright", "webgpu", "fframes"),
+        json_only = cmd_name == "build-json"
+        make.add_argument("--backend", choices=("playwright",) if json_only else ("playwright", "webgpu", "fframes"),
                           help="browser video, GPU scene shader/video, or a Rust project directory")
-        make.add_argument("--target", choices=sorted(SUFFIX) + ["all"], help="handler; default follows the deck aspect")
+        targets = [k for k, v in SUFFIX.items() if v == ".mp4"] if json_only else sorted(SUFFIX) + ["all"]
+        make.add_argument("--target", choices=targets, help="handler; default follows the deck aspect")
         make.add_argument("-o", "--out", type=Path)
         make.add_argument("--shutter-samples", type=int, default=1, metavar="N",
                           help="Welch WebGPU shutter samples per output frame, 1..32 (default: 1)")
         make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
         make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
-        make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval")
+        make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval (automatic for JSON)")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
 
     export = commands.add_parser("export", help="export a checked deck to a Rust project")
@@ -503,7 +572,7 @@ def _run(argv, trace) -> int:
     pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
-    for cmd in ("check", "build", "render", "eval", "watch", "publish"):
+    for cmd in ("check", "build", "build-json", "render", "eval", "watch", "publish"):
         commands.choices[cmd].add_argument("--style", choices=tuple(STYLES), help="visual style when compiling a deck")
 
     demo = commands.add_parser("demo", help="record live pages for product demo beats").add_subparsers(dest="demo_command", required=True)
@@ -565,6 +634,14 @@ def _run(argv, trace) -> int:
         return 0
 
     try:
+        if args.command in ("check-json", "build-json", "check", "build", "render"):
+            if args.command.endswith("-json") or args.file.suffix.lower() == ".json":
+                if getattr(args, "fit_tempo", False):
+                    raise ValueError("--auto-tempo requires a .beat deck")
+                return _json_command(args, trace)
+            if args.evidence or getattr(args, "json", False):
+                raise ValueError("--evidence and --json require a JSON deck")
+
         if args.command == "ship":
             return _ship(args, trace)
 

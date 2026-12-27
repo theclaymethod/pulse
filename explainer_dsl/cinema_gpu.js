@@ -2,17 +2,14 @@
 window.welchCinema = async function (device, canvas, format, options, camera, previousCamera) {
   const { cinema, particles, samples } = options;
   const hdr = 'rgba16float';
-  const texture = (width, height) => device.createTexture({
+  const texture = (width, height, sampleCount = 1) => device.createTexture({
+    sampleCount,
     size: [width, height],
     format: hdr,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }).createView();
-  const msaa = device.createTexture({
-    size: [canvas.width, canvas.height],
-    format: hdr,
-    sampleCount: 4,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT,
-  }).createView();
+  const sceneSamples = texture(canvas.width, canvas.height, 4);
+  const motionSamples = texture(canvas.width, canvas.height, 4);
   const scene = texture(canvas.width, canvas.height);
   const metadata = texture(canvas.width, canvas.height);
   const exposure = texture(canvas.width, canvas.height);
@@ -67,13 +64,18 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
     })),
   });
   const tasks = [];
-  function pass(name, source, target, resources = [], { blend, format: outputFormat = hdr } = {}) {
-    const setup = device.createRenderPipelineAsync({
+  function fullscreen(name, targets) {
+    return device.createRenderPipelineAsync({
       label: name,
       layout: 'auto',
       vertex: { module: film, entryPoint: 'fullscreen' },
-      fragment: { module: film, entryPoint: name, targets: [{ format: outputFormat, blend }] },
-    }).then((pipeline) => {
+      fragment: { module: film, entryPoint: name, targets },
+    });
+  }
+  const resolve = fullscreen('resolveSamples', [{ format: hdr }, { format: hdr }]);
+  tasks.push(resolve);
+  function pass(name, source, target, resources = [], { blend, format: outputFormat = hdr } = {}) {
+    const setup = fullscreen(name, [{ format: outputFormat, blend }]).then((pipeline) => {
       const group = bind(pipeline, [[1, source], [3, sampler], ...resources]);
       return (encoder, loadOp = 'clear', destination = target) => {
         const render = encoder.beginRenderPass({
@@ -124,6 +126,9 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
   }
   // Await every pipeline before exposing synchronous frame capture.
   await Promise.all(tasks);
+  const resolvePipeline = await resolve;
+  const resolveGroup = bind(resolvePipeline, [[5, sceneSamples], [6, motionSamples]]);
+  const resolved = [scene, metadata].map((view) => ({ view, loadOp: 'clear', storeOp: 'store' }));
   const drawBlur = await applyBlur, drawDof = await applyDof, drawExposure = await accumulate;
   const drawDown = await Promise.all(down), drawUp = await Promise.all(up), drawDisplay = await display;
   const fieldData = new ArrayBuffer(32);
@@ -135,10 +140,10 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
   const linear = (v) => ((v / 255 + .055) / 1.055) ** 2.4;
   return {
     format: hdr,
-    attachments: {
-      scene: { resolveTarget: scene, clearValue: [linear(11), linear(14), linear(20), 1] },
-      motion: { view: msaa, resolveTarget: metadata, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 1000, 0] },
-    },
+    attachments: [
+      { view: sceneSamples, loadOp: 'clear', storeOp: 'store', clearValue: [linear(11), linear(14), linear(20), 1] },
+      { view: motionSamples, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 1000, 0] },
+    ],
     prepare(encoder, sample) {
       floats.set([
         motionBlur / samples, sample.focus, aperture, cinema?.dof?.anamorphic ?? 1,
@@ -163,6 +168,11 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
       pass.draw(4, particles.count);
     },
     expose(encoder, index) {
+      const render = encoder.beginRenderPass({ label: 'Resolve cinema samples', colorAttachments: resolved });
+      render.setPipeline(resolvePipeline);
+      render.setBindGroup(0, resolveGroup);
+      render.draw(3);
+      render.end();
       drawBlur?.(encoder);
       drawDof?.(encoder);
       drawExposure(encoder, index ? 'load' : 'clear');

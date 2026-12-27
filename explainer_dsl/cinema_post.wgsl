@@ -19,6 +19,23 @@ struct Screen {
   let uv = vec2f(f32((i << 1u) & 2u),f32(i & 2u));
   return Screen(vec4f(uv*vec2f(2,-2)+vec2f(-1,1),0,1),uv);
 }
+// Metal's implicit rgba16float resolve can round identical samples differently
+// between seeks. Average both attachments in f32 before the single f16 store.
+@group(0) @binding(5) var sceneSamples: texture_multisampled_2d<f32>;
+@group(0) @binding(6) var motionSamples: texture_multisampled_2d<f32>;
+struct Resolved {
+  @location(0) scene: vec4f,
+  @location(1) motion: vec4f,
+}
+fn average4(source: texture_multisampled_2d<f32>, p: vec2i) -> vec4f {
+  let a = textureLoad(source,p,0) + textureLoad(source,p,1);
+  let b = textureLoad(source,p,2) + textureLoad(source,p,3);
+  return (a + b)*.25;
+}
+@fragment fn resolveSamples(f: Screen) -> Resolved {
+  let p = vec2i(f.position.xy);
+  return Resolved(average4(sceneSamples,p),average4(motionSamples,p));
+}
 fn at(uv: vec2f) -> vec3f {
   return textureSampleLevel(color,linearSampler,uv,0).rgb;
 }

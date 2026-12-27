@@ -428,6 +428,11 @@ def _run(argv, trace) -> int:
         sub = commands.add_parser(name, help=text)
         sub.add_argument("file", type=Path)
 
+    preflight = commands.add_parser("check-json", help="check JSON deck evidence, copy and timing without rendering")
+    preflight.add_argument("file", type=Path, help="fast-explainer or lowered Beat deck.json")
+    preflight.add_argument("--evidence", action="append", default=[], metavar="FILE",
+                           help="attach JSON/CSV metrics relative to the deck (repeatable)")
+    preflight.add_argument("--json", action="store_true", help="print machine-readable diagnostics")
     commands.choices["check"].add_argument("--profile", choices=["v10", "v11"])
     commands.choices["check"].add_argument("--voice", choices=list(VOICE_CHOICES))
     for cmd_name in ("check", "build", "render"):
@@ -521,6 +526,18 @@ def _run(argv, trace) -> int:
         i = argv.index("--to")
         argv = ["export", *argv[i:i+2], *argv[1:i], *argv[i+2:]]
     args = parser.parse_args(argv)
+    if args.command == "check-json":
+        from dataclasses import asdict
+        from .json_checker import check_json_file
+        errors = check_json_file(args.file, evidence=args.evidence)
+        if args.json:
+            print(json.dumps({"ok": not errors, "diagnostics": [asdict(d) for d in errors]}))
+        elif errors:
+            for d in errors:
+                print(f"error[{d.code}]: {args.file} {d.path}: {d.message}\n  help: {d.help}", file=sys.stderr)
+        else:
+            print(f"ok=1 file={args.file}")
+        return int(bool(errors))
     if args.command in ("capture", "ship"):
         if args.file is None:
             if not args.from_e2e:

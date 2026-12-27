@@ -356,3 +356,21 @@ def test_portrait_export_embeds_local_media_and_separate_poster_description(tmp_
     assert ir["scenes"][0]["layers"][-1]["args"] == ["Smallest honest deck"]
     assert (out / "still-1.png").read_bytes() == (EXAMPLES / "evidence/diagnostics.png").read_bytes()
     assert str(EXAMPLES.resolve()) not in json.dumps(ir)
+
+
+def test_check_json_cli_replays_lowered_deck_and_identifies_spoken_edit(accepts, base, capsys):
+    run(accepts(BASE), Square(base / "out.mp4", render=False))
+    path = base / "out.deck.json"
+    cmd = ["check-json", str(path), "--evidence", "metrics.json", "--json"]
+    assert main(cmd) == 0
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "diagnostics": []}
+    deck = json.loads(path.read_text())
+    deck["cards"][2]["voice"] = "We passed 13 tests."
+    path.write_text(json.dumps(deck))
+    assert main(cmd) == 1
+    [error] = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert (error["path"], error["code"]) == ("cards[2].voice", "E0308")
+    assert "13" in error["message"] and error["help"]
+    path.write_text("{")
+    assert main(["check-json", str(path)]) == 1
+    assert "E0002" in capsys.readouterr().err

@@ -1,6 +1,9 @@
 import hashlib
 
+import pytest
 from conftest import BASE, edit, png
+
+from explainer_dsl.json_checker import check_json
 
 CLAIM = '  let speedup = claim(3x)\n  hook'
 USE_CLAIM = '  callout "Feels *faster*" { stat speedup; say "It feels three times faster." }\n  stamp'
@@ -19,7 +22,6 @@ def test_rejects_missing_proof_file(rejects):
 
 
 def test_missing_evidence_reports_once_not_at_every_use(base):
-    import pytest
     from explainer_dsl.checker import check
     from explainer_dsl.diagnostics import BeatError
     with pytest.raises(BeatError) as caught:
@@ -214,3 +216,108 @@ def test_allows_numerals_inside_code_lines_and_flag_text(accepts):
     deck = accepts(edit("  stamp", beat + flag + "  stamp"))
     assert deck.beats[3].card["lines"][0] == "port 8080 --workers 4"
 
+
+
+@pytest.mark.parametrize("figure", [
+    "30x", "10×", "3.2x faster", "99.4%", "121 ms", "ten times faster", "ninety nine percent",
+    "ninety-nine point four percent", "one hundred and twenty one milliseconds", "thirteen tests",
+])
+def test_narration_rejects_unsupported_metrics_at_the_spoken_token(rejects, figure):
+    source = edit("Every test in the suite passes.", f"We measured {figure}.")
+    error = rejects(source, "E0308", 6)
+    assert "say" in error.message
+    assert source.splitlines()[5][error.span.col - 1:error.span.end - 1] == figure.removesuffix(" faster").removesuffix(" tests")
+
+
+@pytest.mark.parametrize("line", [
+    "First, two ideas in three steps.", "Dec 27 marked v2.", "We passed twelve tests.",
+    "Latency was 120 ms.", "It took one hundred twenty milliseconds.", "It took {m.latency}.",
+])
+def test_narration_allows_structural_prose_and_measurements(accepts, line):
+    assert accepts(edit("Every test in the suite passes.", line)).beats[2].say
+
+
+def test_narration_requires_the_claim_value_even_with_a_caveat(rejects):
+    rejects(edit("three times faster", "four times faster", with_claim()), "E0308", 8)
+
+
+def test_json_requires_both_matching_metrics_and_a_caveat(base):
+    (base / "speed.json").write_text('{"speedup":3.2,"notes":"10x faster"}')
+    card = {"type": "callout", "stat": "3.2x", "text": "Speedup", "voice": "Three point two times faster."}
+    deck = {"cards": [card], "evidence": {"bench": {"path": "speed.json"}}}
+    assert {(e.code, e.path) for e in check_json(deck, base)} == {
+        ("E0301", "cards[0].stat"), ("E0301", "cards[0].voice")}
+    deck["claims"] = {"gain": {"value": "3.2x", "evidence": "bench", "caveat": "One run"}}
+    assert not check_json(deck, base)
+    deck.pop("claims")
+    deck["cards"].append({"type": "flag", "text": "One run only", "seconds": 1.6})
+    assert not check_json(deck, base)
+    card["voice"] = "We got 10x faster."
+    assert [e.path for e in check_json(deck, base)] == ["cards[0].voice"]
+
+
+def test_json_grounds_csv_values_and_checks_speech_independently(base):
+    (base / "results.csv").write_text("name,accuracy,latency\nrun,99.4%,240ms\n")
+    card = {"type": "delta", "before": "99.4", "after": "99.4", "unit": "%",
+            "sub": "Accuracy", "say": "Ninety nine point four percent."}
+    deck = {"cards": [card], "evidence": ["results.csv"]}
+    assert not check_json(deck, base)
+    for edit_line in ("99.5%", "99.4 ms", "241 ms", "Ninety nine point five percent"):
+        card["say"] = edit_line
+        assert [(e.code, e.path) for e in check_json(deck, base)] == [("E0308", "cards[0].say")]
+    card["say"] = "Two hundred and forty milliseconds."
+    assert not check_json(deck, base)
+
+
+def test_json_checks_nested_copy_media_and_craft_fields(base):
+    deck = {"budget": [6, 10], "cards": [
+        {"type": "hook", "text": "One two three four five six seven", "seconds": 5},
+        {"type": "split", "a": {"media": "shot.png", "label": "Old"},
+         "b": {"media": "missing.png", "label": "New\u2014now"}, "voice": "Compare."},
+        {"type": "stamp", "items": [{"text": "Done"}, {"text": "999 passed"}, {"text": "Ready"}],
+         "voice": "The image is ready.", "color": "#00FFFF"},
+    ]}
+    assert {(e.code, e.path) for e in check_json(deck, base)} == {
+        ("E0201", "cards[0].text"), ("E0202", "cards[0].seconds"), ("E0204", "budget"),
+        ("E0302", "cards[1].b.media"), ("E0001", "cards[1].b.label"),
+        ("E0308", "cards[2].items[1].text"), ("E0001", "cards[2].color"),
+    }
+
+
+def test_json_ignores_motion_and_checks_missing_or_changed_evidence(base):
+    deck = {"cards": [{"type": "callout", "text": "First, two ideas in three steps", "seconds": 2,
+                       "motion": [{"at": 0.4, "value": 99}], "evidence": "gone.csv"}]}
+    assert [(e.code, e.path) for e in check_json(deck, base)] == [("E0302", "cards[0].evidence")]
+    deck["cards"][0]["evidence"] = {"path": "metrics.json", "sha256": "deadbeef"}
+    assert [e.code for e in check_json(deck, base)] == ["E0304"]
+
+
+def test_json_repetition_is_not_evidence(base):
+    card = {"type": "callout", "stat": "99.4%", "voice": "Accuracy reached 99.4%."}
+    deck = {"cards": [card], "evidence": "shot.png"}
+    assert [e.path for e in check_json(deck, base)] == ["cards[0].stat", "cards[0].voice"]
+
+
+@pytest.mark.parametrize("value", ["50% faster", "fifty percent better"])
+def test_json_qualified_percentage_needs_measurement_and_scope(base, value):
+    (base / "gain.json").write_text('{"gain":{"value":50,"unit":"%"}}')
+    card = {"type": "callout", "text": value, "voice": "Measured in this run."}
+    deck = {"cards": [card]}
+    assert [e.code for e in check_json(deck, base, evidence=["gain.json"])] == ["E0301"]
+    card["caveat"] = "Only this run"
+    assert [e.code for e in check_json(deck, base)] == ["E0301"]
+    assert not check_json(deck, base, evidence=["gain.json"])
+
+
+def test_json_does_not_accept_unrelated_multipliers_or_numbers_from_notes(base):
+    (base / "notes.json").write_text('{"notes":"10x faster","tests":10,"verified":true}')
+    card = {"type": "callout", "text": "Faster", "stat": "10×", "voice": "We ran faster.", "seconds": 2}
+    deck = {"cards": [card, {"type": "flag", "text": "One laptop", "seconds": 1.5}]}
+    assert [e.code for e in check_json(deck, base, evidence=["notes.json"])] == ["E0301"]
+    card["stat"] = "1"
+    assert [e.code for e in check_json(deck, base, evidence=["notes.json"])] == ["E0308"]
+
+
+def test_json_checks_spoken_duration_even_with_short_explicit_seconds(base):
+    card = {"type": "hook", "seconds": 1.4, "voice": "This will take far too long to say in a short hook."}
+    assert [(e.code, e.path) for e in check_json({"cards": [card]}, base)] == [("E0202", "cards[0].voice")]

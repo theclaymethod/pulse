@@ -2,6 +2,36 @@
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `portrait` (1080×1440), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
+### Check a JSON deck before rendering
+
+Run the standalone preflight on a fast-explainer deck or the `.deck.json` that Beat writes. No renderer, speech model or network is needed.
+
+```sh
+bin/beat check-json deck.json --evidence fixtures/metrics.json
+bin/beat check-json out/demo.deck.json --evidence ../examples/evidence/metrics.json --json
+```
+
+Paths, including repeated `--evidence` arguments, are relative to the deck. With `--json` the command prints `ok` and a list of `diagnostics`. Each error includes a code, a zero-based path such as `cards[2].voice`, the problem and a suggested repair. Errors exit 1. Keep using the renderer validator for its full schema.
+
+```python
+from pathlib import Path
+from explainer_dsl.json_checker import check_json, check_json_file
+
+errors = check_json_file("deck.json", evidence=["fixtures/metrics.json"])
+errors = check_json({"cards": [{"type": "callout", "text": "Tests passed",
+                                "stat": "77", "voice": "We passed seventy seven tests."}]},
+                    base=Path("examples"), evidence=["evidence/metrics.json"])
+```
+
+- Attach the exact JSON or CSV used for the figures. Beat's lowering resolves bindings to display strings and drops declarations. Supply the original measurements, including any derived values that were computed in the source. An image, a number repeated in speech or a neighboring file cannot authenticate a figure.
+- As an alternative to CLI attachments, the preflight accepts deck `evidence` as a path, list or name-to-path map. A file entry can be `{"path":"bench.json","sha256":"<digest prefix>"}`. Cards and claims may reference those names or attach files directly. Use CLI attachments to keep a strict renderer deck unchanged.
+- Comparisons such as `3.2x`, “three point two times faster” and “50% better” need a matching measurement and a visible scope flag or explicit caveat. Store multipliers as e.g. `{"speedup":3.2}` or `{"value":3.2,"unit":"x"}`. Bind a caveat on the card or in `"claims":{"gain":{"value":"3.2x","evidence":"bench","caveat":"One laptop only"}}`. A claim can also point to a flag with a zero-based `caveated_by` index.
+- The checker applies template word and timing limits, plus a default 32-second ceiling. Set `budget` to a maximum in seconds or a `[minimum, maximum]` pair. Narrated durations are estimates. Verify the final audio-locked runtime separately.
+
+Both commands check digits and English metric phrases in narration. In `.beat`, prefer `say "We passed {m.tests.passed} tests."` so the speech follows the evidence automatically. Raw narration can restate measured, computed or caveated values. Whole-number chart summaries and explicit approximations can round a measurement. Digit edits and spoken decimals require matching values. Structural counts, dates and versions remain ordinary prose.
+
+Static matching checks quantities and available units. It cannot determine whether two real values have swapped captions, a caveat is persuasive, or the deck answers the original brief.
+
 ### Choose a video backend
 
 ```sh

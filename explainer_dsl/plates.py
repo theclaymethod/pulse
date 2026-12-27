@@ -2,9 +2,12 @@
 from pathlib import Path
 
 from .craft_checks import PALETTE
-from .geometry import STILLS, media_size, safe_box
+from .geometry import ASPECT_DIMS, STILLS, media_size, safe_box
+from .poster import PROOF_CAPTION_H
 
 # Two lines of headline above the plate, the progress bar and drop shadow below it.
+BLEED_ASPECTS = ("1:1", "3:4", "4:5")
+MEDIA_INSET = 32
 HEAD_CLEAR = 158
 FOOT_CLEAR = 48
 LENS_SHARE = 0.64
@@ -24,7 +27,14 @@ def plate_rect(card: dict, aspect: str, profile: str) -> tuple[int, int, int, in
     x, y, width, height = safe_box(aspect, profile)
     _, _, sw, sh = _visible(card)
     room = height - HEAD_CLEAR - FOOT_CLEAR
-    scale = min((width - 24) / sw, room / sh)
+    # Text keeps its safe margin. Media may extend into the gutters, but never
+    # crop the source to force a particular width or cover an attached caption.
+    available = width - 24
+    if aspect in BLEED_ASPECTS and profile == "v11":
+        available = ASPECT_DIMS[aspect][0] - 2 * MEDIA_INSET
+        if card.get("proof_caption"):
+            room -= max(0, PROOF_CAPTION_H - y)
+    scale = min(available / sw, room / sh)
     w, h = (max(2, int(d * scale) // 2 * 2) for d in (sw, sh))
     return x + (width - w) // 2, y + HEAD_CLEAR + (room - h) // 2, w, h
 

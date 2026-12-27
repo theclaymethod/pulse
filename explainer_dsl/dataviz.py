@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from . import documentary
 from .audio import (
     SR,
     build_soundtrack as _audio_build_soundtrack,
@@ -46,7 +47,7 @@ from .motion import (
     animated_num_span,
     build_xfade_filter,
 )
-from .plates import plate_filter, plate_rect
+from .plates import BLEED_ASPECTS, HEAD_CLEAR, MEDIA_INSET, plate_filter, plate_rect
 from .motifs import Motif, motif_for
 from .motifs.base import Plot, Stage, percent, signed
 from .motifs.layout import Box, nice_step, place_label
@@ -886,6 +887,8 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
     root = f"beat-{card['type']}" + (" has-plate" if card.get("plate") else "")
     if card["type"] not in DEMO_KINDS and motif_for(style).name:
         root += " illustrated"
+    if card.get("crop"):
+        root += " cropped"
     body = body.replace("<div class='stage ", f"<div class='stage {root} ", 1)
     if not motion:
         return body, cues
@@ -1020,7 +1023,8 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
     track = "prog light" if kind == "stamp" else "prog"
     progress = _progress_html(beat_index, total_beats, seconds, track, styled=bool(style))
     panel = _panel(aspect, profile, captioned=bool(card.get("proof_caption")))
-    ambient = (motif.backdrop(w, h, panel, seed=beat_index) if motif.illustrated
+    quiet = style == documentary.STYLE and kind in {"hook", "flow", "proof", "stamp"}
+    ambient = (motif.backdrop(w, h, panel, seed=beat_index) if motif.illustrated or quiet
                else _ambient_layer(w, h, palette, seed=beat_index))
 
     def staged(copy: str) -> str:
@@ -1049,6 +1053,10 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
     if card.get("plate"):
         x, y, pw, ph = plate_rect(card, aspect, profile)
         headline = rich(card.get("headline") or card.get("text", ""))
+        # Place the headline against the image, including when letterboxing a wide still.
+        if aspect in BLEED_ASPECTS and profile == "v11":
+            title_fs = min(58, title_fs)
+            m["top"] = y - HEAD_CLEAR
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1203,7 +1211,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         items_html = "".join(
             f"<div class='srow' style='{_anim('rise', 0.28, 0.08 + idx * 0.09, KINETIC_EASE)}'>"
             f"<span class='sname'>{esc(it['text'])}</span>"
-            f"<span class='sstate {'live' if it['state'] == 'LIVE' else 'done'}'>{it['state']}</span></div>"
+            f"<span class='sstate {'live' if it.get('state') == 'LIVE' else 'done'}'>{esc(it.get('value', it.get('state', 'DONE')))}</span></div>"
             for idx, it in enumerate(card.get("items", []))
         )
         ground, title_color = ("paper", palette["ink"]) if motif.illustrated else ("ink", palette["paper"])
@@ -1218,7 +1226,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{progress}"
             f"</div>"
         )
-        return body, cues
+        return body, [] if style == documentary.STYLE else cues
 
     if motif.casting(card):
         title = f"<h1 style='font-size:{title_fs}px;{_anim('headlineRise', 0.18, 0.04, KINETIC_EASE)}'>{rich(card['title'])}</h1>" if card.get("title") else ""
@@ -1236,6 +1244,10 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         content = Sheet(style=style).card({"card": card, "moves": moves})
         if not style:
             content = f"<style>{CSS}</style>{content}"
+        if kind == "proof" and profile == "v11" and aspect in BLEED_ASPECTS:
+            m["left"] = m["right"] = MEDIA_INSET
+            if card.get("proof_caption"):
+                m["bottom"] = max(m["bottom"], PROOF_CAPTION_H)
         return (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient if motif.illustrated else ''}{content}{progress}</div>", [(0.12, "land")]
@@ -1380,6 +1392,16 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 .prog i{{display:block;height:100%;background:{p['accent']}}}
 """
 
+    if profile == "v11" and any((w, h) == ASPECT_DIMS[a] for a in BLEED_ASPECTS):
+        css += """
+.stage.has-plate .topband{display:flex;align-items:flex-end;height:132px;padding:0;border:0}
+.stage.has-plate .plate{outline:1px solid #93887866!important;box-shadow:none!important;border-radius:0}
+.stage.beat-proof .card.proof{padding:0;border:0;background:none;box-shadow:none;gap:16px;border-radius:0}
+.stage.beat-proof .card.proof .band{flex:none;padding:0 4%;gap:8px;border:0}
+.stage.beat-proof .card.proof .media[data-fit]{flex:0 1 auto;aspect-ratio:var(--ratio)}
+.stage.beat-proof .card.proof .mid{font-size:5.4cqw;overflow-wrap:anywhere;text-wrap:balance}
+.stage.beat-proof .card.proof .media{background:none;box-shadow:none;border-radius:0;outline:0}
+"""
     if not style:
         return css + MOTION_CSS + """
 .stage .card{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}
@@ -1607,11 +1629,15 @@ def render_v11_video(
         raise RuntimeError("Google Chrome or Chromium is required to render Beat v1.1 video")
 
     style = lowered_deck.get("style")
+    engineering = style == documentary.STYLE
     cards = [dict(c) for c in lowered_deck["cards"]]
+    if engineering:
+        for card in cards:
+            card.setdefault("enter", "cut")
     voice_cfg = lowered_deck.get("voice", {})
     voice_name = voice_cfg.get("name", "af_heart")
     tempo = float(voice_cfg.get("tempo", 1.65))
-    chosen_music = music if music is not None else lowered_deck.get("music")
+    chosen_music = music if music is not None else lowered_deck.get("music", "solo-piano" if engineering else None)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1632,6 +1658,8 @@ def render_v11_video(
             closing = bool(proof_claims) and idx == len(cards) - 1 and card["type"] == "callout"
             if "proves" in card:
                 sec = max(card["seconds"], card.get("_voice_seconds", 0) + 0.30)
+            elif engineering and card.get("_voice_seconds"):
+                sec = documentary.narration_seconds(card["type"], card["_voice_seconds"])
             elif paced and card.get("_voice_seconds"):
                 breath = 0.45 if idx == len(cards) - 1 else 0.30
                 sec = max(swiss_minimum(card["type"]), card["_voice_seconds"] + breath)
@@ -1639,7 +1667,7 @@ def render_v11_video(
                 sec = swiss_beat_seconds(card["type"], card["_voice_seconds"])
             else:
                 sec = float(card.get("seconds", swiss_minimum(card["type"])))
-            frames = (math.ceil(sec * FPS - 1e-6) if paced else round(sec * FPS / GRID) * GRID)
+            frames = (math.ceil(sec * FPS - 1e-6) if paced or engineering else round(sec * FPS / GRID) * GRID)
             dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
             # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
             # and progress rails stay alive across the entire beat with zero dead frozen frames.
@@ -1762,7 +1790,8 @@ def render_v11_video(
                 if e["card"].get("plate") and not e["dolly_plate"]:
                     filters = plate_filter(
                         e["card"], aspect, profile, yuv,
-                        duration_s=seg_frames / FPS, fps=FPS, ken_burns=True,
+                        duration_s=seg_frames / FPS, fps=FPS, ken_burns=not engineering and not (
+                            profile == "v11" and aspect in BLEED_ASPECTS and e["card"]["type"] == "proof"),
                     )
                 _run([
                     "ffmpeg", "-v", "error", "-y",

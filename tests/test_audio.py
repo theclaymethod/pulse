@@ -54,17 +54,12 @@ def _write_test_voice(path: Path, seconds: float = 1.0, freq: float = 320.0) -> 
 
 
 def test_resolve_voice_profiles_ranked_and_aliases():
-    v3 = resolve_voice_profile("qwen3", mlx_ok=True, kokoro_ok=True)
-    assert v3.engine == "qwen3"
-    assert v3.voice == "Ryan"
-    assert v3.fallback_from is None
-
-    v3_alias = resolve_voice_profile("v3", mlx_ok=True, kokoro_ok=True)
-    assert v3_alias.engine == "qwen3"
-
-    v3_flag = resolve_voice_profile("af_heart", engine="qwen3", mlx_ok=True, kokoro_ok=True)
-    assert v3_flag.engine == "qwen3"
-    assert v3_flag.voice == "Ryan"
+    for alias in ("v3", "qwen", "qwen3", "qwen3-tts", " QWEN3 "):
+        assert alias not in VOICE_CHOICES
+        with pytest.raises(ValueError, match="studio-narrator"):
+            resolve_voice_profile(alias, mlx_ok=True, kokoro_ok=True)
+        with pytest.raises(ValueError, match="Chatterbox"):
+            resolve_voice_profile("af_heart", engine=alias, mlx_ok=True, kokoro_ok=True)
 
     v4 = resolve_voice_profile("chatterbox", mlx_ok=True, kokoro_ok=True)
     assert v4.engine == "chatterbox"
@@ -84,18 +79,9 @@ def test_resolve_voice_profiles_ranked_and_aliases():
 
 
 def test_resolve_voice_graceful_fallback():
-    # Qwen3 falls back to Kokoro V2 (am_michael) when mlx-audio venv is absent.
-    fb_k = resolve_voice_profile("qwen3", mlx_ok=False, kokoro_ok=True)
-    assert fb_k.engine == "kokoro"
-    assert fb_k.voice == "am_michael"
-    assert fb_k.fallback_from == "qwen3"
-    assert "fallback:qwen3" in fb_k.label
-
-    # Qwen3 falls back to macOS say when both mlx-audio and Kokoro are absent.
-    fb_s = resolve_voice_profile("qwen3", mlx_ok=False, kokoro_ok=False)
-    assert fb_s.engine == "say"
-    assert fb_s.voice == "Samantha"
-    assert fb_s.fallback_from == "qwen3"
+    for kokoro in (False, True):
+        with pytest.raises(ValueError, match="Kokoro"):
+            resolve_voice_profile("qwen3", mlx_ok=False, kokoro_ok=kokoro)
 
     # Chatterbox falls back cleanly too.
     fb_cb = resolve_voice_profile("chatterbox", mlx_ok=False, kokoro_ok=True)
@@ -148,22 +134,22 @@ def test_parse_quoted_voice_and_music_statements():
     base_src = (examples / "minimal.beat").read_text()
     src_quoted = base_src.replace(
         'deck "Smallest honest deck" {',
-        'deck "Smallest honest deck" {\n  voice "qwen3" @ 1.65x\n  music "m3"',
+        'deck "Smallest honest deck" {\n  voice "chatterbox" @ 1.65x\n  music "m3"',
         1,
     )
     prog = parse(src_quoted)
     assert prog.deck is not None
     deck, _ = check(src_quoted, base=examples)
-    assert deck.voice == "qwen3"
+    assert deck.voice == "chatterbox"
     assert deck.music == "m3"
 
     src_bare = base_src.replace(
         'deck "Smallest honest deck" {',
-        'deck "Smallest honest deck" {\n  voice qwen3 @ 1.65x\n  music m2',
+        'deck "Smallest honest deck" {\n  voice chatterbox @ 1.65x\n  music m2',
         1,
     )
     deck_bare, _ = check(src_bare, base=examples)
-    assert deck_bare.voice == "qwen3"
+    assert deck_bare.voice == "chatterbox"
     assert deck_bare.music == "m2"
 
 

@@ -320,6 +320,14 @@ function _fmtNum(val, dec, prefix, suffix, forcePlus) {
   return prefix + sign + body + suffix;
 }
 function fitCopy() {
+  for (const title of document.querySelectorAll('.stage.has-plate .topband h1')) {
+    const band = title.closest('.topband');
+    if (getComputedStyle(band).display !== 'flex') continue;
+    for (let size = parseFloat(getComputedStyle(title).fontSize);
+         size > 20 && (title.offsetHeight > band.clientHeight || title.scrollWidth > band.clientWidth);) {
+      title.style.setProperty('font-size', (size -= 2) + 'px', 'important');
+    }
+  }
   for (const copy of document.querySelectorAll('.scene .copy')) {
     const body = copy.firstElementChild;
     const type = [...body.querySelectorAll('.hero,.bigstat,h1')];

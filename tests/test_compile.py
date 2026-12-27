@@ -331,14 +331,14 @@ def test_cadence_checks_six_second_boundary(base, duration, risk):
     assert any(w.code == "W0606" and w.severity == "warning" for w in warnings) == risk
 
 
-def test_check_voice_override_calibrates_qwen(base, capsys):
+def test_check_voice_override_rejects_retired_engine(base, capsys):
     path = base / "voice.beat"
     path.write_text(BASE.replace("  use shot", "  voice af_heart @ 1.4x\n  use shot"))
     assert main(["check", str(path)]) == 0
     assert "wpm=248" in capsys.readouterr().out
-    assert main(["check", str(path), "--voice", "qwen3"]) == 0
-    captured = capsys.readouterr()
-    assert "wpm=248" not in captured.out and "W0607" in captured.err
+    with pytest.raises(SystemExit) as exc:
+        main(["check", str(path), "--voice", "qwen3"])
+    assert exc.value.code == 2 and "studio-narrator" in capsys.readouterr().err
 
 
 @pytest.mark.render
@@ -385,12 +385,14 @@ def test_distinct_plate_resets_cadence_and_copy_does_not(base):
     assert not check(source, base)[1]
 
 
-def test_qwen_estimate_uses_cached_duration_and_voice_specific_tempo(base, monkeypatch):
-    monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: 1.81)
+def test_retired_deck_can_be_inspected_but_never_rendered(base):
     source = BASE.replace("  use shot", "  voice qwen3 @ 1.9x\n  use shot")
-    deck, _ = check(source, base)
-    assert [beat.seconds for beat in deck.beats] == pytest.approx([1.9, 2.0, 1.9, 1.9])
-    assert deck.wpm == round(21 / 7.7 * 60)
+    deck, warnings = check(source, base)
+    assert any(w.code == "W0611" and "studio-narrator" in w.message for w in warnings)
+    path = base / "archived.beat"
+    path.write_text(source)
+    with pytest.raises(ValueError, match="studio-narrator"):
+        build(path, "square", base / "archive.mp4")
 
 
 def test_fframes_and_export_agree_on_checked_motion_and_timing(tmp_path):
@@ -489,6 +491,7 @@ def test_json_cli_rechecks_measured_audio_before_capture(base, monkeypatch, caps
 @pytest.mark.parametrize("command,style,target,aspect", [
     ("build", "swiss", "square", "1:1"), ("build-json", "obsidian", "portrait", "3:4"),
     ("render", "hinoki", "landscape", "16:9"), ("build", "braun", "square", "1:1"),
+    ("build-json", "real_engineering", "feed", "4:5"),
     ("build", "glass", "portrait", "3:4"), ("build", "riso", "landscape", "16:9"),
     ("render", "branch", "portrait", "3:4"), ("build-json", "codingtrain", "square", "1:1"),
 ])
@@ -532,7 +535,7 @@ def test_json_build_renders_local_mp4_and_contact_sheet(base, accepts):
     run(accepts(BASE), Square(base / "input.mp4", render=False))
     output = base / "movie.mp4"
     assert main(["build", str(path), "--style", "swiss", "--evidence", "metrics.json",
-                 "--voice", "say", "--music", "none", "-o", str(output)]) == 0
+                 "--voice", "studio-narrator", "--music", "none", "-o", str(output)]) == 0
     manifest = json.loads(output.with_suffix(".manifest.json").read_text())
     assert manifest["receipt"]["webgl_contexts"] == 0
     assert Path(manifest["files"]["contact"]).stat().st_size > 0

@@ -124,6 +124,11 @@ body .beat-cover,.stage.type-poster :is(.hero,.anim-num,.choice),
 
 
 STYLES = {
+    "real_engineering": Style(
+        _colors(paper="#18222D", ink="#F4EBD9", surface="#233444", grey="#C2CFD4", rule="#687D88",
+                signal="#FFBD65", text="#FFBD65", flag="#203547", ok="#9AD4B7"),
+        "'Avenir Next Condensed','DIN Condensed','Arial Narrow'," + SANS,
+        Path(__file__).with_name("real_engineering.css").read_text()),
     "swiss": Style(
         _colors(paper="#F5F1E8", ink="#141413", surface="#FBF8F1", grey="#534F48",
                 rule="#DCD7CB", signal="#D9381E", text="#BD2E18", flag="#E9E2D4", ok="#375944"),

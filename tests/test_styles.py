@@ -25,7 +25,7 @@ from explainer_dsl.video import Portrait, Square
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain", "fireship")
 EDITORIAL = ("vox", "wendover")
-NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
+NAMES = ("real_engineering", "swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
 
 
 def test_style_registry_and_unknown_style():
@@ -65,7 +65,9 @@ def test_style_selection_preserves_evidence_and_content(name, tmp_path):
     manifest = json.loads(out.with_suffix(".manifest.json").read_text())
     deck, _ = compile_file(path)
     assert manifest["receipt"]["style"] == name
-    assert manifest["deck"] == deck.hash
+    # Only documentary defaults can change the voice and timing of an unstyled deck.
+    expected = compile_file(path, style=name)[0] if name == "real_engineering" else deck
+    assert manifest["deck"] == expected.hash
     assert all(manifest["evidence"][key]["sha256"] == ev.sha256 for key, ev in deck.evidence.items())
     result = run(deck, Square(tmp_path / "pitch.mp4", style=name, render=False))
     lowered = json.loads(result.files["deck"].read_text())
@@ -229,7 +231,8 @@ def test_every_illustrated_scene_has_its_own_drawing():
 
 
 def test_motifs_cover_every_semantic_role():
-    assert set(MOTIFS) == set(ILLUSTRATED + EDITORIAL)
+    assert set(MOTIFS) == {*ILLUSTRATED, *EDITORIAL, "real_engineering"}
+    assert "flow" in MOTIFS["real_engineering"].casts
     for name in ILLUSTRATED:
         motif = MOTIFS[name]
         assert set(motif.casts) == {"hook", "callout", "flag", "delta", "stamp", "flow"}
@@ -335,8 +338,6 @@ def test_figures_never_touch_words_or_data(tmp_path):
                 assert not found["clipped"] and not found["struck"] and not found["crossed"], (aspect, i, card["type"], found)
         finally:
             browser.close()
-
-
 # Text the viewer reads must stay on the page and off other text.
 LETTERING = """(() => {
   const words = [], walk = document.createTreeWalker(document.querySelector('.stage'), NodeFilter.SHOW_TEXT);
@@ -393,3 +394,64 @@ def test_scenes_without_a_named_transition_cut_when_defaults_are_off():
     assert [entry["transition"] for entry in plan] == ["cut", "cut", "slideup"]
     _, plan = build_xfade_filter(timeline)
     assert [entry["transition"] for entry in plan] == ["cut", "smoothleft", "slideup"]
+
+
+def test_documentary_shorthand_in_both_front_ends(tmp_path):
+    from explainer_dsl.json_checker import load_checked_json
+
+    source = tmp_path / "ready.beat"
+    assert main(["new", "--template", "real_engineering", str(source)]) == 0
+    assert main(["new", "--template", "real_engineering", str(source)]) == 1
+    deck, warnings = compile_file(source)
+    assert not warnings and deck.style == "real_engineering"
+    assert (deck.voice, deck.tempo) == ("studio-narrator", 1)
+    assert deck.beats[1].kind == "flow" and deck.beats[-1].kind == "stamp"
+    sheet = deck.beats[-1]
+    assert not sheet.say and sheet.seconds >= 3
+    path = tmp_path / "short.json"
+    data = {"cards": [
+        {"type": "exploded_layers", "layers": ["Source", "Checks", "Frames"], "say": "Look inside."},
+        {**sheet.card, "type": "spec_sheet"},
+    ]}
+    del data["cards"][1]["seconds"]
+    path.write_text(json.dumps(data))
+    checked, errors = load_checked_json(path, style=deck.style)
+    assert not errors
+    assert checked["voice"] == {"name": deck.voice, "tempo": deck.tempo}
+    assert checked["cards"][0]["nodes"] == deck.beats[1].card["nodes"]
+    assert checked["cards"][-1] == sheet.card
+    assert main(["check-json", str(path), "--style", deck.style]) == 0
+    data["voice"] = {"name": "v3"}
+    path.write_text(json.dumps(data))
+    assert any(e.path == "voice.name" for e in load_checked_json(path, style=deck.style)[1])
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("aspect,height", [("1:1", 1080), ("4:5", 1350), ("3:4", 1440)])
+def test_documentary_screenshot_and_labels_fit(tmp_path, aspect, height):
+    chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
+    if not chrome:
+        pytest.skip("Chrome required for layout checks")
+    deck, _ = compile_file(EXAMPLES / "real_engineering.beat")
+    browser = _ChromeCDP(chrome, 1080, height)
+    try:
+        shot = deck.beats[2].card
+        legacy = {k: v for k, v in shot.items() if k != "plate"}
+        for i, card in enumerate([legacy, shot, deck.beats[1].card, deck.beats[-1].card]):
+            body, _ = _card_html(card, aspect, "v11", i, 4, 3, style=deck.style)
+            page = tmp_path / f"frame{i}.html"
+            page.write_text(f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
+                            f"<style>{_page_css(1080, height, deck.style)}</style>{body}<script>{PAGE_SEEK_JS}</script>")
+            browser.open(page)
+            browser.evaluate("window.seek(2.5)")
+            assert browser.evaluate("window.beatWebGLAttempts") == 0
+            assert not browser.evaluate(COLLISIONS)["clipped"]
+            if card["type"] == "proof":
+                width, gap, bottom = browser.evaluate("""(() => {
+                    const r = document.querySelector('.plate, .media img').getBoundingClientRect();
+                    return [r.width, r.top - document.querySelector('h1,.mid').getBoundingClientRect().bottom,
+                            innerHeight - r.bottom];
+                })()""")
+                assert .92 <= width / 1080 <= .96 and gap > 0 and bottom >= 40
+    finally:
+        browser.close()

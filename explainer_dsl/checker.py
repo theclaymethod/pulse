@@ -9,8 +9,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from . import syntax as s
-from .audio import DEFAULT_VOICE, VOICE_ROTATION, cached_qwen_seconds
+from . import documentary, syntax as s
+from .audio import DEFAULT_VOICE, VOICE_ROTATION, RETIRED_VOICES, VOICE_MIGRATION
 from .craft_checks import check_deck_craft
 from .demo import TITLE_CHARS, DemoError, check_action, check_stage, compile_shot, group_shots
 from .demo_capture import MANIFEST, CaptureError, load_manifest
@@ -33,7 +33,6 @@ from .timing import auto_tempo, deck_wpm, qwen_seconds, say_seconds, words
 from .welch3d import STUDIO_PROPS, check_studio, lower_welch
 
 QWEN_TEMPO_RANGE = (1.25, 2.1)
-QWEN_NAMES = {"qwen3", "qwen", "qwen3-tts", "v3"}
 NATIVE_VOICES = {*VOICE_ROTATION, "voxcpm2", "voxcpm2-8bit"}
 # Predicted Samantha decks fell within this share of the finished video on 19 of 20 held-out CTX-PROD-433 renders.
 RUNTIME_MARGIN = 0.05
@@ -736,6 +735,8 @@ class Checker:
         }
 
     def lower(self, node: s.Beat, index: int) -> BeatIR | None:
+        if self.documentary and node.kind in documentary.ALIASES:
+            node = replace(node, kind=documentary.ALIASES[node.kind])
         if node.kind not in ALL_KINDS:
             self.err("E0101", f"unknown beat kind `{node.kind}`", node.span, "not a card template",
                      suggest(node.kind, ALL_KINDS, KIND_ALIASES))
@@ -1016,6 +1017,10 @@ class Checker:
                 for entry in entries:
                     if len(entry.items) != 2:
                         self.err("E0105", 'an item is written: item "Thing" DONE', entry.span)
+                        continue
+                    if self.documentary and isinstance(entry.items[1], s.Str):
+                        card["items"].append({"text": self.text(entry.items[0], 3, "item"),
+                                              "value": self.text(entry.items[1], 4, "value")})
                         continue
                     state = self.word(entry.items[1], ("LIVE", "DONE"), "state")
                     card["items"].append({"text": self.text(entry.items[0], 3, "item"), "state": state})
@@ -1335,6 +1340,8 @@ class Checker:
         # Evidence is what a viewer can see. Numbers bound only in speech are checked but earn no credit.
         figures, visible = set(beat.figures), set(beat.evidence)
         low, high = spec["seconds"]
+        if self.documentary and node.kind == "stamp":
+            high = max(high, documentary.SHEET_HOLD)
         say, held = one("say"), one("for")
         if "proves" in card:
             if held:
@@ -1343,6 +1350,8 @@ class Checker:
             beat.seconds = card["seconds"] = max(5.0, math.ceil((count + 7) / 5 * 10) / 10)
             if say:
                 beat.say = self.text(say.items[0], None, "say", check_numerals=False)
+        elif self.documentary and node.kind == "stamp" and not say and not held:
+            beat.seconds = card["seconds"] = documentary.SHEET_HOLD
         elif say and held:
             self.err("E0102", "`say` already sets the length of this beat", held.span, "remove `for`")
         elif say:
@@ -1476,6 +1485,9 @@ class Checker:
         limit = self.line_limit(beat.kind)
         modeled = self.qwen and self.swiss
         speech = qwen_seconds(beat.say, self.tempo) if modeled else spoken_seconds(beat.say, pace)
+        if self.documentary:
+            beat.seconds = documentary.narration_seconds(beat.kind, speech)
+            return
         if measured_pacing:
             beat.seconds = max(low, grid_seconds(speech + 0.25))
             beat.card["seconds"] = beat.seconds
@@ -1492,11 +1504,10 @@ class Checker:
                      f"Beat<Sec in {low}..{high}>",
                      f"cut it to {math.floor(have * hard_limit / speech)} words or fewer; it has {have}")
         if self.qwen:
-            measured = cached_qwen_seconds(self.voice, self.tempo, beat.say)
-            speech = measured or qwen_seconds(beat.say, self.tempo)
+            speech = qwen_seconds(beat.say, self.tempo)
             if speech > limit:
                 cut = self.swiss and speech > MAX_VOICED_SECONDS - SNAP
-                self.warn("W0608", f"{'cached' if measured else 'estimated'} qwen3 line runs {speech:.2f}s, exceeding {limit:g}s",
+                self.warn("W0608", f"estimated qwen3 line runs {speech:.2f}s, exceeding {limit:g}s",
                           span, "Narration overlaps the next beat" if cut else f"Over the {beat.kind} pacing budget",
                           "shorten this line, or raise the tempo (try --auto-tempo)")
         beat.seconds = self.voiced_length(beat.kind, speech)
@@ -1600,7 +1611,8 @@ class Checker:
                 self.err("E0204", "deck budget is written in seconds, low..high", low.span.to(high.span), "for example 10s..30s")
             else:
                 budget = (low.value, high.value)
-        voice, tempo = (DEFAULT_VOICE, 1.0) if measured_pacing else ("af_heart", DEFAULT_TEMPO)
+        self.documentary = style == documentary.STYLE
+        voice, tempo = (DEFAULT_VOICE, 1.0) if measured_pacing or self.documentary else ("af_heart", DEFAULT_TEMPO)
         music, emits, publish = None, [], []
         for stmt in node.stmts:
             if isinstance(stmt, s.Voice):
@@ -1608,7 +1620,7 @@ class Checker:
                 if stmt.tempo:
                     tempo = stmt.tempo.value
                     shown = f"tempo {tempo:g}{stmt.tempo.unit}"
-                    if (engine or voice).lower() in QWEN_NAMES:
+                    if (engine or voice).lower() in RETIRED_VOICES:
                         slow, fast = QWEN_TEMPO_RANGE
                         if stmt.tempo.unit != "x" or not slow <= tempo <= fast:
                             self.err("E0203", f"{shown} is outside the qwen3 range", stmt.tempo.span,
@@ -1622,7 +1634,10 @@ class Checker:
                                      f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>", "pick a tempo from 1.25x to 1.75x")
             elif isinstance(stmt, s.Music):
                 music = stmt.name
-        self.qwen = (engine or voice).lower() in QWEN_NAMES
+        # Keep historical, text-only timing available for archived decks. Never load their audio.
+        self.qwen = (engine or voice).strip().lower() in RETIRED_VOICES
+        if self.qwen or voice.strip().lower() in RETIRED_VOICES:
+            self.warn("W0611", VOICE_MIGRATION, node.title.span, "Analysis only", 'use voice "studio-narrator" @ 1x')
         if measured_pacing and (voice.lower() not in NATIVE_VOICES or tempo != 1):
             self.err("E0203", 'ship requires native VoxCPM2, for example voice "studio-narrator" @ 1.00x', node.title.span)
         self.native_voice = not self.qwen and voice.lower() in NATIVE_VOICES and tempo == 1
@@ -1654,7 +1669,7 @@ class Checker:
         self.check_narration(beats, nodes)
         if fit_tempo and not self.qwen:
             self.warn("W0609", f"--auto-tempo only models qwen3, so {voice} keeps {tempo:g}x", node.title.span,
-                      "Tempo unchanged", "add --voice qwen3")
+                      "Tempo unchanged", "set an explicit voice tempo")
         elif fit_tempo and self.voiced:
             tempo = auto_tempo([(beat.kind, beat.say, self.line_limit(beat.kind)) for beat, _ in self.voiced])
         self.tempo = tempo

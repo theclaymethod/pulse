@@ -1,6 +1,6 @@
 """Local $0 voice backends and DSP music beds for Beat.
 
-Ranked defaults (qwen3 is opt-in only and never the default):
+Ranked defaults:
 - Voices: studio-narrator (VoxCPM2 8-bit 48kHz via ~/dev/voice-pack/voices/studio-narrator) > ainthony (Chatterbox via ~/dev/voice-pack/voices/ainthony) > chatterbox (mlx-audio Chatterbox-Turbo 4bit) > am_michael (kokoro V2) > af_heart (kokoro V1) > say.
 - Music beds: M3 (x-space Bun/JS DSP + Schroeder reverb) > M1 (fast-explainer Python DSP pulse) > M2 (handstand felt piano + warm pad).
 """
@@ -48,9 +48,6 @@ VOICE_ROTATION = (
 VOICE_RANK = ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
 MUSIC_RANK = ("m3", "m1", "m2")
 
-QWEN3_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
-QWEN3_DEFAULT_SPEAKER = "Ryan"
-QWEN3_DEFAULT_INSTRUCT = "crisp, energetic tech-explainer narrator"
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
 VOXCPM2_MODEL_ID = "mlx-community/VoxCPM2-8bit"
 VOXCPM2_INFERENCE_TIMESTEPS = 16
@@ -180,24 +177,23 @@ def _voice_pack_meta(
     return "chatterbox", None, None, dsp
 
 
+RETIRED_VOICES = frozenset({"qwen3", "qwen", "qwen3-tts", "v3"})
+VOICE_MIGRATION = "Qwen TTS was removed. Use studio-narrator (VoxCPM2), ainthony (Chatterbox) or Kokoro."
+
 VOICE_CHOICES = tuple(
     dict.fromkeys((
         *VOICE_ROTATION,
         "studio", "voice8", "voxcpm2",
-        "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1", "qwen3", "v3",
+        "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1",
         "daimon", "damon", "herzog", "herzogpt", "herzog307",
-        *sorted(_discover_voice_pack_aliases().keys()),
+        *sorted(_discover_voice_pack_aliases().keys() - RETIRED_VOICES),
     ))
 )
-MUSIC_CHOICES = ("m3", "m1", "m2", "xspace", "pulse", "felt", "none")
+MUSIC_CHOICES = ("m3", "m1", "m2", "xspace", "pulse", "felt", "solo-piano", "none")
 
 _ENGINE_ALIASES = {
     "voxcpm2": "voxcpm2",
     "voxcpm2-8bit": "voxcpm2",
-    "v3": "qwen3",
-    "qwen": "qwen3",
-    "qwen3": "qwen3",
-    "qwen3-tts": "qwen3",
     "v4": "chatterbox",
     "chatterbox": "chatterbox",
     "v2": "kokoro",
@@ -216,20 +212,15 @@ _MUSIC_ALIASES = {
     "m2": "m2",
     "felt": "m2",
     "piano": "m2",
+    "solo-piano": "solo-piano",
     "handstand": "m2",
     "none": "none",
     "off": "none",
 }
 
-_RESERVED_VOICE_TOKENS = frozenset({
-    "voxcpm2", "voxcpm2-8bit", "studio", "voice8",
-    *VOICE_ROTATION,
-    "qwen3", "qwen", "qwen3-tts", "v3",
-    "chatterbox", "v4",
-    "kokoro", "v2", "v1",
-    "say",
-    "af_heart", "am_michael",
-})
+def check_voice_request(*names: str | None) -> None:
+    if any((name or "").strip().lower() in RETIRED_VOICES for name in names):
+        raise ValueError(VOICE_MIGRATION)
 
 
 @dataclass(frozen=True)
@@ -297,8 +288,8 @@ def resolve_voice_profile(
     """Resolve requested voice/engine against ranked local backends with graceful fallback.
 
     Default ranking: studio-narrator (VoxCPM2 8-bit) > ainthony (Chatterbox voice-pack) > chatterbox > kokoro am_michael > kokoro af_heart > say.
-    qwen3 is opt-in only (explicitly requested) and is never selected as a default or fallback.
     """
+    check_voice_request(voice_name, engine)
     mlx_available = mlx_audio_ready() if mlx_ok is None else mlx_ok
     kokoro_available = kokoro_ready() if kokoro_ok is None else kokoro_ok
     pack_home = voice_pack_home or VOICE_PACK_HOME
@@ -381,12 +372,6 @@ def resolve_voice_profile(
             dsp="warm_broadcast",
         )
 
-    if canonical == "qwen3":
-        if not mlx_available:
-            return _fallback_to_kokoro_or_say("qwen3", kokoro_ok=kokoro_available)
-        speaker = QWEN3_DEFAULT_SPEAKER if (not raw_voice or raw_voice_l in _RESERVED_VOICE_TOKENS) else raw_voice
-        return VoiceProfile(engine="qwen3", voice=speaker)
-
     if canonical == "chatterbox":
         if not mlx_available:
             return _fallback_to_kokoro_or_say("chatterbox", kokoro_ok=kokoro_available)
@@ -399,7 +384,7 @@ def resolve_voice_profile(
             speaker = "am_michael"
         elif raw_engine == "v1" or raw_voice_l == "v1":
             speaker = "af_heart"
-        elif raw_voice and raw_voice_l not in ("kokoro", "qwen3", "qwen", "qwen3-tts", "v3", "chatterbox", "v4", "say"):
+        elif raw_voice and raw_voice_l not in ("kokoro", "chatterbox", "v4", "say"):
             speaker = raw_voice
         else:
             speaker = "am_michael"
@@ -435,40 +420,7 @@ def _mlx_synth_batch(
     cfg_value: float | None = None,
 ):
     py = python_path or MLX_AUDIO_PYTHON
-    if engine == "qwen3":
-        script = r"""
-import json, sys, numpy as np, soundfile as sf
-from mlx_audio.tts.utils import load_model
-
-payload = json.load(sys.stdin)
-model = load_model(payload["model_id"])
-speakers = None
-for attr in ("get_supported_speakers", "supported_speakers", "speakers"):
-    if hasattr(model, attr):
-        val = getattr(model, attr)
-        speakers = val() if callable(val) else val
-        break
-voice = payload["speaker"]
-if isinstance(speakers, (list, tuple)) and speakers and voice not in speakers:
-    voice = "Ryan" if "Ryan" in speakers else speakers[0]
-gen_fn = getattr(model, "generate_custom_voice", None) or model.generate
-use_custom = gen_fn.__name__ == "generate_custom_voice"
-for job in payload["jobs"]:
-    if use_custom:
-        outs = list(gen_fn(text=job["text"], speaker=voice, language="English", instruct=payload["instruct"]))
-    else:
-        outs = list(gen_fn(text=job["text"], voice=voice, lang_code="en"))
-    audio = np.concatenate([np.array(r.audio, dtype=np.float32).reshape(-1) for r in outs])
-    sr = int(outs[0].sample_rate)
-    sf.write(job["out"], audio, sr)
-"""
-        payload = {
-            "model_id": QWEN3_MODEL_ID,
-            "speaker": speaker,
-            "instruct": QWEN3_DEFAULT_INSTRUCT,
-            "jobs": jobs,
-        }
-    elif engine == "chatterbox":
+    if engine == "chatterbox":
         script = r"""
 import json, sys, numpy as np, soundfile as sf
 from mlx_audio.tts.utils import load_model
@@ -545,9 +497,7 @@ def _voice_trim_filter(tempo: float, *, dsp: str | None = None) -> str:
 
 def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> Path:
     key_parts = [profile.engine, profile.voice, 150, round(tempo, 4), text]
-    if profile.engine == "qwen3":
-        key_parts.append(QWEN3_MODEL_ID)
-    elif profile.engine == "chatterbox":
+    if profile.engine == "chatterbox":
         key_parts.append(CHATTERBOX_MODEL_ID)
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
@@ -561,17 +511,6 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
             key_parts.append(profile.ref_audio)
     key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
     return cache / f"{key}.wav"
-
-
-def cached_qwen_seconds(voice: str, tempo: float, text: str, *, normalize: bool = True) -> float | None:
-    speaker = QWEN3_DEFAULT_SPEAKER if voice.lower() in _RESERVED_VOICE_TOKENS else voice
-    spoken = normalize_for_tts(text) if normalize else text
-    path = _voice_path(VOICE_CACHE, VoiceProfile("qwen3", speaker), tempo, spoken)
-    try:
-        with wave.open(str(path)) as audio:
-            return audio.getnframes() / audio.getframerate()
-    except (OSError, EOFError, wave.Error):
-        return None
 
 
 def verify_cards_asr(
@@ -624,6 +563,7 @@ def synth_voices(
     Applies `normalize_for_tts` ONLY to the TTS synthesis payload (`_voice_spoken`)
     so on-screen card text and `card["voice"]` stay untouched.
     """
+    check_voice_request(voice_name, engine)
     voiced = [c for c in cards if c.get("voice")]
     if not voiced:
         return "none"
@@ -683,7 +623,7 @@ def synth_voices(
             ext = "aiff" if profile.engine == "say" else "wav"
             todo.setdefault(wav, (work / f"raw_{key}.{ext}", spoken_text))
     if todo:
-        if profile.engine in ("qwen3", "chatterbox", "voxcpm2"):
+        if profile.engine in ("chatterbox", "voxcpm2"):
             jobs = [{"text": spoken, "out": str(raw)} for raw, spoken in todo.values()]
             batch_kwargs: dict = {"ref_audio": profile.ref_audio}
             if profile.engine == "voxcpm2":
@@ -834,7 +774,8 @@ def generate_m1_pulse(out_wav: Path, total_seconds: float, timeline: list[dict] 
     return out_wav
 
 
-def generate_m2_felt_piano(out_wav: Path, total_seconds: float, timeline: list[dict] | None = None, fps: int = 60) -> Path:
+def generate_m2_felt_piano(out_wav: Path, total_seconds: float, timeline: list[dict] | None = None,
+                           fps: int = 60, *, solo: bool = False) -> Path:
     """M2: handstand sound.py felt piano + warm pad (Dmaj9 / Bm9, pure Python stdlib)."""
     count = int(round(total_seconds * SR))
     left, right = [0.0] * count, [0.0] * count
@@ -879,14 +820,18 @@ def generate_m2_felt_piano(out_wav: Path, total_seconds: float, timeline: list[d
     for bar in range(bars):
         tb = bar * bar_s
         root, *notes = chords[bar % len(chords)]
-        for i, key in enumerate(notes):
-            hp_tone(tb + 0.065 * i, key, 3.2, 0.055, (i - 1.5) * 0.44, "pad")
-        hp_tone(tb, root + 12, 2.0, 0.42, 0.01, "root")
-        hp_tone(tb + 1.25, root + 12, 1.4, 0.22, 0.01, "root")
+        if solo:
+            hp_tone(tb, root + 12, 2.0, 0.18, 0.01, "felt")
+        else:
+            for i, key in enumerate(notes):
+                hp_tone(tb + 0.065 * i, key, 3.2, 0.055, (i - 1.5) * 0.44, "pad")
+            hp_tone(tb, root + 12, 2.0, 0.42, 0.01, "root")
+            hp_tone(tb + 1.25, root + 12, 1.4, 0.22, 0.01, "root")
         for i, (q, p) in enumerate([(0, 1), (1.0, 2), (2.0, 3), (2.5, 2)]):
             hp_tone(tb + q * 0.625, notes[p] + (12 if bar % 2 == 0 and i == 2 else 0), 2.1, 0.15, ((-1) ** i) * 0.35, "felt")
 
-    put_hp(max(0.0, total_seconds - 0.18), _tone(_midi(74), 0.16, 12.0), 0.0)
+    if not solo:
+        put_hp(max(0.0, total_seconds - 0.18), _tone(_midi(74), 0.16, 12.0), 0.0)
     _write_stereo_wav(out_wav, left, right, fade_s=0.18)
     return out_wav
 
@@ -934,8 +879,8 @@ def generate_music_bed(
         return profile
     if profile.preset == "m3":
         generate_m3_xspace(out_wav, total_seconds)
-    elif profile.preset == "m2":
-        generate_m2_felt_piano(out_wav, total_seconds, timeline=timeline, fps=fps)
+    elif profile.preset in ("m2", "solo-piano"):
+        generate_m2_felt_piano(out_wav, total_seconds, timeline=timeline, fps=fps, solo=profile.preset == "solo-piano")
     else:
         generate_m1_pulse(out_wav, total_seconds, timeline=timeline, fps=fps)
     return profile

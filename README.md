@@ -137,14 +137,15 @@ leave the 3D materials intact.
 
 ```sh
 bin/beat check examples/font_computers_v11.beat --style obsidian
-bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice qwen3 --music m3 -o out/pitch.mp4
+bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice studio-narrator --music m3 -o out/pitch.mp4
 bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
 ```
 
-Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Without either setting, Beat keeps its original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
+Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Without either setting, Beat keeps its original renderer selection. The same evidence works across styles. The documentary style also adjusts the default voice and pacing. The build manifest records the style in its receipt.
 
 | Style | Treatment |
 | --- | --- |
+| `real_engineering` | Exploded diagrams on drafting blue, wide screenshots, condensed headlines and a quiet closing spec sheet on archival paper |
 | `xkcd` | A comic panel on cream paper. Stick figures deliver the line, point at the reading that matters, shrug at a caveat and celebrate a finished list. Lines pass through the exact data points. |
 | `3b1b` | A mathematical blackboard. Glowing curves and vectors on a Cartesian grid, dashed projections to the axes, and curly braces that measure each difference |
 | `welch` | An optical bench. Lit glass and anodized slabs, solid columns, 45 degree leader pins and a tabular readout under each trend |
@@ -154,6 +155,24 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `braun` | Matte gray, instrument ticks, orange progress against graphite and olive controls |
 | `glass` | Translucent cards with highlighted edges over warm stone |
 | `riso` | Cobalt type, coral overprint and a fine halftone on newsprint |
+
+#### Make a short documentary
+
+```sh
+bin/beat new --template real_engineering film.beat
+bin/beat render film.beat --target portrait -o film.mp4
+bin/beat build-json examples/real_engineering.json --target square -o square.mp4
+```
+
+The [29-line template](examples/real_engineering.beat) comes with a replaceable
+`film.png`. Use `style "real_engineering"` or `--style real_engineering` on an existing deck.
+The [Direct JSON example](examples/real_engineering.json) uses the same defaults.
+
+- `exploded_layers "Source" -> "Checks" -> "Frames"` turns two or three labels into an animated assembly. Existing `flow` cards work too.
+- `proof` fits the full screenshot inside 32 px side margins on square, portrait and feed video with profile v11. Tall images shrink to preserve their edges. Use `crop` for a deliberate close-up.
+- `spec_sheet` accepts rows like `item "Framing" "Near full width"`. Omit narration for a 3.2 second piano ending, or use `--music none` for silence. Existing `stamp` rows still work.
+
+Beat uses Studio Narrator at native speed by default. Each narrated scene gets at least 0.4 seconds after speech, with a separate reading hold for proof covers.
 
 #### Style motifs
 
@@ -197,7 +216,7 @@ def circles_total(plot):     # plot.focus, plot.note, plot.segments, plot.taken
     return ""
 ```
 
-A role without a registration keeps the plain layout. Renderers call `motif_for(style)` and never compare style names. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
+A role without a registration keeps the plain layout. Renderers call `motif_for(style)` to select the drawing. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
 
 Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
 
@@ -282,11 +301,9 @@ The command delivers a 1080×1440, 60 fps MP4, a matching 1080×1350 proof card,
 
 ### Check timing before you render
 
-Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.
+Run `beat check pitch.beat --voice studio-narrator --profile v11` with the same overrides as your build. The checker estimates speech duration before synthesis. Documentary videos use measured audio for the final cuts. Archived decks with retired voices get W0611 during analysis. Set `voice "studio-narrator" @ 1x` before rendering.
 
-Add `--auto-tempo` to `check`, `build` or `render` to replace the deck's tempo with the one between 1.35x and 2.05x that keeps the deck in 220 to 245 WPM with the fewest W0608 lines. If a line is too long at every tempo in that band, W0608 still reports it, so shorten the line. The choice ignores the voice cache, so `check` and `build` always agree.
-
-W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates, `crop` to a different region, or set `surface: ink` or `surface: accent` on a `callout`. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice qwen3 --profile v11 --eval --strict` to measure the encoded frames.
+W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates, `crop` to a different region, or set `surface: ink` or `surface: accent` on a `callout`. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice studio-narrator --profile v11 --eval --strict` to measure the encoded frames.
 
 Beat v1.1 adds 5 typed, aspect-independent Swiss-editorial data-visualization primitives (`bar_compare`, `pareto_scatter`, `spark_trend`, `waterfall_delta`, `matrix_heatmap`) with strict JSON/CSV provenance (`E0308` / `E0309`), static pre-render craft checks (`E0601`-`E0605`), and closed-loop `beat eval` / `beat render --eval --strict` integration with `~/.local/bin/video-eval`.
 
@@ -296,7 +313,7 @@ Design and research: [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md). v1.1 proof: `beat_v11
 beat check   examples/font_computers_v11.beat
 beat check   examples/bad_claim.beat                 # type errors, exit 1
 beat trace   examples/minimal.beat                   # flat effect program
-beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --voice qwen3 --music m3 --eval --strict
+beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --voice studio-narrator --music m3 --eval --strict
 beat eval    out/font_computers_v11.reel.mp4 --strict
 beat watch   examples/beat_ships.beat                # auto-recheck & rebuild essay on save
 beat publish examples/beat_ships.beat --drop-url URL # dry-run by default; add --execute to upload
@@ -305,13 +322,8 @@ beat targets
 
 ### Local `$0` Audio Stack (Ranked Defaults)
 
-From the Audio Audition Reel (zero paid API calls):
-
-- **Voices (`--voice` or `voice "qwen3"` / `voice qwen3` in `.beat`):**
-  1. **`V3` `qwen3`** (ranked #1): `mlx-audio` `Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit` via `~/.venvs/mlx-audio` (gracefully falls back to `kokoro` `am_michael` if the venv is absent, or macOS `say` if Kokoro is absent).
-  2. **`V2` `am_michael` / `v2`** (ranked #2): Kokoro v1.0 ONNX.
-  3. **`V1` `af_heart` / `v1`** (ranked #3): Kokoro v1.0 ONNX.
-  4. **`V4` `chatterbox` / `v4`**: `mlx-audio` `chatterbox-turbo-4bit` via `~/.venvs/mlx-audio`.
+- **Local voices** are selected with `--voice` or `voice "studio-narrator" @ 1x` inside a deck. Use `studio-narrator` for VoxCPM2 8-bit, `ainthony` or `chatterbox` for Chatterbox, and `am_michael` or `af_heart` for Kokoro.
+- **Documentary music** defaults to `solo-piano`, the felt piano from M2 without the pad or bass layer.
 - **Music beds (`--music` or `music "m3"` / `music m3` in `.beat`):**
   1. **`M3` `m3`** (ranked #1): `x-space` Bun/JS DSP + Schroeder room reverb (`explainer_dsl/dsp/m3_xspace.mjs`; gracefully falls back to `m1` if `bun` is absent).
   2. **`M1` `m1`** (ranked #2): `fast-explainer` pure-Python DSP pulse (150 BPM).

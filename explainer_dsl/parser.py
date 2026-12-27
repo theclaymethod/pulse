@@ -317,7 +317,7 @@ class Parser:
         values = self.items(named=True)
         if name.text in ("rows", "lines") and values:
             return [s.Prop(name.text[:-1], (value,), value.span) for value in values]
-        if kind == "stamp" and name.text in ("done", "live") and values:
+        if kind in ("stamp", "spec_sheet") and name.text in ("done", "live") and values:
             state = s.Ref((name.text.upper(),), name.span)
             return [s.Prop("item", (value, state), value.span) for value in values]
         return [s.Prop(name.text, values, name.span)]

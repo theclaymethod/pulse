@@ -1,0 +1,65 @@
+"""Authoring defaults shared by the two Beat front ends and the frame clock."""
+from __future__ import annotations
+
+import json
+import sysconfig
+from pathlib import Path
+
+from .audio import DEFAULT_VOICE
+
+STYLE = "real_engineering"
+ALIASES = {"exploded_layers": "flow", "spec_sheet": "stamp"}
+SHEET_HOLD = 3.2
+
+
+def narration_seconds(kind: str, speech: float) -> float:
+    """Let the last word land before the cut, even for speech longer than a Swiss beat."""
+    return max(2.8 if kind in ("flow", "proof", "stamp") else 2.4, speech + 0.4)
+
+
+def json_defaults(deck, style=None):
+    """Expand shorthand without modifying the input or skipping its evidence checks."""
+    if not isinstance(deck, dict) or (style or deck.get("style")) != STYLE:
+        return deck
+    result = {**deck, "style": STYLE}
+    voice = deck.get("voice", {})
+    if isinstance(voice, dict):
+        result["voice"] = {"name": DEFAULT_VOICE, "tempo": 1.0, **voice}
+    if isinstance(deck.get("cards"), list):
+        result["cards"] = [expand_card(c) for c in deck["cards"]]
+    return result
+
+
+def expand_card(card):
+    if not isinstance(card, dict) or not isinstance(card.get("type"), str):
+        return card
+    kind = card["type"]
+    card = {**card, "type": ALIASES.get(kind, kind)}
+    if kind == "exploded_layers" and "layers" in card and "nodes" not in card:
+        card["nodes"] = card.pop("layers")
+    if card["type"] == "stamp" and not {"voice", "say", "seconds"}.intersection(card):
+        card["seconds"] = SHEET_HOLD
+    return card
+
+
+def scaffold(path: Path) -> Path:
+    """Copy the running example with a private, replaceable copy of its screenshot."""
+    if path.suffix != ".beat":
+        raise ValueError("choose a .beat filename")
+    root = Path(__file__).resolve().parents[1] / "examples"
+    if not (root / "real_engineering.beat").is_file():
+        root = Path(sysconfig.get_path("data")) / "share/beat"
+    media = path.with_suffix(".png")
+    source = (root / "real_engineering.beat").read_text().replace(
+        '"evidence/diagnostics.png"', json.dumps(media.name, ensure_ascii=False))
+    image = ((root / "evidence" if (root / "evidence").is_dir() else root) / "diagnostics.png").read_bytes()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with media.open("xb") as shot:
+        try:
+            with path.open("x") as deck:
+                deck.write(source)
+                shot.write(image)
+        except OSError:
+            media.unlink()
+            raise
+    return media

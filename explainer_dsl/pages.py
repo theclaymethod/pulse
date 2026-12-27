@@ -71,6 +71,8 @@ def media(spec: dict, moves: list, side: str = "") -> str:
                        f"<span class='tag'>{esc(args['label'])}</span></div>")
         if name == "loupe":
             attrs = f" data-loupe='{esc(json.dumps(args))}'"
+    if not spec.get("crop") and not side:
+        attrs += f" data-fit style='--ratio:{width / height:.8f}'"
     return f"<div class='media'{attrs}><div class='frame' style='{style}'><img alt='' src='{uri}'>{extras}</div></div>"
 
 
@@ -241,8 +243,8 @@ def _(page, card, moves):
 
 @draw.when("stamp", Page)
 def _(page, card, moves):
-    items = "".join(f"<div class='item'><span>{esc(item['text'])}</span><span class='tag {'ok' if item['state'] == 'LIVE' else 'ink'}'>"
-                    f"{item['state']}</span></div>" for item in card["items"])
+    items = "".join(f"<div class='item'><span>{esc(item['text'])}</span><span class='tag {'ok' if item.get('state') == 'LIVE' else 'ink'}'>"
+                    f"{esc(item.get('value', item.get('state', 'DONE')))}</span></div>" for item in card["items"])
     return f"{titled(card)}<div class='items'>{items}</div>"
 
 
@@ -290,6 +292,8 @@ mark{background:none;color:var(--accent)}
 :where(.card.delta) .figure small{font-size:.3em;color:var(--grey);letter-spacing:0}
 :where(.card:is(.delta,.flow)) .to{color:var(--accent);font-weight:700}
 :where(.card.callout) .stat{font-size:26cqw;font-weight:700;letter-spacing:-.05em;line-height:.9;color:var(--accent)}
+.card.proof .media[data-fit]{container-type:size;display:grid;place-items:center;grid-template-columns:100%;grid-template-rows:100%}
+.card.proof .media[data-fit] .frame{max-width:calc(100cqh * var(--ratio));outline:1px solid #93887866}
 .card.proof,.card.split,.card.demo_stage{padding:0;gap:0;justify-content:flex-start}
 :where(.card:is(.proof,.demo_stage)) .band{padding:4cqw 5cqw;display:flex;flex-direction:column;gap:2cqw;border-bottom:1px solid var(--ink)}
 :where(.card:is(.proof,.split,.demo_stage)) .media{position:relative;overflow:hidden;flex:1;min-height:0;background:var(--mute);cursor:crosshair}

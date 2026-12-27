@@ -9,7 +9,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .audio import VOICE_ROTATION
+from . import documentary
+from .audio import VOICE_ROTATION, check_voice_request
 from .checker import spoken_seconds
 from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
@@ -52,7 +53,7 @@ def _native_result(built: Built, result: dict) -> Built:
 def render_json(deck: dict, source: Path, target: str, out: Path, *, aspect: str, engine: str | None,
                 profile: str, music: str | None, style: str | None, playwright: bool, shutter_samples: int) -> Built:
     """Send an already checked Direct JSON deck through the native video backend."""
-    data = copy.deepcopy(deck)
+    data = copy.deepcopy(documentary.json_defaults(deck, style))
     data["aspect"] = aspect
     if style:
         data["style"] = style
@@ -186,6 +187,8 @@ class Video(Handler):
             if pack not in VOICE_ROTATION:
                 raise ValueError(f"unknown BEAT_NATIVE_VOICE {pack!r}")
             lowered["voice"] = {"name": pack, "tempo": 1.0}
+        if self.render:
+            check_voice_request(lowered["voice"]["name"], self.engine)
         deck_json.write_text(json.dumps(lowered, indent=1))
         built = Built(self.name, self.out, True, files={"deck": deck_json})
         if not self.render:

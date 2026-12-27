@@ -7,11 +7,12 @@ Renderers ask `motif_for(style)` and never compare style names.
 from __future__ import annotations
 
 from .base import PLAIN, Motif
+from .engineering import ENGINEERING
 from .manim import MANIM
 from .welch import WELCH
 from .xkcd import XKCD
 
-MOTIFS: dict[str, Motif] = {motif.name: motif for motif in (XKCD, MANIM, WELCH)}
+MOTIFS: dict[str, Motif] = {motif.name: motif for motif in (XKCD, MANIM, WELCH, ENGINEERING)}
 
 
 def motif_for(style: str | None) -> Motif:

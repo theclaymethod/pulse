@@ -414,7 +414,7 @@ def _json_command(args, trace) -> int:
     from .dataviz import DurationBudgetError
     from .json_checker import load_checked_json
 
-    deck, errors = load_checked_json(args.file, evidence=args.evidence)
+    deck, errors = load_checked_json(args.file, style=getattr(args, "style", None), evidence=args.evidence)
     trace.errors.extend((d.code, d.message) for d in errors)
     checking = args.command in ("check", "check-json")
     if checking and args.json:
@@ -463,8 +463,8 @@ def _json_command(args, trace) -> int:
 def _run(argv, trace) -> int:
     parser = argparse.ArgumentParser(prog="beat", description="Beat: a typed language for fast visual explanation.")
     commands = parser.add_subparsers(dest="command", required=True)
-    new = commands.add_parser("new", help="create a deck and its example measurements")
-    new.add_argument("--template", choices=("welch3d", "walkthrough"), required=True)
+    new = commands.add_parser("new", help="create a deck and its companion evidence")
+    new.add_argument("--template", choices=("welch3d", "walkthrough", "real_engineering"), required=True)
     new.add_argument("file", type=Path)
     for name, help_text in (("ship", "render and validate a voiced walkthrough and proof card"),
                             ("capture", "record a live E2E journey and ship both outputs")):
@@ -503,7 +503,7 @@ def _run(argv, trace) -> int:
     for cmd_name in ("check", "build", "render"):
         commands.choices[cmd_name].add_argument(
             "--auto-tempo", dest="fit_tempo", action="store_true",
-            help="replace the deck's qwen3 tempo with the 1.35x..2.05x value that best fits 220-245 wpm and every line budget")
+            help="estimate legacy deck timing (retired voices cannot render)")
     for cmd_name in ("build", "build-json", "render"):
         make = commands.choices[cmd_name]
         json_only = cmd_name == "build-json"
@@ -514,7 +514,7 @@ def _run(argv, trace) -> int:
         make.add_argument("-o", "--out", type=Path)
         make.add_argument("--shutter-samples", type=int, default=1, metavar="N",
                           help="Welch WebGPU shutter samples per output frame, 1..32 (default: 1)")
-        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
+        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
         make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval (automatic for JSON)")
@@ -569,11 +569,11 @@ def _run(argv, trace) -> int:
     pub.add_argument("--file", dest="artifact", type=Path, help="explicit artifact file to upload")
     pub.add_argument("--text", help="custom caption text for the drop")
     pub.add_argument("--build", dest="auto_build", action="store_true", help="build the target before publishing")
-    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart; qwen3 opt-in)")
+    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
     pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
-    for cmd in ("check", "build", "build-json", "render", "eval", "watch", "publish"):
+    for cmd in ("check", "check-json", "build", "build-json", "render", "eval", "watch", "publish"):
         commands.choices[cmd].add_argument("--style", choices=tuple(STYLES), help="visual style when compiling a deck")
 
     demo = commands.add_parser("demo", help="record live pages for product demo beats").add_subparsers(dest="demo_command", required=True)
@@ -610,6 +610,8 @@ def _run(argv, trace) -> int:
     if args.command == "new":
         if args.template == "walkthrough":
             from .walkthrough import scaffold
+        elif args.template == "real_engineering":
+            from .documentary import scaffold
         else:
             from .welch3d import scaffold
         try:

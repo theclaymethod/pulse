@@ -142,7 +142,7 @@ def compact(source):
                 value = value.replace(" enter", "").replace(" ease=" + DEFAULT_CURVE[kind], "")
                 value = value.replace(" duration=", " ").replace(" ease=", " ").replace(", from=start", "")
                 entries.append(("", value))
-            elif p.name == "item":
+            elif p.name == "item" and not isinstance(p.items[-1], s.Str):
                 text, state = value.rsplit(" ", 1)
                 entries.append((state.lower(), text))
             elif p.name in ("row", "line") and len(p.items) == 1:

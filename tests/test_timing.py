@@ -146,16 +146,15 @@ def test_auto_tempo_stays_in_range_when_the_band_is_unreachable():
 
 
 def test_checker_warns_before_audio_exists(base, monkeypatch):
-    monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: None)
     source = BASE.replace("This deck passed the typechecker.", "Sunlit Page casts live solar shadows over prose.")
     deck, warnings = check(source.replace("  use shot", "  voice qwen3 @ 1.8x\n  use shot"), base, profile="v11")
     [slow] = [w for w in warnings if w.code == "W0608"]
     assert "estimated qwen3 line" in slow.message and slow.label == "Over the hook pacing budget"
 
 
-def test_voice_cache_cannot_turn_a_warning_into_an_error(base, monkeypatch):
+def test_historical_estimate_over_cut_warns(base, monkeypatch):
     """v1.2 rejected decks 06 and 10 once their audio was cached, though both had rendered."""
-    monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: 3.95)
+    monkeypatch.setattr("explainer_dsl.checker.qwen_seconds", lambda *args: 3.65)
     deck, warnings = check(BASE.replace("  use shot", "  voice qwen3 @ 1.8x\n  use shot"), base, profile="v11")
     assert all(beat.seconds == pytest.approx(3.4) for beat in deck.beats)
     assert any(w.label == "Narration overlaps the next beat" for w in warnings if w.code == "W0608")
@@ -167,8 +166,8 @@ def test_chart_line_past_the_renderer_cut_is_reported(base, monkeypatch):
              'row "B" m.tests.total; say "Every test passes." }\n  stamp')
     source = BASE.replace("  use shot", "  voice qwen3 @ 1.8x\n  use shot").replace("  stamp", chart)
     for seconds, codes in ((3.31, []), (3.45, ["Narration overlaps the next beat"])):
-        monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds",
-                            lambda voice, tempo, text, value=seconds: value if text == "Every test passes." else 1.0)
+        monkeypatch.setattr("explainer_dsl.checker.qwen_seconds",
+                            lambda text, tempo, value=seconds: value if text == "Every test passes." else 1.0)
         warnings = check(source, base)[1]
         assert [w.label for w in warnings if w.code == "W0608"] == codes
 
@@ -180,12 +179,12 @@ def test_qwen_still_rejects_a_line_the_renderer_would_cut(rejects):
     assert "words or fewer" in rejects(source, "E0202", 7).help
 
 
-def test_cli_auto_tempo_overrides_the_deck_and_ignores_the_cache(base, capsys, monkeypatch):
+def test_legacy_auto_tempo_ignores_per_line_estimate(base, capsys, monkeypatch):
     path = base / "auto.beat"
     path.write_text(BASE.replace("  use shot", "  voice qwen3 @ 1.3x\n  use shot"))
     outputs = []
-    for cached in (None, 1.0):
-        monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args, value=cached: value)
+    for estimate in (1.0, 1.2):
+        monkeypatch.setattr("explainer_dsl.checker.qwen_seconds", lambda *args, value=estimate: value)
         assert main(["check", str(path), "--profile", "v11", "--auto-tempo"]) == 0
         outputs.append(capsys.readouterr().out.split("tempo=")[1].split()[0])
     assert outputs[0] == outputs[1] != "1.3x"
@@ -199,7 +198,6 @@ def test_auto_tempo_leaves_other_voices_alone(base):
 @pytest.mark.skipif(not PITCH_DECKS.is_dir(), reason="needs the CTX-PROD-322 export")
 @pytest.mark.parametrize("ledger", LEDGER, ids=lambda deck: deck["slug"])
 def test_real_pitch_decks_typecheck_with_low_drift(ledger, monkeypatch):
-    monkeypatch.setattr("explainer_dsl.checker.cached_qwen_seconds", lambda *args: None)
     source = (PITCH_DECKS / f"{ledger['slug']}.beat").read_text()
     deck, _ = check(source, PITCH_DECKS, engine="qwen3", profile="v11")
     assert deck.seconds == pytest.approx(predicted(ledger), abs=0.01)

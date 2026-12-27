@@ -1,0 +1,29 @@
+deck "Beat documentary" : Explainer<3:4, 15s..30s> {
+  style "real_engineering"
+  emit portrait
+  hook "Beat’s *documentary style*" {
+    request "Make screenshots larger and diagrams reusable."
+    proves "Build a diagram from labels."
+    proves "Show the full compiler report."
+    proves "Inspect a single error."
+    say "A compiler error can be hard to spot on a phone. Here's how Beat makes the evidence easier to read."
+  }
+  exploded_layers "Source" -> "Checks" -> "Frames" {
+    title "Inside Beat"
+    say "Three labels give us this exploded view."
+  }
+  proof "The *compiler report*" {
+    media: "evidence/diagnostics.png"
+    say "The screenshot now fills nearly the entire width."
+  }
+  proof "The *speedup* needs evidence." {
+    media: "evidence/diagnostics.png"
+    crop: [0.006, 0.552, 0.988, 0.26]
+    say "Look closer. This claim needs a source."
+  }
+  spec_sheet "Larger screenshots" {
+    item "Framing" "Near full width"
+    item "Diagram" "Three labels"
+    item "Narration" "Studio Narrator"
+  }
+}

@@ -117,8 +117,8 @@ def test_synth_voices_normalizes_only_tts_input_not_display_fields(tmp_path, mon
         "stat": "4 added",
         "voice": "WOFF2 and T3 sync: 4 added, 6 updated in 50ms.",
     }
-    label = synth_voices([card], "qwen3", 1.5, "qwen3", tmp_path / "work", cache_dir=tmp_path / "cache")
-    assert label == "qwen3:Ryan"
+    label = synth_voices([card], "chatterbox", 1.5, "chatterbox", tmp_path / "work", cache_dir=tmp_path / "cache")
+    assert label == "chatterbox:default"
     # On-screen display fields and original script string remain crisp and unmodified.
     assert card["text"] == "WOFF2 + T3: 4 added, 6 updated"
     assert card["stat"] == "4 added"
@@ -326,9 +326,9 @@ def test_verify_cards_asr_and_synth_voices_asr_gate(tmp_path, monkeypatch):
     cards = [{"type": "hook", "voice": "Three. Groceries sync: 4 added, 6 updated."}]
     synth_voices(
         cards,
-        "qwen3",
+        "chatterbox",
         1.5,
-        "qwen3",
+        "chatterbox",
         tmp_path / "work",
         cache_dir=tmp_path / "cache",
         asr_gate=True,

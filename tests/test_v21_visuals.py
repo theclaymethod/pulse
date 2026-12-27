@@ -52,7 +52,13 @@ def test_plate_and_lens_stay_clear_of_headline_progress_bar_and_edges(base, aspe
         card |= {"crop": crop, "loupe": [crop[0] + crop[2], crop[1] + crop[3], 3]}
     sx, sy, sw, sh = safe_box(aspect, "v11")
     x, y, w, h = plate_rect(card, aspect, "v11")
-    assert sx <= x and x + w <= sx + sw and sy + 158 <= y and y + h <= sy + sh - 14 - 24
+    if aspect in ("1:1", "3:4", "4:5"):
+        assert 0.02 * 1080 <= x and x + w <= 0.98 * 1080
+        if crop and crop[2] / crop[3] > 1.5:
+            assert .92 <= w / 1080 <= .96
+    else:
+        assert sx <= x and x + w <= sx + sw
+    assert sy + 158 <= y and y + h <= sy + sh - 14 - 24
     (lx, ly, size), (ox, oy, side) = lens_rect(card, w, h)
     assert 0 <= lx <= w - size and 0 <= ly <= h - size
     assert 0 <= ox <= 96 - side and 0 <= oy <= 96 - side

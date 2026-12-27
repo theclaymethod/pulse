@@ -21,3 +21,6 @@ packages = ["explainer_dsl", "explainer_dsl.motifs", "explainer_dsl.welch_assets
 [tool.setuptools.package-data]
 explainer_dsl = ["*.css", "*.js", "*.beat", "*.wgsl", "dsp/*.mjs", "fframes_project/*.toml", "fframes_project/*.in"]
 "explainer_dsl.welch_assets" = ["*.woff2", "*.LICENSE", "*.js", "*.json"]
+
+[tool.setuptools.data-files]
+"share/beat" = ["examples/real_engineering.beat", "examples/evidence/diagnostics.png"]

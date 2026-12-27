@@ -10,7 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .audio import MUSIC_CHOICES
+from . import documentary
+from .audio import MUSIC_CHOICES, RETIRED_VOICES, VOICE_MIGRATION
 from .checker import CLIPS, NATIVE_VOICES, STILLS, SURFACES, _load_csv_metrics, spoken_seconds
 from .geometry import ASPECT_DIMS
 from .grounding import Metric, measurements, mentions
@@ -202,9 +203,15 @@ class _Checker:
                     if not (isinstance(point, dict) and _text(point.get("label")) and _number(point.get("value"))):
                         self.error("E0105", f"{path}.points[{i}]", "invalid spark_trend point",
                                    "supply a text label and a numeric value")
+        if kind == "flow" and isinstance(card.get("nodes"), list) and not all(map(_text, card["nodes"])):
+            self.error("E0105", path + ".nodes", "invalid flow label", "supply nonempty strings")
         if kind == "stamp" and isinstance(card.get("items"), list):
             for i, item in enumerate(card["items"]):
-                if not isinstance(item, dict) or item.get("state", "DONE") not in ("DONE", "LIVE"):
+                if self.documentary and isinstance(item, dict) and "value" in item:
+                    if not _text(item["value"]) or not _text(item.get("text")) or "state" in item:
+                        self.error("E0105", f"{path}.items[{i}]", "invalid spec row", "supply text and value")
+                elif (not isinstance(item, dict) or not _text(item.get("text"))
+                      or item.get("state", "DONE") not in ("DONE", "LIVE")):
                     self.error("E0105", f"{path}.items[{i}]", "invalid stamp item", "use text and state DONE or LIVE")
         if kind == "callout" and card.get("surface", "paper") not in ("paper", *SURFACES):
             self.error("E0105", path + ".surface", "invalid surface", "choose paper, ink or accent")
@@ -260,6 +267,8 @@ class _Checker:
     def duration(self, path, card, pace, native):
         kind = card["type"]
         low, high = TEMPLATES[kind]["seconds"]
+        if self.documentary and kind == "stamp":
+            high = max(high, documentary.SHEET_HOLD)
         limit = high + VOICE_GRACE
         if kind in WELCH_KINDS:
             limit = high
@@ -280,7 +289,10 @@ class _Checker:
                 continue
             speech = spoken_seconds(line, pace)
             duration = max(low, grid_seconds(speech))
-            if speech > limit:
+            if self.documentary:
+                # The renderer extends a proof cover when speech outlasts the reading hold.
+                duration = max(low, documentary.narration_seconds(kind, speech))
+            elif speech > limit:
                 cap = math.floor(limit * pace / 60)
                 self.error("E0202", f"{path}.{field}", f"about {speech:.1f}s exceeds {limit:g}s",
                            f"cut the narration to {cap} words or fewer")
@@ -299,6 +311,7 @@ class _Checker:
         if not isinstance(deck, dict) or not isinstance(deck.get("cards"), list) or not deck["cards"]:
             self.error("E0105", "cards", "expected a nonempty array", "supply a JSON object with cards")
             return
+        self.documentary = deck.get("style") == documentary.STYLE
         cards = deck["cards"]
         self.card_count = len(cards)
         for key, choices in (("aspect", ASPECT_DIMS), ("style", STYLES), ("music", MUSIC_CHOICES)):
@@ -328,8 +341,10 @@ class _Checker:
                 self.verify("title", deck["title"], mention)
         voice = deck.get("voice", {})
         if not isinstance(voice, dict) or ("name" in voice and not _text(voice["name"])):
-            self.error("E0105", "voice", "invalid voice configuration", 'use {"name":"say","tempo":1.75}')
+            self.error("E0105", "voice", "invalid voice configuration", 'use {"name":"studio-narrator","tempo":1}')
             voice = {}
+        if voice.get("name", "").strip().lower() in RETIRED_VOICES:
+            self.error("E0105", "voice.name", "retired voice", VOICE_MIGRATION)
         tempo = voice.get("tempo", PACE_TEMPO)
         if not _number(tempo) or not 0 < tempo <= 10:
             self.error("E0203", "voice.tempo", "expected a tempo above 0 and at most 10", "use e.g. 1.75")
@@ -359,19 +374,20 @@ def json_budget(deck: dict) -> tuple[float, float] | None:
 def check_json(deck: dict, base: Path = Path("."), *, evidence: Iterable[str | Path] = ()) -> list[JsonDiagnostic]:
     """Return all static errors. Resolve attachments relative to the deck directory."""
     checker = _Checker(Path(base))
-    checker.run(deck, evidence)
+    checker.run(documentary.json_defaults(deck), evidence)
     return checker.errors
 
 
-def load_checked_json(path: str | Path, *, evidence: Iterable[str | Path] = ()) -> tuple[dict | None, list[JsonDiagnostic]]:
+def load_checked_json(path: str | Path, *, style: str | None = None, evidence: Iterable[str | Path] = ()) -> tuple[dict | None, list[JsonDiagnostic]]:
     """Read once so the renderer consumes exactly the deck that passed preflight."""
     path = Path(path)
     try:
-        deck = json.loads(path.read_text())
+        deck = documentary.json_defaults(json.loads(path.read_text()), style)
     except (OSError, ValueError) as exc:
         return None, [JsonDiagnostic("E0002", str(path), str(exc), "supply a readable JSON deck")]
-    errors = check_json(deck, path.parent, evidence=evidence)
-    return (None if errors else deck), errors
+    checker = _Checker(path.parent)
+    checker.run(deck, evidence)
+    return (None if checker.errors else deck), checker.errors
 
 
 def check_json_file(path: str | Path, *, evidence: Iterable[str | Path] = ()) -> list[JsonDiagnostic]:

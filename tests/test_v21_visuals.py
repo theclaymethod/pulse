@@ -7,8 +7,9 @@ from conftest import BASE, edit, png
 
 from explainer_dsl.checker import check, find_bare_numerals
 from explainer_dsl.cli import build
-from explainer_dsl.dataviz import _card_html, _crossing, _overlap, _page_css, render_spark_trend_svg
+from explainer_dsl.dataviz import _card_html, _page_css, render_spark_trend_svg
 from explainer_dsl.geometry import ASPECT_DIMS, safe_box
+from explainer_dsl.motifs.layout import crossing, overlap
 from explainer_dsl.plates import lens_rect, plate_filter, plate_rect
 
 PLATE = 'proof shot "Real compiler *output*" {'
@@ -165,8 +166,8 @@ def label_collisions(card, width=936, height=560):
     boxes = [(x, y, x + w, y + h) for x, y, w, h in [map(float, pill.groups())]] if pill else []
     assert len(labels) == (3 if pill else 2)
     assert all(0 <= b[0] and b[2] <= width and 0 <= b[1] and b[3] <= height for b in labels)
-    hits = sum(_crossing(box, p, q) > 0 for box in labels for p, q in zip(path, path[1:]))
-    return hits + sum(_overlap(a, b) > 0 for i, a in enumerate(labels) for b in labels[i + 1:] + boxes)
+    hits = sum(crossing(box, p, q) > 0 for box in labels for p, q in zip(path, path[1:]))
+    return hits + sum(overlap(a, b) > 0 for i, a in enumerate(labels) for b in labels[i + 1:] + boxes)
 
 
 def test_sunlit_page_labels_no_longer_collide():

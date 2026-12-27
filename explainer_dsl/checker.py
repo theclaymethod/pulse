@@ -24,6 +24,7 @@ from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMP
 from .kinetic import MotionTypo, PRIMITIVES, PRIMITIVE_ALIASES, TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
 from .parser import DEMO_ACTIONS, parse
+from .motifs import tunings
 from .styles import STYLES
 from .timing import auto_tempo, deck_wpm, qwen_seconds, words
 from .welch3d import STUDIO_PROPS, check_studio, lower_welch
@@ -36,7 +37,7 @@ CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
 SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
-COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
+COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion", "motif")
 PROPS = {
     **{kind: (*STUDIO_PROPS, row, "subtitle", "takeaway", "detail",
               *(("ratio", "cutaway", "slice_plane") if kind == "tensor_cube" else ()),
@@ -645,7 +646,7 @@ class Checker:
             elif prop.name in props and prop.name not in REPEATABLE:
                 self.err("E0102", f"`{prop.name}` is set twice", prop.span, "second value")
             else:
-                if (prop.name != "motion" and prop.name not in DEMO_ACTIONS
+                if (prop.name not in ("motion", "motif") and prop.name not in DEMO_ACTIONS
                         and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], *STUDIO_PROPS))
                         and any(isinstance(x, s.Named) for x in prop.items)):
                     self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
@@ -672,6 +673,10 @@ class Checker:
                 self.err("E0104", f"`{node.kind}` is written: {usage}", node.span, "wrong arguments")
             return ok
 
+        if "motif" in props:
+            tuned = self.tune_motif(props["motif"][0])
+            if tuned:
+                card["motif"] = tuned
         camera = []
         items = node.items
         plate = one("media") or one("clip")
@@ -1302,6 +1307,29 @@ class Checker:
                 self.err("E0105", "loupe points are fractions of the media, 0 to 1", prop.span)
                 return None
         return lens
+
+    def tune_motif(self, prop: s.Prop) -> dict:
+        """Optional adjustments to how a style stages one scene. They never carry data."""
+        allowed = tunings()
+        usage = 'write `motif off`, or options such as `motif pose="shrug" note="..."`'
+        if len(prop.items) == 1 and isinstance(prop.items[0], s.Ref) and prop.items[0].path == ("off",):
+            return {"off": True}
+        tuned = {}
+        for item in prop.items:
+            if not isinstance(item, s.Named) or item.name in tuned:
+                self.err("E0105", "`motif` takes each option once, by name", item.span, "", usage)
+            elif item.name == "note" and isinstance(item.value, s.Str):
+                tuned["note"] = self.text(item.value, 6, "motif note")
+            elif item.name not in allowed:
+                self.err("E0103", f"`motif` has no option `{item.name}`", item.span, "unknown option",
+                         suggest(item.name, (*allowed, "note")))
+            elif not isinstance(item.value, s.Str) or item.value.value not in allowed[item.name]:
+                self.err("E0105", f"unknown motif {item.name}", item.value.span, "", f"choose from {', '.join(allowed[item.name])}")
+            else:
+                tuned[item.name] = item.value.value
+        if not prop.items:
+            self.err("E0105", "`motif` needs a setting", prop.span, "", usage)
+        return tuned
 
     def discharge(self, item):
         name = item.path[0] if isinstance(item, s.Ref) and len(item.path) == 1 else None

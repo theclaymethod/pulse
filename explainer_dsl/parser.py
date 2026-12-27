@@ -23,6 +23,7 @@ class Parser:
         self.problems = problems
         self.hold: s.Prop | None = None
         self.transition: s.Prop | None = None
+        self.motif: s.Prop | None = None
         self.prefix: tuple[str, ...] = ()
 
     @property
@@ -148,6 +149,9 @@ class Parser:
                 elif self.word("transition"):
                     token = self.next()
                     self.transition = s.Prop("transition", (self.primary(),), token.span)
+                elif self.word("motif"):
+                    token = self.next()
+                    self.motif = s.Prop("motif", self.items(named=True), token.span)
                 else:
                     deck.stmts.append(self.statement())
                 if self.tok.kind not in ("nl", ";", "}", "eof"):
@@ -249,6 +253,8 @@ class Parser:
             props.append(self.hold)
         if self.transition and not any(p.name in ("transition", "enter") for p in props):
             props.append(self.transition)
+        if self.motif and head.text not in WELCH_KINDS and not any(p.name == "motif" for p in props):
+            props.append(self.motif)
         return s.Beat(head.text, items, tuple(props), head.span)
 
     def demo_call(self, name: Token) -> s.Call:

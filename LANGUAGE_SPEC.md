@@ -106,6 +106,19 @@ visual styles is an error. A command-line override takes precedence. Selection c
 the output receipt while preserving the content hash, measurements and scene timings.
 Styled decks also accept `Explainer<3:4>` (portrait) and `Explainer<4:5>` (feed).
 
+`xkcd`, `3b1b` and `welch` illustrate a scene from its kind and data. The optional `motif`
+property adjusts one scene. At deck level it applies to the scenes after it, and a scene's own
+`motif` wins. Options for another style have no effect, so a deck can carry them through a switch.
+
+| Form | Effect |
+| --- | --- |
+| `motif off` | Plain layout with no drawing or annotation. |
+| `motif note="..."` | Replace the drawn note. Six words at most, and no bare numerals. |
+| `motif pose="shrug"` | `xkcd` pose: `stand`, `explain`, `point`, `shrug`, `think`, `cheer`, `check` or `listen`. |
+| `motif figure="ponytail"` | `xkcd` speaker: `cueball` or `ponytail`. |
+| `motif brace="none"` | Leave out the `3b1b` chart brace. |
+| `motif pin="none"` | Leave out the `welch` chart pin. |
+
 ### Grammar
 
 ```
@@ -117,7 +130,7 @@ stmt      := "voice" name ("@" Number)?
            | ("style" | "theme") String
            | "welch_stage" "{" dolly? "}"
            | "emit" ("all" | name ("," name)*)
-           | "hold" dur | "transition" name
+           | "hold" dur | "transition" name | "motif" item*
            | "use" name (String | "=" ("file" | "metrics" | "table" | "capture") "(" String ("," "sha" String)? ")")
            | "let" name "=" expr
            | "publish" String

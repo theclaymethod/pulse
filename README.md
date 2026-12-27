@@ -91,15 +91,59 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 
 | Style | Treatment |
 | --- | --- |
-| `xkcd` | Cream notebook paper, hand lettering, ink outlines and open arrows. Strokes follow the exact data points on every seek. |
-| `3b1b` | Serif math on a charcoal grid, arrowed axes, cerulean curves and gold highlights |
-| `welch` | Dark anodized panels, beveled bars, tabular readouts and amber highlights |
+| `xkcd` | A comic panel on cream paper. Stick figures deliver the line, point at the reading that matters, shrug at a caveat and celebrate a finished list. Lines pass through the exact data points. |
+| `3b1b` | A mathematical blackboard. Glowing curves and vectors on a Cartesian grid, dashed projections to the axes, and curly braces that measure each difference |
+| `welch` | An optical bench. Lit glass and anodized slabs, solid columns, 45 degree leader pins and a tabular readout under each trend |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
 | `braun` | Matte gray, instrument ticks, orange progress against graphite and olive controls |
 | `glass` | Translucent cards with highlighted edges over warm stone |
 | `riso` | Cobalt type, coral overprint and a fine halftone on newsprint |
+
+#### Style motifs
+
+The three illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
+
+| Role | `xkcd` | `3b1b` | `welch` |
+| --- | --- | --- | --- |
+| `hook` | Two figures, one speaking | A function with a moving tangent | A probe through stacked slabs |
+| `callout` | Two figures, one speaking | Two vectors and their sum | Rays meeting at a focus |
+| `spark_trend` | A figure pointing at the reading | Projections and a brace on the change | A leader pin and a readout table |
+| `bar_compare` | A figure reading out the lead | A brace on the margin | A pinned winner |
+| `delta` | Columns and a pointing figure | A braced interval on a number line | Machined columns and a dimension line |
+| `flow` | Hand-ruled boxes | Mapped nodes | An exploded stack |
+| `flag` | A shrug and a dry note | A curve inside an error band | Tolerance rings on a plate |
+| `stamp` | A hand-ticked list | Results gathered by a brace | Racked modules |
+
+Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
+
+```
+flag "Your browser *may differ.*" { motif pose="think" note="batteries not included" }
+hook "Read the numbers" { motif off }
+```
+
+`motif off` at deck level turns the drawings off for the scenes after it.
+
+To add a style, register its colors and type in `styles.py`, then subclass `Motif` in a new module, decorate one function per role, and list the instance in `motifs/__init__.py`:
+
+```python
+class Ledger(Motif):
+    name = "ledger"
+    illustrated = True
+
+LEDGER = Ledger()
+
+@LEDGER.stage("hook", share=.5)
+def opens_book(scene):       # scene.width, scene.height, scene.card, scene.tune
+    return LEDGER.text(0, 80, "Assets", 60)
+
+@LEDGER.annotates("spark_trend")
+def circles_total(plot):     # plot.focus, plot.note, plot.segments, plot.taken
+    return ""
+```
+
+A role without a registration keeps the plain layout. Renderers call `motif_for(style)` and never compare style names. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
 
 Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
 

@@ -1,36 +1,38 @@
 :root{
- --scribble:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 18' preserveAspectRatio='none'%3E%3Cpath d='M3 12Q86 2 176 6T397 5Q324 8 230 11T60 15' fill='none' stroke='%23275DAD' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E");
+ --scribble:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 22' preserveAspectRatio='none'%3E%3Cpath d='M4 10Q90 3 190 7T396 5M392 13Q290 11 180 15T28 18' fill='none' stroke='%23275DAD' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E");
  --sketch:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 402 300' preserveAspectRatio='none'%3E%3Cpath d='M3 5 Q67 2 140 4T272 4L398 3 Q400 68 398 141T399 297 Q334 294 272 296T151 296L3 297 Q2 230 4 185T3 70L4 2 M4 294Q85 297 120 297 M280 5L400 4' fill='none' stroke='%231F1F1B' stroke-linejoin='round' vector-effect='non-scaling-stroke' stroke-width='3.2'/%3E%3C/svg%3E");
  --pen-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 110 50'%3E%3Cpath d='M4 27Q53 19 102 24M73 5Q91 16 103 24L76 44' fill='none' stroke='%23275DAD' stroke-width='5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E")
 }
-.stage:is(.paper,.flagbg),.card,body .beat-cover{background-color:var(--paper);
- background-image:repeating-linear-gradient(transparent 0 53px,#275dad13 53px 55px)}
-.stage:is(.paper,.flagbg):before,.card:after,body .beat-cover:before{content:"";position:absolute;
- pointer-events:none;inset:var(--panel,0);background:var(--sketch) center/100% 100% no-repeat}
-.card:after{inset:0}
+.card:after{content:"";position:absolute;pointer-events:none;inset:0;background:var(--sketch) center/100% 100% no-repeat}
 .stage .card:after{display:none}
 .card{border:0}
-.toprule,.topband{height:auto;border:0;background:none;margin:0}
-.stage .topband{padding:14px 10px 0}
-.stage .hookwrap{padding-inline:4%;gap:38px}
-.stage.beat-hook .hookwrap{transform:rotate(-1.6deg)}
-.stage .hero,.stage h1,.card .big,.card .mid{font-weight:700;letter-spacing:-.036em;line-height:1.24}
-.stage .hl,.card mark,body .beat-cover strong em{color:var(--signal);background:var(--scribble) center bottom/100% .17em no-repeat;
- -webkit-box-decoration-break:clone;box-decoration-break:clone;padding-bottom:.03em}
+.stage .hero,.stage h1,.card .big,.card .mid,.stage .bigstat,body .beat-cover strong{font-weight:700;letter-spacing:-.01em;word-spacing:.1em;line-height:1.28;text-transform:uppercase;filter:url(#pen);-webkit-text-stroke:.012em}
+.stage .bigstat{text-transform:none}
+.stage .scene .copy{justify-content:flex-end;padding-bottom:14px}
+.stage .scene.wide .copy{justify-content:center}
+.stage.beat-hook .copy{padding-inline:2%}
+.stage .hl,.card mark,body .beat-cover strong em{color:var(--signal);background:var(--scribble) center bottom/100% .2em no-repeat;
+ -webkit-box-decoration-break:clone;box-decoration-break:clone;padding-bottom:.02em}
 .stage .choice,.stage .sstate,.stage .src,.stage .dpill,.stage .delta-before,.stage .kicker{font-family:var(--face)}
 .stage .choice,.card .node,.card.flag .row .tag,.stage .dpill{border:0;background:var(--sketch) center/100% 100% no-repeat;
- color:var(--ink);padding:.44em .72em;letter-spacing:-.02em}
+ color:var(--ink);padding:.34em .72em;letter-spacing:0}
 .stage .choice.on,.card.flag .row .tag.ink{background-color:var(--wash);color:var(--blue);rotate:-2deg}
 .stage .delta-arrow{color:var(--blue)}
+.stage .delta-before{font-weight:700}
 .card .to{display:inline-block;color:transparent;width:1.6em;background:var(--pen-arrow) center/contain no-repeat}
 .stage .delta-before,.stage .src,.card .stat,.card .bar em{color:var(--blue)}
-.stage .dpill{color:var(--signal);font-size:31px}
+.stage .dpill{color:var(--signal);font-size:34px;font-weight:700}
+.stage .src{font-size:30px;font-weight:700}
 .stage .srow,.card.stamp .item{border:0;background:var(--scribble) left top/100% 6px no-repeat}
-.stage .sstate{font-size:36px}
-.stage .prog{background:none;height:11px;transform:rotate(-.4deg)}
+.stage .prog{background:none;height:12px}
 .stage .prog i,.stage .prog.light i{background:var(--scribble) center/100% 100% no-repeat}
 .card.rank .bar i{background:var(--sketch) center/100% 100% no-repeat,var(--blue);border-radius:6% 2% 8% 3%}
 .card.rank .bar.won i{background-color:var(--signal)}
 .card .band{border:0;background:var(--scribble) left bottom/100% 7px no-repeat}
 .stage.has-plate .plate,.card .boxed{outline:0;box-shadow:none;border:0}
 .stage.has-plate .plate:after,.card .boxed:after{content:"";position:absolute;inset:-9px;pointer-events:none;background:var(--sketch) center/100% 100% no-repeat}
+.motif-xkcd text{font-family:var(--face)}
+.beat-xkcd text:not(.val,[font-family]){text-transform:uppercase}
+body .proof-cover strong em{width:fit-content}
+body .proof-cover li{font-weight:700}
+body .beat-cover p{border:0;padding:0;color:var(--blue);font-weight:700;letter-spacing:0}

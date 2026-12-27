@@ -7,8 +7,8 @@ from math import cos, hypot, pi, radians, sin
 from textwrap import wrap
 
 from .motion import anim_num_attrs
-from .styles import ILLUSTRATED, STYLES
-from .svg_styles import rectangle, trace, vector_style
+from .motifs import motif_for
+from .styles import STYLES
 
 INK, PAPER, WHITE = "#182128", "#f2f0ea", "#ffffff"
 RED, BLUE, GREEN = "#b32e15", "#1748ad", "#006149"
@@ -17,7 +17,8 @@ DEFAULT_COLORS = INK, PAPER, WHITE, RED, BLUE, GREEN, YELLOW, RULE, GRAY
 
 
 def render_education(card, width, height, animate=False, *, style=None):
-    illustrated = style in ILLUSTRATED
+    motif = motif_for(style)
+    illustrated = motif.illustrated
     font = "Helvetica Neue,Arial,sans-serif"
     tint, glint = "#b7c9ed", "#aec8ff"
     if illustrated:
@@ -44,7 +45,7 @@ def render_education(card, width, height, animate=False, *, style=None):
         )
     ]
     add = out.append
-    add(vector_style(style))
+    add(motif.svg_css())
 
     def motion(effect="rise", delay=0, duration=0.48):
         if not animate:
@@ -57,17 +58,17 @@ def render_education(card, width, height, animate=False, *, style=None):
 
     def rect(x, y, w, h, fill, anim=""):
         if illustrated:
-            add(rectangle(x, y, w, h, fill, style, anim))
+            add(motif.bar(x, y, w, h, fill, anim))
             return
         add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"{anim}/>')
 
     def line(x, y, u, v, color=INK, weight=4, anim=""):
-        if style == "xkcd":
-            path = trace([(x, y), (u, v)], style)
+        if motif.freehand:
+            path = motif.trace([(x, y), (u, v)])
             add(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="{weight}"{anim}/>')
             return
-        if style == "3b1b":
-            weight = max(2, weight * .68)
+        if motif.line_scale != 1:
+            weight = max(2, weight * motif.line_scale)
         add(
             f'<line x1="{x}" y1="{y}" x2="{u}" y2="{v}" stroke="{color}" stroke-width="{weight}"{anim}/>'
         )
@@ -76,8 +77,8 @@ def render_education(card, width, height, animate=False, *, style=None):
         add(f'<circle cx="{x}" cy="{y}" r="{radius}" fill="{color}"{anim}/>')
 
     def poly(points, color, anim=""):
-        if style == "xkcd":
-            path = trace([*points, points[0]], style)
+        if motif.freehand:
+            path = motif.trace([*points, points[0]])
             add(f'<path d="{path}Z" fill="{color}"{anim}/>')
             return
         coords = " ".join(f"{x},{y}" for x, y in points)
@@ -85,9 +86,10 @@ def render_education(card, width, height, animate=False, *, style=None):
 
     def text(x, y, value, size, color=INK, span=840, anchor="start", anim="", face=""):
         value = str(value)
+        shown = value.upper() if motif.capitals else value
         # Constrain long labels without expanding short ones.
         units = sum(
-            0.31 if c in "ilI.,: !'" else 0.88 if c in "MW@" else 0.61 for c in value
+            0.31 if c in "ilI.,: !'" else 0.88 if c in "MW@" else motif.em if motif.capitals else 0.61 for c in shown
         )
         if face == "Menlo":
             units = len(value) * 0.615
@@ -116,7 +118,7 @@ def render_education(card, width, height, animate=False, *, style=None):
         d = hypot(u - x, v - y)
         a, b = (u - x) / d, (v - y) / d
         p, q = u - a * 24, v - b * 24
-        if style == "xkcd":
+        if motif.freehand:
             line(x, y, u, v, color, weight)
             line(u, v, p - b * 14, q + a * 14, color, weight)
             line(u, v, p + b * 14, q - a * 14, color, weight)
@@ -153,7 +155,7 @@ def render_education(card, width, height, animate=False, *, style=None):
             add("</g>")
     elif kind == "equation_morph":
         colors = [BLUE, RED, GREEN, INK]
-        if style in ("3b1b", "welch"):
+        if illustrated and "gold" in c:
             colors = [BLUE, c["gold"], GREEN, c.get("violet", INK)]
         slot = 850 / n
         for i, (symbol, meaning) in enumerate(rows):

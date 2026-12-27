@@ -18,11 +18,11 @@ class Style:
         return f":root{{{tokens}--face:{self.font};}}" + COMMON + self.css
 
 
-def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None, **pigments):
+def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None, bar=None, **pigments):
     # Signal is the original pigment. Data marks need 3:1 and small type needs
     # 4.5:1, so neither has to borrow the other one's color.
     return MappingProxyType(dict(
-        paper=paper, ink=ink, surface=surface, grey=grey, rule=rule, mute=rule, bar=grey,
+        paper=paper, ink=ink, surface=surface, grey=grey, rule=rule, mute=rule, bar=bar or grey,
         signal=signal, accent=accent or signal, accent_dark=text, flag=flag,
         ok=ok, warn=warn or text, **pigments,
     ))
@@ -54,12 +54,9 @@ body{font-family:var(--face)}
 """
 
 SANS = "'Helvetica Neue',Helvetica,Arial,sans-serif"
-# The illustrated packs keep their own mark treatment, but share the same content
-# and safe area as the standard styles. Loaded locally, including for file:// renders.
-ILLUSTRATED = ("xkcd", "3b1b", "welch")
-
 
 def _illustration(name):
+    """Page type and layout for a style that also registers a motif in `motifs/`."""
     return """
 /* Freeze before the first paint. Beat samples the timeline with window.seek. */
 .stage *{animation-play-state:paused!important}
@@ -75,7 +72,15 @@ def _illustration(name):
 .stage .meta:empty{display:none}
 .stage .choices{gap:24px}
 .stage .choice{font-size:38px}
-.stage .prog{height:5px}
+.stage .prog{height:5px;margin-top:20px}
+.stage .toprule{height:0;margin:0}
+.stage .topband{border:0;padding-top:0}
+.stage .hookwrap{gap:28px}
+.scene .src,.scene .delta-foot{margin-left:0;justify-content:flex-start}
+.stage .headrow h1{font-size:82px!important}
+.stage .scene :is(.hero,h1,.bigstat){overflow-wrap:normal}
+.card:has(>.cast){justify-content:flex-start}
+.card>.cast{flex:1;min-height:0;width:100%;height:auto}
 .stage .delta-before{text-decoration:none}
 .stage .delta-row{gap:32px}
 .stage .delta-arrow{line-height:1}
@@ -210,18 +215,18 @@ STYLES = {
         _colors(paper="#FAF7F0", ink="#1F1F1B", surface="#FFFCF6", grey="#494842",
                 rule="#C5C7C0", signal="#C93B2B", text="#BE3323", flag="#FAF7F0",
                 ok="#275DAD", blue="#275DAD", wash="#FFE5A0", warn="#C93B2B"),
-        "'Chalkboard SE','Comic Sans MS','Chalkboard','Bradley Hand'," + SANS,
+        "Noteworthy,'Chalkboard SE','Bradley Hand','Comic Sans MS',cursive",
         _illustration("xkcd")),
     "3b1b": Style(
         _colors(paper="#0E1117", ink="#F4F6FA", surface="#141923", grey="#B9C5D9",
-                rule="#364358", signal="#58C4DD", text="#58C4DD", flag="#141923",
+                rule="#364358", signal="#58C4DD", text="#58C4DD", flag="#0E1117",
                 ok="#83C167", gold="#F0C654", violet="#C78DFF", warn="#FC6255", wash="#39311D"),
         "'STIX Two Text','Cambria Math',Baskerville,Georgia,serif",
         _illustration("3b1b")),
     "welch": Style(
-        _colors(paper="#0B0E14", ink="#F2F5FA", surface="#131822", grey="#B6C4D7",
-                rule="#354359", signal="#4A8FE7", text="#82B9FF", flag="#131822",
-                ok="#48B884", gold="#E89B3C", warn="#FF8977", wash="#392B1D"),
-        "'SF Pro Display','Avenir Next'," + SANS,
+        _colors(paper="#0A0D13", ink="#F2F5FA", surface="#131822", grey="#B6C4D7",
+                rule="#354359", signal="#4A8FE7", text="#82B9FF", flag="#0A0D13",
+                ok="#48B884", bar="#74869F", gold="#E89B3C", warn="#FF8977", wash="#392B1D"),
+        "'Avenir Next'," + SANS,
         _illustration("welch")),
 }

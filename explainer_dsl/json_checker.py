@@ -10,11 +10,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .checker import CLIPS, NATIVE_VOICES, STILLS, _load_csv_metrics, spoken_seconds
+from .audio import MUSIC_CHOICES
+from .checker import CLIPS, NATIVE_VOICES, STILLS, SURFACES, _load_csv_metrics, spoken_seconds
+from .geometry import ASPECT_DIMS
 from .grounding import Metric, measurements, mentions
 from .ir import (ALL_KINDS, DATAVIZ_KINDS, DEFAULT_BUDGET, MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP,
                  SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WELCH_KINDS, grid_seconds)
 from .lexer import BANNED_CYAN, EM_DASH
+from .styles import STYLES
 from .timing import words
 
 # Additional templates in fast-explainer v3.
@@ -169,12 +172,14 @@ class _Checker:
         grounded = mention.supported(self.facts, chart=chart)
         qualified = self.has_flag or caveat or mention.metric in self.caveated
         token = text[mention.start:mention.end]
-        if mention.comparative and not (grounded and qualified):
-            self.error("E0301", path, f"unsupported comparison {token!r}",
-                       "attach matching JSON/CSV evidence and add a flag or an explicit caveat")
-        elif not grounded:
+        # Spoken inventions are numeral errors even when phrased as comparisons.
+        spoken = path.endswith((".voice", ".say"))
+        if not grounded and (spoken or not mention.comparative):
             self.error("E0308", path, f"unverified numeral {token!r}",
                        "attach the matching metric with evidence or --evidence, or correct the figure")
+        elif mention.comparative and not (grounded and qualified):
+            self.error("E0301", path, f"unsupported comparison {token!r}",
+                       "attach matching JSON/CSV evidence and add a flag or an explicit caveat")
 
     def card(self, index, card, pace, native):
         path = f"cards[{index}]"
@@ -185,6 +190,25 @@ class _Checker:
         if not isinstance(kind, str) or kind not in TEMPLATES:
             self.error("E0101", path + ".type", f"unknown card type {kind!r}", "use a supported card template")
             return 0
+        if kind == "stamp" and isinstance(card.get("items"), list):
+            for i, item in enumerate(card["items"]):
+                if not isinstance(item, dict) or item.get("state", "DONE") not in ("DONE", "LIVE"):
+                    self.error("E0105", f"{path}.items[{i}]", "invalid stamp item", "use text and state DONE or LIVE")
+        if kind == "callout" and card.get("surface", "paper") not in ("paper", *SURFACES):
+            self.error("E0105", path + ".surface", "invalid surface", "choose paper, ink or accent")
+        if kind == "split" and card.get("layout", "cols") not in ("rows", "cols"):
+            self.error("E0105", path + ".layout", "invalid layout", "choose rows or cols")
+        if any(key.startswith("_") for key in card):
+            self.error("E0105", path, "private renderer fields are not allowed", "omit fields starting with _")
+        if "say" in card and "voice" in card:
+            self.error("E0105", path, "ambiguous narration", "supply only one of say and voice")
+        if "proves" in card and not (
+            index == 0 and kind == "hook" and _text(card.get("request")) and "seconds" in card
+            and isinstance(card["proves"], list) and 0 < len(card["proves"]) < self.card_count
+            and all(map(_text, card["proves"]))
+        ):
+            self.error("E0105", path + ".proves", "invalid proof cover",
+                       "use an opening hook with a request, seconds and a beat for each claim")
         spec = TEMPLATES[kind]
         for field, (minimum, maximum) in LIST_BOUNDS.get(kind, {}).items():
             entries = card.get(field)
@@ -264,6 +288,12 @@ class _Checker:
             self.error("E0105", "cards", "expected a nonempty array", "supply a JSON object with cards")
             return
         cards = deck["cards"]
+        self.card_count = len(cards)
+        for key, choices in (("aspect", ASPECT_DIMS), ("style", STYLES), ("music", MUSIC_CHOICES)):
+            if key in deck and (not _text(deck[key]) or deck[key] not in choices):
+                self.error("E0105", key, f"invalid {key}", "choose one of " + ", ".join(choices))
+        if "title" in deck and not isinstance(deck["title"], str):
+            self.error("E0105", "title", "expected text", "supply a title string")
         self.media(deck)
         for path, key, item in _leaves(deck):
             if not isinstance(item, str):
@@ -277,23 +307,37 @@ class _Checker:
         for i, file in enumerate(evidence):
             self.attachment(f"--evidence[{i}]", str(file))
         self.bindings(deck, cards)
-        voice = deck.get("voice")
-        tempo = voice.get("tempo", PACE_TEMPO) if isinstance(voice, dict) else PACE_TEMPO
+        if _text(deck.get("title")):
+            for mention in mentions(deck["title"]):
+                self.verify("title", deck["title"], mention)
+        voice = deck.get("voice", {})
+        if not isinstance(voice, dict) or ("name" in voice and not _text(voice["name"])):
+            self.error("E0105", "voice", "invalid voice configuration", 'use {"name":"say","tempo":1.75}')
+            voice = {}
+        tempo = voice.get("tempo", PACE_TEMPO)
         if not _number(tempo) or not 0 < tempo <= 10:
             self.error("E0203", "voice.tempo", "expected a tempo above 0 and at most 10", "use e.g. 1.75")
             tempo = PACE_TEMPO
-        native = isinstance(voice, dict) and str(voice.get("name", "")).lower() in NATIVE_VOICES and tempo == 1
+        native = voice.get("name", "").lower() in NATIVE_VOICES and tempo == 1
         pace = SPEECH_WPM_PER_TEMPO if native else max(1, round(PACE_WPM * tempo / PACE_TEMPO))
         seconds = sum(self.card(i, card, pace, native) for i, card in enumerate(cards))
-        budget = deck.get("budget", DEFAULT_BUDGET[1])
-        if _number(budget):
-            budget = [0, budget]
-        if not (isinstance(budget, list) and len(budget) == 2 and all(map(_number, budget))
-                and 0 <= budget[0] <= budget[1]):
+        budget = json_budget(deck)
+        if budget is None:
             self.error("E0204", "budget", "invalid time budget", "use a maximum in seconds or [minimum, maximum]")
         elif not budget[0] <= round(seconds, 6) <= budget[1]:
             self.error("E0204", "budget", f"estimated {seconds:.1f}s outside {budget[0]:g} to {budget[1]:g}s",
                        "adjust the holds or narration length")
+
+
+def json_budget(deck: dict) -> tuple[float, float] | None:
+    """The same inclusive limits govern the estimate and the rendered frame count."""
+    budget = deck.get("budget", DEFAULT_BUDGET[1])
+    if _number(budget):
+        budget = [0, budget]
+    if (isinstance(budget, list) and len(budget) == 2 and all(map(_number, budget))
+            and 0 <= budget[0] <= budget[1]):
+        return budget[0], budget[1]
+    return None
 
 
 def check_json(deck: dict, base: Path = Path("."), *, evidence: Iterable[str | Path] = ()) -> list[JsonDiagnostic]:
@@ -303,10 +347,16 @@ def check_json(deck: dict, base: Path = Path("."), *, evidence: Iterable[str | P
     return checker.errors
 
 
-def check_json_file(path: str | Path, *, evidence: Iterable[str | Path] = ()) -> list[JsonDiagnostic]:
+def load_checked_json(path: str | Path, *, evidence: Iterable[str | Path] = ()) -> tuple[dict | None, list[JsonDiagnostic]]:
+    """Read once so the renderer consumes exactly the deck that passed preflight."""
     path = Path(path)
     try:
         deck = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
-        return [JsonDiagnostic("E0002", str(path), str(exc), "supply a readable JSON deck")]
-    return check_json(deck, path.parent, evidence=evidence)
+        return None, [JsonDiagnostic("E0002", str(path), str(exc), "supply a readable JSON deck")]
+    errors = check_json(deck, path.parent, evidence=evidence)
+    return (None if errors else deck), errors
+
+
+def check_json_file(path: str | Path, *, evidence: Iterable[str | Path] = ()) -> list[JsonDiagnostic]:
+    return load_checked_json(path, evidence=evidence)[1]

@@ -655,7 +655,7 @@ def extract_reference_script(deck_path: Path) -> str:
     if path.suffix.lower() == ".json":
         data = json.loads(path.read_text())
         cards = data.get("cards", [])
-        lines = [str(c["voice"]).strip() for c in cards if c.get("voice")]
+        lines = [str(line).strip() for c in cards if (line := c.get("voice") or c.get("say"))]
         return " ".join(lines)
     if path.suffix.lower() == ".beat":
         from .checker import check

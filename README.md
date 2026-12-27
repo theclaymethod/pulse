@@ -2,9 +2,21 @@
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `portrait` (1080×1440), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
-### Check a JSON deck before rendering
+### Build a video directly from JSON
 
-Run the standalone preflight on a fast-explainer deck or the `.deck.json` that Beat writes. No renderer, speech model or network is needed.
+Use a fast-explainer deck or Beat’s lowered `.deck.json`. The build runs the same static checks as `check` before synthesizing speech. A separate check needs no renderer, speech model or network.
+
+```sh
+bin/beat check deck.json --evidence fixtures/metrics.json --json
+bin/beat build deck.json --evidence fixtures/metrics.json --style swiss \
+  --target square --voice say --music none --strict -o out/demo.mp4
+```
+
+`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass` and `riso`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
+
+A JSON build produces the 60 fps MP4, `demo-contact.png`, `demo.manifest.json` and a `demo.eval.json` report from local `video-eval`. Evaluation runs automatically. Add `--strict` to fail on a missing evaluator, a score below 100 or a failed check. The manifest records the measured timeline, renderer receipt and evaluation. Use `vforge lint out/demo.mp4 --jsonl` for an independent media check.
+
+### Check evidence and timing
 
 ```sh
 bin/beat check-json deck.json --evidence fixtures/metrics.json
@@ -26,9 +38,9 @@ errors = check_json({"cards": [{"type": "callout", "text": "Tests passed",
 - Attach the exact JSON or CSV used for the figures. Beat's lowering resolves bindings to display strings and drops declarations. Supply the original measurements, including any derived values that were computed in the source. An image, a number repeated in speech or a neighboring file cannot authenticate a figure.
 - As an alternative to CLI attachments, the preflight accepts deck `evidence` as a path, list or name-to-path map. A file entry can be `{"path":"bench.json","sha256":"<digest prefix>"}`. Cards and claims may reference those names or attach files directly. Use CLI attachments to keep a strict renderer deck unchanged.
 - Comparisons such as `3.2x`, “three point two times faster” and “50% better” need a matching measurement and a visible scope flag or explicit caveat. Store multipliers as e.g. `{"speedup":3.2}` or `{"value":3.2,"unit":"x"}`. Bind a caveat on the card or in `"claims":{"gain":{"value":"3.2x","evidence":"bench","caveat":"One laptop only"}}`. A claim can also point to a flag with a zero-based `caveated_by` index.
-- The checker applies template word and timing limits, plus a default 32-second ceiling. Set `budget` to a maximum in seconds or a `[minimum, maximum]` pair. Narrated durations are estimates. Verify the final audio-locked runtime separately.
+- The checker applies template word and timing limits, plus a default 32-second ceiling. Set `budget` to a maximum in seconds or a `[minimum, maximum]` pair. The static check estimates spoken time. After synthesis, the build checks the exact frame count against the same inclusive range. An out-of-range timeline fails with `E0204` before frame capture.
 
-Both commands check digits and English metric phrases in narration. In `.beat`, prefer `say "We passed {m.tests.passed} tests."` so the speech follows the evidence automatically. Raw narration can restate measured, computed or caveated values. Whole-number chart summaries and explicit approximations can round a measurement. Digit edits and spoken decimals require matching values. Structural counts, dates and versions remain ordinary prose.
+Beat checks digits and English metric phrases in narration. An unsupported on-screen comparison reports `E0301`, a missing attachment reports `E0302` and an ungrounded spoken number reports `E0308`. Use one of `voice` or `say` per JSON card. Give an opening hook a distinct description, deck title or narration line for its poster. In `.beat`, prefer `say "We passed {m.tests.passed} tests."` so the speech follows the evidence automatically. Raw narration can restate measured, computed or caveated values. Whole-number chart summaries and explicit approximations can round a measurement. Digit edits and spoken decimals require matching values. Structural counts, dates and versions remain ordinary prose.
 
 Static matching checks quantities and available units. It cannot determine whether two real values have swapped captions, a caveat is persuasive, or the deck answers the original brief.
 

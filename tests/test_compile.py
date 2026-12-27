@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -374,3 +375,105 @@ def test_check_json_cli_replays_lowered_deck_and_identifies_spoken_edit(accepts,
     path.write_text("{")
     assert main(["check-json", str(path)]) == 1
     assert "E0002" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("card,code,field", [
+    ({"type": "callout", "text": "Faster", "stat": "10x", "seconds": 2}, "E0301", "stat"),
+    ({"type": "callout", "text": "Tests passed", "voice": "We got 30x faster."}, "E0308", "voice"),
+    ({"type": "proof", "headline": "Saved run", "media": "missing.png", "seconds": 2}, "E0302", "media"),
+])
+def test_json_cli_rejects_before_synthesis(base, monkeypatch, capsys, card, code, field):
+    path = base / "deck.json"
+    path.write_text(json.dumps({"cards": [card], "evidence": "metrics.json"}))
+    monkeypatch.setattr("explainer_dsl.video.render_v11_video", lambda *a, **kw: pytest.fail("render started"))
+    assert main(["check", str(path), "--json"]) == 1
+    [error] = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert (error["code"], error["path"]) == (code, f"cards[0].{field}")
+    for command in ("build", "build-json"):
+        assert main([command, str(path), "-o", str(base / "out/movie.mp4")]) == 1
+        assert f"error[{code}]" in capsys.readouterr().err
+        assert not (base / "out").exists()
+
+
+@pytest.mark.parametrize("seconds,budget", [(2.1, [1, 2]), (0.8, [1.8, 3])])
+def test_json_cli_rechecks_measured_audio_before_capture(base, monkeypatch, capsys, seconds, budget):
+    path = base / "deck.json"
+    path.write_text(json.dumps({"budget": budget, "cards": [
+        {"type": "callout", "text": "Saved run", "voice": "This is a saved run for the checker."},
+    ]}))
+
+    def synth(cards, name, tempo, engine, work):
+        cards[0]["_voice_seconds"] = seconds
+        return "say"
+
+    monkeypatch.setattr("explainer_dsl.dataviz.CHROME_CANDIDATES", [str(path)])
+    monkeypatch.setattr("explainer_dsl.dataviz._synth_voices", synth)
+    monkeypatch.setattr("explainer_dsl.dataviz._ChromeCDP", lambda *a, **kw: pytest.fail("capture started"))
+    assert main(["check", str(path)]) == 0
+    assert main(["build", str(path), "--voice", "say", "-o", str(base / "movie.mp4")]) == 1
+    error = capsys.readouterr().err
+    assert "E0204" in error and "measured duration" in error
+    assert not list(base.glob("movie*"))
+
+
+@pytest.mark.parametrize("command,style,target,aspect", [
+    ("build", "swiss", "square", "1:1"), ("build-json", "obsidian", "portrait", "3:4"),
+    ("render", "hinoki", "landscape", "16:9"), ("build", "braun", "square", "1:1"),
+    ("build", "glass", "portrait", "3:4"), ("build", "riso", "landscape", "16:9"),
+])
+def test_json_cli_builds_checked_media_and_records_eval(base, monkeypatch, capsys, command, style, target, aspect):
+    from explainer_dsl.eval_runner import EvalReceipt
+
+    path = base / "deck.json"
+    source = json.dumps({"budget": [3, 6], "cards": [
+        {"type": "hook", "text": "Tests passed", "say": "We passed twelve tests."},
+        {"type": "proof", "headline": "Saved run", "media": "shot.png", "seconds": 2},
+    ]})
+    path.write_text(source)
+    out = base / "movie.mp4"
+
+    def render(deck, output, **opts):
+        assert deck["cards"][0]["voice"] == "We passed twelve tests."
+        assert Path(deck["cards"][1]["media"]).read_bytes() == (base / "shot.png").read_bytes()
+        assert deck["style"] == style and deck["aspect"] == aspect
+        assert (opts["engine"], opts["music"], opts["duration_budget"]) == ("say", "m1", (3, 6))
+        output.touch()
+        return dict(ok=True, receipt={"style": style}, measured=[{"start": 0}], log="rendered",
+                    contact=base / "movie-contact.png")
+
+    monkeypatch.setattr("explainer_dsl.video.render_v11_video", render)
+    monkeypatch.setattr("explainer_dsl.cli.evaluate_video", lambda video, **kw: EvalReceipt(video, 100, True))
+    args = [str(path), "--evidence", "metrics.json"]
+    assert main(["check", *args, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "diagnostics": []}
+    assert main([command, *args, "--style", style, "--target", target, "--voice", "say",
+                 "--music", "m1", "-o", str(out)]) == 0
+    report = json.loads(out.with_suffix(".manifest.json").read_text())
+    assert report["target"] == target and report["video_eval"]["score"] == 100
+    assert report["files"]["contact"].endswith("movie-contact.png")
+    assert path.read_text() == source
+
+
+@pytest.mark.render
+@pytest.mark.skipif(not shutil.which("say") or not shutil.which("video-eval"), reason="local speech and video-eval required")
+def test_json_build_renders_local_mp4_and_contact_sheet(base, accepts):
+    path = base / "input.deck.json"
+    run(accepts(BASE), Square(base / "input.mp4", render=False))
+    output = base / "movie.mp4"
+    assert main(["build", str(path), "--style", "swiss", "--evidence", "metrics.json",
+                 "--voice", "say", "--music", "none", "-o", str(output)]) == 0
+    manifest = json.loads(output.with_suffix(".manifest.json").read_text())
+    assert manifest["receipt"]["webgl_contexts"] == 0
+    assert Path(manifest["files"]["contact"]).stat().st_size > 0
+    assert manifest["video_eval"]["fps"] == 60 and manifest["video_eval"]["decode_errors"] == 0
+    assert len(manifest["measured"]) == 4
+
+
+@pytest.mark.parametrize("field,value", [("voice", "say"), ("budget", [20, 3]), ("aspect", []), ("style", "unknown")])
+def test_json_cli_rejects_malformed_options(base, capsys, field, value):
+    path = base / "deck.json"
+    path.write_text(json.dumps({field: value, "cards": [{"type": "hook", "text": "Ready", "seconds": 1.5}]}))
+    assert main(["check", str(path), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["diagnostics"][0]["path"] == field
+    assert main(["build", str(path)]) == 1
+    assert not list(base.glob("*.mp4"))

@@ -5,14 +5,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import BASE
+from conftest import BASE, edit
 
 from explainer_dsl.checker import check
 from explainer_dsl.cli import ALL_TARGETS, build, build_all, main, publish_deck, watch
 from explainer_dsl.diagnostics import BeatError
 from explainer_dsl.effects import HANDLERS, run
 from explainer_dsl.ir import KINDS
-from explainer_dsl.video import Landscape, Square, renderer_path
+from explainer_dsl.video import Built, Landscape, Square, renderer_path
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 ENGINE = Path.home() / "dev/explainer-cards/render_deck.py"
@@ -72,6 +72,76 @@ def test_a_rejected_deck_never_reaches_the_renderer(tmp_path):
     with pytest.raises(BeatError):
         build(EXAMPLES / "bad_claim.beat", "square", tmp_path / "never.mp4")
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("seconds, ok", [(9.0, True), (5.0, False), (13.0, False)])
+def test_a_finished_video_outside_its_declared_budget_fails_the_build(accepts, tmp_path, monkeypatch, seconds, ok):
+    rendered = Built("square", tmp_path / "out.mp4", True, measured=[{"seconds": seconds / 2}, {"seconds": seconds / 2}])
+    monkeypatch.setattr(Square, "produce", lambda self: rendered)
+    deck = accepts(edit('deck "Fixture" {', 'deck "Fixture" : Explainer<1:1, 6s..12s> {'))
+    built = run(deck, Square(tmp_path / "out.mp4"))
+    assert built.ok is ok and built.receipt["runtime"] == f"{seconds:.2f}"
+    assert ("error[E0204]" in built.log) is not ok
+
+
+@pytest.mark.parametrize("header, stops", [(' : Explainer<1:1, 6s..32s>', True), ("", False)])
+def test_locked_speech_is_held_to_a_declared_budget_before_capture(accepts, tmp_path, monkeypatch, header, stops):
+    from explainer_dsl import dataviz
+
+    class Captured(Exception):
+        pass
+
+    def speak(cards, *_, **__):
+        for card in cards:
+            card["_voice_seconds"] = 40.0
+        return "test"
+
+    def capture(*_, **__):
+        raise Captured
+
+    monkeypatch.delenv("BEAT_FAST_EXPLAINER", raising=False)
+    monkeypatch.setattr(dataviz, "_synth_voices", speak)
+    monkeypatch.setattr(dataviz, "attach_shots", capture)
+    video = Square(tmp_path / "out.mp4")
+    # Long enough that the locked speech runs past 32s, the default an undeclared deck must not be held to here.
+    beats = '  proof shot "Same *output*" { say "The output is the same." }\n' * 8
+    deck = accepts(edit('deck "Fixture"', f'deck "Fixture"{header}', edit("  stamp", beats + "  stamp")))
+    if stops:
+        built = run(deck, video)
+        assert not built.ok and "error[E0204]" in built.log and "shorten lines by" in built.log
+        assert float(built.receipt["runtime"]) > 32 and not built.path.exists()
+    else:
+        with pytest.raises(Captured):
+            run(deck, video)
+
+
+@pytest.mark.parametrize("seconds, ok", [(5.94, False), (5.96, True), (12.04, True), (12.06, False), (0, False), (float("nan"), False)])
+def test_check_runtime_reads_a_budget_to_the_tenth(seconds, ok):
+    from explainer_dsl.ir import DurationError, check_runtime
+    if ok:
+        check_runtime(seconds, (6, 12))
+    else:
+        with pytest.raises(DurationError):
+            check_runtime(seconds, (6, 12))
+
+
+def test_starred_flow_labels_and_delta_captions_draw_as_highlights(accepts, tmp_path, monkeypatch):
+    from explainer_dsl import video as video_module
+    from explainer_dsl.dataviz import _card_html
+    from explainer_dsl.pages import Sheet
+    body = '  flow "Source" -> "*Beat* & check": "Beat checks it."\n  delta m.css.before -> m.css.after "R&D *CSS*": "It got smaller."\n  stamp'
+    deck = accepts(edit("  stamp", body))
+    flow, delta = deck.beats[3].card, deck.beats[4].card
+    for card, bold in ((flow, "Beat"), (delta, "CSS")):
+        page = Sheet().card({"card": card, "moves": []})
+        assert f"<mark>{bold}</mark>" in page and "*" not in page and "&amp;amp;" not in page
+    native = _card_html(delta, "1:1", "v11", 4, 6, 2.0)[0]
+    assert "R&amp;D <span class='hl'>CSS</span>" in native
+    monkeypatch.setenv("BEAT_FAST_EXPLAINER", "/nonexistent")
+    chosen = []
+    monkeypatch.setattr(video_module, "render_v11_video", lambda *a, **k: chosen.append(1) or {"ok": 1, "receipt": {}, "measured": [], "log": ""})
+    run(accepts(edit("  stamp", body.split("\n")[0] + "\n  stamp")), Square(tmp_path / "flow.mp4"))
+    assert chosen == [1]
 
 
 @needs_renderer

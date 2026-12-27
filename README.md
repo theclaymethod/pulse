@@ -103,7 +103,7 @@ Give the opening hook a distinct one-line `description` of up to 64 characters. 
 bin/beat eval demo.mp4 --aspect 3:4 --mode proof --strict
 ```
 
-`--aspect 3:4` and `--target portrait` select 1080×1440 when building a deck and require it when scoring a video. Beat also detects this preset automatically, even with older versions of video-eval. FFprobe verifies the frame dimensions, square pixels and display orientation. `beat eval deck.beat --target all` includes portrait.
+`--aspect 3:4` and `--target portrait` select 1080×1440 when building a deck and require it when scoring a video. Use `--aspect 4:5` or `--target feed` for 1080×1350. Beat detects both presets automatically, even with older versions of video-eval. FFprobe verifies the frame dimensions, square pixels and display orientation. `beat eval deck.beat --target all` includes portrait.
 
 Use `--mode proof` to declare that the opening still is a cover sheet. Beat allows a hold from frame zero lasting at least five seconds when the poster passes and footage follows. It discounts the cover time from the first cadence gap. Shorter freezes, a frozen video and later holds still fail. Standard mode applies the usual hold limit throughout.
 
@@ -204,6 +204,15 @@ Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use 
 The style registry in `explainer_dsl/styles.py` separates signal colors, data marks and text. The checker requires at least 4.5:1 for normal text and 3:1 for large type and data marks. These checks cover the renderer's palette. Source images and clips retain their original pixels.
 
 To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. Chrome and FFmpeg capture six square frames per style and stack the rows in a 1080-pixel-wide PNG.
+
+### Write each number once
+
+```beat
+callout "{m.speedup}x faster than Playwright": "WebGPU rendered more than twice as fast."
+flag "Limit": "This covers one machine.": "Both ran on the same laptop."
+```
+
+Start a `callout` with its number to make that number the hero. The rest becomes the caption. The last string after a colon is spoken and any before it stay on screen. In a flag, a one-word first string is the label and a longer one opens the text. Speech can only use numbers the deck shows, and "300 frames" never counts as "300x". See [Say each number once](LANGUAGE_SPEC.md#say-each-number-once).
 
 ### Put screenshots and clips in the video
 

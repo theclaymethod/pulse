@@ -1,3 +1,4 @@
+import pytest
 from conftest import BASE, edit
 
 from explainer_dsl.lexer import BANNED_CYAN, EM_DASH
@@ -88,3 +89,84 @@ def test_rejects_unknown_beat_kind_with_a_suggestion(rejects):
 def test_interpolated_values_count_toward_the_word_cap(rejects, accepts):
     accepts(edit('"Tests *passing*"', '"{m.tests.passed} tests *passing*"'))
     rejects(edit('"Real compiler *output*"', '"{m.tests.passed} real captures of compiler *output*"'), "E0201", 5)
+
+
+def test_two_bars_are_pointed_to_a_delta(rejects):
+    bars = '  rank "CSS size" { bar "Before" m.css.before; bar "After" m.css.after; say "The stylesheet got smaller." }\n  stamp'
+    assert "delta m.css.before -> m.css.after" in rejects(edit("  stamp", bars), "E0206", 7).help
+
+
+def flag(text):
+    return edit("  stamp", f"  flag {text}\n  stamp")
+
+
+def test_a_flag_shows_its_label_and_its_text(accepts):
+    beat = accepts(flag('"Limit": "One laptop only.": "Honest caveat, one laptop was tested."')).beats[3]
+    assert (beat.card["label"], beat.card["text"], beat.say) == ("Limit", "One laptop only.", "Honest caveat, one laptop was tested.")
+
+
+def test_a_flag_whose_text_is_only_a_label_shows_the_spoken_caveat(accepts):
+    card = accepts(flag('"Limit": "Only one laptop was tested."')).beats[3].card
+    assert (card["label"], card["text"]) == ("Limit", "Only one laptop was tested.")
+
+
+def test_a_short_flag_keeps_its_text(accepts):
+    card = accepts(flag('"One laptop": "Only one laptop was tested."')).beats[3].card
+    assert "label" not in card and card["text"] == "One laptop"
+
+
+@pytest.mark.parametrize("phrases, shown", [
+    ('"Local test": "Only this setup"', "Local test: Only this setup"),
+    ('"Local test": "These results come from one local test."', "Local test: These results come from one local test."),
+    ('"Scope limit": "This plan covers no checkout."', "Scope limit: This plan covers no checkout."),
+    ('"Local test.": "Only *this* setup"', "Local test: Only *this* setup"),
+    ('"All {m.tests.total} tests": "Only {m.tests.passed} counted"', "All *12* tests: Only 12 counted"),
+])
+def test_a_flag_keeps_both_of_its_phrases_on_screen(accepts, phrases, shown):
+    beat = accepts(flag(f'{phrases}: "Honest caveat, one laptop was tested."')).beats[3]
+    assert "label" not in beat.card and beat.card["text"] == shown
+    assert beat.say == "Honest caveat, one laptop was tested."
+
+
+def test_both_flag_phrases_share_one_word_cap(rejects):
+    found = rejects(flag('"Local test only": "One laptop, one browser, one run, one morning": "Only one laptop."'), "E0201", 7)
+    assert "text has 11 words, cap is 10" in found.message
+
+
+def test_a_two_phrase_flag_can_end_in_a_hold(accepts):
+    beat = accepts(flag('"Scope limit": "No checkout": 1.8s')).beats[3]
+    assert (beat.card["text"], beat.say, beat.seconds) == ("Scope limit: No checkout", None, 1.8)
+
+
+def test_a_one_word_flag_with_its_own_label_has_no_duplicate(accepts, rejects):
+    card = accepts(flag('"Limits" { label "Note"; say "Only one laptop was tested." }')).beats[3].card
+    assert (card["label"], card["text"]) == ("Note", "Limits")
+    rejects(flag('"Limit": "One laptop": "Only one laptop was tested.", label "Note"'), "E0102", 7)
+
+
+SAY = edit('deck "Fixture" {', 'deck "Fixture" : Explainer<1:1, {low}s..30s> {\n  voice say @ 1.75x')
+
+
+def test_a_declared_budget_is_held_to_the_expected_runtime(accepts, rejects):
+    shortest, longest = accepts(SAY.replace("{low}", "4")).runtime
+    accepts(SAY.replace("{low}", f"{shortest - 0.1:.1f}"))
+    found = rejects(SAY.replace("{low}", f"{longest:.1f}"), "E0204", 1)
+    assert "add a beat or lengthen lines by about" in found.help
+
+
+def test_a_narrow_budget_warns_at_its_edges_and_rejects_past_its_middle(rejects, base):
+    from explainer_dsl.checker import check
+    shortest, longest = check(SAY.replace("{low}", "4"), base)[0].runtime
+    middle = (shortest + longest) / 2
+    narrow = lambda low, high: edit("{low}s..30s", f"{low:.2f}s..{high:.2f}s", SAY)
+    for low, high in ((middle - 0.05, 30), (4, middle + 0.05), (middle - 0.05, middle + 0.05)):
+        assert "W0204" in [d.code for d in check(narrow(low, high), base)[1]]
+    assert "W0204" not in [d.code for d in check(narrow(shortest - 0.05, longest + 0.05), base)[1]]
+    rejects(narrow(middle + 0.05, 30), "E0204", 1)
+    rejects(narrow(4, middle - 0.05), "E0204", 1)
+
+
+def test_a_voice_without_a_measured_rate_keeps_the_planning_clock(accepts):
+    deck = accepts(BASE)
+    assert deck.runtime is None
+    accepts(edit('deck "Fixture" {', f'deck "Fixture" : Explainer<1:1, {deck.seconds - 0.1:.1f}s..{deck.seconds + 0.1:.1f}s> {{'))

@@ -59,3 +59,29 @@ def test_a_caveated_claim_does_not_count_as_evidence(rejects):
     source = edit("stat m.tests.passed", "stat guess", source)
     source = edit("  stamp", '  flag "A *guess*." { caveat guess; say "Honest caveat, that is a guess." }\n' + FILLER * 2 + "  stamp", source)
     rejects(source, "E0402", 1)
+
+
+FLAG = '  flag "One laptop, one run." { say "Honest caveat, one laptop was tested." }\n'
+
+
+def test_an_honest_caveat_never_lowers_the_evidence_share(accepts):
+    source = edit("  proof", FILLER * 2 + "  proof")
+    assert accepts(source).evidence_count == accepts(edit("  stamp", FLAG + "  stamp", source)).evidence_count == (2, 6)
+
+
+def test_repeating_a_lone_number_adds_no_evidence(rejects):
+    again = '  callout "Still *passing*" { stat m.tests.passed; say "The suite still passes." }\n'
+    found = rejects(edit("  stamp", again + FILLER * 2 + "  stamp"), "E0402", 1)
+    assert "2 of 7 beats show evidence, at least 3 must" in found.message
+    assert "callout on line 7" in found.help and "{m.tests.total}" in found.help
+
+
+def test_pulling_one_figure_out_of_a_chart_is_evidence(accepts):
+    chart = '  delta m.css.before -> m.css.after "Shipped *CSS*" { say "The stylesheet got smaller." }\n'
+    focus = '  callout "CSS *left*" { stat m.css.after; say "This is what ships." }\n'
+    assert accepts(edit("  stamp", chart + focus + "  stamp")).evidence_count == (4, 6)
+
+
+def test_a_number_bound_only_in_speech_is_not_visible_evidence(accepts):
+    spoken = '  flow "Source" -> "Check" { say "It ran {m.tests.passed} tests." }\n'
+    assert not accepts(edit("  proof", spoken + "  proof")).beats[1].grounded

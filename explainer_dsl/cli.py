@@ -95,9 +95,10 @@ def _with_receipt(data, built, eval_receipt):
 
 
 def summary(deck: DeckIR) -> str:
-    grounded = sum(b.grounded for b in deck.beats)
-    return (f"ok=1 deck={deck.hash} beats={len(deck.beats)} est_seconds={deck.seconds:.1f} wpm={deck.wpm} tempo={deck.tempo:g}x "
-            f"evidence={grounded}/{len(deck.beats)} claims_caveated={len(deck.claims)} effects={','.join(sorted(deck.effects))}")
+    grounded, could = deck.evidence_count
+    runtime = f"runtime={deck.runtime[0]:.1f}..{deck.runtime[1]:.1f} " if deck.runtime else ""
+    return (f"ok=1 deck={deck.hash} beats={len(deck.beats)} est_seconds={deck.seconds:.1f} {runtime}"
+            f"wpm={deck.wpm} tempo={deck.tempo:g}x evidence={grounded}/{could} claims_caveated={len(deck.claims)} effects={','.join(sorted(deck.effects))}")
 
 
 def _target_out(path: Path, target: str, out: Path | None, multi: bool) -> Path:

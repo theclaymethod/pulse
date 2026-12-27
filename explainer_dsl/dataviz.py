@@ -33,7 +33,7 @@ from .demo_capture import WEBGL_AUDIT
 from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, WELCH_KINDS, swiss_beat_seconds, swiss_minimum
+from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, WELCH_KINDS, check_runtime, swiss_beat_seconds, swiss_minimum
 from .poster import COVER_CSS, PROOF_CAPTION_H, cover_html, inspect_frame
 from .kinetic import CURVES, EXIT_BEZIER, bind_motion
 from .motion import (
@@ -974,7 +974,8 @@ def _panel(aspect: str, profile: str, *, captioned: bool = False) -> Box:
     """The drawn panel: just outside the content, inside the edge zones, above any caption bar."""
     m = safe_margins(aspect, profile)
     w, h = ASPECT_DIMS[aspect]
-    gap = 24
+    # Leave room for sketch strokes and their antialiasing at the safe edge.
+    gap = 12
     floor = h - m["bottom"] + gap
     return (m["left"] - gap, m["top"] - gap, w - m["right"] + gap,
             min(floor, h - PROOF_CAPTION_H - 8) if captioned else floor)
@@ -1070,7 +1071,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"<div class='kicker' style='{_anim('rise', 0.20, 0.0, KINETIC_EASE)}'>DELTA</div>"
             if not style else ""
         )
-        sub_text = esc(card.get("sub", ""))
         big_fs = 148 if wide else 134 if not tall else 160 if motif.illustrated else 124
         before_fs = 66 if wide else 58 if not tall else 52
         cues = [(0.10, "land"), (0.38, "tick", 0), (0.58, "sweep")]
@@ -1087,7 +1087,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"</div>"
             f"<div class='bigstat delta-hero' style='font-size:{big_fs}px'>{after_html}</div>"
             f"<div class='delta-foot'>"
-            f"<div class='mask-clip'><div class='hero' style='font-size:{title_fs}px;{_anim('headlineRise', 0.20, 0.18, KINETIC_EASE)}'>{rich(sub_text)}</div></div>"
+            f"<div class='mask-clip'><div class='hero' style='font-size:{title_fs}px;{_anim('headlineRise', 0.20, 0.18, KINETIC_EASE)}'>{rich(card.get("sub", ""))}</div></div>"
             f"{chip_html}"
             f"</div>")
             + f"{progress}"
@@ -1565,7 +1565,8 @@ def render_v11_video(
     playwright: bool = False,
     shutter_samples: int = 1,
     duration_budget: tuple[float, float] | None = None,
-    paced: bool = False,
+    measured_pacing: bool = False,
+    exact_budget: bool = False,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1585,6 +1586,7 @@ def render_v11_video(
 
     with tempfile.TemporaryDirectory(prefix=".beat-render-", dir=out_path.parent.resolve()) as tmp:
         work = Path(tmp)
+        paced = measured_pacing
         voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
                        if paced else _synth_voices(cards, voice_name, tempo, engine, work))
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
@@ -1623,11 +1625,13 @@ def render_v11_video(
                 "dolly_plate": dolly_plate,
             })
             cursor += frames
-        if duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
+        if exact_budget and duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
             raise DurationBudgetError(
                 f"measured duration {cursor / FPS:.2f}s is outside the deck budget "
                 f"{duration_budget[0]:g}s..{duration_budget[1]:g}s"
             )
+        if duration_budget:
+            check_runtime(cursor / FPS, duration_budget)
         attach_shots(timeline, aspect, profile, strict=paced)
         for e in timeline:
             with _rendering_beat(e):

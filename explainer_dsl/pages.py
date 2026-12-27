@@ -197,7 +197,7 @@ def titled(card) -> str:
 
 @draw.when("flow", Page)
 def _(page, card, moves):
-    nodes = "<span class='to'>→</span>".join(f"<span class='node'>{esc(node)}</span>" for node in card["nodes"])
+    nodes = "<span class='to'>→</span>".join(f"<span class='node'>{rich(node)}</span>" for node in card["nodes"])
     return f"{titled(card)}<div class='flowrow'>{nodes}</div>"
 
 

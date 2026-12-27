@@ -63,8 +63,8 @@ def video_eval_path() -> str | None:
     return str(local) if local.exists() else shutil.which("video-eval")
 
 
-def _portrait_stream(video: Path) -> bool:
-    """Verify the native portrait preset independently of video-eval's aspect list."""
+def _portrait_stream(video: Path, aspect: str) -> bool:
+    """Verify portrait and feed presets independently of video-eval's aspect list."""
     probe = subprocess.run([
         "ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries",
         "stream=width,height,sample_aspect_ratio,display_aspect_ratio:stream_side_data=rotation",
@@ -77,9 +77,9 @@ def _portrait_stream(video: Path) -> bool:
         return False
     track = tracks[0]
     # A stream with no aspect metadata defaults to square samples.
-    return ((track.get("width"), track.get("height")) == ASPECT_DIMS["3:4"]
+    return ((track.get("width"), track.get("height")) == ASPECT_DIMS[aspect]
             and track.get("sample_aspect_ratio", "1:1") == "1:1"
-            and track.get("display_aspect_ratio", "3:4") == "3:4"
+            and track.get("display_aspect_ratio", aspect) == aspect
             and not any(s.get("rotation", 0) % 180 for s in track.get("side_data_list", [])))
 
 
@@ -165,10 +165,12 @@ def evaluate_video(
         signals = [*checks.values(), *review.values()]
         equal_weights = signals and score == round(100 * sum(signals) / len(signals))
         dims = stream.get("width"), stream.get("height")
-        if dims == ASPECT_DIMS["3:4"] or stream.get("aspect") == "3:4":
-            checks["aspect"] = _portrait_stream(video)
-            stream["aspect"] = "3:4" if checks["aspect"] else "other"
-            data["aspect_source"] = "ffprobe (Beat portrait)"
+        for preset in ("3:4", "4:5"):
+            if dims == ASPECT_DIMS[preset] or stream.get("aspect") == preset:
+                checks["aspect"] = _portrait_stream(video, preset)
+                stream["aspect"] = preset if checks["aspect"] else "other"
+                data["aspect_source"] = "ffprobe (Beat portrait)"
+                break
         if aspect:
             data["expected_aspect"] = aspect
             checks["aspect"] = bool(checks.get("aspect") and stream.get("aspect") == aspect)

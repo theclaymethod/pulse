@@ -9,7 +9,7 @@ from explainer_dsl.checker import check
 from explainer_dsl.cli import main
 from explainer_dsl.ir import ALL_KINDS, VOICE_GRACE, swiss_beat_seconds
 from explainer_dsl.timing import (AUTO_TEMPO_RANGE, STRESSED_WORD_SECONDS, SYLLABLE_SECONDS, auto_tempo, deck_wpm,
-                                  is_spelled, number_words, qwen_seconds, spoken_words, syllables, words)
+                                  is_spelled, number_words, qwen_seconds, spelled_number, spoken_words, syllables, words)
 
 DATA = json.loads((Path(__file__).parent / "fixtures/qwen_timing.json").read_text())
 LEDGER, UNSEEN = DATA["calibration"], DATA["unseen"]
@@ -108,6 +108,13 @@ def test_numerals_cost_what_their_spelled_form_costs(numeral, spelled):
 def test_number_words_cover_large_values():
     assert " ".join(number_words(1_002_019)) == "one million two thousand nineteen"
     assert qwen_seconds("9" * 40, 1.8) > 0
+
+
+def test_spelled_numbers_read_back_to_their_value():
+    for value in (0, 7, 20, 99, 100, 105, 999, 1_000, 45_678, 1_200_000):
+        assert spelled_number(" ".join(number_words(value))) == value
+    assert spelled_number("two point three four") == 2.34
+    assert spelled_number("point taken") is None
 
 
 def test_function_words_cost_less_than_content_words():

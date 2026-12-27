@@ -7,46 +7,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from .asr_gate import parse_word_number_span
+from .figures import mask_identifiers
 from .tts_normalize import UNIT_MAP
-
-INTERPOLATION = re.compile(r"\{([A-Za-z_][\w.]*)\}")
-MONTHS = (
-    r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
-    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?"
-)
-NUMERAL_OPT_OUTS = (
-    INTERPOLATION,
-    re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"),
-    re.compile(rf"\b(?:{MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b", re.I),
-    re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{MONTHS})\.?(?:,?\s+\d{{4}})?\b", re.I),
-    re.compile(rf"\b(?:{MONTHS})\.?\s+\d{{4}}\b", re.I),
-    re.compile(r"\bQ[1-4](?:\s+\d{4}|'\d{2})?\b"),
-    re.compile(r"\b[vV]\d+(?:\.\d+)*(?:-[A-Za-z0-9.]+)?\b"),
-    re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\d+\b"),
-    re.compile(r"\b[EW]\d{4}\b"),
-    re.compile(r"\b(?:H\.?26[45]|HTTP/\d(?:\.\d)?|MP[34]|AV1|VP9|Base64|ES\d+|WebGL\d*|CSS\d+|HTML\d+)\b", re.I),
-    re.compile(r"\b(?:1:1|9:16|16:9|4:3|3:2)\b"),
-    # Identifiers that contain digits but measure nothing: HTTP status classes, part
-    # names such as "15-key" or "64-bit", and operator applications such as "PLUS 2 2".
-    re.compile(r"\b[1-5]xx\b"),
-    re.compile(r"\b\d+-(?:key|bit|pin|note|tone|digit|way)\b"),
-    re.compile(r"\b[A-Z]{2,}(?: \d{1,3}){2,}(?![\w%]|[.,]\d)"),
-)
-BARE_NUMERAL = re.compile(r"(?<![A-Za-z0-9_])(?:[$€£~+]|(?<!\w)-)?\d[\d,]*(?:\.\d+)?(?:[%xX]|[A-Za-z]+)?")
-
-
-def find_bare_numerals(raw: str) -> list[tuple[str, int, int]]:
-    """Find bare numeric literals inside a quoted string, ignoring interpolations and version/date tokens."""
-    masked = mask_identifiers(raw)
-    return [(m.group(0), m.start(), m.end()) for m in BARE_NUMERAL.finditer(masked)]
-
-
-def mask_identifiers(raw: str) -> str:
-    masked = raw
-    for pattern in NUMERAL_OPT_OUTS:
-        masked = pattern.sub(lambda m: " " * len(m.group(0)), masked)
-    return masked
-
 
 # Keep units typed when the source supplies them. A unitless metric can be
 # formatted by a card (e.g. an exam score with a shared "%" suffix).

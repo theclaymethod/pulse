@@ -93,6 +93,19 @@ def compact(source):
             output.append("  " + line)
             continue
         head = line.split(" {", 1)[0]
+        if b.kind == "demo_stage" and b.items and isinstance(b.items[0], s.Call):
+            # The browser frame is implicit. Only drop a real argument, never title text.
+            args = b.items[0].args
+            frames = [a for a in args if isinstance(a, s.Named) and a.name == "frame"]
+            if len(frames) == 1 and isinstance(frames[0].value, s.Ref) and frames[0].value.path == ("browser",):
+                frame = frames[0]
+                start = frame.span.col - b.span.col
+                end = frame.value.span.end - b.span.col
+                if frame.span.line == b.span.line and end <= len(head):
+                    if frame is args[-1]:
+                        head = head[:start].rstrip().removesuffix(",") + head[end:]
+                    else:
+                        head = head[:start] + head[end:].lstrip().removeprefix(",").lstrip()
         entries = []
         clock = ""
         for p in b.props:

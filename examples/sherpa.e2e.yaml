@@ -2,7 +2,7 @@
 captures:
   - name: sherpa
     url: http://127.0.0.1:45410/
-    cmd: env PORT=45410 node ~/dev/sherpa/.wt-hdhp-product/scripts/demo.mjs
+    cmd: env PORT=45410 node ~/dev/sherpa/scripts/demo.mjs
     viewport: [390, 760]
     selectors: &record
       unlock: '#unlock button[type="submit"]'
@@ -22,7 +22,7 @@ captures:
       - snapshot: comparison
   - name: sherpa
     url: http://127.0.0.1:45411/
-    cmd: env PORT=45411 node ~/dev/sherpa/.wt-hdhp-product/scripts/demo.mjs
+    cmd: env PORT=45411 node ~/dev/sherpa/scripts/demo.mjs
     viewport: [1280, 1080]
     deviceScaleFactor: 3
     selectors:

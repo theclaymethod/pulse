@@ -126,9 +126,9 @@ The primitives, script format and error codes are in [LANGUAGE_SPEC.md](LANGUAGE
 beat ship --from-e2e examples/neural-foundry.e2e.yaml -o out/neural-foundry.mp4
 ```
 
-The [Foundry journey](examples/neural-foundry.e2e.yaml) starts Neural Foundry v2 on loopback, drives Kart Circuit, checks the input after driving and rewinding, and opens Raw Text. It expects the Foundry checkout at `~/dev/neural-foundry-unified/.wt-foundry-v2` with Bun dependencies installed and the Rust WebAssembly target ready. Edit `cmd` for a different checkout. The [companion deck](examples/neural-foundry.beat) supplies the narration and framing.
+The [Foundry journey](examples/neural-foundry.e2e.yaml) starts Neural Foundry v2 on loopback, drives Kart Circuit, checks the input after driving and rewinding, and opens Raw Text. It expects the Foundry checkout at `~/dev/neural-foundry-unified` with Bun dependencies installed and the Rust WebAssembly target ready. Edit `cmd` for a different checkout. The [companion deck](examples/neural-foundry.beat) supplies the narration and framing.
 
-For a two-device example, run the [Sherpa journey](examples/sherpa.e2e.yaml) with Sherpa at `~/dev/sherpa/.wt-hdhp-product` (revision `60eb6a06`, Node dependencies installed).
+For a two-device example, run the [Sherpa journey](examples/sherpa.e2e.yaml) with Sherpa at `~/dev/sherpa` (revision `60eb6a06`, Node dependencies installed).
 
 ```sh
 beat ship --from-e2e examples/sherpa.e2e.yaml -o out/sherpa.mp4

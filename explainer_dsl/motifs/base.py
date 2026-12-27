@@ -1,6 +1,7 @@
 """The motif contract, the neutral motif and the scene descriptions passed to renderers."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import Callable, Mapping
 
@@ -80,6 +81,7 @@ class Motif:
     lift = 0.0  # height a bar's top face adds above its measured edge
     inset = 0  # room between a drawn panel border and the content
     brackets = False  # the annotation fills the right margin, so point labels keep out of it
+    bracket_top = 90.0  # how far below the plot's top edge that margin starts to fill
     options: Mapping[str, tuple[str, ...]] = {}
 
     def __init__(self):
@@ -144,6 +146,8 @@ class Motif:
 
     def text(self, x: float, y: float, value: str, size: float, color: str = "ink", *, span: float | None = None,
              anchor: str = "start", weight: int | None = None, css: str = "", cls: str = "") -> str:
+        if self.capitals and "val" not in cls.split():
+            value = _capitals(value)
         if span:
             size = min(size, span / max(1, len(str(value)) * self.em))
         return text_node(x, y, value, size, self.colors.get(color, color), anchor=anchor, weight=weight, css=css, cls=cls)
@@ -174,12 +178,17 @@ class Motif:
         return (f"<rect class='cell' x='{x:.1f}' y='{y:.1f}' width='{width:.1f}' height='{height:.1f}' fill='{fill}' "
                 f"stroke='{ink}' stroke-opacity='0.14' stroke-width='1.5'/>")
 
-    def ribbon(self, points: list[Point], color: str, floor: float) -> str:
+    def ribbon(self, points: list[Point], color: str, floor: float, animate: bool = True) -> str:
         """Depth or shading drawn under a trend line."""
         return ""
 
     def delta_arrow(self) -> str:
         return "→"
+
+
+def _capitals(value) -> str:
+    """A unit after a number keeps its case."""
+    return re.sub(r"(\d[\d.,]*\s)([^\s\d]+)|[^\d]+", lambda m: m[0] if m[1] else m[0].upper(), str(value))
 
 
 def anim(name: str, dur: float, delay: float = 0.0, ease: str = OUT_EASE) -> str:

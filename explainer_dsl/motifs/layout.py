@@ -92,6 +92,16 @@ def place_label(at: Point, size: tuple[float, float], gap: float, frame: Box, li
     return best
 
 
+def two_lines(note: str, room: float) -> list[str]:
+    """One line when it fits in `room` characters, otherwise two of similar length."""
+    words = note.split()
+    if len(note) <= room or len(words) < 2:
+        return [note]
+    cut = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+    halves = " ".join(words[:cut]), " ".join(words[cut:])
+    return [half.strip("· ") for half in halves if half.strip("· ")]
+
+
 def nice_step(span: float, count: int = 4) -> float:
     """The 1, 2, 2.5 or 5 step that divides `span` into about `count` parts."""
     raw = span / max(1, count)

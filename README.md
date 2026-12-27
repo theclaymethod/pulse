@@ -12,7 +12,7 @@ bin/beat build deck.json --evidence fixtures/metrics.json --style swiss \
   --target square --voice say --music none --strict -o out/demo.mp4
 ```
 
-`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b` and `welch`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
+`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt` and `mustard`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
 
 A JSON build produces the 60 fps MP4, `demo-contact.png`, `demo.manifest.json` and a `demo.eval.json` report from local `video-eval`. Evaluation runs automatically. Add `--strict` to fail on a missing evaluator, a score below 100 or a failed check. The manifest records the measured timeline, renderer receipt and evaluation. Use `vforge lint out/demo.mp4 --jsonl` for an independent media check.
 
@@ -128,6 +128,7 @@ A CLI option overrides the declaration for one build.
 bin/beat render examples/style_switch.beat -o out/sketch.mp4
 bin/beat render examples/style_switch.beat --style 3b1b --target feed -o out/board.mp4
 bin/beat render examples/style_switch.beat --style welch --target square -o out/studio.mp4
+bin/beat render examples/youtuber_styles.beat --style mustard -o out/poster.mp4
 ```
 
 Phone targets include `portrait` (1080×1440), `feed` (1080×1350) and `square` (1080×1080).
@@ -148,6 +149,8 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `xkcd` | Black pen on white paper, inside a hand-ruled panel. Small-headed stick figures ask the question from beside a desk, stand on the shorter column, shrug at a caveat and celebrate a finished list. Lettering is drawn capitals. Lines wander between samples and pass through the exact data points. |
 | `3b1b` | Manim on a black canvas. Flat strokes on a blue number plane, Riemann rectangles, tangents, vectors with solid tips, tapered gold braces, and Computer Modern with italic variables |
 | `welch` | A dark studio table under one warm light. Matte slabs, terrain and columns in true perspective on a slow turntable, fine leaders ending in a dot, and a tabular readout under each trend |
+| `kurzgesagt` | A flat-vector cosmos. Planets with lit rims, layered hills and round birds that watch the chart, react to a caveat and say what changed |
+| `mustard` | A jet-age travel poster. Airliners fly the trend and leave triple-stripe contrails, a banner tows the winning margin, and lists arrive on a split-flap board |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -157,18 +160,18 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 
 #### Style motifs
 
-The three illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
+The five illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
 
-| Role | `xkcd` | `3b1b` | `welch` |
-| --- | --- | --- | --- |
-| `hook` | A visitor with a question at someone's desk | A Riemann sum under a function, with a moving tangent | A path descending a loss surface |
-| `callout` | Two figures, one speaking | A linear map carrying its basis vectors | A plane folded along two creases |
-| `spark_trend` | A figure pointing at the reading | Projections and a brace on the change | A leader pin and a readout table |
-| `bar_compare` | A figure reading out the lead | A brace on the margin | A pinned winner |
-| `delta` | Two columns, with a figure on the shorter one | A braced interval on a number line | Two solid columns and a dimension line |
-| `flow` | Hand-ruled boxes | Labelled blocks joined by arrows | An exploded stack |
-| `flag` | A shrug and a dry note | A normal curve, shaded to one deviation | A hill of readings with level rings |
-| `stamp` | A hand-ticked list | Results gathered by a brace | The stack seated as one block |
+| Role | `xkcd` | `3b1b` | `welch` | `kurzgesagt` | `mustard` |
+| --- | --- | --- | --- | --- | --- |
+| `hook` | A visitor with a question at someone's desk | A Riemann sum under a function, with a moving tangent | A path descending a loss surface | A telescope aimed at a ringed planet | An airliner climbing past the sun |
+| `callout` | Two figures, one speaking | A linear map carrying its basis vectors | A plane folded along two creases | A sun and its orbits | A turbofan, seen from the front |
+| `spark_trend` | A figure pointing at the reading | Projections and a brace on the change | A leader pin and a readout table | A lit ridge and a bird with the news | An aircraft drawing its own contrail |
+| `bar_compare` | A figure reading out the lead | A brace on the margin | A pinned winner | Glossy pills and a bird reporting the lead | A towed banner with the lead |
+| `delta` | Two columns, with a figure on the shorter one | A braced interval on a number line | Two solid columns and a dimension line | Two towers with birds on the roofs | Two jets in a vertical climb |
+| `flow` | Hand-ruled boxes | Labelled blocks joined by arrows | An exploded stack | A rocket touring planets | Luggage labels on a flight path |
+| `flag` | A shrug and a dry note | A normal curve, shaded to one deviation | A hill of readings with level rings | A bird drifting near a black hole | A detour around a storm |
+| `stamp` | A hand-ticked list | Results gathered by a brace | The stack seated as one block | Checked planets and a small party | A split-flap board and parked tails |
 
 Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
 

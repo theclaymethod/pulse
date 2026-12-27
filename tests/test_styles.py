@@ -21,8 +21,8 @@ from explainer_dsl.styles import STYLES
 from explainer_dsl.video import Portrait, Square
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-ILLUSTRATED = ("xkcd", "3b1b", "welch")
-NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", "xkcd", "3b1b", "welch")
+ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard")
+NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED)
 
 
 def test_style_registry_and_unknown_style():
@@ -126,7 +126,7 @@ def test_all_styles_in_chromium(tmp_path):
         browser.close()
 
 
-@pytest.mark.parametrize("name", ["xkcd", "3b1b", "welch"])
+@pytest.mark.parametrize("name", ILLUSTRATED)
 def test_one_line_style_reaches_video_and_print(name, tmp_path):
     path = EXAMPLES / "style_switch.beat"
     original, _ = compile_file(path)
@@ -172,7 +172,7 @@ def test_illustrated_frames_seek_exactly(tmp_path):
         equation = next(b for b in edu.beats if b.kind == "equation_morph")
         for beat in (*deck.beats, equation):
             frames = set()
-            for name in ("xkcd", "3b1b", "welch"):
+            for name in ILLUSTRATED:
                 body, _ = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
                 html = (f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
                         f"<style>{_page_css(1080, 1440, name)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
@@ -198,7 +198,7 @@ def test_illustrated_frames_seek_exactly(tmp_path):
                 if name == "welch" and beat.kind == "hook":
                     turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
                     assert len(turned) == 2
-            assert len(frames) == 3
+            assert len(frames) == len(ILLUSTRATED)
     finally:
         browser.close()
 
@@ -237,7 +237,7 @@ def test_motif_overrides_stay_optional_and_checked():
                 for who in ("cueball", "megan", "ponytail", "blackhat")}
     assert len(set(drawings.values())) == 4
     assert _scene(posed.beats[0].card, "xkcd") != _scene(plain.beats[0].card, "xkcd")
-    for style in ("3b1b", "welch", "swiss"):
+    for style in (*(name for name in ILLUSTRATED if name != "xkcd"), "swiss"):
         assert _scene(posed.beats[0].card, style) == _scene(plain.beats[0].card, style)
 
     quiet, _ = check(source.replace("music none", "music none\n  motif off"), EXAMPLES)
@@ -248,6 +248,11 @@ def test_motif_overrides_stay_optional_and_checked():
             assert f"motif-{style}" not in _scene(after.card, style)
     noted, _ = check(source.replace("*may differ.*\" { for 1.5s", "*may differ.*\" { for 1.5s; motif note=\"batteries not included\""), EXAMPLES)
     assert "BATTERIES NOT INCLUDED" in _scene(noted.beats[4].card, "xkcd")
+
+    birds, _ = check(source.replace(hook, hook + '; motif bird="pink" mood="cheer" craft="delta"'), EXAMPLES)
+    for style in ("kurzgesagt", "mustard"):
+        assert _scene(birds.beats[0].card, style) != _scene(plain.beats[0].card, style)
+    assert _scene(birds.beats[0].card, "xkcd") == _scene(plain.beats[0].card, "xkcd")
 
     for bad, code in (('motif pose="moonwalk"', "E0105"), ('motif hat="red"', "E0103"), ("motif", "E0105"),
                       ('motif pose="think" pose="shrug"', "E0105")):
@@ -301,5 +306,51 @@ def test_figures_never_touch_words_or_data(tmp_path):
                 found = browser.evaluate(COLLISIONS)
                 assert found["limbs"], (aspect, i, card["type"], "no figure")
                 assert not found["clipped"] and not found["struck"] and not found["crossed"], (aspect, i, card["type"], found)
+        finally:
+            browser.close()
+
+
+# Text the viewer reads must stay on the page and off other text.
+LETTERING = """(() => {
+  const words = [], walk = document.createTreeWalker(document.querySelector('.stage'), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const node = walk.currentNode;
+    if (!node.data.trim() || node.parentElement.closest('style,[aria-hidden="true"]:not(svg)')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const b of range.getClientRects()) words.push([b.left, b.top + b.height * .24, b.right, b.bottom - b.height * .24, node.data, node.parentElement.closest('text,.hero,.bigstat,h1')]);
+  }
+  const clipped = words.filter(([l, t, r, b]) => l < 0 || t < 0 || r > innerWidth || b > innerHeight).map(w => w[4]);
+  const struck = words.flatMap((a, i) => words.slice(i + 1)
+    .filter(b => a[5] !== b[5] && Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 2 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 2)
+    .map(b => [a[4], b[4]]));
+  return {count: words.length, clipped, struck};
+})()"""
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("name", ["kurzgesagt", "mustard"])
+def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
+    chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
+    if not chrome:
+        pytest.skip("Chrome required to measure lettering")
+    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
+    charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
+    trend = deck.beats[1].card
+    shapes = ((58, 44, 41, 33, 31), (34, 58, 36, 41, 35), (55, 34, 32, 45, 57))
+    cards = [beat.card for beat in deck.beats] + [beat.card for beat in charts.beats if beat.kind in ("bar_compare", "spark_trend")] + [
+        {**trend, "points": [{**point, "value": value} for point, value in zip(trend["points"], values)]} for values in shapes]
+    for aspect, size in (("3:4", (1080, 1440)), ("4:5", (1080, 1350)), ("1:1", (1080, 1080)), ("9:16", (1080, 1920)), ("16:9", (1920, 1080))):
+        browser = _ChromeCDP(chrome, *size)
+        try:
+            css = _page_css(*size, name)
+            for i, card in enumerate(cards):
+                body, _ = _card_html(card, aspect, "v11", i, len(cards), 2.0, style=name, structured=True)
+                frame = tmp_path / f"{size[1]}-{i}.html"
+                frame.write_text(f"<!doctype html><meta charset=utf-8><style>{css}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
+                browser.open(frame)
+                browser.evaluate("window.seek(1.5)")
+                found = browser.evaluate(LETTERING)
+                assert found["count"] and not found["clipped"] and not found["struck"], (aspect, i, card["type"], found)
         finally:
             browser.close()

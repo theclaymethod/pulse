@@ -257,4 +257,18 @@ STYLES = {
         "'Beat Sans','Myriad Pro','Source Sans 3'," + SANS,
         _illustration("welch"),
         (Face("Beat Sans", "sans", "200 900"),)),
+    "kurzgesagt": Style(
+        _colors(paper="#1A1040", ink="#FFF8EC", surface="#271A5C", grey="#C9BCEB",
+                rule="#4B3894", signal="#FFC24B", accent="#FF8A3D", text="#FFC24B", flag="#1A1040",
+                ok="#5FE0B0", bar="#9A80EA", warn="#FF7A9A", gold="#FFC24B", violet="#CDB0FF",
+                blue="#A3D3FF", wash="#3A2A7E"),
+        "'Arial Rounded MT Bold','Varela Round',Nunito," + SANS,
+        _illustration("kurzgesagt")),
+    "mustard": Style(
+        _colors(paper="#F0B840", ink="#16262F", surface="#F8DDA0", grey="#3E3726",
+                rule="#C98E22", signal="#AE2F19", text="#84200F", flag="#F0B840",
+                ok="#0E454B", bar="#1F6468", warn="#84200F", gold="#84200F", violet="#5A2F4C",
+                blue="#1F6468", wash="#FDF4DC"),
+        "Futura,'Avenir Next','Century Gothic'," + SANS,
+        _illustration("mustard")),
 }

@@ -125,3 +125,16 @@ def text_node(x, y, value, size, color, *, anchor="start", weight=None, css="", 
     named = f' class="{cls}"' if cls else ""
     return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:.1f}" text-anchor="{anchor}" fill="{color}"'
             f'{bold}{named}{style}>{escape(str(value))}</text>')
+
+
+def monotone(points) -> str:
+    """A smooth path through every point that never rises above or dips below its neighbors."""
+    if len(points) < 3 or any(b[0] <= a[0] for a, b in zip(points, points[1:])):
+        return straight(points)
+    slopes = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(points, points[1:])]
+    tangents = [slopes[0], *(0.0 if a * b <= 0 else 2 * a * b / (a + b) for a, b in zip(slopes, slopes[1:])), slopes[-1]]
+    out = [f"M {points[0][0]:.1f} {points[0][1]:.1f}"]
+    for (ax, ay), (bx, by), before, after in zip(points, points[1:], tangents, tangents[1:]):
+        third = (bx - ax) / 3
+        out.append(f"C {ax + third:.1f} {ay + before * third:.1f} {bx - third:.1f} {by - after * third:.1f} {bx:.1f} {by:.1f}")
+    return " ".join(out)

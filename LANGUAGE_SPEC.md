@@ -99,14 +99,14 @@ The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line
 
 ### Visual styles
 
-Write `style "xkcd"`, `style "3b1b"` or `style "welch"` inside the deck.
+Write `style "xkcd"`, `style "3b1b"`, `style "welch"`, `style "kurzgesagt"` or `style "mustard"` inside the deck.
 All names accepted by `--style` are valid. `theme` is an alias for a visual style except
 for the studio directive `theme "welch3d"`, which can coexist with a style. Declaring two
 visual styles is an error. A command-line override takes precedence. Selection changes
 the output receipt while preserving the content hash, measurements and scene timings.
 Styled decks also accept `Explainer<3:4>` (portrait) and `Explainer<4:5>` (feed).
 
-`xkcd`, `3b1b` and `welch` illustrate a scene from its kind and data. The optional `motif`
+`xkcd`, `3b1b`, `welch`, `kurzgesagt` and `mustard` illustrate a scene from its kind and data. The optional `motif`
 property adjusts one scene. At deck level it applies to the scenes after it, and a scene's own
 `motif` wins. Options for another style have no effect, so a deck can carry them through a switch.
 
@@ -118,6 +118,9 @@ property adjusts one scene. At deck level it applies to the scenes after it, and
 | `motif figure="ponytail"` | `xkcd` speaker: `cueball`, `megan`, `ponytail` or `blackhat`. |
 | `motif brace="none"` | Leave out the `3b1b` chart brace. |
 | `motif pin="none"` | Leave out the `welch` chart pin. |
+| `motif bird="coral"` | `kurzgesagt` bird: `blue`, `coral`, `teal`, `sun`, `pink` or `violet`. |
+| `motif mood="cheer"` | `kurzgesagt` mood: `stand`, `point`, `cheer` or `drift`. |
+| `motif craft="delta"` | `mustard` aircraft: `airliner` or `delta`. |
 
 ### Grammar
 

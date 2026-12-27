@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import replace
 from itertools import product
 
@@ -38,9 +37,6 @@ class Xkcd(Motif):
 </style>"""
 
     def text(self, x, y, value, size, color="ink", *, cls="", **kwargs) -> str:
-        """Comic lettering is all capitals, but a unit after a number keeps its case."""
-        if "val" not in cls.split():
-            value = re.sub(r"(\d[\d.,]*\s)([^\s\d]+)|[^\d]+", lambda m: m[0] if m[1] else m[0].upper(), str(value))
         return super().text(x, y, value, size, color, cls=cls or "lettered", **kwargs)
 
     def halo(self, d: str, weight: float) -> str:

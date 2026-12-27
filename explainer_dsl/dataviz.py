@@ -480,7 +480,7 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
     # Main trend polyline
     dots = [(sx(i), sy(float(p["value"]))) for i, p in enumerate(points)]
     line_d = motif.trace(dots)
-    parts.append(motif.ribbon(dots, palette["accent"], pad_t + plot_h))
+    parts.append(motif.ribbon(dots, palette["accent"], pad_t + plot_h, animate))
     line_style = f"stroke-dasharray:1;{_anim('drawPath', 0.60, 0.06)}" if animate else ""
     parts.append(f"<path d='{line_d}' pathLength='1' fill='none' stroke='{palette['accent']}' stroke-width='{8 if motif.illustrated else 5.5}' stroke-linecap='round' stroke-linejoin='round' style='{line_style}'/>")
 
@@ -545,7 +545,7 @@ def render_spark_trend_svg(card: dict, width: int, height: int, animate: bool = 
             val_fs = 40 if motif.illustrated else tick_fs + 1
             size = (len(shown) * val_fs * (motif.em if motif.illustrated else 0.61) + 8, val_fs * 1.1)
             box = place_label((cx, cy), size, 28 if motif.illustrated else 24 if i == inf_idx else 17,
-                              (pad_l + (20 if motif.illustrated else 4), pad_t + 4, pad_l + plot_w + (14 if motif.brackets and explained and cy > pad_t + 90 else pad_r - 4), pad_t + plot_h - 4), trend, taken)
+                              (pad_l + (20 if motif.illustrated else 4), pad_t + 4, pad_l + plot_w + (14 if motif.brackets and explained and cy > pad_t + motif.bracket_top else pad_r - 4), pad_t + plot_h - 4), trend, taken)
             taken.append(box)
             if i == focus:
                 focus_label = box

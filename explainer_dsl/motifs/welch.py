@@ -57,7 +57,7 @@ class Welch(Motif):
             return f'<g{attrs}>{slab(x, y, width, height, fill, (x + width + 260, y - 420), .945)}</g>'
         return f'<rect {box} fill="{fill}"{attrs}/>'
 
-    def ribbon(self, points, color, floor) -> str:
+    def ribbon(self, points, color, floor, animate=True) -> str:
         """The trend as the cut face of a solid. Its measured edge is the front one."""
         middle = (points[0][0] + points[-1][0]) / 2, min(y for _, y in points) - 420
         back = [_toward(p, middle, .085) for p in points]

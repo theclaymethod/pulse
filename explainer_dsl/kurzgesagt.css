@@ -1,0 +1,44 @@
+@property --kz-turn{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes kzPop{0%{transform:scale(0);opacity:0}30%{opacity:1}58%{transform:scale(1.13,1.06)}78%{transform:scale(.96,1.02)}100%{transform:scale(1);opacity:1}}
+@keyframes kzSlide{0%{transform:translateX(-120px);opacity:0}60%{transform:translateX(16px);opacity:1}100%{transform:none;opacity:1}}
+@keyframes kzGrow{0%{transform:scaleY(0)}62%{transform:scaleY(1.05)}82%{transform:scaleY(.985)}100%{transform:scaleY(1)}}
+@keyframes kzBreathe{from{transform:scale(1)}to{transform:scale(1.035,.955)}}
+@keyframes kzHop{0%,18%{transform:scale(1.07,.92)}100%{transform:translateY(-17px) scale(.97,1.05)}}
+@keyframes kzDrift{from{transform:translateY(-9px) rotate(-7deg)}to{transform:translateY(9px) rotate(6deg)}}
+@keyframes kzFlap{from{transform:scaleY(.86)}to{transform:scaleY(1.1)}}
+@keyframes kzBlink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+@keyframes kzTwinkle{0%,100%{opacity:.35;transform:scale(.72)}50%{opacity:1;transform:scale(1.12)}}
+@keyframes kzGlow{from{transform:scale(.94)}to{transform:scale(1.08)}}
+@keyframes kzFlame{from{transform:scaleX(.72)}to{transform:scaleX(1.18)}}
+@keyframes kzOrbit{from{--kz-turn:0deg}to{--kz-turn:360deg}}
+@keyframes kzTravel{from{offset-distance:0%}to{offset-distance:var(--to)}}
+@keyframes kzConfetti{0%{transform:translateY(-70px);opacity:0}14%,80%{opacity:1}100%{transform:translateY(110px);opacity:0}}
+.card{background:#271A5C;border:0;border-radius:34px;box-shadow:0 12px #0f082966}
+.stage .scene .copy{justify-content:flex-end;padding-bottom:6px}
+.stage .scene.wide .copy{justify-content:center}
+.stage .hookwrap,.stage .choices,.stage .delta-row,.stage .delta-foot,.card.flow .flowrow{align-items:center;justify-content:center;text-align:center}
+.stage .scene .fit{align-items:center;gap:22px}
+.stage .scene :is(.src,.delta-foot){margin-inline:auto;justify-content:center}
+.stage.beat-stamp h1,.stage.beat-flow h1{text-align:center}
+.stage .hero,.stage h1,.stage .bigstat,.card .big,.card .mid,body .beat-cover strong{font-weight:400;letter-spacing:-.022em;line-height:1.08}
+.stage .hl,.card mark,.card .stat,.stage .bigstat,body .beat-cover strong em{color:var(--signal);background:none}
+.stage .bigstat{text-shadow:0 0 .34em #ffc24b80}
+.stage .delta-arrow,.card .to{color:var(--accent)}
+.stage :is(.delta-before,.choice,.sstate,.src,.dpill),.card :is(.node,.bar em){font-family:var(--face);font-weight:400;letter-spacing:0}
+.stage .src{font-size:28px}
+.stage .choice,.card .node,.card.flag .row .tag{border:0;border-radius:999px;background:#38237E;color:var(--ink);padding:.32em .8em;box-shadow:0 7px #0f082966;text-transform:none}
+.stage .choice.on,.card.flag .row .tag.ink,.card .node.now{background:var(--signal);color:var(--paper)}
+.stage .dpill{border-radius:999px;background:var(--signal);color:var(--paper);font-size:34px;padding:.3em .8em}
+.stage .srow,.card .band,.card.stamp .item{border-color:#5B36B8}
+.stage .prog{height:12px;border-radius:9px;background:#0f082999}
+.stage .prog i{border-radius:9px;background:linear-gradient(90deg,#F0609F,var(--signal))}
+.card.rank .bar i{border-radius:999px;background:linear-gradient(#cdb0ff,#9364ee)}
+.card.rank .bar.won i{background:linear-gradient(#ffe795,var(--accent))}
+.stage.has-plate .plate,.card .boxed{outline:0;border-radius:26px;box-shadow:0 0 0 9px #5B36B8,0 18px 0 9px #0f082966}
+.motif-kurzgesagt text{font-family:var(--face)}
+body .beat-cover .words{align-items:center;text-align:center;justify-content:flex-end;padding-bottom:6px}
+body .beat-cover p{border:0;padding:0;color:var(--grey);letter-spacing:0}
+body .proof-cover{background:var(--surface);color:var(--ink)}
+body .proof-cover h2{color:var(--grey)}
+body .proof-cover section{border-color:#C9BCEB4d}
+.stage .kicker{font-family:var(--face);font-weight:400;letter-spacing:0;font-size:26px;text-transform:none;border-radius:999px;align-self:center;background:#38237E;color:var(--ink)}

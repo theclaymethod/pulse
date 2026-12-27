@@ -151,12 +151,33 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `welch` | A dark studio table under one warm light. Matte slabs, terrain and columns in true perspective on a slow turntable, fine leaders ending in a dot, and a tabular readout under each trend |
 | `kurzgesagt` | A flat-vector cosmos. Planets with lit rims, layered hills and round birds that watch the chart, react to a caveat and say what changed |
 | `mustard` | A jet-age travel poster. Airliners fly the trend and leave triple-stripe contrails, a banner tows the winning margin, and lists arrive on a split-flap board |
+| `vox` | Cream paper, charcoal headlines, yellow marker bars, terracotta and cobalt routes |
+| `wendover` | Navy charts, amber and teal flight paths, ringed hubs and distance pins |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
 | `braun` | Matte gray, instrument ticks, orange progress against graphite and olive controls |
 | `glass` | Translucent cards with highlighted edges over warm stone |
 | `riso` | Cobalt type, coral overprint and a fine halftone on newsprint |
+
+#### Offline maps
+
+Build the same [Pacific comparison](examples/pacific.json) in each style, or start from
+[the Beat version](examples/pacific.beat). The JSON film opens with a reading hold.
+Use proof mode to score it with that hold.
+
+```sh
+bin/beat build examples/pacific.json --style vox -o out/vox.mp4
+bin/beat build examples/pacific.json --style wendover -o out/wendover.mp4
+bin/beat eval out/vox.mp4 --deck examples/pacific.json --mode proof --strict
+bin/beat build examples/pacific.beat --style wendover --target essay -o out/map.html
+```
+
+A `route_map` or `map` card projects [Natural Earth land](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)
+from a bundled SVG-ready coordinate file. No tile server, client library or GPU is required.
+The [measurements](examples/evidence/pacific.json) use [OurAirports coordinates](https://ourairports.com/data/)
+and a spherical Earth. They describe shortest distances between airports. Actual flight paths vary.
+See the [map grammar and checks](LANGUAGE_SPEC.md#offline-route-maps).
 
 #### Style motifs
 

@@ -99,8 +99,9 @@ The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line
 
 ### Visual styles
 
-Write `style "xkcd"`, `style "3b1b"`, `style "welch"`, `style "kurzgesagt"` or `style "mustard"` inside the deck.
-All names accepted by `--style` are valid. `theme` is an alias for a visual style except
+Write `style "xkcd"`, `style "vox"` or any other name accepted by `--style` inside the deck.
+The README describes each style.
+`theme` is an alias for a visual style except
 for the studio directive `theme "welch3d"`, which can coexist with a style. Declaring two
 visual styles is an error. A command-line override takes precedence. Selection changes
 the output receipt while preserving the content hash, measurements and scene timings.
@@ -121,6 +122,53 @@ property adjusts one scene. At deck level it applies to the scenes after it, and
 | `motif bird="coral"` | `kurzgesagt` bird: `blue`, `coral`, `teal`, `sun`, `pink` or `violet`. |
 | `motif mood="cheer"` | `kurzgesagt` mood: `stand`, `point`, `cheer` or `drift`. |
 | `motif craft="delta"` | `mustard` aircraft: `airliner` or `delta`. |
+
+### Offline route maps
+
+`map` and `route_map` share the same checked fields and 2.0 to 3.4 second hold range.
+A regional map can use an empty route list. The deck supplies `use m = metrics("evidence/pacific.json")`.
+
+```beat
+route_map "The *shortest* crossing" {
+  region pacific
+  hub hnd "Tokyo" (35.549678, 139.786958) highlight
+  hub sfo "San Francisco" (37.619806, -122.374821)
+  route hnd -> sfo value=m.direct style=primary
+  focus hnd -> sfo
+  callout "The shortest crossing curves north."
+  for 3s
+}
+```
+
+The corresponding Direct JSON card uses deck evidence `{"m":"evidence/pacific.json"}`.
+
+```json
+{
+  "type": "route_map", "title": "The *shortest* crossing", "seconds": 3,
+  "region": "pacific", "unit": "km",
+  "hubs": [
+    {"id":"hnd", "label":"Tokyo", "lat":35.549678, "lon":139.786958, "highlight":true},
+    {"id":"sfo", "label":"San Francisco", "lat":37.619806, "lon":-122.374821}
+  ],
+  "routes": [{"from":"hnd", "to":"sfo", "value":8285, "style":"primary"}],
+  "focus": ["hnd", "sfo"], "callout": "The shortest crossing curves north."
+}
+```
+
+- Use `world`, `europe`, `east_asia`, `north_america`, `pacific` or `[west, south, east, north]`.
+  West must precede east and south must precede north. Use `pacific` to center the date line.
+- Every hub needs a unique nonempty ID and a label. Hub coordinates are **latitude first**.
+  Latitude runs from -90 to 90 and longitude from -180 to 180, inclusive.
+  Coordinates are geometry and accept plain degrees or numeric references.
+- Both route endpoints must name declared hubs. Optional named fields are `label="Direct"`,
+  `value=m.direct` and `style=primary` or `style=secondary`. A shared `unit` formats route values.
+  Focus names an existing directed pair, highlights its hubs and relegates other routes to the secondary color.
+- A visible numeric label or route value requires evidence. Use `{m.direct}` inside Beat strings.
+  Direct JSON uses literal readings matched to attached measurements. `callout` and `source` are optional text.
+- The equirectangular view clips at its geographic bounds. Routes interpolate on the sphere,
+  with continuous longitude across the date line. The bundled public-domain
+  [Natural Earth 1:110m land polygons](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson)
+  retain the original rings with coordinates rounded to three decimal places.
 
 ### Grammar
 

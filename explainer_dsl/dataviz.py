@@ -33,7 +33,7 @@ from .demo_capture import WEBGL_AUDIT
 from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
-from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, WELCH_KINDS, check_runtime, swiss_beat_seconds, swiss_minimum
+from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, MAP_KINDS, WELCH_KINDS, check_runtime, swiss_beat_seconds, swiss_minimum
 from .poster import COVER_CSS, PROOF_CAPTION_H, cover_html, inspect_frame
 from .kinetic import CURVES, EXIT_BEZIER, bind_motion
 from .motion import (
@@ -50,6 +50,7 @@ from .plates import plate_filter, plate_rect
 from .motifs import Motif, motif_for
 from .motifs.base import Plot, Stage, percent, signed
 from .motifs.layout import Box, nice_step, place_label
+from .map_svg import render_map_svg
 from .styles import STYLES
 
 FPS = 60
@@ -779,6 +780,7 @@ def render_matrix_heatmap_svg(card: dict, width: int, height: int, animate: bool
 
 
 DATAVIZ_SVG_RENDERERS = {
+    **dict.fromkeys(MAP_KINDS, render_map_svg),
     **dict.fromkeys(EDUCATION_KINDS, render_education),
     "bar_compare": render_bar_compare_svg,
     "pareto_scatter": render_pareto_scatter_svg,
@@ -1101,6 +1103,18 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         )
         return body, cues
 
+    if kind in MAP_KINDS:
+        title = f"<h1>{rich(card['title'])}</h1>" if card.get("title") else ""
+        note = f"<div class='map-note'>{rich(card['callout'])}</div>" if card.get("callout") else ""
+        src = f"<div class='src'>{esc(card['source'])}</div>" if card.get("source") else ""
+        svg = render_dataviz_svg(card, sw, max(240, sh - (280 if wide else 380)), animate=True, style=style)
+        bottom = m['bottom'] + (PROOF_CAPTION_H if card.get("proof_caption") else 0)
+        body = (
+            f"<div class='stage paper geography' style='padding:{m['top']}px {m['right']}px {bottom}px {m['left']}px'>"
+            f"{speaker_badge}{title}<div class='edubox'>{svg}</div>{note}{src}</div>"
+        )
+        return body, [(0.12, "tick", 0), (0.36, "sweep"), (1.12, "land")]
+
     if kind in DATAVIZ_KINDS:
         kicker = KIND_KICKERS[kind]
         src = f"<span class='src'>{esc(card['source'])}</span>" if card.get("source") else ""
@@ -1277,6 +1291,8 @@ MOTION_CSS = """
 
 def _page_css(w: int, h: int, style: str | None = None, profile: str = "v11") -> str:
     p = STYLES[style].colors if style else PALETTE
+    aspect = next((a for a, dims in ASPECT_DIMS.items() if dims == (w, h)), "1:1")
+    margins = safe_margins(aspect, profile)
     css = f"""
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:{w}px;height:{h}px;overflow:hidden;background:{p['paper']}}}
@@ -1289,6 +1305,7 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 @keyframes popIn{{from{{transform:scale(0.6);opacity:0}}to{{transform:scale(1);opacity:1}}}}
 @keyframes growX{{from{{transform:scaleX(0)}}to{{transform:scaleX(1)}}}}
 @keyframes growY{{from{{transform:scaleY(0)}}to{{transform:scaleY(1)}}}}
+@keyframes hubPulse{{0%{{transform:scale(1);opacity:1}}100%{{transform:scale(3);opacity:0}}}}
 @keyframes drawInk{{from{{stroke-dashoffset:1.05}}to{{stroke-dashoffset:0}}}}
 @keyframes drawPath{{from{{stroke-dashoffset:1}}to{{stroke-dashoffset:0}}}}
 @keyframes wipeClip{{from{{clip-path:inset(0 100% 0 0)}}to{{clip-path:inset(0 0 0 0)}}}}
@@ -1332,6 +1349,12 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 .hl{{color:{p['accent']}}}
 .flagbg .hl{{background:{p['ink']};color:{p['flag']};padding:0 8px}}
 .dpill{{flex:none;background:{p['accent']};color:{p['paper']};font-family:'Geist Mono',Menlo,monospace;font-size:24px;font-weight:700;padding:10px 18px;letter-spacing:0.02em;white-space:nowrap}}
+.geography{{gap:30px}}
+.geography *{{animation-play-state:paused!important}}
+.geography h1{{font-size:clamp(64px,8.6vmin,98px);line-height:1.04}}
+.geography .map-note{{font-size:clamp(38px,4.7vmin,54px);line-height:1.15;letter-spacing:-.025em;text-wrap:balance}}
+.geography .src{{margin-left:0}}
+.geography + .proof-caption{{bottom:{margins["bottom"]}px;background:transparent;color:{p['grey']}}}
 .chartbox{{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 0}}
 .edubox{{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}}
 .edubox>svg{{width:100%;height:100%;display:block}}
@@ -1365,8 +1388,6 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
 .stage.type-poster.ink{background:#171916;color:#f6f2e9}
 """
     from .pages import CSS
-    aspect = next((a for a, dims in ASPECT_DIMS.items() if dims == (w, h)), "1:1")
-    margins = safe_margins(aspect, profile)
     panel = " ".join(f"{margins[side] - 32}px" for side in ("top", "right", "bottom", "left"))
     theme = STYLES[style].stylesheet()
     layers = MOTION_CSS + theme if motif_for(style).illustrated else theme + MOTION_CSS

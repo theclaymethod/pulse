@@ -1,0 +1,12 @@
+.stage :is(h1,.hero),.card :is(.mid,.big),.beat-cover strong {
+  font-weight: 900; letter-spacing: -.055em; line-height: 1.03;
+}
+.paper :is(.hero,h1) .hl,.card mark,.beat-cover strong em {
+  color: var(--ink); background: linear-gradient(transparent 62%,var(--marker) 62% 96%,transparent 96%);
+  box-decoration-break: clone;
+}
+.stage .map-note {border-left: 14px solid var(--marker); padding-left: 28px; font-weight: 750}
+.stage .topband {border-top: 12px solid var(--marker); padding-top: 24px}
+.stage .prog i {background: var(--ink)}
+body .proof-cover h2 {color: var(--accent_dark)}
+.proof-cover li::marker {font-weight: 800; color: var(--ok)}

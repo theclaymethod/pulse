@@ -22,7 +22,8 @@ from explainer_dsl.video import Portrait, Square
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard")
-NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED)
+EDITORIAL = ("vox", "wendover")
+NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
 
 
 def test_style_registry_and_unknown_style():
@@ -126,7 +127,7 @@ def test_all_styles_in_chromium(tmp_path):
         browser.close()
 
 
-@pytest.mark.parametrize("name", ILLUSTRATED)
+@pytest.mark.parametrize("name", [*ILLUSTRATED, *EDITORIAL])
 def test_one_line_style_reaches_video_and_print(name, tmp_path):
     path = EXAMPLES / "style_switch.beat"
     original, _ = compile_file(path)
@@ -170,9 +171,11 @@ def test_illustrated_frames_seek_exactly(tmp_path):
         deck, _ = compile_file(EXAMPLES / "style_switch.beat")
         edu, _ = compile_file(EXAMPLES / "templates_20_showcase.beat")
         equation = next(b for b in edu.beats if b.kind == "equation_morph")
-        for beat in (*deck.beats, equation):
+        maps, _ = compile_file(EXAMPLES / "pacific.beat")
+        for beat in (*deck.beats, equation, *maps.beats[1:3]):
             frames = set()
-            for name in ILLUSTRATED:
+            styles = EDITORIAL if beat.kind in ("map", "route_map") else ILLUSTRATED
+            for name in styles:
                 body, _ = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
                 html = (f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
                         f"<style>{_page_css(1080, 1440, name)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
@@ -180,7 +183,8 @@ def test_illustrated_frames_seek_exactly(tmp_path):
                 path.write_text(html)
                 shot = path.with_suffix(".png")
                 direct = {}
-                for at in (23, 41):
+                keyframes = (15, 23, 41, 48, 102) if name in EDITORIAL else (23, 41)
+                for at in keyframes:
                     browser.open(path)
                     browser.evaluate(f"window.seek({at}/60)")
                     browser.shot(shot)
@@ -188,7 +192,8 @@ def test_illustrated_frames_seek_exactly(tmp_path):
                 frames.add(direct[23])
                 browser.open(path)
                 # Paint between seeks, as an export does, so stale rasters would show up.
-                for at in range(1, 42):
+                reverse = (48, 102, 1, 48, 15, 102) if name in EDITORIAL else ()
+                for at in (*range(1, 42), *reverse):
                     browser.evaluate(f"window.seek({at}/60)")
                     if at in direct or at % 8 == 0:
                         browser.shot(shot)
@@ -198,17 +203,18 @@ def test_illustrated_frames_seek_exactly(tmp_path):
                 if name == "welch" and beat.kind == "hook":
                     turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
                     assert len(turned) == 2
-            assert len(frames) == len(ILLUSTRATED)
+            assert len(frames) == len(styles)
     finally:
         browser.close()
 
 
 def test_motifs_cover_every_semantic_role():
-    assert set(MOTIFS) == set(ILLUSTRATED)
-    for motif in MOTIFS.values():
+    assert set(MOTIFS) == set(ILLUSTRATED + EDITORIAL)
+    for name in ILLUSTRATED:
+        motif = MOTIFS[name]
         assert set(motif.casts) == {"hook", "callout", "flag", "delta", "stamp", "flow"}
         assert set(motif.annotations) == {"spark_trend", "bar_compare"}
-    assert all(motif_for(name) is PLAIN for name in (None, *set(NAMES) - set(ILLUSTRATED)))
+    assert all(motif_for(name) is PLAIN for name in (None, *set(NAMES) - set(MOTIFS)))
 
 
 def test_illustrated_type_is_embedded_and_licensed():

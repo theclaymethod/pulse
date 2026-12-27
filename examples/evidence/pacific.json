@@ -1,0 +1,14 @@
+{
+  "source": "https://ourairports.com/data/",
+  "method": "Great-circle distance on a sphere of radius 6371 km. Sum before rounding to whole kilometres. These are geometric distances, not flown tracks.",
+  "airports": {
+    "RJTT": {"lat": 35.549678, "lon": 139.786958},
+    "PHNL": {"lat": 21.318387, "lon": -157.92567},
+    "KSFO": {"lat": 37.619806, "lon": -122.374821}
+  },
+  "direct": {"value": 8285, "unit": "km"},
+  "first": {"value": 6191, "unit": "km"},
+  "second": {"value": 3857, "unit": "km"},
+  "via": {"value": 10048, "unit": "km"},
+  "extra": {"value": 1763, "unit": "km"}
+}

@@ -53,7 +53,10 @@ DATAVIZ_KINDS: dict[str, dict] = {
 DEMO_KINDS: dict[str, dict] = {"demo_stage": {"seconds": (1.6, 3.4), "caps": {"title": 5}}}
 
 EDUCATION_KINDS = {kind: {"seconds": (2.0, 3.4), "caps": {"title": 6}} for kind in TEMPLATES}
-SVG_KINDS: dict[str, dict] = {**DATAVIZ_KINDS, **EDUCATION_KINDS}
+MAP_KINDS = {kind: {"seconds": (2.0, 3.4), "caps": {"title": 6, "callout": 10, "source": 5,
+                                                     "hubs.label": 4, "routes.label": 5}}
+             for kind in ("route_map", "map")}
+SVG_KINDS: dict[str, dict] = {**DATAVIZ_KINDS, **EDUCATION_KINDS, **MAP_KINDS}
 WELCH_ROWS = {"tensor_cube": "cube", "exploded_stack": "layer", "pipeline_flow": "stage", "bar_risers": "bar"}
 WELCH_KINDS = {kind: {"seconds": (1.2, 8.0), "caps": {"title": 8}} for kind in WELCH_ROWS}
 ALL_KINDS: dict[str, dict] = {**KINDS, **SVG_KINDS, **DEMO_KINDS, **WELCH_KINDS}

@@ -234,6 +234,16 @@ STYLES = {
 :where(.stage.beat-flag) .choice{border-width:4px}
 .prog{height:12px}
 """),
+    "vox": Style(
+        _colors(paper="#FBF7ED", ink="#202224", surface="#FFFCF5", grey="#535655",
+                rule="#D3CEC2", signal="#BA4527", text="#A93921", flag="#F8EDC9",
+                ok="#234DA9", marker="#FFE339", sea="#E2ECEA", land="#B0C3B6", coast="#678881"),
+        SANS, _illustration("vox")),
+    "wendover": Style(
+        _colors(paper="#0C1929", ink="#F2F6F7", surface="#142637", grey="#B3C6D3",
+                rule="#354F62", signal="#FFB64C", text="#FFC164", flag="#15283A",
+                ok="#63C8BC", sea="#102337", land="#25445A", coast="#507589"),
+        "'Avenir Next'," + SANS, _illustration("wendover")),
     "xkcd": Style(
         _colors(paper="#FEFEFC", ink="#141414", surface="#FEFEFC", grey="#4F4F4F",
                 rule="#C9C9C6", signal="#D4281C", text="#C22115", flag="#FEFEFC",

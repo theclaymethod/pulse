@@ -1,0 +1,158 @@
+{
+  "title": "Why fly north?",
+  "aspect": "3:4",
+  "voice": {
+    "name": "studio-narrator",
+    "tempo": 1
+  },
+  "music": "m3",
+  "evidence": {
+    "m": "evidence/pacific.json"
+  },
+  "cards": [
+    {
+      "type": "hook",
+      "text": "Vox and Wendover *maps*",
+      "request": "Check route data in JSON and Beat before rendering.",
+      "proves": [
+        "Trace the direct flight.",
+        "Measure a stop in Hawaii.",
+        "Compare both paths on the same map."
+      ],
+      "voice": "Why does the shortest flight from Tokyo to San Francisco curve north? Let’s trace it on a map.",
+      "seconds": 7.2
+    },
+    {
+      "type": "route_map",
+      "title": "Why fly *north?*",
+      "callout": "On a globe, this curve is the shortest path.",
+      "hubs": [
+        {
+          "id": "hnd",
+          "label": "Tokyo",
+          "lat": 35.549678,
+          "lon": 139.786958
+        },
+        {
+          "id": "sfo",
+          "label": "San Francisco",
+          "lat": 37.619806,
+          "lon": -122.374821
+        }
+      ],
+      "routes": [
+        {
+          "from": "hnd",
+          "to": "sfo",
+          "value": 8285.0
+        }
+      ],
+      "region": "pacific",
+      "unit": "km",
+      "focus": [
+        "hnd",
+        "sfo"
+      ],
+      "voice": "The shortest path bends north on a flat map.",
+      "transition": "cut"
+    },
+    {
+      "type": "map",
+      "title": "What if we stop in *Hawaii?*",
+      "callout": "Via Honolulu, the trip totals *10,048 km*.",
+      "hubs": [
+        {
+          "id": "hnd",
+          "label": "Tokyo",
+          "lat": 35.549678,
+          "lon": 139.786958
+        },
+        {
+          "id": "hnl",
+          "label": "Honolulu",
+          "lat": 21.318387,
+          "lon": -157.92567,
+          "highlight": true
+        },
+        {
+          "id": "sfo",
+          "label": "San Francisco",
+          "lat": 37.619806,
+          "lon": -122.374821
+        }
+      ],
+      "routes": [
+        {
+          "from": "hnd",
+          "to": "hnl",
+          "value": 6191.0
+        },
+        {
+          "from": "hnl",
+          "to": "sfo",
+          "value": 3857.0
+        }
+      ],
+      "region": "pacific",
+      "unit": "km",
+      "voice": "Hawaii looks convenient, but it pulls the flight south.",
+      "transition": "cut"
+    },
+    {
+      "type": "map",
+      "title": "The *detour* adds up",
+      "callout": "Stopping in Honolulu adds *1,763 km*.",
+      "hubs": [
+        {
+          "id": "hnd",
+          "label": "Tokyo",
+          "lat": 35.549678,
+          "lon": 139.786958
+        },
+        {
+          "id": "hnl",
+          "label": "Honolulu",
+          "lat": 21.318387,
+          "lon": -157.92567,
+          "highlight": true
+        },
+        {
+          "id": "sfo",
+          "label": "San Francisco",
+          "lat": 37.619806,
+          "lon": -122.374821
+        }
+      ],
+      "routes": [
+        {
+          "from": "hnd",
+          "to": "sfo",
+          "value": 8285.0
+        },
+        {
+          "from": "hnd",
+          "to": "hnl",
+          "value": 6191.0
+        },
+        {
+          "from": "hnl",
+          "to": "sfo",
+          "value": 3857.0
+        }
+      ],
+      "region": "pacific",
+      "unit": "km",
+      "focus": [
+        "hnd",
+        "sfo"
+      ],
+      "voice": "The northern arc is actually shorter.",
+      "transition": "cut"
+    },
+    {
+      "type": "callout",
+      "text": "Same *distances* in both styles.",
+      "voice": "Switch styles. The measurements stay the same."
+    }
+  ]
+}

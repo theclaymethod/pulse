@@ -423,7 +423,7 @@ function updateMotionNodes(sec) {
 // Chrome keeps a scaled layer's old raster between seeks, so edge pixels depend on the frame before.
 // Rebuilding an illustrated scene's layers makes each frame depend only on its time.
 function freshLayers() {
-  const scene = document.querySelector('.stage.illustrated');
+  const scene = document.querySelector('.stage.illustrated, .stage.geography');
   if (!scene) return;
   scene.style.display = 'none';
   scene.offsetHeight;

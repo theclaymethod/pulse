@@ -22,7 +22,10 @@ def suggest(name: str, choices: Iterable[str], aliases: dict[str, str] | None = 
     key = name.lower().replace("-", "_")
     best = (aliases or {}).get(key)
     if best not in options:
-        best = min(options, key=lambda candidate: _distance(key[:80], candidate.lower()))
+        # At equal edit distance, prefer a transposition over dropping a prefix
+        # (for example, "stmap" is closer in shape to "stamp" than to "map").
+        best = min(options, key=lambda candidate: (_distance(key[:80], candidate.lower()),
+                                                   abs(len(candidate) - len(key))))
     return f"Did you mean `{best}`?"
 
 

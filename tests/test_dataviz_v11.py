@@ -679,3 +679,63 @@ def test_parser_separates_string_label_from_negative_number():
     assert len(prop.items) == 2
     assert prop.items[0].value == "Prune" and prop.items[1].value == -118.4 and prop.items[1].unit == "KB"
 
+
+
+@pytest.mark.parametrize("old,new,code", [
+    ("region pacific", "region [20, -30, 0, 80]", "E0105"),
+    ("region pacific", "region [-181, -30, 10, 80]", "E0105"),
+    ("region pacific", "region europee", "E0105"),
+    ("m.airports.RJTT.lat", "-91", "E0105"),
+    ("m.airports.KSFO.lon", "181", "E0105"),
+    ('hub sfo "San Francisco"', 'hub hnd "San Francisco"', "E0105"),
+    ('"Tokyo"', '""', "E0105"),
+    ("route hnd -> sfo", "route hnd -> xxx", "E0105"),
+    ("focus hnd -> sfo", "focus sfo -> hnd", "E0105"),
+    ("value=m.direct", "value=9876", "E0308"),
+    ("value=m.direct", 'label="9876 km"', "E0308"),
+    ("value=m.direct", 'style=unknown', "E0105"),
+    ('"Tokyo"', '"Tokyo 9876"', "E0308"),
+    ('"Tokyo"', '"Gate A9876"', "E0308"),
+    ("{m.via}", "9876 km", "E0308"),
+])
+def test_invalid_beat_maps_fail_before_render(old, new, code):
+    source = (EXAMPLES / "pacific.beat").read_text()
+    with pytest.raises(BeatError) as exc:
+        check(source.replace(old, new, 1), EXAMPLES)
+    assert code in exc.value.codes
+
+
+@pytest.mark.parametrize("kind", ["map", "route_map"])
+def test_map_styles_share_evidence_geometry_and_timing(kind, tmp_path):
+    from xml.etree import ElementTree
+    from explainer_dsl.json_checker import check_json
+
+    source = (EXAMPLES / "pacific.beat").read_text().replace('route_map "', f'{kind} "')
+    direct = json.loads((EXAMPLES / "pacific.json").read_text())
+    assert not check_json(direct, EXAMPLES)
+    decks = [check(source, EXAMPLES, style=style)[0] for style in ("vox", "wendover")]
+    assert decks[0].evidence == decks[1].evidence
+    assert [(b.card, b.seconds) for b in decks[0].beats] == [(b.card, b.seconds) for b in decks[1].beats]
+    for deck in decks:
+        card = deck.beats[1].card
+        assert deck.beats[1].grounded
+        for key in ("routes", "hubs", "focus", "region", "unit"):
+            assert card[key] == direct["cards"][1][key]
+        for w, h in ((936, 700), (936, 1100), (1696, 720)):
+            svg = render_dataviz_svg(card, w, h, animate=True, style=deck.style)
+            text = "".join(ElementTree.fromstring(svg).itertext())
+            assert all(v in text for v in ("Tokyo", "San Francisco", "8,285 km"))
+            assert BANNED_CYAN not in svg.lower() and "\u2014" not in svg
+        page = tmp_path / f"{deck.style}.html"
+        run(deck, Essay(page))
+        assert "8,285 km" in page.read_text()
+
+
+def test_great_circle_takes_short_path_across_date_line():
+    from explainer_dsl.map_svg import great_circle
+
+    points = list(great_circle({"lat": 35, "lon": 140}, {"lat": 38, "lon": -122}))
+    assert points[0] == pytest.approx((140, 35))
+    assert points[-1] == pytest.approx((238, 38))
+    assert max(abs(a[0] - b[0]) for a, b in zip(points, points[1:])) < 2
+    assert max(p[1] for p in points) > 45

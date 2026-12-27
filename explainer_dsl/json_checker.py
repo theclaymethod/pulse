@@ -13,10 +13,11 @@ from pathlib import Path
 from .audio import MUSIC_CHOICES
 from .checker import CLIPS, NATIVE_VOICES, STILLS, SURFACES, _load_csv_metrics, spoken_seconds
 from .geometry import ASPECT_DIMS
-from .grounding import Metric, measurements, mentions
-from .ir import (ALL_KINDS, DATAVIZ_KINDS, DEFAULT_BUDGET, MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP,
+from .grounding import Mention, Metric, measurements, mentions
+from .ir import (ALL_KINDS, DATAVIZ_KINDS, DEFAULT_BUDGET, MAP_KINDS, MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP,
                  SPEECH_WPM_PER_TEMPO, VOICE_GRACE, WELCH_KINDS, grid_seconds)
 from .lexer import BANNED_CYAN, EM_DASH
+from .maps import check_map
 from .styles import STYLES
 from .timing import words
 
@@ -38,7 +39,7 @@ ITEM_CAPS = {
 # Exclude renderer coordinates, indexes, effect parameters and filenames from
 # the proof surface. Nested labels and chart values are still assertions.
 COPY = set("""
-    text title subtitle headline sub kicker badge chip description source stat label
+    callout text title subtitle headline sub kicker badge chip description source stat label
     before after unit value shown nodes steps items choices chosen cols rows cells
     takeaway detail request proves x_label y_label x_shown y_shown points bounds goal max threshold display
     voice say
@@ -192,6 +193,9 @@ class _Checker:
         if not isinstance(kind, str) or kind not in TEMPLATES:
             self.error("E0101", path + ".type", f"unknown card type {kind!r}", "use a supported card template")
             return 0
+        if kind in MAP_KINDS:
+            check_map(card, lambda field, message: self.error(
+                "E0105", f"{path}.{field}", message, "check the map region, hubs and routes"))
         if kind == "spark_trend":
             points = card.get("points")
             if not isinstance(points, list) or not points:
@@ -251,9 +255,14 @@ class _Checker:
                 if key not in COPY and not (field == "points" and key in ("x", "y")):
                     continue
                 unit = card.get("unit", "") if key in ("before", "after", "value", "points") else ""
-                for mention in mentions(text, unit):
+                if kind in MAP_KINDS and key == "value" and _number(item):
+                    # A numeric JSON value is a single assertion, including exponent notation.
+                    self.verify(where, text, Mention(0, len(text), Metric.of(item, unit), False, False, False))
+                    continue
+                strict = kind in MAP_KINDS and key in ("label", "callout", "title", "source", "unit")
+                for mention in mentions(text, unit, strict_digits=strict):
                     self.verify(where, text, mention, _text(card.get("caveat")),
-                                chart=kind in DATAVIZ_KINDS and key in ("voice", "say"))
+                                chart=(kind in DATAVIZ_KINDS or kind in MAP_KINDS) and key in ("voice", "say"))
 
         return self.duration(path, card, pace, native)
 

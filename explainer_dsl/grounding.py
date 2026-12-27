@@ -18,7 +18,8 @@ _UNITS.update({"%": "%", "percent": "%", "per cent": "%", "percentage points": "
                "µs": "us", "μs": "us", "sec": "s", "secs": "s", "s": "s",
                "second": "s", "seconds": "s", "mins": "min", "hrs": "hr"})
 _SUFFIX = re.compile(r"\s*(%|×|(?:" + "|".join(map(re.escape, sorted(_UNITS, key=len, reverse=True))) + r")\b)", re.I)
-_DIGITS = re.compile(r"(?<!\w)[$€£~]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)")
+_EMBEDDED = re.compile(r"[$€£~]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)")
+_DIGITS = re.compile(r"(?<!\w)" + _EMBEDDED.pattern)
 _WORD = re.compile(r"\b[a-z]+\b|[^a-z\s-]", re.I)
 _COUNTS = re.compile(
     r"\s+(?:tests?|bad programs?|requests?|tokens?|transactions?|errors?|failures?|"
@@ -119,8 +120,9 @@ class Mention:
         return False
 
 
-def _numbers(text: str):
-    for match in _DIGITS.finditer(text):
+def _numbers(text: str, *, embedded=False):
+    digits = _EMBEDDED if embedded else _DIGITS
+    for match in digits.finditer(text):
         yield match.start(), match.end(), match[1].replace(",", ""), False
     # Preserve offsets, including across hyphens and "one hundred and five".
     text = re.sub(r"(?<=hundred) and |(?<=thousand) and |(?<=million) and ", "     ", text, flags=re.I)
@@ -142,14 +144,15 @@ def _numbers(text: str):
         i = stop
 
 
-def mentions(raw: str, default_unit="") -> Iterator[Mention]:
-    text = mask_identifiers(raw).replace("*", " ")
-    text = re.sub(r"\b[23]D\b", "  ", text, flags=re.I)
+def mentions(raw: str, default_unit="", *, strict_digits=False) -> Iterator[Mention]:
+    text = (raw if strict_digits else mask_identifiers(raw)).replace("*", " ")
+    if not strict_digits:
+        text = re.sub(r"\b[23]D\b", "  ", text, flags=re.I)
     # Asking for a unit definition ("How long is one second?") makes no
     # assertion about how long a measurement took.
     if re.fullmatch(r"How (?:long|big|far) is one [a-z]+\?", text.strip(), re.I):
         return
-    for start, end, number, spelled in _numbers(text):
+    for start, end, number, spelled in _numbers(text, embedded=strict_digits):
         tail = text[end:]
         unit = ""
         if text[start:end].lower() == "twice":
@@ -163,6 +166,8 @@ def mentions(raw: str, default_unit="") -> Iterator[Mention]:
                 unit = ""
             else:
                 end += suffix.end()
+        elif strict_digits and not spelled:
+            unit = default_unit
         elif number == "1" and not _RESULT.search(text[:start]) and (
             spelled or re.match(r"\s+(?:test|machine|laptop|run|benchmark|exam)\b", tail, re.I)
         ):

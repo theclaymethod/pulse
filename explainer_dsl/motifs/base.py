@@ -182,6 +182,10 @@ class Motif:
         """Depth or shading drawn under a trend line."""
         return ""
 
+    def map_pin(self, x, y, width, height, color):
+        """Unstyled route annotations use a text halo alone."""
+        return ""
+
     def delta_arrow(self) -> str:
         return "→"
 

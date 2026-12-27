@@ -1,0 +1,30 @@
+deck "Why fly north?" : Explainer<3:4> {
+  style "vox"
+  use m = metrics("evidence/pacific.json")
+  hook "Why fly *north?*" {
+    description "The shortest way across the Pacific"
+    for 1.5s
+  }
+  route_map "The *shortest* crossing" {
+    transition cut
+    region pacific
+    hub hnd "Tokyo" (m.airports.RJTT.lat, m.airports.RJTT.lon)
+    hub sfo "San Francisco" (m.airports.KSFO.lat, m.airports.KSFO.lon)
+    route hnd -> sfo value=m.direct
+    focus hnd -> sfo
+    callout "On a globe, this arc is the shortest path."
+    for 3s
+  }
+  map "A stop in *Hawaii*" {
+    transition cut
+    region pacific
+    hub hnd "Tokyo" (m.airports.RJTT.lat, m.airports.RJTT.lon)
+    hub hnl "Honolulu" (m.airports.PHNL.lat, m.airports.PHNL.lon) highlight
+    hub sfo "San Francisco" (m.airports.KSFO.lat, m.airports.KSFO.lon)
+    route hnd -> hnl value=m.first
+    route hnl -> sfo value=m.second
+    callout "Via Honolulu, the legs total {m.via}."
+    for 3s
+  }
+  flag "Which crossing is shorter?" { choices "Direct" "Via Honolulu"; chosen "Direct"; transition cut; for 1.8s }
+}

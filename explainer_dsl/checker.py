@@ -21,9 +21,10 @@ from .effects import HANDLERS, op
 from .figures import INTERPOLATION, MEASURE, QUANTITY, Figure, find_bare_numerals, ratio_after, split_lead, stated_figures
 from .grounding import Metric, card_metrics, measurements, mentions
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, DEMO_KINDS, EVIDENCE_SHARE,
-                 MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WELCH_KINDS, WELCH_ROWS, WPM_RANGE, BeatIR,
+                 MAP_KINDS, MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WELCH_KINDS, WELCH_ROWS, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, evidence_count, grid_seconds, swiss_beat_seconds)
 from .kinetic import MotionTypo, PRIMITIVES, PRIMITIVE_ALIASES, TYPE_MOTIONS, check_motion
+from .maps import lower_map
 from .motion import TRANSITIONS, normalize_transition
 from .parser import DEMO_ACTIONS, parse
 from .motifs import tunings
@@ -43,6 +44,7 @@ SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
 COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion", "motif")
 PROPS = {
+    **{k: ("region", "hub", "route", "focus", "callout", "unit", "source") for k in MAP_KINDS},
     **{kind: (*STUDIO_PROPS, row, "subtitle", "takeaway", "detail",
               *(("ratio", "cutaway", "slice_plane") if kind == "tensor_cube" else ()),
               *(("focus_slab",) if row in ("stage", "layer") else ())) for kind, row in WELCH_ROWS.items()},
@@ -66,7 +68,7 @@ PROPS = {
     "waterfall_delta": ("unit", "base", "step", "total", "source"),
     "matrix_heatmap": ("unit", "bounds", "cols", "row", "threshold", "source"),
 }
-REPEATABLE = {*WELCH_ROWS.values(), "line", "row", "item", "point", "step", "motion", "proves", *DEMO_ACTIONS} - {"device_switch"}
+REPEATABLE = {"hub", "route", *WELCH_ROWS.values(), "line", "row", "item", "point", "step", "motion", "proves", *DEMO_ACTIONS} - {"device_switch"}
 KIND_ALIASES = {"intro": "hook", "title": "hook", "teaser": "hook", "outro": "stamp", "end": "stamp", "cta": "stamp",
                 "chart": "bar_compare", "bar_chart": "bar_compare", "comparison": "split",
                 "stat": "callout", "quote": "quote_evidence", "screenshot": "proof"}
@@ -439,7 +441,12 @@ class Checker:
             self.err("E0105", f"{field} must be a string", node.span, "expected Text")
             return ""
 
-        if check_numerals:
+        if check_numerals and self.beat and self.beat.kind in MAP_KINDS:
+            raw = INTERPOLATION.sub(lambda m: " " * len(m[0]), node.value)
+            for n in mentions(raw, strict_digits=True):
+                self.err("E0308", f"unverified numeral `{raw[n.start:n.end]}` in {field}",
+                         inside(node, n.start, n.end), "bind the reading from metrics or table evidence")
+        elif check_numerals:
             for token, start_idx, end_idx in find_bare_numerals(node.value):
                 figure = next(stated_figures(token))
                 self.err(
@@ -760,6 +767,7 @@ class Checker:
             else:
                 if (prop.name not in ("motion", "motif") and prop.name not in DEMO_ACTIONS
                         and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], *STUDIO_PROPS))
+                        and not (node.kind in MAP_KINDS and prop.name == "route")
                         and any(isinstance(x, s.Named) for x in prop.items)):
                     self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
                              "", "this property takes positional values")
@@ -1011,6 +1019,14 @@ class Checker:
                         continue
                     state = self.word(entry.items[1], ("LIVE", "DONE"), "state")
                     card["items"].append({"text": self.text(entry.items[0], 3, "item"), "state": state})
+            case kind if kind in MAP_KINDS:
+                if head("s", f'{kind} "Title"'):
+                    card["title"] = self.text(items[0], caps["title"], "map title")
+                for key in ("unit", "callout", "source"):
+                    label(key)
+                lower_map(self, node, props, card)
+                if beat.claims:
+                    self.err("E0308", "map labels require verified evidence", node.span)
             case "bar_compare":
                 if head("s", 'bar_compare "Title" { row "Label" value ... }'):
                     card["title"] = self.text(items[0], caps["title"], "title")
@@ -1441,7 +1457,7 @@ class Checker:
                     continue
                 if match:
                     figures.remove(match)
-                if mention.supported(facts, chart=beat.kind in DATAVIZ_KINDS) or mention.supported(local, chart=True):
+                if mention.supported(facts, chart=beat.kind in DATAVIZ_KINDS or beat.kind in MAP_KINDS) or mention.supported(local, chart=True):
                     continue
                 metric = mention.metric
                 places = max(0, -metric.value.as_tuple().exponent)

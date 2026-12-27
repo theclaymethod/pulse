@@ -518,3 +518,41 @@ def test_json_editorial_style_lists_supported_swiss_name(base):
     assert error.path == "style" and "swiss" in error.help
     deck["style"] = "swiss"
     assert not check_json(deck, base)
+
+
+@pytest.mark.parametrize("field,bad,code", [
+    ("region", [-180, 50, 180, 49], "E0105"),
+    ("region", [-180, -91, 180, 90], "E0105"),
+    ("region", [True, -80, 180, 90], "E0105"),
+    ("region", "nowhere", "E0105"),
+    ("hubs[1].lat", 90.01, "E0105"),
+    ("hubs[1].lon", -181, "E0105"),
+    ("hubs[1].id", "a", "E0105"),
+    ("hubs[1].label", None, "E0105"),
+    ("hubs[1].highlight", 1, "E0105"),
+    ("routes[0].from", "nowhere", "E0105"),
+    ("routes[0].to", "unknown", "E0105"),
+    ("routes[0].style", "url(bad)", "E0105"),
+    ("routes[0].value", "12", "E0105"),
+    ("routes[0].value", 9876, "E0308"),
+    ("routes[0].value", 1.2e-8, "E0308"),
+    ("routes[0].label", "Gate A9876", "E0308"),
+    ("routes[0].label", "9,876 km", "E0308"),
+    ("hubs[1].label", "Gate 9876", "E0308"),
+    ("focus", ["b", "a"], "E0105"),
+    ("callout", "9876 km", "E0308"),
+])
+def test_direct_json_map_refusals(base, field, bad, code):
+    card = dict(type="map", region=[-180, -90, 180, 90], seconds=2,
+                hubs=[dict(id="a", label="West", lat=0, lon=-180),
+                      dict(id="b", label="East", lat=90, lon=180)],
+                routes=[{"from": "a", "to": "b", "value": 12}], focus=["a", "b"])
+    deck = {"cards": [card], "evidence": "metrics.json"}
+    assert not check_json(deck, base)
+    if "." in field:
+        row, key = field.split(".")
+        target = card["hubs"][1] if row == "hubs[1]" else card["routes"][0]
+        target[key] = bad
+    else:
+        card[field] = bad
+    assert (code, f"cards[0].{field}") in [(e.code, e.path) for e in check_json(deck, base)]

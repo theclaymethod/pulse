@@ -94,6 +94,9 @@ Each of 40 synthetic mutations must report the expected replacement, underline e
 
 ## Explaining a model to a new viewer
 
+Assume no prior context and one quick watch: focus on 2-3 ideas spoken like
+you're talking to a friend, and save punchy lines for a few big moments.
+
 Keep the technical name and show what it means in the same beat or the next one.
 For example, “Quantization stores each number in fewer bits.” Follow that
 with a concrete consequence, such as “That lets the model fit on a phone.”

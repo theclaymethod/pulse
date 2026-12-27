@@ -59,6 +59,8 @@ The evaluation JSON retains the original external checks and score under `video_
 
 ### Write for the narrator
 
+Assume the viewer has no context and will only watch the video quickly once. Stick to 2-3 ideas and explain them like you're talking to a friend. Save any punchy lines for a few big moments.
+
 Pair a technical term with a plain explanation on the same or an adjacent beat. For example, “Inference means the model guesses the next letter.” The advisory `W_JARGON` suggests glosses on first use. The TTS preprocessor distinguishes “live demo” from “we live here” and expands technical names only for synthesis. The display and ASR reference retain the original spelling. Studio Narrator at 1.00× uses the local 48 kHz VoxCPM2 voice at native speed.
 
 Use `beat eval score --video clip.mp4 --beat deck.beat --note "…"` to record feedback without inventing a numeric score. `beat eval meta` separates written feedback from rated videos.

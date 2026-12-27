@@ -43,6 +43,8 @@ COPY = set("""
     takeaway detail request proves x_label y_label x_shown y_shown points bounds goal max threshold display
     voice say
 """.split())
+# Match reference-shaped braces, leaving literal JSON objects in code examples alone.
+PLACEHOLDER = re.compile(r"\{\s*(?:[A-Za-z_][\w.]*(?:\*|\[\d+\][\w.]*)?|\.\.\.)\s*\}")
 CYAN = re.compile(r"#0ff\b|rgb\(\s*0\s*,\s*255\s*,\s*255\s*\)", re.I)
 
 
@@ -190,6 +192,16 @@ class _Checker:
         if not isinstance(kind, str) or kind not in TEMPLATES:
             self.error("E0101", path + ".type", f"unknown card type {kind!r}", "use a supported card template")
             return 0
+        if kind == "spark_trend":
+            points = card.get("points")
+            if not isinstance(points, list) or not points:
+                self.error("E0206", path + ".points", "spark_trend requires a nonempty points array",
+                           'supply "points": [{"label": "Start", "value": 1}, ...] from evidence')
+            else:
+                for i, point in enumerate(points):
+                    if not (isinstance(point, dict) and _text(point.get("label")) and _number(point.get("value"))):
+                        self.error("E0105", f"{path}.points[{i}]", "invalid spark_trend point",
+                                   "supply a text label and a numeric value")
         if kind == "stamp" and isinstance(card.get("items"), list):
             for i, item in enumerate(card["items"]):
                 if not isinstance(item, dict) or item.get("state", "DONE") not in ("DONE", "LIVE"):
@@ -298,6 +310,10 @@ class _Checker:
         for path, key, item in _leaves(deck):
             if not isinstance(item, str):
                 continue
+            if (path.startswith("cards[") or path == "title") and PLACEHOLDER.search(item):
+                self.error("E0105", path, "unresolved placeholder in JSON",
+                           "use literal values validated against evidence, "
+                           "since {m.field} interpolation works only in .beat files")
             if EM_DASH in item:
                 self.error("E0001", path, "banned em dash", "use a comma or two sentences")
             if BANNED_CYAN in item.lower() or CYAN.search(item) or (item.lower() in ("cyan", "aqua") and key == "color"):

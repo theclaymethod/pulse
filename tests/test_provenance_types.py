@@ -477,3 +477,44 @@ def test_a_claim_that_is_only_spoken_still_needs_a_caveat(accepts, rejects):
     rejects(spoken, "E0301", 7)
     extra = '  proof shot "Same *output*" { say "The output is the same." }\n'
     accepts(edit("  stamp", extra + CAVEAT, spoken))
+
+
+@pytest.mark.parametrize("field", ["stat", "headline", "text", "sub", "caption", "voice", "say"])
+def test_json_rejects_interpolation_even_with_matching_evidence(base, field):
+    card = {"type": "callout", "seconds": 1.6, field: "Wait {m.latency} ms"}
+    deck = {"cards": [card], "evidence": {"m": "metrics.json"}}
+    error, = check_json(deck, base)
+    assert (error.code, error.path) == ("E0105", f"cards[0].{field}")
+    assert "literal" in error.help and "evidence" in error.help and ".beat" in error.help
+    card[field] = "Wait 120 ms"
+    assert not check_json(deck, base)
+
+
+def test_json_checks_nested_placeholders_but_allows_literal_code(base):
+    card = {"type": "code", "lines": ['{"ok":true}', "print({result})"], "seconds": 2}
+    deck = {"cards": [card]}
+    assert [e.path for e in check_json(deck, base)] == ["cards[0].lines[1]"]
+    card["lines"][1] = "print(result)"
+    assert not check_json(deck, base)
+
+
+def test_json_spark_trend_requires_real_points_even_with_bounds(base):
+    (base / "series.json").write_text('{"values":[1,2,3]}')
+    points = [{"label": name, "value": i} for i, name in enumerate("ABC", 1)]
+    card = {"type": "spark_trend", "seconds": 2, "bounds": [1, 3], "point": points}
+    deck = {"cards": [card], "evidence": "series.json"}
+    for fields in ({}, {"points": []}, {"points": "missing"}, {"points": None}):
+        assert [(e.code, e.path) for e in check_json({**deck, "cards": [card | fields]}, base)] == [
+            ("E0206", "cards[0].points")]
+    card["points"] = [{}]
+    assert [e.path for e in check_json(deck, base)] == ["cards[0].points[0]"]
+    card["points"] = card.pop("point")
+    assert not check_json(deck, base)
+
+
+def test_json_editorial_style_lists_supported_swiss_name(base):
+    deck = {"style": "editorial", "cards": [{"type": "hook", "text": "Hello", "seconds": 1.5}]}
+    error, = check_json(deck, base)
+    assert error.path == "style" and "swiss" in error.help
+    deck["style"] = "swiss"
+    assert not check_json(deck, base)

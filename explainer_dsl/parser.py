@@ -222,6 +222,11 @@ class Parser:
             self.next()
             if self.tok.kind in ("str", "num"):
                 value = self.primary()
+                # Only the last string is spoken. Any before it stay on screen, as in `flag "Limit": "Text": "Speech"`.
+                while isinstance(value, s.Str) and self.tok.kind == ":" and self.tokens[self.at + 1].kind == "str":
+                    items += (value,)
+                    self.next()
+                    value = self.primary()
                 props.append(s.Prop("say" if isinstance(value, s.Str) else "for", (value,), value.span))
             if not props or self.tok.kind == ",":
                 if props:

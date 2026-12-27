@@ -1,5 +1,7 @@
 import hashlib
 
+import pytest
+
 from conftest import BASE, edit, png
 
 CLAIM = '  let speedup = claim(3x)\n  hook'
@@ -214,3 +216,111 @@ def test_allows_numerals_inside_code_lines_and_flag_text(accepts):
     deck = accepts(edit("  stamp", beat + flag + "  stamp"))
     assert deck.beats[3].card["lines"][0] == "port 8080 --workers 4"
 
+
+def callout(head, source=BASE):
+    return edit('callout "Tests *passing*" { stat m.tests.passed;', f"callout {head} {{", source)
+
+
+def test_a_leading_number_becomes_the_hero_and_leaves_the_caption(accepts):
+    card = accepts(callout('"{m.css.before} of CSS shipped"')).beats[2].card
+    assert (card["stat"], card["text"]) == ("29.3KB", "of CSS shipped")
+
+
+def test_a_leading_number_keeps_the_unit_written_beside_it(accepts):
+    card = accepts(callout('"{m.tests.passed}x *faster* builds"')).beats[2].card
+    assert (card["stat"], card["text"]) == ("12x", "*faster* builds")
+
+
+def test_a_number_inside_a_sentence_is_highlighted_in_place(accepts):
+    card = accepts(callout('"Builds ran {m.tests.passed}x faster"')).beats[2].card
+    assert "stat" not in card and card["text"] == "Builds ran *12x* faster"
+
+
+def test_an_author_highlight_is_never_overridden(accepts):
+    assert accepts(callout('"Builds ran {m.tests.passed}x *faster*"')).beats[2].card["text"] == "Builds ran 12x *faster*"
+
+
+def test_two_numbers_in_a_caption_stay_together(accepts):
+    card = accepts(callout('"{m.tests.passed} of {m.tests.total} passed"')).beats[2].card
+    assert "stat" not in card and card["text"] == "*12* of 12 passed"
+
+
+def test_a_stat_repeated_at_the_start_of_its_caption_prints_once(accepts):
+    card = accepts(edit('"Tests *passing*"', '"{m.tests.passed} tests passing"')).beats[2].card
+    assert (card["stat"], card["text"]) == ("12", "tests passing")
+
+
+def test_a_stat_repeated_later_in_its_caption_is_a_warning(base):
+    from explainer_dsl.checker import check
+    _, warnings = check(edit('"Tests *passing*"', '"All {m.tests.passed} *passing*"'), base)
+    assert [w.code for w in warnings] == ["W0311"]
+
+
+def test_a_stat_can_spell_its_unit(accepts, rejects):
+    assert accepts(edit("stat m.tests.passed", 'stat "{m.tests.passed}x"')).beats[2].card["stat"] == "12x"
+    assert "{m.tests.passed}x" in rejects(edit("stat m.tests.passed", 'stat "12x"'), "E0308", 6).help
+    rejects(edit("stat m.tests.passed", 'stat "lots"'), "E0105", 6)
+
+
+def test_a_unit_property_points_to_the_working_form(rejects):
+    assert 'stat "{m.path}x"' in rejects(edit("stat m.tests.passed", 'stat m.tests.passed; unit "x"'), "E0103", 6).help
+
+
+def test_a_proof_stat_leads_the_headline(accepts):
+    source = edit('"Real compiler *output*" {', '"tests in one run" { stat m.tests.passed;')
+    assert accepts(source).beats[1].card["headline"] == "*12* tests in one run"
+
+
+def test_a_unit_the_metric_already_has_is_not_doubled(accepts):
+    assert accepts(callout('"{m.css.before}KB of CSS"')).beats[2].card["stat"] == "29.3KB"
+
+
+def test_a_typed_number_that_is_in_the_metrics_gets_its_exact_binding(rejects):
+    found = rejects(callout('"Latency fell to 120ms"'), "E0308", 6)
+    assert "`{m.latency}`" in found.help
+
+
+def say(line, source=BASE):
+    return edit('say "Every test in the suite passes."', f'say "{line}"', source)
+
+
+@pytest.mark.parametrize("line", ["It is 30x faster.", "It is thirty times faster.", "That is a tenfold gain.",
+                                  "Ninety nine percent of runs passed.", "It handled 1.2 million rows."])
+def test_speech_cannot_state_a_number_the_deck_never_shows(rejects, line):
+    found = rejects(say(line), "E0308", 6)
+    assert "is not a number this deck shows" in found.message and "this deck shows 12" in found.help
+
+
+@pytest.mark.parametrize("line", ["All 12 tests passed.", "Twelve tests passed.", "Tap it three times.",
+                                  "Both used H.264 on Dec 24.", "All 12, every time."])
+def test_speech_can_state_what_is_shown_or_what_measures_nothing(accepts, line):
+    accepts(say(line))
+
+
+CSS = 'delta m.css.before -> m.css.after "Shipped *CSS*" {'
+
+
+@pytest.mark.parametrize("line, ok", [("CSS fell by 3.8 kilobytes.", True), ("CSS fell thirteen percent.", True),
+                                      ("CSS was 1.1 times the size.", True), ("CSS went from 29 to 25.5.", True),
+                                      ("CSS fell by 9 kilobytes.", False), ("CSS fell fifty percent.", False)])
+def test_speech_can_state_the_change_between_two_numbers_on_one_card(accepts, rejects, line, ok):
+    source = say(line, edit('callout "Tests *passing*" { stat m.tests.passed;', CSS))
+    accepts(source) if ok else rejects(source, "E0308", 6)
+
+
+def test_speech_drops_the_minus_sign_and_spells_the_scale(accepts, base):
+    (base / "metrics.json").write_text('{"drop": {"value": -13.6, "unit": "%"}, "params": {"value": 24.6, "unit": "M"}}')
+    for path, line in (("drop", "Loss is down 13.6%."), ("params", "It has 24.6 million weights.")):
+        accepts(say(line, edit("stat m.tests.passed", f"stat m.{path}")))
+
+
+def test_a_flag_cannot_smuggle_a_multiplier(rejects):
+    flag = '  flag "Up to 30x faster here." { say "Honest caveat, one laptop tested." }\n  stamp'
+    rejects(edit("  stamp", flag), "E0308", 7)
+
+
+def test_a_claim_that_is_only_spoken_still_needs_a_caveat(accepts, rejects):
+    spoken = edit("  hook", "  let speedup = claim(3x)\n  hook", say("It feels {speedup} faster."))
+    rejects(spoken, "E0301", 7)
+    extra = '  proof shot "Same *output*" { say "The output is the same." }\n'
+    accepts(edit("  stamp", extra + CAVEAT, spoken))

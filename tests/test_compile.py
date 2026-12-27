@@ -4,14 +4,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import BASE
+from conftest import BASE, edit
 
 from explainer_dsl.checker import check
 from explainer_dsl.cli import ALL_TARGETS, build, build_all, main, publish_deck, watch
 from explainer_dsl.diagnostics import BeatError
 from explainer_dsl.effects import HANDLERS, run
 from explainer_dsl.ir import KINDS
-from explainer_dsl.video import Landscape, Square, renderer_path
+from explainer_dsl.video import Built, Landscape, Square, renderer_path
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 ENGINE = Path.home() / "dev/explainer-cards/render_deck.py"
@@ -71,6 +71,16 @@ def test_a_rejected_deck_never_reaches_the_renderer(tmp_path):
     with pytest.raises(BeatError):
         build(EXAMPLES / "bad_claim.beat", "square", tmp_path / "never.mp4")
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("seconds, ok", [(9.0, True), (5.0, False), (13.0, False)])
+def test_a_finished_video_outside_its_declared_budget_fails_the_build(accepts, tmp_path, monkeypatch, seconds, ok):
+    rendered = Built("square", tmp_path / "out.mp4", True, measured=[{"seconds": seconds / 2}, {"seconds": seconds / 2}])
+    monkeypatch.setattr(Square, "produce", lambda self: rendered)
+    deck = accepts(edit('deck "Fixture" {', 'deck "Fixture" : Explainer<1:1, 6s..12s> {'))
+    built = run(deck, Square(tmp_path / "out.mp4"))
+    assert built.ok is ok and built.receipt["runtime"] == f"{seconds:.2f}"
+    assert ("error[E0204]" in built.log) is not ok
 
 
 @needs_renderer

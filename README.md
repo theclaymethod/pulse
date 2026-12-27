@@ -88,6 +88,15 @@ The style registry in `explainer_dsl/styles.py` separates signal colors, data ma
 
 To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. This captures 36 settled square frames with Chrome and FFmpeg and arranges them in a 1080 by 1350 PNG.
 
+### Write each number once
+
+```beat
+callout "{m.speedup}x faster than Playwright": "WebGPU rendered more than twice as fast."
+flag "Limit": "This covers one machine.": "Both ran on the same laptop."
+```
+
+Start a `callout` with its number to make that number the hero. The rest becomes the caption. The last string after a colon is spoken and any before it stay on screen. Speech can only use numbers the deck shows. See [Say each number once](LANGUAGE_SPEC.md#say-each-number-once).
+
 ### Put screenshots and clips in the video
 
 Use one local image or video on a `hook`, `proof`, or `callout`. Paths resolve from the deck and enter its evidence manifest by SHA-256.

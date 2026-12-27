@@ -14,6 +14,10 @@ from .ir import swiss_beat_seconds
 SYLLABLE_SECONDS = 0.129
 STRESSED_WORD_SECONDS = 0.284
 
+# macOS Samantha, fitted to the 115 measured lines in the CTX-PROD-433 render receipts.
+SAY_SYLLABLE_SECONDS = 0.165
+SAY_STRESSED_WORD_SECONDS = 0.158
+
 AUTO_TEMPO_RANGE = (1.35, 2.05)
 AUTO_TEMPO_WPM = (220, 245)
 
@@ -104,11 +108,43 @@ def spoken_words(text: str) -> list[tuple[int, bool]]:
     return out
 
 
+def _modeled_seconds(text: str, tempo: float, syllable: float, stressed_word: float) -> float:
+    spoken = spoken_words(text)
+    return (syllable * sum(count for count, _ in spoken) + stressed_word * sum(stressed for _, stressed in spoken)) / tempo
+
+
 def qwen_seconds(text: str, tempo: float) -> float:
     """Predicted Qwen3 narration length, silences trimmed, before any audio exists."""
-    spoken = spoken_words(text)
-    return (SYLLABLE_SECONDS * sum(count for count, _ in spoken)
-            + STRESSED_WORD_SECONDS * sum(stressed for _, stressed in spoken)) / tempo
+    return _modeled_seconds(text, tempo, SYLLABLE_SECONDS, STRESSED_WORD_SECONDS)
+
+
+def say_seconds(text: str, tempo: float) -> float:
+    """Predicted macOS `say` narration length, silences trimmed."""
+    return _modeled_seconds(text, tempo, SAY_SYLLABLE_SECONDS, SAY_STRESSED_WORD_SECONDS)
+
+
+NUMBER_WORDS = {word: n for n, word in enumerate(ONES)} | {word: 20 + 10 * n for n, word in enumerate(TENS)}
+
+
+def spelled_number(text: str) -> float | None:
+    """The value of a written-out number such as `two point three four` or `one hundred and five`."""
+    whole, point, decimals = " ".join(re.findall("[a-z]+", text.lower())).partition(" point ")
+    total = group = 0
+    for word in whole.split():
+        if word == "and":
+            continue
+        if word in NUMBER_WORDS:
+            group += NUMBER_WORDS[word]
+        elif (size := next((size for size, name in SCALES if name == word), None)) is None:
+            return None
+        elif size == 100:
+            group = max(1, group) * 100
+        else:
+            total, group = total + max(1, group) * size, 0
+    digits = decimals.split()
+    if any(word not in ONES[:10] for word in digits):
+        return None
+    return total + group + (float("0." + "".join(str(ONES.index(word)) for word in digits)) if point else 0)
 
 
 def deck_wpm(lines: list[tuple[str, float]]) -> int:

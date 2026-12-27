@@ -88,3 +88,48 @@ def test_rejects_unknown_beat_kind_with_a_suggestion(rejects):
 def test_interpolated_values_count_toward_the_word_cap(rejects, accepts):
     accepts(edit('"Tests *passing*"', '"{m.tests.passed} tests *passing*"'))
     rejects(edit('"Real compiler *output*"', '"{m.tests.passed} real captures of compiler *output*"'), "E0201", 5)
+
+
+def test_two_bars_are_pointed_to_a_delta(rejects):
+    bars = '  rank "CSS size" { bar "Before" m.css.before; bar "After" m.css.after; say "The stylesheet got smaller." }\n  stamp'
+    assert "delta m.css.before -> m.css.after" in rejects(edit("  stamp", bars), "E0206", 7).help
+
+
+def flag(text):
+    return edit("  stamp", f"  flag {text}\n  stamp")
+
+
+def test_a_flag_shows_its_label_and_its_text(accepts):
+    beat = accepts(flag('"Limit": "One laptop only.": "Honest caveat, one laptop was tested."')).beats[3]
+    assert (beat.card["label"], beat.card["text"], beat.say) == ("Limit", "One laptop only.", "Honest caveat, one laptop was tested.")
+
+
+def test_a_flag_whose_text_is_only_a_label_shows_the_spoken_caveat(accepts):
+    card = accepts(flag('"Limit": "Only one laptop was tested."')).beats[3].card
+    assert (card["label"], card["text"]) == ("Limit", "Only one laptop was tested.")
+
+
+def test_a_short_flag_keeps_its_text(accepts):
+    card = accepts(flag('"One laptop": "Only one laptop was tested."')).beats[3].card
+    assert "label" not in card and card["text"] == "One laptop"
+
+
+def test_a_long_flag_label_gets_the_line_to_write_instead(rejects):
+    found = rejects(flag('"Local test only": "One laptop.": "Only one laptop was tested."'), "E0201", 7)
+    assert 'flag "One laptop.": "Only one laptop was tested."' in found.help
+
+
+SAY = edit('deck "Fixture" {', 'deck "Fixture" : Explainer<1:1, {low}s..30s> {\n  voice say @ 1.75x')
+
+
+def test_a_declared_budget_is_held_to_the_expected_runtime(accepts, rejects):
+    shortest, longest = accepts(SAY.replace("{low}", "4")).runtime
+    accepts(SAY.replace("{low}", f"{shortest - 0.1:.1f}"))
+    found = rejects(SAY.replace("{low}", f"{longest:.1f}"), "E0204", 1)
+    assert "add a beat or lengthen lines by about" in found.help
+
+
+def test_a_voice_without_a_measured_rate_keeps_the_planning_clock(accepts):
+    deck = accepts(BASE)
+    assert deck.runtime is None
+    accepts(edit('deck "Fixture" {', f'deck "Fixture" : Explainer<1:1, {deck.seconds - 0.1:.1f}s..{deck.seconds + 0.1:.1f}s> {{'))

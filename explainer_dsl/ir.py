@@ -133,9 +133,21 @@ class BeatIR:
     evidence: list[str] = field(default_factory=list)
     claims: list[str] = field(default_factory=list)
     grounded: bool = False
+    # Bound numbers on screen, as (metric paths, value). `repeats` marks a beat whose only figure already had a card of its own.
+    figures: set[tuple[frozenset[str], float]] = field(default_factory=set)
+    repeats: bool = False
     ops: list[OpCall] = field(default_factory=list)
     motion: tuple[Motion, ...] = ()
     id: str = ""
+
+
+def evidence_count(beats: list[BeatIR]) -> tuple[int, int]:
+    """Beats that show new evidence, out of the beats that could.
+
+    A flag admits a limit or records a decision, so it never counts against a deck.
+    """
+    body = [beat for beat in beats if beat.kind != "flag"]
+    return sum(beat.grounded and not beat.repeats for beat in body), len(body)
 
 
 @dataclass
@@ -157,6 +169,9 @@ class DeckIR:
     music: str | None = None
     theme: str | None = None
     budget: tuple[float, float] = DEFAULT_BUDGET
+    budget_declared: bool = False
+    # Shortest and longest finished video to expect, when the voice's rate is known. `seconds` is the planning clock.
+    runtime: tuple[float, float] | None = None
 
     @property
     def ops(self) -> list[OpCall]:
@@ -167,8 +182,13 @@ class DeckIR:
         return program
 
     @property
+    def evidence_count(self) -> tuple[int, int]:
+        return evidence_count(self.beats)
+
+    @property
     def evidence_share(self) -> float:
-        return sum(b.grounded for b in self.beats) / len(self.beats) if self.beats else 0.0
+        shown, total = self.evidence_count
+        return shown / total if total else 0.0
 
 
 @dataclass(frozen=True)

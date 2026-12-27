@@ -117,6 +117,19 @@ class Video(Handler):
         return data
 
     def finish(self) -> Built:
+        """Render, then hold the finished video to the runtime the deck declared."""
+        built = self.produce()
+        if built.ok and built.measured and self.deck.budget_declared:
+            low, high = self.deck.budget
+            runtime = sum(beat["seconds"] for beat in built.measured)
+            built.receipt["runtime"] = f"{runtime:.2f}"
+            if not low - 0.05 <= runtime <= high + 0.05:
+                built.ok = False
+                built.log += (f"\nerror[E0204]: the finished video runs {runtime:.1f}s, outside the declared {low:g}s..{high:g}s. "
+                              f"{'Add a beat or lengthen a line' if runtime < low else 'Cut a beat or shorten a line'}, or change the budget")
+        return built
+
+    def produce(self) -> Built:
         self.out.parent.mkdir(parents=True, exist_ok=True)
         deck_json = self.out.with_suffix(".deck.json")
         lowered = self.lowered()

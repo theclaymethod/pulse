@@ -5,6 +5,8 @@ from __future__ import annotations
 import struct
 import subprocess
 from collections import deque
+from contextlib import closing
+from itertools import islice
 from pathlib import Path
 from time import perf_counter
 
@@ -13,11 +15,15 @@ from .webgpu_compiler import Compiled
 CLOCK = struct.Struct("<f12x")
 
 
-def encoder(width, height, fps, frames, out, png_sequence=None, crf=16):
+def encoder(width, height, fps, frames, out, png_sequence=None, crf=16, *, pitch=None):
+    # Raw WebGPU rows are padded to 256 bytes. Crop the padding in FFmpeg
+    # before scaling so the pipe can consume the mapped buffer directly.
+    raw_width = pitch // 4 if pitch else width
+    crop = f"crop={width}:{height}:0:0," if raw_width != width else ""
     source = (
         ["-i", str(png_sequence)]
         if png_sequence
-        else ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", f"{width}x{height}", "-i", "pipe:0"]
+        else ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", f"{raw_width}x{height}", "-i", "pipe:0"]
     )
     return [
         "ffmpeg",
@@ -28,7 +34,7 @@ def encoder(width, height, fps, frames, out, png_sequence=None, crf=16):
         str(fps),
         *source,
         "-vf",
-        "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1",
+        crop + "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1",
         "-frames:v",
         str(frames),
         "-r",
@@ -73,12 +79,17 @@ class Renderer:
         self.info = dict(d.adapter.info)
         self.width, self.height = program.width, program.height
         self.pitch = (self.width * 4 + 255) & ~255
-        self.clock = d.create_buffer(size=CLOCK.size, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        self.frame_bytes = self.pitch * self.height
+        # Double-buffer batches, limiting each slot to 24 MiB or one large frame.
+        self.batch_size = max(1, min(4, (24 << 20) // self.frame_bytes))
+        self.stride = max(CLOCK.size, d.limits["min-uniform-buffer-offset-alignment"])
+        self.times = bytearray(self.stride * self.batch_size)
+        self.clock = d.create_buffer(size=len(self.times), usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
         self.buffers = [
             d.create_buffer(
-                size=self.pitch * self.height, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ
+                size=self.batch_size * self.frame_bytes, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ
             )
-            for _ in range(3)
+            for _ in range(2)
         ]
         target = wgpu.TextureUsage.RENDER_ATTACHMENT
         self.output = d.create_texture(
@@ -89,14 +100,17 @@ class Renderer:
         sampler = d.create_sampler(min_filter="linear", mag_filter="linear")
         self.scene_view = self.view
         self.compute = self.finish = None
-        resources = {0: {"buffer": self.clock}, 4: sampler}
+        resources = {4: sampler}
 
         def binds(pipeline, ids):
-            group = d.create_bind_group(
-                layout=pipeline.get_bind_group_layout(0),
-                entries=[{"binding": i, "resource": resources[i]} for i in ids],
-            )
-            return pipeline, group
+            layout = pipeline.get_bind_group_layout(0)
+            groups = []
+            for slot in range(self.batch_size if 0 in ids else 1):
+                resources[0] = {"buffer": self.clock, "offset": slot * self.stride, "size": CLOCK.size}
+                groups.append(d.create_bind_group(
+                    layout=layout, entries=[{"binding": i, "resource": resources[i]} for i in ids]
+                ))
+            return pipeline, groups if 0 in ids else groups * self.batch_size
 
         def pipeline(vert, frag, ids, blend=None):
             pipe = d.create_render_pipeline(
@@ -144,16 +158,11 @@ class Renderer:
             resources[5] = self.scene_view = scene.create_view()
             self.finish = pipeline("fullscreen", "finish", [0, 4, 5])
 
-    def _submit(self, t, buffer):
-        if not 0 <= t < self.program.seconds:
-            raise ValueError(f"timestamp outside [0, {self.program.seconds})")
-        d = self.device
-        d.queue.write_buffer(self.clock, 0, CLOCK.pack(t))
-        cmd = d.create_command_encoder()
+    def _record(self, cmd, slot, buffer):
         if self.compute:
             compute = cmd.begin_compute_pass()
             compute.set_pipeline(self.compute[0])
-            compute.set_bind_group(0, self.compute[1])
+            compute.set_bind_group(0, self.compute[1][slot])
             compute.dispatch_workgroups((self.program.particles + 63) // 64)
             compute.end()
 
@@ -163,9 +172,9 @@ class Renderer:
                     {"view": view, "load_op": "clear", "store_op": "store", "clear_value": (0, 0, 0, 1)}
                 ]
             )
-            for (pipe, group), vertices, instances in layers:
+            for (pipe, groups), vertices, instances in layers:
                 render.set_pipeline(pipe)
-                render.set_bind_group(0, group)
+                render.set_bind_group(0, groups[slot])
                 render.draw(vertices, instances)
             render.end()
 
@@ -173,48 +182,67 @@ class Renderer:
         if self.finish:
             draw(self.view, [(self.finish, 3, 1)])
         cmd.copy_texture_to_buffer(
-            {"texture": self.output}, {"buffer": buffer, "bytes_per_row": self.pitch}, (self.width, self.height, 1)
+            {"texture": self.output},
+            {"buffer": buffer, "offset": slot * self.frame_bytes, "bytes_per_row": self.pitch},
+            (self.width, self.height, 1),
         )
-        d.queue.submit([cmd.finish()])
-        return buffer.map_async("READ")
 
-    def frames(self, times):
-        """Yield tightly packed RGBA bytes in input order, even on nonaligned widths."""
+    def _submit(self, batch, buffer):
+        for slot, t in enumerate(batch):
+            if not 0 <= t < self.program.seconds:
+                raise ValueError(f"timestamp outside [0, {self.program.seconds})")
+            CLOCK.pack_into(self.times, slot * self.stride, t)
+        cmd = self.device.create_command_encoder()
+        for slot in range(len(batch)):
+            self._record(cmd, slot, buffer)
+        # Queue order protects the uniform slices until this submission finishes.
+        self.device.queue.write_buffer(self.clock, 0, self.times)
+        self.device.queue.submit([cmd.finish()])
+        return buffer.map_async("READ", size=len(batch) * self.frame_bytes)
+
+    def _mapped_batches(self, times):
+        """Borrow padded RGBA until the next iteration or close."""
         times = iter(times)
         pending = deque()
         free = deque(self.buffers)
         try:
             while free or pending:
                 while free:
-                    t = next(times, None)
-                    if t is None:
+                    batch = tuple(islice(times, self.batch_size))
+                    if not batch:
                         free.clear()
                         break
                     buf = free.popleft()
-                    pending.append((buf, self._submit(t, buf)))
+                    pending.append((buf, self._submit(batch, buf)))
                 if not pending:
                     break
                 buf, ready = pending.popleft()
                 ready.sync_wait()
                 try:
-                    data = buf.read_mapped(copy=False)
-                    row = self.width * 4
-                    if row == self.pitch:
-                        frame = bytes(data)
-                    else:
-                        frame = b"".join(data[i : i + row] for i in range(0, len(data), self.pitch))
-                    del data
+                    yield buf.read_mapped(copy=False)
                 finally:
                     buf.unmap()
                 free.append(buf)
-                yield frame
         finally:
             for buf, ready in pending:
                 ready.sync_wait()
                 buf.unmap()
 
+    def frames(self, times):
+        """Yield owned, tightly packed RGBA bytes in input order."""
+        row = self.width * 4
+        with closing(self._mapped_batches(times)) as batches:
+            for data in batches:
+                for start in range(0, len(data), self.frame_bytes):
+                    end = start + self.frame_bytes
+                    if row == self.pitch:
+                        yield bytes(data[start:end])
+                    else:
+                        yield b"".join(data[i : i + row] for i in range(start, end, self.pitch))
+
     def frame(self, seconds):
-        return next(self.frames([seconds]))
+        with closing(self.frames([seconds])) as frames:
+            return next(frames)
 
 
 def render_video(program: Compiled, out: Path, fps=60, crf=16):
@@ -228,10 +256,11 @@ def render_video(program: Compiled, out: Path, fps=60, crf=16):
     start = perf_counter()
     renderer = Renderer(program)
     ready = perf_counter()
-    cmd = encoder(program.width, program.height, fps, n, out, crf=crf)
+    cmd = encoder(program.width, program.height, fps, n, out, crf=crf, pitch=renderer.pitch)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as ffmpeg:
-        for data in renderer.frames(i / fps for i in range(n)):
-            ffmpeg.stdin.write(data)
+        with closing(renderer._mapped_batches(i / fps for i in range(n))) as batches:
+            for data in batches:
+                ffmpeg.stdin.write(data)
         ffmpeg.stdin.close()
         if ffmpeg.wait():
             raise subprocess.CalledProcessError(ffmpeg.returncode, cmd)

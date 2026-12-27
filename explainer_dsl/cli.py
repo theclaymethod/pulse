@@ -115,6 +115,7 @@ def build(
     style: str | None = None,
     run_eval: bool = False,
     strict_eval: bool = False,
+    eval_mode: str = "standard",
     fit_tempo: bool = False,
     trace: evs.Trace | None = None,
     backend: str | None = None,
@@ -148,12 +149,12 @@ def build(
                                  log=f"ok=1 fframes={out} frames={frames}"), warnings
     out = _target_out(path, target, out, multi=False)
     built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
-                          shutter_samples=shutter_samples, measured_pacing=measured_pacing)
+                          shutter_samples=shutter_samples, measured_pacing=measured_pacing, eval_mode=eval_mode)
     return deck, built, warnings
 
 
 def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
-                  *, shutter_samples=1, measured_pacing=False):
+                  *, shutter_samples=1, measured_pacing=False, eval_mode="standard"):
     cls = HANDLERS[target]
     if issubclass(cls, video.Video):
         handler = cls(out, engine=engine, profile=profile, music=music, style=style, shutter_samples=shutter_samples,
@@ -166,7 +167,7 @@ def _build_target(deck, path, target, out, engine, music, profile, style, run_ev
         built.receipt["style"] = style
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
-        eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
+        eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval, mode=eval_mode, aspect=cls.aspect)
         built.video_eval = eval_receipt
         built.receipt["video_eval_score"] = str(eval_receipt.score)
         built.log = (built.log + "\n" + eval_receipt.summary_line()).strip()
@@ -460,7 +461,12 @@ def _run(argv, trace) -> int:
                              epilog="Also: beat eval report | score --video clip.mp4 --scores 4/5/5/4/5 | meta")
     ev.add_argument("file", type=Path, help="rendered .mp4 file or .beat source")
     ev.add_argument("--deck", type=Path, help="optional .beat source when evaluating an .mp4")
-    ev.add_argument("--target", choices=["square", "portrait", "reel", "landscape", "all"], help="target when given a .beat file")
+    shape = ev.add_mutually_exclusive_group()
+    shape.add_argument("--target", choices=[*DEFAULT_TARGET.values(), "all"],
+                       help="render target or expected video shape (all is for .beat files)")
+    shape.add_argument("--aspect", choices=list(DEFAULT_TARGET), help="render or require this aspect (3:4 is 1080x1440)")
+    ev.add_argument("--mode", choices=("standard", "proof"), default="standard",
+                    help="proof allows a readable opening cover held for at least 5 seconds before the action")
     ev.add_argument("-o", "--out", type=Path, help="optional output path for JSON report or built video")
     ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
     ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")
@@ -667,8 +673,9 @@ def _run(argv, trace) -> int:
             return 0 if built.ok else 1
 
         if args.command == "eval":
+            target = DEFAULT_TARGET[args.aspect] if args.aspect else args.target
             if args.file.suffix.lower() == ".beat":
-                targets = ("square", "reel", "landscape") if args.target == "all" else (args.target,)
+                targets = DEFAULT_TARGET.values() if target == "all" else (target,)
                 receipts: list[EvalReceipt] = []
                 for tgt in targets:
                     _, built, warnings = build(
@@ -677,6 +684,7 @@ def _run(argv, trace) -> int:
                         args.out if len(targets) == 1 else None,
                         profile=args.profile, style=args.style,
                         run_eval=True,
+                        eval_mode=args.mode,
                         strict_eval=args.strict, trace=trace,
                     )
                     if warnings:
@@ -693,7 +701,10 @@ def _run(argv, trace) -> int:
                         print(rec.summary_line())
                 return 0 if all(r.ok for r in receipts) else 1
 
-            eval_kwargs = {"deck": args.deck, "output": args.out, "strict": args.strict}
+            if target == "all":
+                raise ValueError("--target all requires a .beat file")
+            eval_kwargs = {"deck": args.deck, "output": args.out, "strict": args.strict,
+                           "mode": args.mode, "aspect": HANDLERS[target].aspect if target else None}
             if args.run_asr is not None:
                 eval_kwargs["run_asr"] = args.run_asr
             receipt = evaluate_video(args.file, **eval_kwargs)

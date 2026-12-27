@@ -5,3 +5,6 @@ __pycache__/
 
 .scratch/
 captures/
+*.mp4
+*.mov
+*.webm

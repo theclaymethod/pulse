@@ -9,6 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 from explainer_dsl import dataviz as dom
+from explainer_dsl.demo_capture import WEBGL_AUDIT
 from explainer_dsl.webgpu_compiler import parse_scenes
 from explainer_dsl.webgpu_renderer import encoder
 
@@ -23,7 +24,7 @@ def html(scene):
     layers = json.dumps([l.args for l in scene.layers]).replace("<", r"\u003c")
     return (
         f'<!doctype html><meta charset="utf-8"><style>{dom._page_css(W, H)}'
-        f"body{{background:{scene.background}}}</style><body><script>{dom.PAGE_SEEK_JS}"
+        f"body{{background:{scene.background}}}</style><body><script>{WEBGL_AUDIT}{dom.PAGE_SEEK_JS}"
         f"const layers={layers};"
         + """
     const seekBeat = window.seek;
@@ -66,7 +67,7 @@ def capture(kind):
         from playwright.sync_api import sync_playwright
 
         driver = sync_playwright().start()
-        browser = driver.chromium.launch(executable_path=chrome, args=["--disable-gpu"])
+        browser = driver.chromium.launch(executable_path=chrome, args=["--disable-gpu", "--disable-webgl"])
     try:
         if kind == "cdp":
             browser.open(page_path)
@@ -88,6 +89,7 @@ def capture(kind):
             seek += perf_counter() - t
             screenshot(frames / f"{i:04d}.png")
         captured = perf_counter()
+        assert evaluate("window.beatWebGLAttempts") == 0
         subprocess.run(encoder(W, H, FPS, N, out, frames / "%04d.png"), check=True)
         done = perf_counter()
     finally:
@@ -109,6 +111,19 @@ def check_repeatability():
     from explainer_dsl.webgpu_renderer import Renderer
 
     results = {}
+    program = compile_beat(SOURCE.read_text(), W, H)
+    sequential = Renderer(program)
+    direct = Renderer(program, device=sequential.device)
+    frames = sequential.frames(i / FPS for i in range(N))
+    # Seek out of order across batch boundaries without retaining a whole film.
+    for start in range(0, N, 5):
+        indices = range(start, min(start + 5, N))
+        sought = {i: direct.frame(i / FPS) for i in reversed(indices)}
+        for i in indices:
+            if next(frames) != sought[i]:
+                raise RuntimeError(f"direct seek differs from sequential RGBA at frame {i}")
+    assert next(frames, None) is None
+    results["direct_vs_sequential"] = {"frames": N, "total_pixels": W * H * N, "different": 0}
     for name, t in (("benchmark", 2.5), ("showcase", 2.5), ("showcase", 13.5)):
         program = compile_beat(Path(f"examples/webgpu_{name}.beat").read_text(), W, H)
         renderer = Renderer(program)
@@ -145,6 +160,7 @@ def main():
             program = compile_beat(SOURCE.read_text(), W, H)
             result = render_video(program, OUT / "gpu.mp4", FPS)
             result["wall"] = perf_counter() - start
+            assert "gl" not in result["backend"].lower(), result["backend"]
         elif kind in ("playwright", "cdp"):
             result = capture(kind)
         else:

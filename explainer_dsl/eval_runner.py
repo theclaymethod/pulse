@@ -63,23 +63,46 @@ def video_eval_path() -> str | None:
     return str(local) if local.exists() else shutil.which("video-eval")
 
 
-def _portrait_stream(video: Path, stream: dict) -> bool:
-    """Older video-eval installations only know square, widescreen and reel."""
-    dims = ASPECT_DIMS["3:4"]
-    if stream.get("aspect") != "other" or (stream.get("width"), stream.get("height")) != dims:
-        return False
+def _portrait_stream(video: Path) -> bool:
+    """Verify the native portrait preset independently of video-eval's aspect list."""
     probe = subprocess.run([
-        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries",
         "stream=width,height,sample_aspect_ratio,display_aspect_ratio:stream_side_data=rotation",
         "-of", "json", str(video),
     ], capture_output=True, text=True)
     if probe.returncode:
         return False
-    track = json.loads(probe.stdout)["streams"][0]
-    return ((track["width"], track["height"]) == dims
-            and track.get("sample_aspect_ratio") == "1:1"
-            and track.get("display_aspect_ratio") == "3:4"
+    tracks = json.loads(probe.stdout).get("streams", [])
+    if not tracks:
+        return False
+    track = tracks[0]
+    # A stream with no aspect metadata defaults to square samples.
+    return ((track.get("width"), track.get("height")) == ASPECT_DIMS["3:4"]
+            and track.get("sample_aspect_ratio", "1:1") == "1:1"
+            and track.get("display_aspect_ratio", "3:4") == "3:4"
             and not any(s.get("rotation", 0) % 180 for s in track.get("side_data_list", [])))
+
+
+def _allow_proof_cover(data: dict) -> None:
+    """Exempt only a readable opening hold that ends before the video does."""
+    picture = data.get("picture", {})
+    holds = picture.get("holds_s", [])
+    if not data["poster"]["ok"] or not holds:
+        return
+    start, end = holds[0]
+    if start != 0 or not 5 <= end < picture.get("duration_s", 0):
+        return
+    # A single different frame at EOF is not a demonstration.
+    curve = picture.get("curve")
+    if curve and end >= curve[-1][0]:
+        return
+    data["proof_cover_s"] = end
+    data["checks"]["holds"] = len(holds) == 1
+    # video-eval also flags gaps between scene changes longer than six
+    # seconds. Count the part after the cover, including a slow first scene.
+    gaps = picture.get("dead_zones_s", [])
+    if gaps and gaps[0][0] == 0 and "cadence" in data.get("review", {}):
+        data["review"]["cadence"] = len(gaps) == 1 and gaps[0][1] - end <= 6
 
 
 def evaluate_video(
@@ -88,6 +111,8 @@ def evaluate_video(
     deck: Path | None = None,
     output: Path | None = None,
     strict: bool = False,
+    mode: str = "standard",
+    aspect: str | None = None,
     runner=subprocess.run,
     run_asr: bool | None = None,
     reference_text: str | None = None,
@@ -97,6 +122,10 @@ def evaluate_video(
     asr_transcriber=None,
 ) -> EvalReceipt:
     """Run video-eval (and optional local ASR round-trip gate) on `video`."""
+    if mode not in ("standard", "proof"):
+        raise ValueError("eval mode must be standard or proof")
+    if aspect is not None and aspect not in ASPECT_DIMS:
+        raise ValueError(f"unsupported evaluation aspect: {aspect}")
     video = Path(video)
     binary = video_eval_path()
     if not binary:
@@ -131,16 +160,23 @@ def evaluate_video(
     audio = data.get("audio") or {}
     score = int(data.get("score", 0))
     if runner is subprocess.run:
-        data["video_eval"] = dict(score=score, aspect=stream.get("aspect"), checks=checks.copy())
+        data["video_eval"] = dict(score=score, aspect=stream.get("aspect"), checks=checks.copy(), review=review.copy())
         # Preserve extra penalties in other versions of the external evaluator.
         signals = [*checks.values(), *review.values()]
         equal_weights = signals and score == round(100 * sum(signals) / len(signals))
-        if checks.get("aspect") is False and _portrait_stream(video, stream):
-            stream["aspect"] = "3:4"
-            checks["aspect"] = True
+        dims = stream.get("width"), stream.get("height")
+        if dims == ASPECT_DIMS["3:4"] or stream.get("aspect") == "3:4":
+            checks["aspect"] = _portrait_stream(video)
+            stream["aspect"] = "3:4" if checks["aspect"] else "other"
             data["aspect_source"] = "ffprobe (Beat portrait)"
+        if aspect:
+            data["expected_aspect"] = aspect
+            checks["aspect"] = bool(checks.get("aspect") and stream.get("aspect") == aspect)
         data["poster"] = inspect_frame(video)
         checks["poster"] = data["poster"]["ok"]
+        data["mode"] = mode
+        if mode == "proof":
+            _allow_proof_cover(data)
         signals = [*checks.values(), *review.values()]
         measured = round(100 * sum(signals) / len(signals))
         score = data["score"] = measured if equal_weights else min(score, measured)

@@ -136,7 +136,7 @@ window.welchGPU = async function (canvas, sources, shader, options) {
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       })
       .createView();
-  const color = target(sceneFormat),
+  const color = cinema ? null : target(sceneFormat),
     depth = target('depth24plus');
   const error = await device.popErrorScope();
   if (error) throw error;
@@ -156,15 +156,12 @@ window.welchGPU = async function (canvas, sources, shader, options) {
       }
       const pass = encoder.beginRenderPass({
         colorAttachments: [
-          {
+          cinema?.attachments.scene ?? {
             view: color,
-
             loadOp: 'clear',
             storeOp: 'discard',
-            ...(cinema?.attachments.scene ?? {
-              resolveTarget: context.getCurrentTexture().createView(),
-              clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
-            }),
+            resolveTarget: context.getCurrentTexture().createView(),
+            clearValue: [11 / 255, 14 / 255, 20 / 255, 1],
           },
           ...(cinema ? [cinema.attachments.motion] : []),
         ],

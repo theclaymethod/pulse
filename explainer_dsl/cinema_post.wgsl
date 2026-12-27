@@ -10,6 +10,8 @@ struct Settings {
 @group(0) @binding(2) var motion: texture_2d<f32>;
 @group(0) @binding(3) var linearSampler: sampler;
 @group(0) @binding(4) var bloom: texture_2d<f32>;
+@group(0) @binding(5) var sceneSamples: texture_multisampled_2d<f32>;
+@group(0) @binding(6) var motionSamples: texture_multisampled_2d<f32>;
 
 struct Screen {
   @builtin(position) position: vec4f,
@@ -18,6 +20,21 @@ struct Screen {
 @vertex fn fullscreen(@builtin(vertex_index) i: u32) -> Screen {
   let uv = vec2f(f32((i << 1u) & 2u),f32(i & 2u));
   return Screen(vec4f(uv*vec2f(2,-2)+vec2f(-1,1),0,1),uv);
+}
+// A hardware MSAA resolve can round a half-float sum differently between
+// captures on Metal. Average the same four samples in f32 before storing.
+fn average4(samples: texture_multisampled_2d<f32>, p: vec2i) -> vec4f {
+  let a = textureLoad(samples,p,0) + textureLoad(samples,p,1);
+  let b = textureLoad(samples,p,2) + textureLoad(samples,p,3);
+  return (a+b)*.25;
+}
+struct Resolved {
+  @location(0) scene: vec4f,
+  @location(1) metadata: vec4f,
+}
+@fragment fn resolve(f: Screen) -> Resolved {
+  let p = vec2i(f.position.xy);
+  return Resolved(average4(sceneSamples,p),average4(motionSamples,p));
 }
 fn at(uv: vec2f) -> vec3f {
   return textureSampleLevel(color,linearSampler,uv,0).rgb;

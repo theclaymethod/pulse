@@ -17,7 +17,7 @@ cargo run -- render movie.mp4
 
 The browser backend renders a narrated card deck. Install the `demo` extra for explicit Playwright capture or omit the backend to use Beat’s Chrome client. The `webgpu` extra runs silent GPU scene decks through the same compiler as `beat webgpu`. Choose a `.wgsl` or `.mp4` output.
 
-Both fframes commands typecheck a card deck and write a new or empty project directory. The default is `<stem>.fframes`. It contains `Cargo.toml`, `src/main.rs`, `scene_ir.json` and local stills. The Rust program embeds the scene data and media at compile time. Rendering requires macOS with Metal, a Rust 2024 toolchain, system fonts and FFmpeg for MP4 output. Cargo resolves fframes and its Skia renderer at exactly 1.5.0.
+Both fframes commands typecheck a card deck and write a new or empty project directory. The default is `<stem>.fframes`. It contains `Cargo.toml`, `src/main.rs`, `scene_ir.json` and local stills. The Rust program embeds the scene data and media at compile time. Rendering requires macOS with Metal, system fonts and FFmpeg for MP4 output. Cargo resolves fframes and its Skia renderer at exactly 1.5.0. Rust 1.101.0 built and rendered the portrait export of `examples/minimal.beat` (390 frames at 60 fps). Rust 1.90.0 rejects `map_or_default` in fframes-media.
 
 The native export is a silent visual interpretation at 60 fps. It uses the checked timeline, which can differ from the browser’s measured narration. It draws spring type, masks, tracking, numbers, paths and zooms. Captured demos use their closing still. Structured cards use text and rows. Browser-only exits, clip playback, pointer motion, audio and transitions stay in the browser render. Use the browser backend for the complete narrated walkthrough.
 
@@ -55,7 +55,17 @@ hook "Beat *Unified*": "Can one script explain how a font writes?", description 
 
 Give the opening hook a distinct one-line `description` of up to 64 characters. If omitted, Beat looks for a distinct deck title, spoken line or kicker. The browser holds the complete title and explanation for 350 ms before fading into the scene. The checker flags missing copy. The renderer and `beat eval` decode frame zero and require at least 1% high-contrast ink and two lines of type. Beat uses Vision on macOS when available and a text-band estimate elsewhere. Inspect the first frame yourself to verify the wording.
 
-The evaluation JSON retains the original external checks and score under `video_eval`. For older evaluators that classify Beat’s 1080×1440 portrait output as unknown, Beat verifies square pixels, orientation and the 3:4 display aspect with FFprobe. The Beat score includes the separate poster check.
+### Evaluate a portrait proof
+
+```sh
+bin/beat eval demo.mp4 --aspect 3:4 --mode proof --strict
+```
+
+`--aspect 3:4` and `--target portrait` select 1080×1440 when building a deck and require it when scoring a video. Beat also detects this preset automatically, even with older versions of video-eval. FFprobe verifies the frame dimensions, square pixels and display orientation. `beat eval deck.beat --target all` includes portrait.
+
+Use `--mode proof` to declare that the opening still is a cover sheet. Beat allows a hold from frame zero lasting at least five seconds when the poster passes and footage follows. It discounts the cover time from the first cadence gap. Shorter freezes, a frozen video and later holds still fail. Standard mode applies the usual hold limit throughout.
+
+The evaluation JSON preserves the original score, checks and reviews under `video_eval` and the measured intervals under `picture`. `proof_cover_s` records any allowance. The Beat score includes the poster check.
 
 ### Write for the narrator
 
@@ -240,7 +250,11 @@ A `.beat` input can render directly to MP4. For a compiled build, keep the emitt
 
 Install Chrome and run `uv pip install playwright==1.66.1 pytest`, then `python -m tools.benchmark_webgpu`. The script writes the videos, timing breakdowns and independent pixel comparisons to `.scratch/`. Run `python -m pytest tests/test_webgpu_compiler.py` for the compiler and native pipeline checks. The macOS proof builder, `python -m tools.build_webgpu_proof`, reads the receipts and four frames of the encoded showcase. The showcase itself records the original measurements below.
 
-All paths render the same four lines of spring-driven type from `examples/webgpu_benchmark.beat`, using 300 frames at 1080 × 1440 and 60 fps. The DOM benchmark uses Beat's page CSS and seek clock with a text-only DOM translation. The CDP run uses Beat's existing Chrome client and PNG capture method. The Playwright run uses the same Chrome executable and page. Both write PNG sequences. Native WebGPU maps three buffers in rotation and streams packed RGBA to FFmpeg. All paths use libx264, veryfast, CRF 16 and BT.709. Timing includes source processing, startup and encoding through the finished MP4. Browser teardown and verification are separate.
+All paths render the same four lines of spring-driven type from `examples/webgpu_benchmark.beat`, using 300 frames at 1080 × 1440 and 60 fps. The DOM benchmark uses Beat's page CSS and seek clock with a text-only DOM translation. The CDP run uses Beat's existing Chrome client and PNG capture method. The Playwright run uses the same Chrome executable and page. Both write PNG sequences. All paths use libx264, veryfast, CRF 16 and BT.709. Timing includes source processing, startup and encoding through the finished MP4. Browser teardown and verification are separate.
+
+Run `python -m tools.benchmark_webgpu gpu` for the native path alone. It compares all 300 sequential RGBA frames with independent direct seeks after timing. WebGPU submits up to four timestamps per command buffer and rotates two readback buffers. FFmpeg crops the row padding before color conversion. The public `Renderer.frames()` API still returns tightly packed bytes.
+
+On a shared M1 Max, eight pairs alternating which version ran first measured median throughput of 84.2532 fps at `affc626` and 108.7515 fps with batching (+29.08%). Batching won six pairs. Its range was 51.6399 to 162.4604 fps. The encoded MP4 was byte-identical across pairs. The earlier measurements below came from a separate run.
 
 | Renderer | Frames/s | ms/frame | Elapsed |
 | --- | ---: | ---: | ---: |

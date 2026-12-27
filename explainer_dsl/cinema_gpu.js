@@ -7,12 +7,11 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
     format: hdr,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }).createView();
-  const msaa = device.createTexture({
-    size: [canvas.width, canvas.height],
-    format: hdr,
-    sampleCount: 4,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  const multisample = () => device.createTexture({
+    size: [canvas.width, canvas.height], format: hdr, sampleCount: 4,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }).createView();
+  const sceneSamples = multisample(), motionSamples = multisample();
   const scene = texture(canvas.width, canvas.height);
   const metadata = texture(canvas.width, canvas.height);
   const exposure = texture(canvas.width, canvas.height);
@@ -67,6 +66,13 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
     })),
   });
   const tasks = [];
+  const resolve = device.createRenderPipelineAsync({
+    label: 'Resolve cinema samples',
+    layout: 'auto',
+    vertex: { module: film, entryPoint: 'fullscreen' },
+    fragment: { module: film, entryPoint: 'resolve', targets: [{ format: hdr }, { format: hdr }] },
+  });
+  tasks.push(resolve);
   function pass(name, source, target, resources = [], { blend, format: outputFormat = hdr } = {}) {
     const setup = device.createRenderPipelineAsync({
       label: name,
@@ -124,6 +130,11 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
   }
   // Await every pipeline before exposing synchronous frame capture.
   await Promise.all(tasks);
+  const resolvePipeline = await resolve;
+  const resolveGroup = bind(resolvePipeline, [[5, sceneSamples], [6, motionSamples]]);
+  const resolveTargets = [scene, metadata].map(view => ({
+    view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0],
+  }));
   const drawBlur = await applyBlur, drawDof = await applyDof, drawExposure = await accumulate;
   const drawDown = await Promise.all(down), drawUp = await Promise.all(up), drawDisplay = await display;
   const fieldData = new ArrayBuffer(32);
@@ -136,8 +147,8 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
   return {
     format: hdr,
     attachments: {
-      scene: { resolveTarget: scene, clearValue: [linear(11), linear(14), linear(20), 1] },
-      motion: { view: msaa, resolveTarget: metadata, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 1000, 0] },
+      scene: { view: sceneSamples, loadOp: 'clear', storeOp: 'store', clearValue: [linear(11), linear(14), linear(20), 1] },
+      motion: { view: motionSamples, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 1000, 0] },
     },
     prepare(encoder, sample) {
       floats.set([
@@ -163,6 +174,11 @@ window.welchCinema = async function (device, canvas, format, options, camera, pr
       pass.draw(4, particles.count);
     },
     expose(encoder, index) {
+      const pass = encoder.beginRenderPass({ colorAttachments: resolveTargets });
+      pass.setPipeline(resolvePipeline);
+      pass.setBindGroup(0, resolveGroup);
+      pass.draw(3);
+      pass.end();
       drawBlur?.(encoder);
       drawDof?.(encoder);
       drawExposure(encoder, index ? 'load' : 'clear');

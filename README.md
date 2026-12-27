@@ -95,7 +95,7 @@ callout "{m.speedup}x faster than Playwright": "WebGPU rendered more than twice 
 flag "Limit": "This covers one machine.": "Both ran on the same laptop."
 ```
 
-Start a `callout` with its number to make that number the hero. The rest becomes the caption. The last string after a colon is spoken and any before it stay on screen. Speech can only use numbers the deck shows. See [Say each number once](LANGUAGE_SPEC.md#say-each-number-once).
+Start a `callout` with its number to make that number the hero. The rest becomes the caption. The last string after a colon is spoken and any before it stay on screen. In a flag, a one-word first string is the label and a longer one opens the text. Speech can only use numbers the deck shows, and "300 frames" never counts as "300x". See [Say each number once](LANGUAGE_SPEC.md#say-each-number-once).
 
 ### Put screenshots and clips in the video
 

@@ -154,7 +154,7 @@ def _(page, card, moves):
 def _(page, card, moves):
     chip = f"<span class='tag'>{esc(card['chip'])}</span>" if card.get("chip") else ""
     return (f"<div class='figure'><s>{esc(card['before'])}</s><span class='to'>→</span><b>{esc(card['after'])}</b>"
-            f"<small>{esc(card.get('unit', ''))}</small></div><div class='sub'>{esc(card['sub'])} {chip}</div>")
+            f"<small>{esc(card.get('unit', ''))}</small></div><div class='sub'>{rich(card['sub'])} {chip}</div>")
 
 
 @draw.when("proof", Page)
@@ -190,7 +190,7 @@ def titled(card) -> str:
 
 @draw.when("flow", Page)
 def _(page, card, moves):
-    nodes = "<span class='to'>→</span>".join(f"<span class='node'>{esc(node)}</span>" for node in card["nodes"])
+    nodes = "<span class='to'>→</span>".join(f"<span class='node'>{rich(node)}</span>" for node in card["nodes"])
     return f"{titled(card)}<div class='flowrow'>{nodes}</div>"
 
 

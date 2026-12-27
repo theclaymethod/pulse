@@ -67,6 +67,25 @@ def grid_seconds(speech: float) -> float:
     return math.ceil((speech + SNAP) / GRID - 1e-6) * GRID
 
 
+class DurationError(ValueError):
+    """A video whose real length misses the runtime its deck declared."""
+
+    def __init__(self, message: str, seconds: float):
+        super().__init__(f"error[E0204]: {message}")
+        self.seconds = seconds
+
+
+def check_runtime(seconds: float, budget: tuple[float, float]) -> None:
+    """Hold the audio-locked length of a video to its budget, to the tenth of a second a budget is written in."""
+    low, high = budget
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise DurationError("the renderer reported no usable video length", seconds)
+    if not low - 0.05 <= seconds <= high + 0.05:
+        fix = (f"Add a beat or lengthen lines by {low - seconds:.2f}s" if seconds < low
+               else f"Cut a beat or shorten lines by {seconds - high:.2f}s")
+        raise DurationError(f"the video runs {seconds:.2f}s, outside the budget of {low:g}s..{high:g}s. {fix}, or change the budget", seconds)
+
+
 def swiss_beat_seconds(kind: str, speech: float) -> float:
     """Length of a voiced beat. The checker and the renderer share this clock."""
     if kind in WELCH_KINDS:

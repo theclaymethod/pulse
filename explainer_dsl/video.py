@@ -15,7 +15,7 @@ from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
 from .eval_runner import EvalReceipt
 from .geometry import reproject_proof
-from .ir import DEMO_KINDS, SVG_KINDS, WELCH_KINDS, WPM_RANGE
+from .ir import DEMO_KINDS, SVG_KINDS, WELCH_KINDS, WPM_RANGE, DurationError, check_runtime
 
 
 @dataclass
@@ -117,16 +117,22 @@ class Video(Handler):
         return data
 
     def finish(self) -> Built:
-        """Render, then hold the finished video to the runtime the deck declared."""
-        built = self.produce()
-        if built.ok and built.measured and self.deck.budget_declared:
-            low, high = self.deck.budget
-            runtime = sum(beat["seconds"] for beat in built.measured)
-            built.receipt["runtime"] = f"{runtime:.2f}"
-            if not low - 0.05 <= runtime <= high + 0.05:
-                built.ok = False
-                built.log += (f"\nerror[E0204]: the finished video runs {runtime:.1f}s, outside the declared {low:g}s..{high:g}s. "
-                              f"{'Add a beat or lengthen a line' if runtime < low else 'Cut a beat or shorten a line'}, or change the budget")
+        """Render, holding the video to the runtime the deck declared.
+
+        The native renderer stops as soon as the speech is locked, before it captures a frame. An external renderer
+        reports its timing only once the video exists.
+        """
+        built = Built(self.name, self.out, True, files={"deck": self.out.with_suffix(".deck.json")})
+        try:
+            built = self.produce()
+            if built.ok and built.measured and self.deck.budget_declared:
+                runtime = sum(beat["seconds"] for beat in built.measured)
+                check_runtime(runtime, self.deck.budget)
+                built.receipt["runtime"] = f"{runtime:.2f}"
+        except DurationError as error:
+            built.ok = False
+            built.receipt.update(ok="0", runtime=f"{error.seconds:.2f}")
+            built.log = f"{built.log}\n{error}".strip()
         return built
 
     def produce(self) -> Built:
@@ -144,7 +150,9 @@ class Video(Handler):
         if not self.render:
             return built
         uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in WELCH_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
-        uses_motion = any(card.get("motion") or card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
+        # fast-explainer prints the stars in a flow label, so those decks need the native renderer.
+        uses_motion = any(card.get("motion") or card.get("transition") or card["type"] == "delta"
+                          or card["type"] == "flow" and any("*" in node for node in card["nodes"]) for card in lowered["cards"])
         native = self.resolved == "3:4" or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
         if self.playwright or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
@@ -156,7 +164,8 @@ class Video(Handler):
                 engine=self.engine,
                 profile=self.profile or "v11",
                 music=self.music or self.deck.music,
-                duration_budget=self.deck.budget if self.measured_pacing else None,
+                duration_budget=self.deck.budget if self.deck.budget_declared or self.measured_pacing else None,
+                measured_pacing=self.measured_pacing,
             )
             built.ok = bool(result["ok"])
             built.receipt = result["receipt"]

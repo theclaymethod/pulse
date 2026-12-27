@@ -222,8 +222,8 @@ class Parser:
             self.next()
             if self.tok.kind in ("str", "num"):
                 value = self.primary()
-                # Only the last string is spoken. Any before it stay on screen, as in `flag "Limit": "Text": "Speech"`.
-                while isinstance(value, s.Str) and self.tok.kind == ":" and self.tokens[self.at + 1].kind == "str":
+                # Only the last value is timing. Strings before it stay on screen, as in `flag "Limit": "Text": "Speech"`.
+                while isinstance(value, s.Str) and self.tok.kind == ":" and self.tokens[self.at + 1].kind in ("str", "num"):
                     items += (value,)
                     self.next()
                     value = self.primary()

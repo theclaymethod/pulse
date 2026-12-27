@@ -51,3 +51,8 @@ def test_only_the_last_string_after_a_colon_is_spoken():
     beat = parse('deck "T" {\n  flag "Limit": "One laptop": "Honest caveat, one laptop."\n}\n').deck.stmts[0]
     assert [item.value for item in beat.items] == ["Limit", "One laptop"]
     assert [(prop.name, prop.items[0].value) for prop in beat.props] == [("say", "Honest caveat, one laptop.")]
+
+
+def test_an_extra_string_is_never_dropped(rejects):
+    rejects(BASE.replace("  stamp", '  callout "One": "Two": "Three words spoken."\n  stamp'), "E0104", 7)
+    rejects(BASE.replace("  stamp", '  flag "One": "Two": "Three": "Four."\n  stamp'), "E0104", 7)

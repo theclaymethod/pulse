@@ -114,7 +114,7 @@ stmt      := "voice" name ("@" Number)?
            | "publish" String
            | beat
 beat      := kind item* (":" inline)? ("{" prop (";" | newline) ... "}")?
-inline    := (String (":" String)* | dur | prop) ("," prop)*
+inline    := (String (":" String)* (":" dur)? | dur | prop) ("," prop)*
 prop      := name ":"? item* | motion | dolly | "from" name ("." name)*
 dolly     := "camera_dolly" "(" Number "," Number "," Number ")"
 item      := expr | "->"
@@ -149,7 +149,8 @@ The parser expands these forms before checking evidence, scene lengths and narra
 | `use m "results.json"` | Infer metrics for JSON and CSV, or media for other paths. Use the long constructor to pin a digest. |
 | `emit all` | Declare square, reel, landscape, essay and sheet in that order. As with an explicit list, select `--target all` to build all five. |
 | `hook "Title": "Spoken line."` | Expand a string after the colon to `say`. A duration such as `: 1.5s` expands to `for`. Follow it with comma-separated properties or a block. |
-| `flag "Limit": "On screen": "Spoken."` | Speak only the last string. Earlier strings stay on the card. |
+| `flag "Limit": "On screen": "Spoken."` | Speak only the last string. Earlier strings stay on the card. A hold such as `: 1.8s` can take the last place. |
+| `flag "Local test": "Only this setup": "Spoken."` | A first phrase of one word is the label. A longer one opens the text, so this shows "Local test: Only this setup" under the shared ten-word cap. |
 | `hold 2.5s` | Apply a silent duration to following beats without `for` or `say`. Each kind still checks its own budget. Without a default, missing timing is still E0104. |
 | `transition cut` at deck level | Set the transition for following scenes. A local `transition` or `enter` wins. Like `hold`, this lasts until the next setting or end of deck. |
 | `rows "A" "B"` or `lines "A" "B"` | Expand into one row or code line per value. Use separate `row` fields for multi-column data. |
@@ -188,10 +189,11 @@ deck "Render check" {
 |---|---|
 | `callout "{m.speedup}x faster than Playwright"` | `2.34x` as the hero number, captioned "faster than Playwright" |
 | `callout "WebGPU ran {m.speedup}x as fast"` | One line with `2.34x` highlighted |
+| `callout "{m.speedup} times faster"` | One line. A number is never split from its unit word |
 | `callout "Faster renders", stat "{m.speedup}x"` | The same hero number, with the caption written separately |
 | `proof shot "frames match", stat m.frames` | The headline "**300** frames match" over the media |
 
-The hero form applies to a `callout` without media whose text starts with its only number. In a `hook`, `proof`, `callout` or `flag`, the first number is highlighted unless you star a phrase yourself. A stat repeated at the start of its caption prints once. Repeated later in the caption, it raises `W0311`. A unit the metric already carries is not doubled.
+The hero form applies to a `callout` without media whose text starts with its only number, unless the next word is a unit such as "times", "percent", "ms" or "frames". Write `stat` when you want the bare number large anyway. In a `hook`, `proof`, `callout` or `flag`, the first number is highlighted unless you star a phrase yourself. Stars also highlight words in `flow` labels and `delta` captions. A stat repeated at the start of its caption prints once. Repeated later in the caption, it raises `W0311`. A unit the metric already carries is not doubled.
 
 `flag "Limit": "The spoken caveat."` has no separate card text, so Beat uses the single word as the label and shows the spoken sentence under it.
 
@@ -522,7 +524,7 @@ Three families. Each one turns a prose rule into a check.
 | `Text<Chars <= 30>` | A code line fits the card | `E0201` |
 | `Beat<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically. Swiss cards stretch to fit Qwen3 narration, so there the budget is a `W0608` warning and only a line past 3.8 s is an error | `E0202` |
 | `WPM<220..310>` | Speech rate implied by `voice ... @ tempo`. Qwen3 takes `Tempo<1.25x..2.1x>` and warns with `W0607` when the deck leaves the WPM range | `E0203` |
-| `Explainer<Sec in lo..hi>` | Whole-deck budget from the header. Checked before the render, then again on the finished video | `E0204` |
+| `Explainer<Sec in lo..hi>` | Whole-deck budget from the header. Checked before the render, then again once the speech is locked | `E0204` |
 | `Aspect<1:1 \| 9:16 \| 16:9>` | | `E0205` |
 | `List<lo..hi>` | Rank takes 3 to 4 bars, stamp 3 to 5 items | `E0206` |
 
@@ -530,7 +532,7 @@ Interpolated values count toward word caps after expansion. The lexer rejects an
 
 Two clocks, kept apart on purpose. `Beat<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Beat never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). Qwen3 has its own model: 0.129 s per syllable plus 0.284 s per stressed word at 1x, fitted to 70 measured lines (`explainer_dsl/timing.py`). After a render the video handler compares the measured wpm with the range and warns if it drifted.
 
-The renderer's pace reads slow, so a whole deck can finish shorter than planned. For the macOS `say` voice, `beat check` prints an expected `runtime=lo..hi` and holds a declared deck budget to that range. The rate is fitted to 115 measured Samantha lines. Predicting each brief from the others, the ±5% range covered 19 of 20 finished videos. Other voices have no whole-deck fit yet, so they keep the planning clock. For every voice, a finished video outside its declared budget fails the build with `E0204`.
+The renderer's pace reads slow, so a whole deck can finish shorter than planned. For the macOS `say` voice, `beat check` prints an expected `runtime=lo..hi` and holds a declared deck budget to it. A budget that misses the middle of the range is an error, and one that only cuts across an edge is warning `W0204`. The rate is fitted to 115 measured Samantha lines. Predicting each brief from the others, the ±5% range covered 19 of 20 finished videos. Other voices have no whole-deck fit yet, so they keep the planning clock. For every voice, a declared budget is checked again on the locked speech and a miss fails the build with `E0204`. The native renderer does this before it captures a frame. An external renderer reports its timing only after encoding. A deck with no declared budget is not held to one at render time, except by `beat ship`, which has always applied the default 6s to 32s.
 
 ### 3.2 Provenance types
 
@@ -557,7 +559,7 @@ Everything else is a type error:
 |---|---|
 | Bare literal in an evidence slot: `delta 29.3 -> 25.5` | `E0301` |
 | Digits typed into card text: `callout "30x faster"` | `E0308` |
-| A number in speech, or a multiple or percentage in a flag, that the deck never shows | `E0308` |
+| A number in speech, or a multiple or percentage in a flag's text, label or choices, that the deck never shows | `E0308` |
 | Claim with no caveat | `E0301` |
 | A path string where evidence is required: `proof "shot.png"` | `E0301` |
 | Evidence file missing, or not an image or clip | `E0302` |
@@ -568,9 +570,9 @@ Everything else is a type error:
 
 Claims are **linear**: one `let x = claim(...)`, any number of uses, exactly one discharge. A beat that shows a caveated claim does not count as evidence.
 
-**You can only say a number you show.** Every digit in `say` must match a number the deck binds, or the gap, ratio or percentage change between two numbers on one card. Written-out multiples and percentages count too, such as "thirty times faster", "tenfold" and "ninety nine percent". Speech may cut a number short or round it, so 2.34 can be "2.3 times". It may drop a minus sign, as in "down 13.6%". If the only match is a claim, that claim needs its caveat. When a typed number already sits in a declared metrics file, the error gives the exact `{path}` to paste.
+**You can only say a number you show.** Every digit in `say` must match a number the deck binds, or the gap, ratio or percentage change between two numbers on one card. Written-out multiples and percentages count too, such as "thirty times faster", "tenfold" and "ninety nine percent". A multiple or percentage must also be shown as one: a card reading "300 frames" does not back "300x faster" or "300 percent". The unit can be in the metric, beside the number (`{m.speedup}x`) or the next words on the card ("times faster"). Speech may cut a number short or round it, so 2.34 can be "2.3 times". It may drop a minus sign, as in "down 13.6%". If the only match is a claim, that claim needs its caveat. When a typed number already sits in a declared metrics file, the error gives the exact `{path}` to paste.
 
-The check covers the number, not the sentence around it. "Playwright was 2.34x faster" passes when WebGPU was the faster one, and "up 13.6%" passes for a fall. "Twice", "half" and plain counts such as "twelve tests" are not checked.
+The check covers the number, not the sentence around it. "Playwright was 2.34x faster" passes when WebGPU was the faster one, and "up 13.6%" passes for a fall. Writing `{m.frames}x` yourself, on a card or in speech, passes too, since you bound the number. "Twice", "half" and plain counts such as "twelve tests" are not checked.
 
 ### 3.3 Narrative types (typestate)
 

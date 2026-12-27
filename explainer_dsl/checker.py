@@ -18,7 +18,7 @@ from .diagnostics import BeatError, Diagnostic, Span, suggest
 from .dialogue import normalize_dialogue_speaker
 from .education import TEMPLATES, lower_education
 from .effects import HANDLERS, op
-from .figures import INTERPOLATION, QUANTITY, Figure, find_bare_numerals, split_lead, stated_figures
+from .figures import INTERPOLATION, MEASURE, QUANTITY, Figure, find_bare_numerals, ratio_after, split_lead, stated_figures
 from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMPO, DEMO_KINDS, EVIDENCE_SHARE,
                  MAX_VOICED_SECONDS, PACE_TEMPO, PACE_WPM, SNAP, SPEECH_WPM_PER_TEMPO, SVG_KINDS, VOICE_GRACE, WELCH_KINDS, WELCH_ROWS, WPM_RANGE, BeatIR,
                  DeckIR, Evidence, evidence_count, grid_seconds, swiss_beat_seconds)
@@ -197,6 +197,7 @@ class Checker:
         self.beat: BeatIR | None = None
         self.voiced: list[tuple[BeatIR, Span]] = []
         self.stated: list[NumV] = []
+        self.said: list[NumV] = []
         self.onscreen: list[NumV] = []
         self.derived: list[NumV] = []
         self.seen: set[tuple[frozenset[str], float]] = set()
@@ -335,7 +336,7 @@ class Checker:
             self.err("E0101", f"unknown function `{node.name}`", node.span, "", "functions: claim, round, abs, min, max, pct")
         return None
 
-    def ground(self, node: s.Expr, value: NumV | None, slot: str) -> NumV | None:
+    def ground(self, node: s.Expr, value: NumV | None, slot: str, ratio: str = "") -> NumV | None:
         """An evidence slot takes Number<Verified>, or a claim that a flag caveats."""
         if value is None:
             return None
@@ -344,11 +345,23 @@ class Checker:
                      self.binding(value.value, value.unit)
                      or "read it from metrics(\"file.json\"), or mark it `let x = claim(...)` and caveat it in a flag")
         else:
-            self.show(node, value, slot)
+            self.show(node, value, slot, ratio)
         return value
 
-    def show(self, node: s.Expr, value: NumV, slot: str):
-        """Record a bound number: a claim owes a caveat, a measurement is evidence."""
+    def show(self, node: s.Expr, value: NumV, slot: str, ratio: str = ""):
+        """Record a bound number: a claim owes a caveat, a measurement is evidence.
+
+        `ratio` is the `x` or `%` written beside it, which is part of what the viewer reads.
+        """
+        if value.prov == "unverified":
+            self.pending += [(claim, node.span, slot) for claim in sorted(value.claims)]
+            self.beat.claims += sorted(value.claims)
+        else:
+            self.beat.evidence += sorted(value.sources)
+        if slot == "say":
+            self.said.append(value)
+            return
+        value = replace(value, unit=value.unit or ratio)
         # A card may speak the gap, ratio or percentage change between two numbers it shows side by side.
         for other in self.onscreen:
             if value.value and other.value and value.unit == other.unit:
@@ -360,11 +373,6 @@ class Checker:
         self.onscreen.append(value)
         self.beat.figures.add((value.paths, value.value))
         self.stated.append(value)
-        if value.prov == "unverified":
-            self.pending += [(claim, node.span, slot) for claim in sorted(value.claims)]
-            self.beat.claims += sorted(value.claims)
-        else:
-            self.beat.evidence += sorted(value.sources)
 
     def measurements(self) -> dict[str, NumV]:
         """Every number in the declared metrics files, by the path a deck would write."""
@@ -388,10 +396,16 @@ class Checker:
 
     def binding(self, value: float, unit: str = "", said: Figure | None = None) -> str:
         """The exact replacement for a typed or `said` number that a declared metrics file already holds."""
-        known = [(path, held) for path, held in self.measurements().items()
-                 if unit in ("", held.unit) + (("x", "%") if not held.unit else ())]
+        def fits(path: str, held: NumV) -> bool:
+            if unit in ("", held.unit) or held.unit or unit not in ("x", "%"):
+                return unit in ("", held.unit)
+            # A whole number with no unit is usually a count. Never offer 300 frames as the source of a 300x claim.
+            units = {value.unit for value in self.stated if path in value.paths}
+            return not units & ({"x", "%"} - {unit}) and not (held.value.is_integer() and (said or "" in units))
+
+        known = [(path, held) for path, held in self.measurements().items() if fits(path, held)]
         same = [(path, held) for path, held in known if fmt(held.value) == fmt(value)] or [
-            (path, held) for path, held in known if said and said.matches(held.value, held.unit)]
+            (path, held) for path, held in known if said and said.matches(held.value, held.unit or unit)]
         if not same:
             return ""
         spelled = [f"`{{{path}}}{unit if not held.unit else ''}`" for path, held in same[:3]]
@@ -414,8 +428,11 @@ class Checker:
         return value
 
     def text(self, node, cap: int | None, field: str, grounded=True, check_numerals=True,
-             *, formatter: Callable[[NumV], str] | None = None, emphasize: bool = False) -> str:
-        """Expand and check a string. `emphasize` stars its first bound number unless the author starred something."""
+             *, formatter: Callable[[NumV], str] | None = None, emphasize: bool = False, then: str = "") -> str:
+        """Expand and check a string. `emphasize` stars its first bound number unless the author starred something.
+
+        `then` is the text the viewer reads straight after it, so "times faster" there still belongs to the number.
+        """
         if not isinstance(node, s.Str):
             self.err("E0105", f"{field} must be a string", node.span, "expected Text")
             return ""
@@ -438,7 +455,7 @@ class Checker:
             ref = s.Ref(tuple(match["path"].split(".")), inside(node, match.end("prefix"), match.start("suffix")))
             value = self.number(ref)
             if grounded:
-                value = self.ground(ref, value, field)
+                value = self.ground(ref, value, field, ratio_after(f"{node.value} {then}", match.start("suffix"))[0])
             if not value:
                 return match.group(0)
             shown, suffix = formatter(value) if formatter else value.shown, match["suffix"]
@@ -455,30 +472,32 @@ class Checker:
                      f"Text<Words <= {cap}>", "on-card text is a label; move the sentence into `say`")
         return shown
 
-    def stat(self, node: s.Expr) -> str:
+    def stat(self, node: s.Expr, caption: s.Expr | None) -> str:
         """A hero number: a bound expression, or text that spells its unit, as in `"{m.speedup}x"`."""
+        then = caption.value if isinstance(caption, s.Str) else ""
         if isinstance(node, s.Str):
-            shown = self.text(node, 3, "stat")
+            shown = self.text(node, 3, "stat", then=then)
             if not INTERPOLATION.search(node.value) and not find_bare_numerals(node.value):
                 self.err("E0105", "a stat is a number", node.span, "expected a bound number",
                          'write stat m.path, or stat "{m.path}x" to add a unit')
             return shown
-        value = self.ground(node, self.number(node), "stat")
+        value = self.ground(node, self.number(node), "stat", ratio_after(then, 0)[0])
         return value.shown if value else ""
 
     def headline(self, node, stat: s.Expr | None, cap: int, *, hero: bool) -> tuple[str, str]:
         """Give a card one dominant number and never print it twice.
 
-        A caption that opens with its only number hands that number to the stat slot. Otherwise the number is starred in place.
+        A caption that opens with its only number hands that number to the stat slot, unless the next word is its unit.
+        Otherwise the number is starred in place.
         """
         lead = split_lead(node) if hero and isinstance(node, s.Str) else None
         if lead:
             quantity, path, caption = lead
             repeated = isinstance(stat, s.Ref) and ".".join(stat.path) == path or (
                 isinstance(stat, s.Str) and INTERPOLATION.findall(stat.value) == [path])
-            if repeated or stat is None and not INTERPOLATION.search(caption.value):
-                return self.text(quantity, 3, "stat"), self.text(caption, cap, "text")
-        shown = self.stat(stat) if stat else ""
+            if repeated or stat is None and not INTERPOLATION.search(caption.value) and not MEASURE.match(caption.value):
+                return self.text(quantity, 3, "stat", then=caption.value), self.text(caption, cap, "text")
+        shown = self.stat(stat, node) if stat else ""
         if isinstance(stat, s.Ref) and isinstance(node, s.Str) and ".".join(stat.path) in INTERPOLATION.findall(node.value):
             self.warn("W0311", "the caption repeats the stat", node.span, "one number, printed twice", "caption the stat with what it means")
         return shown, self.text(node, cap, "text", emphasize=not shown)
@@ -489,9 +508,9 @@ class Checker:
         for node, where in self.asserted:
             for figure in stated_figures(node.value):
                 # On screen, a caveat may count things ("1 laptop") but not claim a multiple or a percentage.
-                if where == "flag text" and figure.unit not in ("x", "%"):
+                if where != "speech" and figure.unit not in ("x", "%"):
                     continue
-                same = [value for value in (*self.stated, *self.derived) if figure.matches(value.value, value.unit)]
+                same = [value for value in (*self.stated, *self.said, *self.derived) if figure.matches(value.value, value.unit)]
                 span = inside(node, figure.start, figure.end)
                 if not same:
                     self.unstated(figure, span, where)
@@ -827,7 +846,7 @@ class Checker:
                     found = self.media(items[0], "proof")
                     if found:
                         card["media"] = found.path
-                stat = self.stat(prop.items[0]) if (prop := one("stat")) else ""
+                stat = self.stat(prop.items[0], title) if (prop := one("stat")) else ""
                 if title:
                     card["headline"] = self.text(title, caps["headline"] - words(stat), "headline", emphasize=not stat)
                     if stat:
@@ -941,6 +960,7 @@ class Checker:
                     self.discharge(item)
                 if prop := one("choices", None):
                     card["choices"] = [self.text(item, 3, "choice", check_numerals=False) for item in prop.items]
+                    self.asserted += [(item, "flag choice") for item in prop.items if isinstance(item, s.Str)]
                 if prop := one("chosen"):
                     card["chosen"] = self.text(prop.items[0], 3, "chosen", check_numerals=False)
                     if card["chosen"] not in card.get("choices", []):
@@ -1332,25 +1352,34 @@ class Checker:
         return beat
 
     def flag_text(self, items: tuple[s.Item, ...], props: dict[str, list[s.Prop]], card: dict, caps: dict):
-        """Put the limit itself on screen, with any short tag before it as the label.
+        """Put the whole limit on screen. A caveat the viewer cannot read is not a caveat.
 
-        `flag "Limit": "Text": "Speech"` tags the text. In `flag "Limit": "Speech"` the only sentence is the spoken one,
-        so it is shown too: a caveat the viewer cannot read is not a caveat.
+        One word before the text is its label: `flag "Limit": "Text": "Speech"`. A longer phrase opens the text, so
+        `flag "Local test": "Only this setup": "Speech"` shows "Local test: Only this setup". In `flag "Limit": "Speech"`
+        the only sentence is the spoken one, so it is shown too.
         """
-        *tag, body = items
+        *opening, body = items
+        labels = [prop.items[0] for prop in props.get("label", []) if isinstance(prop.items[0], s.Str)]
         say = next((prop.items[0] for prop in props.get("say", []) if isinstance(prop.items[0], s.Str)), None)
-        if not tag and say and "choices" not in props and words(body.value) == 1 < words(say.value):
-            tag, body = [body], say
-        if tag and "label" in props:
-            self.err("E0102", "this flag has two labels", props["label"][0].span, "second label")
-        elif tag and words(tag[0].value) > caps["label"]:
-            self.err("E0201", f"label has {words(tag[0].value)} words, cap is {caps['label']}", tag[0].span,
-                     f"Text<Words <= {caps['label']}>",
-                     f'the card already reads as a caveat, so drop it: flag "{body.value}": "{say.value if say else "Spoken line."}"')
-        elif tag:
-            card["label"] = self.text(tag[0], caps["label"], "label", check_numerals=False)
-        card["text"] = self.text(body, caps["text"], "text", check_numerals=False, emphasize=True)
-        self.asserted.append((body, "flag text"))
+        if not opening and not labels and say and "choices" not in props and words(body.value) == 1 < words(say.value):
+            opening, body = [body], say
+        self.asserted += [(label, "flag label") for label in labels]
+        if body is not say:
+            self.asserted.append((body, "flag text"))
+        lead, starred = "", any("*" in item.value for item in (*opening, body))
+        if opening and words(opening[0].value) <= caps["label"]:
+            if labels:
+                self.err("E0102", "this flag has two labels", labels[0].span, "second label")
+            card["label"] = self.text(opening[0], caps["label"], "label", check_numerals=False)
+            self.asserted.append((opening[0], "flag label"))
+        elif opening:
+            lead = self.text(opening[0], None, "text", check_numerals=False, emphasize=not starred).rstrip(" .:") + ": "
+            self.asserted.append((opening[0], "flag text"))
+        card["text"] = lead + self.text(body, None if lead else caps["text"], "text", check_numerals=False,
+                                        emphasize=not starred and "*" not in lead)
+        if lead and words(card["text"]) > caps["text"]:
+            self.err("E0201", f"text has {words(card['text'])} words, cap is {caps['text']}", opening[0].span.to(body.span),
+                     f"Text<Words <= {caps['text']}>", "both phrases share the card, so shorten one or move it into the spoken line")
 
     def frame_plate(self, card: dict, crop: s.Prop | None, loupe: s.Prop | None):
         """Check `crop: [x, y, w, h]` and `loupe: [x, y, zoom]`, both in fractions of the source media."""
@@ -1586,12 +1615,16 @@ class Checker:
             clock += beat.seconds
         runtime = self.runtime(beats)
         shortest, longest = runtime if runtime and node.budget else (clock, clock)
+        expected = (shortest + longest) / 2
         if beats and not (measured_pacing and any(beat.say for beat in beats)) and not budget[0] <= shortest <= longest <= budget[1]:
             span = f"{shortest:.1f}s" if shortest == longest else f"{shortest:.1f}s to {longest:.1f}s"
-            self.err("E0204", f"deck runs about {span}, budget is {budget[0]:g}s to {budget[1]:g}s", node.title.span,
-                     f"Explainer<Sec in {budget[0]:g}..{budget[1]:g}>",
-                     f"speech sets card length, so add a beat or lengthen lines by about {budget[0] - shortest:.1f}s"
-                     if shortest < budget[0] else "cut beats or shorten voice lines")
+            message = f"deck runs about {span}, budget is {budget[0]:g}s to {budget[1]:g}s"
+            fix = (f"speech sets card length, so add a beat or lengthen lines by about {budget[0] - shortest:.1f}s"
+                   if shortest < budget[0] else "cut beats or shorten voice lines")
+            if budget[0] <= expected <= budget[1]:
+                self.warn("W0204", message, node.title.span, "likely to fit, not certain", f"the render checks the real length. To be safe, {fix}")
+            else:
+                self.err("E0204", message, node.title.span, f"Explainer<Sec in {budget[0]:g}..{budget[1]:g}>", fix)
 
         effects = {"Render", "Camera"} | ({"Voice"} if any(b.say for b in beats) else set()) | ({"Publish"} if publish else set())
         for stmt in node.stmts:

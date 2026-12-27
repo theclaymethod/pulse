@@ -231,6 +231,13 @@ def test_a_leading_number_keeps_the_unit_written_beside_it(accepts):
     assert (card["stat"], card["text"]) == ("12x", "*faster* builds")
 
 
+@pytest.mark.parametrize("unit", ["times faster", "*times* faster", "percent smaller", "ms saved", "fps on average", "frames drawn", "seconds saved", "million rows"])
+def test_a_leading_number_stays_with_the_unit_word_after_it(accepts, unit):
+    card = accepts(callout(f'"{{m.tests.passed}} {unit}"')).beats[2].card
+    number = "12" if "*" in unit else "*12*"
+    assert "stat" not in card and card["text"] == f"{number} {unit}"
+
+
 def test_a_number_inside_a_sentence_is_highlighted_in_place(accepts):
     card = accepts(callout('"Builds ran {m.tests.passed}x faster"')).beats[2].card
     assert "stat" not in card and card["text"] == "Builds ran *12x* faster"
@@ -308,6 +315,37 @@ def test_speech_can_state_the_change_between_two_numbers_on_one_card(accepts, re
     accepts(source) if ok else rejects(source, "E0308", 6)
 
 
+COUNT = '"drawn by both" { stat m.tests.passed;'
+
+
+@pytest.mark.parametrize("line", ["It is 12x faster.", "It is twelve times faster.", "That is a 12 times speedup.", "That is a twelvefold gain.",
+                                  "Errors fell by 12 percent.", "Errors fell 12%.", "Errors fell twelve percentage points."])
+def test_a_count_on_the_card_never_backs_a_spoken_ratio(rejects, line):
+    found = rejects(say(line, edit('"Tests *passing*" { stat m.tests.passed;', COUNT)), "E0308", 6)
+    assert "this deck shows 12" in found.help and "{m.tests" not in found.help
+
+
+@pytest.mark.parametrize("card, line, ok", [
+    ('"{m.tests.passed}x the old speed" {', "It is 12 times faster.", True),
+    ('"Ran {m.tests.passed} times faster" {', "It is 12x faster.", True),
+    ('"times faster than before" { stat m.tests.passed;', "It is twelve times faster.", True),
+    ('"{m.tests.passed}% fewer errors" {', "Errors fell twelve percent.", True),
+    ('"{m.tests.passed}x the old speed" {', "It is 12 percent faster.", False),
+    ('"Ran {m.tests.passed} times per second" {', "It ran 12 times per second.", True),
+    ('"Drew {m.tests.passed} x 12 tiles" {', "It is 12x faster.", False),
+])
+def test_a_spoken_ratio_matches_the_unit_the_card_shows(accepts, base, card, line, ok):
+    from explainer_dsl.diagnostics import BeatError
+    from explainer_dsl.checker import check
+    source = say(line, edit('"Tests *passing*" { stat m.tests.passed;', card)).replace("x 12 tiles", "x {m.tests.total} tiles")
+    if ok:
+        accepts(source)
+    else:
+        with pytest.raises(BeatError) as caught:
+            check(source, base)
+        assert caught.value.codes == ["E0308"]
+
+
 def test_speech_drops_the_minus_sign_and_spells_the_scale(accepts, base):
     (base / "metrics.json").write_text('{"drop": {"value": -13.6, "unit": "%"}, "params": {"value": 24.6, "unit": "M"}}')
     for path, line in (("drop", "Loss is down 13.6%."), ("params", "It has 24.6 million weights.")):
@@ -317,6 +355,14 @@ def test_speech_drops_the_minus_sign_and_spells_the_scale(accepts, base):
 def test_a_flag_cannot_smuggle_a_multiplier(rejects):
     flag = '  flag "Up to 30x faster here." { say "Honest caveat, one laptop tested." }\n  stamp'
     rejects(edit("  stamp", flag), "E0308", 7)
+
+
+@pytest.mark.parametrize("flag", ['"30x": "One laptop only.": "Honest caveat, one laptop tested."', '"30x": "Honest caveat, one laptop tested."',
+                                  '"One laptop only" { label "30x"; say "Honest caveat, one laptop tested." }',
+                                  '"Up to 30x": "One laptop only": "Honest caveat, one laptop tested."',
+                                  '"Which one" { choices "30x build" "Old build"; say "Honest caveat, one laptop tested." }'])
+def test_nothing_a_flag_prints_can_smuggle_a_multiplier(rejects, flag):
+    assert rejects(edit("  stamp", f"  flag {flag}\n  stamp"), "E0308", 7).message.startswith("`30x` in flag ")
 
 
 def test_a_claim_that_is_only_spoken_still_needs_a_caveat(accepts, rejects):

@@ -38,12 +38,22 @@ NUMERAL_OPT_OUTS = (
 BARE_NUMERAL = re.compile(r"(?<![A-Za-z0-9_])(?:[$€£~+]|(?<!\w)-)?\d[\d,]*(?:\.\d+)?(?:[%xX]|[A-Za-z]+)?")
 
 _WORD = "|".join(sorted([*NUMBER_WORDS, *(name for _, name in SCALES), "point"], key=len, reverse=True))
-# "three times faster" is a measurement. "tap it three times" is not, so `times` needs a comparison after it.
-_COMPARED = r"times(?=\s+(?:as|more|less|fewer|the|over|\w+er)\b)"
+# "three times faster" is a measurement. "tap it three times" and "three times per second" are not, so `times` needs a
+# comparison after it.
+_COMPARED = (r"times(?=[\s-]+(?:as|more|less|fewer|the|over|speed\w*|improvement|gain|increase|reduction|"
+             r"(?!(?:per|after|later|under|other|together|ever|never|whenever)\b)\w+er)\b)")
+_PERCENT = r"per\s?cent(?:age\s+points?)?\b"
 SCALE = re.compile(rf"\s+(?P<name>{'|'.join(name for size, name in SCALES if size > 100)})\b", re.I)
 UNIT_SCALES = {"k": 1e3, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
-MULTIPLIER = re.compile(rf"[\s-]*(?:(?P<x>x\b|×|fold\b|{_COMPARED})|(?P<percent>%|percent\b))", re.I)
-SPELLED = re.compile(rf"\b(?:{_WORD})(?:[\s-]+(?:and[\s-]+)?(?:{_WORD}))*(?=[\s-]*(?:x\b|fold\b|percent\b|{_COMPARED}))", re.I)
+# The digit test keeps the `x` in "1920 x 1080" from reading as a multiple.
+MULTIPLIER = re.compile(rf"[\s*-]*(?:(?P<x>x\b(?!\s*[\d{{])|×|fold\b|{_COMPARED})|(?P<percent>%|{_PERCENT}))", re.I)
+RATIOS = {"x": "x", "×": "x", "times": "x", "%": "%", "percent": "%", "pct": "%"}
+# A number stays beside the word that measures it, so "2.34 times faster" never becomes "2.34" over "times faster".
+MEASURE = re.compile(
+    r"\*?(?:x|×|%|times|fold|per\s?cent(?:age)?|pct|points?|hundred|thousand|million|billion|trillion|"
+    r"[nµm]?s|(?:nano|micro|milli)?seconds?|secs?|min(?:ute)?s?|h(?:ou)?rs?|days?|weeks?|months?|years?|"
+    r"fps|frames?|[kmg]?hz|[kmgt]i?b|(?:kilo|mega|giga|tera)?bytes?|bits?|px|pixels?|db|lufs|wpm|rpm)(?!\w)", re.I)
+SPELLED = re.compile(rf"\b(?:{_WORD})(?:[\s-]+(?:and[\s-]+)?(?:{_WORD}))*(?=[\s-]*(?:x\b|fold\b|{_PERCENT}|{_COMPARED}))", re.I)
 
 
 @dataclass(frozen=True)
@@ -58,9 +68,11 @@ class Figure:
     def matches(self, value: float, unit: str) -> bool:
         """Whether this is `value` as a person would say it: cut short or rounded at the precision they gave.
 
-        `-13.6%` is said "down 13.6%", and `24.6M` is said "24.6 million".
+        `-13.6%` is said "down 13.6%", and `24.6M` is said "24.6 million". A plain count may gain a label in speech, but
+        a multiple or percentage must be shown as one: 300 frames is never "300x" or "300 percent".
         """
-        if self.unit and unit and unit.casefold() != self.unit.casefold():
+        said_unit, unit_shown = (RATIOS.get(name.casefold(), name.casefold()) for name in (self.unit, unit))
+        if said_unit != unit_shown and (said_unit in RATIOS or said_unit and unit_shown):
             return False
         said, value = abs(self.value), abs(value) if self.value >= 0 else -value
         step = 10 ** -self.places
@@ -81,6 +93,8 @@ def stated_figures(raw: str) -> Iterator[Figure]:
         end -= len(token) - len(token.rstrip(","))
         number, decimals, unit = re.fullmatch(r"[^\d-]?(-?[\d,]*\d(?:\.(\d+))?),*(.*)", token).groups()
         value, places = float(number.replace(",", "")), len(decimals or "")
+        if unit in ("x", "X") and re.match(r"\s*\d", raw[end:]):
+            unit = ""
         if scale := SCALE.match(raw, end):
             size = next(size for size, name in SCALES if name == scale["name"].lower())
             value, places, end = value * size, places - len(str(size)) + 1, scale.end()
@@ -92,10 +106,15 @@ def stated_figures(raw: str) -> Iterator[Figure]:
             yield _figure(raw, *match.span(), value, len(decimals[0].split()) if decimals else 0, "")
 
 
+def ratio_after(raw: str, at: int) -> tuple[str, int]:
+    """The multiple or percentage written after a number, as `x` or `%`, and where it ends."""
+    after = MULTIPLIER.match(raw, at)
+    return ("x" if after["x"] else "%", after.end()) if after else ("", at)
+
+
 def _figure(raw: str, start: int, end: int, value: float, places: int, unit: str) -> Figure:
-    if after := MULTIPLIER.match(raw, end):
-        unit, end = "x" if after["x"] else "%", after.end()
-    return Figure(raw[start:end], value, places, unit, start, end)
+    ratio, end = ratio_after(raw, end)
+    return Figure(raw[start:end], value, places, ratio or unit, start, end)
 
 
 def split_lead(node: Str) -> tuple[Str, str, Str] | None:

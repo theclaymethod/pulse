@@ -1,4 +1,6 @@
 // Raw weight storage at two bit depths. The companion JSON contains the inputs.
+// Writing guide: assume the viewer has no context and will only watch once quickly.
+// Stick to 2-3 ideas, talk like a friend, and save punchy lines for a few big moments.
 deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
   theme "welch3d"
   welch_stage {

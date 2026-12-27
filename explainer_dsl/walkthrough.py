@@ -1,7 +1,9 @@
 """A runnable portrait walkthrough with desktop and mobile capture tracks."""
 from pathlib import Path
 
-DECK = '''capture "field-notes" {
+DECK = '''// Writing guide: assume the viewer has no context and will only watch once quickly.
+// Stick to 2-3 ideas, talk like a friend, and save punchy lines for a few big moments.
+capture "field-notes" {
   url "__URL__"
   viewport (1280, 800)
   deviceScaleFactor 2

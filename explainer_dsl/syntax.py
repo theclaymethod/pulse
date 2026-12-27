@@ -106,6 +106,12 @@ class Voice:
 
 
 @dataclass(frozen=True)
+class Style:
+    name: str
+    span: Span
+
+
+@dataclass(frozen=True)
 class Theme:
     name: str
     span: Span

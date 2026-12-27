@@ -29,13 +29,14 @@ from .styles import STYLES
 SUFFIX = {
     "square": ".mp4",
     "portrait": ".mp4",
+    "feed": ".mp4",
     "reel": ".mp4",
     "landscape": ".mp4",
     "wide": ".mp4",
     "essay": ".html",
     "sheet": ".pdf",
 }
-DEFAULT_TARGET = {"3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "landscape"}
+DEFAULT_TARGET = {"4:5": "feed", "3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
@@ -162,8 +163,8 @@ def _build_target(deck, path, target, out, engine, music, profile, style, run_ev
     else:
         handler = cls(out, style=style)
     built = run(deck, handler)
-    if style:
-        built.receipt["style"] = style
+    if deck.style:
+        built.receipt["style"] = deck.style
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
         eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval)
@@ -460,7 +461,7 @@ def _run(argv, trace) -> int:
                              epilog="Also: beat eval report | score --video clip.mp4 --scores 4/5/5/4/5 | meta")
     ev.add_argument("file", type=Path, help="rendered .mp4 file or .beat source")
     ev.add_argument("--deck", type=Path, help="optional .beat source when evaluating an .mp4")
-    ev.add_argument("--target", choices=["square", "portrait", "reel", "landscape", "all"], help="target when given a .beat file")
+    ev.add_argument("--target", choices=["square", "portrait", "feed", "reel", "landscape", "all"], help="target when given a .beat file")
     ev.add_argument("-o", "--out", type=Path, help="optional output path for JSON report or built video")
     ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
     ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")

@@ -154,7 +154,7 @@ window.welchGPU = async function (canvas, sources, shader, options) {
         device.queue.writeBuffer(oldInstances, 0, new Float32Array(sample.oldSolids.concat(lights)));
         cinema.prepare(encoder, sample);
       }
-      const pass = encoder.beginRenderPass({
+      const attachments = {
         colorAttachments: [
           {
             view: color,
@@ -174,7 +174,16 @@ window.welchGPU = async function (canvas, sources, shader, options) {
           depthClearValue: 1,
           depthStoreOp: 'discard',
         },
-      });
+      };
+      // Heavy particle overdraw can force a tile store partway through a pass.
+      // Store geometry at a fixed boundary so blended HDR samples have the
+      // same precision on a fresh seek and under sequential playback.
+      const pass = encoder.beginRenderPass(options.particles ? {
+        colorAttachments: attachments.colorAttachments.map(({ view, clearValue }) => ({
+          view, clearValue, loadOp: 'clear', storeOp: 'store',
+        })),
+        depthStencilAttachment: { ...attachments.depthStencilAttachment, depthStoreOp: 'store' },
+      } : attachments);
       pass.setBindGroup(0, bindings);
       pass.setVertexBuffer(0, geometry);
       pass.setVertexBuffer(1, instances);
@@ -185,8 +194,15 @@ window.welchGPU = async function (canvas, sources, shader, options) {
         pass.setPipeline(glow);
         pass.draw(vertices.length / 6, lights.length / 20, 0, solids.length / 20);
       }
-      cinema?.drawParticles(pass);
       pass.end();
+      if (options.particles) {
+        const overlay = encoder.beginRenderPass({
+          colorAttachments: attachments.colorAttachments.map(a => ({ ...a, loadOp: 'load' })),
+          depthStencilAttachment: { ...attachments.depthStencilAttachment, depthLoadOp: 'load' },
+        });
+        cinema.drawParticles(overlay);
+        overlay.end();
+      }
       if (cinema) {
         cinema.expose(encoder, sample.index);
         if (sample.index === options.samples - 1) cinema.finish(encoder, context.getCurrentTexture().createView());

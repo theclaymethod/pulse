@@ -131,6 +131,7 @@ def export_project(deck: DeckIR, out: Path, aspect: str, style: str | None = Non
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"choose an empty project directory: {out}")
     w, h = ASPECT_DIMS[aspect]
+    style = style or deck.style
     colors = STYLES[style].colors if style else PALETTE
     scenes, media = [], {}
     cards = [beat.card for beat in deck.beats]

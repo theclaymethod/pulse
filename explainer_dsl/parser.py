@@ -173,9 +173,10 @@ class Parser:
     def statement(self):
         self.prefix = ()
         head = self.expect("id", "a statement")
-        if head.text == "theme":
-            theme = self.expect("str", 'a theme such as "welch3d"')
-            return s.Theme(theme.text, head.span.to(theme.span))
+        if head.text in ("style", "theme"):
+            name = self.expect("str", 'a quoted style such as "3b1b"')
+            directive = s.Theme if head.text == "theme" and name.text == "welch3d" else s.Style
+            return directive(name.text, head.span.to(name.span))
         if head.text == "voice":
             if self.tok.kind == "str":
                 name = self.next()

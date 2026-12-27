@@ -78,12 +78,13 @@ class Page(Handler):
     handles = frozenset(SIGNATURES)
 
     def __init__(self, out: Path = Path("."), style: str | None = None):
-        self.style = style
-        self.style_css = STYLES[style].stylesheet() if style else ""
+        self.style = self.style_override = style
         self.out = Path(out)
 
     def begin(self, deck):
         super().begin(deck)
+        self.style = self.style_override or deck.style
+        self.style_css = STYLES[self.style].stylesheet() if self.style else ""
         self.sections: list[dict] = []
         self.drops: list[str] = []
         self.wipe = False
@@ -252,7 +253,7 @@ def _(page, card, moves):
 def _draw_dataviz(page, card, moves):
     kind = card["type"]
     if kind in EDUCATION_KINDS:
-        return f'<div class="dvsvg">{render_dataviz_svg(card, 820, 780)}</div>'
+        return f'<div class="dvsvg">{render_dataviz_svg(card, 820, 780, style=page.style)}</div>'
     kicker = "" if page.style else f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
     delta = f"<span class='tag'>{esc(_delta_pill_text(card['delta']))}</span>" if card.get("delta") else ""
     src = f"<div class='sub'>{esc(card['source'])}</div>" if card.get("source") else ""

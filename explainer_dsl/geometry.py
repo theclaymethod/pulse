@@ -11,6 +11,7 @@ STILLS = (".png", ".jpg", ".jpeg", ".webp")
 ASPECT_DIMS: dict[str, tuple[int, int]] = {
     "1:1": (1080, 1080),
     "3:4": (1080, 1440),
+    "4:5": (1080, 1350),
     "9:16": (1080, 1920),
     "16:9": (1920, 1080),
 }
@@ -19,6 +20,7 @@ ASPECT_DIMS: dict[str, tuple[int, int]] = {
 VIDEO_EVAL_ZONES: dict[str, tuple[float, float, float, float]] = {
     "1:1": (0.04, 0.04, 0.04, 0.04),
     "3:4": (0.06, 0.06, 0.04, 0.04),
+    "4:5": (0.06, 0.06, 0.04, 0.04),
     "9:16": (0.10, 0.16, 0.04, 0.04),
     "16:9": (0.04, 0.04, 0.04, 0.04),
 }
@@ -30,12 +32,14 @@ SAFE_MARGINS: dict[str, dict[str, dict[str, int]]] = {
     "v10": {
         "1:1": {"top": 72, "bottom": 76, "left": 72, "right": 72},
         "3:4": {"top": 96, "bottom": 96, "left": 72, "right": 72},
+        "4:5": {"top": 96, "bottom": 96, "left": 72, "right": 72},
         "9:16": {"top": 72, "bottom": 76, "left": 72, "right": 72},
         "16:9": {"top": 84, "bottom": 88, "left": 120, "right": 120},
     },
     "v11": {
         "1:1": {"top": 72, "bottom": 72, "left": 72, "right": 72},
         "3:4": {"top": 96, "bottom": 96, "left": 72, "right": 72},
+        "4:5": {"top": 96, "bottom": 96, "left": 72, "right": 72},
         "9:16": {"top": 224, "bottom": 344, "left": 72, "right": 72},
         "16:9": {"top": 72, "bottom": 72, "left": 112, "right": 112},
     },

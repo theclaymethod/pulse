@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
@@ -17,13 +18,13 @@ class Style:
         return f":root{{{tokens}--face:{self.font};}}" + COMMON + self.css
 
 
-def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None):
+def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None, **pigments):
     # Signal is the original pigment. Data marks need 3:1 and small type needs
     # 4.5:1, so neither has to borrow the other one's color.
     return MappingProxyType(dict(
         paper=paper, ink=ink, surface=surface, grey=grey, rule=rule, mute=rule, bar=grey,
         signal=signal, accent=accent or signal, accent_dark=text, flag=flag,
-        ok=ok, warn=warn or text,
+        ok=ok, warn=warn or text, **pigments,
     ))
 
 
@@ -53,6 +54,47 @@ body{font-family:var(--face)}
 """
 
 SANS = "'Helvetica Neue',Helvetica,Arial,sans-serif"
+# The illustrated packs keep their own mark treatment, but share the same content
+# and safe area as the standard styles. Loaded locally, including for file:// renders.
+ILLUSTRATED = ("xkcd", "3b1b", "welch")
+
+
+def _illustration(name):
+    return """
+/* Freeze before the first paint. Beat samples the timeline with window.seek. */
+.stage *{animation-play-state:paused!important}
+.stage .mask-clip{overflow:visible;min-width:0}
+.stage .headrow .mask-clip{flex:1}
+.stage .headrow h1{overflow-wrap:normal}
+.stage .hero,.stage h1,.card .mid,.card .big{line-height:1.12;word-spacing:normal}
+.stage .srow{gap:20px}
+.stage .sname{color:var(--ink);overflow-wrap:anywhere}
+.stage .sstate,.card.stamp .item .tag{background:none;padding:0;color:var(--grey);letter-spacing:0}
+.stage .sstate.live,.card.stamp .item .tag.ok{color:var(--ok);background:none}
+.stage .src{font-size:25px}
+.stage .meta:empty{display:none}
+.stage .choices{gap:24px}
+.stage .choice{font-size:38px}
+.stage .prog{height:5px}
+.stage .delta-before{text-decoration:none}
+.stage .delta-row{gap:32px}
+.stage .delta-arrow{line-height:1}
+.stage .delta-arrow svg{display:block}
+.stage .bigstat{line-height:1.1;overflow-wrap:anywhere}
+.stage .card:not(.proof,.split){border:0;background:transparent;box-shadow:none}
+.card:is(.flow,.timeline,.stamp,.code)>.tag.plain{font:600 6cqw/1.16 var(--face);
+ text-transform:none;letter-spacing:0;background:none;padding:0;border:0}
+.card .bar em{font-style:normal}
+body .beat-cover,.stage.type-poster :is(.hero,.anim-num,.choice),
+.stage.type-poster .hero .hl,.stage.type-poster .choice.on{font-family:var(--face)}
+.stage.type-poster:is(.paper,.flagbg){--highlight:var(--accent_dark)}
+.stage.type-poster .hero .hl,.stage.type-poster .choice.on{color:var(--highlight)}
+.stage.ink .bigstat,.stage.ink .src{color:var(--paper)}
+.stage.accent .bigstat{color:inherit}
+.stage.ink .prog i{background:var(--paper)}
+""" + Path(__file__).with_name(name + ".css").read_text()
+
+
 STYLES = {
     "swiss": Style(
         _colors(paper="#F5F1E8", ink="#141413", surface="#FBF8F1", grey="#534F48",
@@ -164,4 +206,22 @@ STYLES = {
 :where(.stage.beat-flag) .choice{border-width:4px}
 .prog{height:12px}
 """),
+    "xkcd": Style(
+        _colors(paper="#FAF7F0", ink="#1F1F1B", surface="#FFFCF6", grey="#494842",
+                rule="#C5C7C0", signal="#C93B2B", text="#BE3323", flag="#FAF7F0",
+                ok="#275DAD", blue="#275DAD", wash="#FFE5A0", warn="#C93B2B"),
+        "'Chalkboard SE','Comic Sans MS','Chalkboard','Bradley Hand'," + SANS,
+        _illustration("xkcd")),
+    "3b1b": Style(
+        _colors(paper="#0E1117", ink="#F4F6FA", surface="#141923", grey="#B9C5D9",
+                rule="#364358", signal="#58C4DD", text="#58C4DD", flag="#141923",
+                ok="#83C167", gold="#F0C654", violet="#C78DFF", warn="#FC6255", wash="#39311D"),
+        "'STIX Two Text','Cambria Math',Baskerville,Georgia,serif",
+        _illustration("3b1b")),
+    "welch": Style(
+        _colors(paper="#0B0E14", ink="#F2F5FA", surface="#131822", grey="#B6C4D7",
+                rule="#354359", signal="#4A8FE7", text="#82B9FF", flag="#131822",
+                ok="#48B884", gold="#E89B3C", warn="#FF8977", wash="#392B1D"),
+        "'SF Pro Display','Avenir Next'," + SANS,
+        _illustration("welch")),
 }

@@ -7,13 +7,29 @@ from math import cos, hypot, pi, radians, sin
 from textwrap import wrap
 
 from .motion import anim_num_attrs
+from .styles import ILLUSTRATED, STYLES
+from .svg_styles import rectangle, trace, vector_style
 
 INK, PAPER, WHITE = "#182128", "#f2f0ea", "#ffffff"
 RED, BLUE, GREEN = "#b32e15", "#1748ad", "#006149"
 YELLOW, RULE, GRAY = "#ffda45", "#d6d6ce", "#49535c"
+DEFAULT_COLORS = INK, PAPER, WHITE, RED, BLUE, GREEN, YELLOW, RULE, GRAY
 
 
-def render_education(card, width, height, animate=False):
+def render_education(card, width, height, animate=False, *, style=None):
+    illustrated = style in ILLUSTRATED
+    font = "Helvetica Neue,Arial,sans-serif"
+    tint, glint = "#b7c9ed", "#aec8ff"
+    if illustrated:
+        c = STYLES[style].colors
+        font = STYLES[style].font
+        INK, PAPER, WHITE = c["ink"], c["paper"], c["surface"]
+        RED, BLUE, GREEN = c["warn"], c.get("blue", c["accent"]), c["ok"]
+        YELLOW, RULE, GRAY = c["wash"], c["rule"], c["grey"]
+        tint, glint = RULE, BLUE
+    else:
+        INK, PAPER, WHITE, RED, BLUE, GREEN, YELLOW, RULE, GRAY = DEFAULT_COLORS
+    cls = f' class="beat-{style}"' if illustrated else ""
     kind = card["type"]
     rows = card["rows"]
     active = card.get("active")
@@ -23,11 +39,12 @@ def render_education(card, width, height, animate=False):
     out = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-            f'viewBox="0 0 900 {860 + 2 * gap}" font-family="Helvetica Neue,Arial,sans-serif" '
+            f'viewBox="0 0 900 {860 + 2 * gap}" font-family="{font}"{cls} '
             'font-weight="700" style="font-variant-numeric:tabular-nums">'
         )
     ]
     add = out.append
+    add(vector_style(style))
 
     def motion(effect="rise", delay=0, duration=0.48):
         if not animate:
@@ -39,9 +56,18 @@ def render_education(card, width, height, animate=False):
         )
 
     def rect(x, y, w, h, fill, anim=""):
+        if illustrated:
+            add(rectangle(x, y, w, h, fill, style, anim))
+            return
         add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"{anim}/>')
 
     def line(x, y, u, v, color=INK, weight=4, anim=""):
+        if style == "xkcd":
+            path = trace([(x, y), (u, v)], style)
+            add(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="{weight}"{anim}/>')
+            return
+        if style == "3b1b":
+            weight = max(2, weight * .68)
         add(
             f'<line x1="{x}" y1="{y}" x2="{u}" y2="{v}" stroke="{color}" stroke-width="{weight}"{anim}/>'
         )
@@ -50,6 +76,10 @@ def render_education(card, width, height, animate=False):
         add(f'<circle cx="{x}" cy="{y}" r="{radius}" fill="{color}"{anim}/>')
 
     def poly(points, color, anim=""):
+        if style == "xkcd":
+            path = trace([*points, points[0]], style)
+            add(f'<path d="{path}Z" fill="{color}"{anim}/>')
+            return
         coords = " ".join(f"{x},{y}" for x, y in points)
         add(f'<polygon points="{coords}" fill="{color}"{anim}/>')
 
@@ -86,6 +116,11 @@ def render_education(card, width, height, animate=False):
         d = hypot(u - x, v - y)
         a, b = (u - x) / d, (v - y) / d
         p, q = u - a * 24, v - b * 24
+        if style == "xkcd":
+            line(x, y, u, v, color, weight)
+            line(u, v, p - b * 14, q + a * 14, color, weight)
+            line(u, v, p + b * 14, q - a * 14, color, weight)
+            return
         line(x, y, p, q, color, weight)
         poly([(u, v), (p - b * 14, q + a * 14), (p + b * 14, q - a * 14)], color)
 
@@ -118,6 +153,8 @@ def render_education(card, width, height, animate=False):
             add("</g>")
     elif kind == "equation_morph":
         colors = [BLUE, RED, GREEN, INK]
+        if style in ("3b1b", "welch"):
+            colors = [BLUE, c["gold"], GREEN, c.get("violet", INK)]
         slot = 850 / n
         for i, (symbol, meaning) in enumerate(rows):
             x = 25 + slot * (i + 0.5)
@@ -172,7 +209,7 @@ def render_education(card, width, height, animate=False):
             hot = i == active
             x = 273 if hardware else 382 + (80 if hot else 0)
             w = 211 if hardware else 316
-            color = YELLOW if hot else (WHITE if i % 2 == 0 else "#b7c9ed")
+            color = YELLOW if hot else (WHITE if i % 2 == 0 else tint)
             effect = "eduPeel" if hot and not hardware else "rise"
             if animate and effect == "eduPeel":
                 add(
@@ -194,7 +231,7 @@ def render_education(card, width, height, animate=False):
                     if fill == WHITE:
                         w *= 0.91
                 add(
-                    f'<ellipse cx="{x - 39}" cy="{y - 14}" rx="46" ry="10" fill="#aec8ff"/>'
+                    f'<ellipse cx="{x - 39}" cy="{y - 14}" rx="46" ry="10" fill="{glint}"/>'
                 )
             else:
                 for dy, fill in [(21, INK), (0, color)]:
@@ -319,6 +356,7 @@ def render_education(card, width, height, animate=False):
             block(card[key], x, 710, 387, 45, 16, WHITE if hot else INK)
     elif kind == "funnel_flow":
         dy = 637 / n
+        fills = [INK, BLUE, GREEN, GRAY, RED] if illustrated else [INK, BLUE, "#5782cc", "#8ea8df", RED]
         for i, (label, value) in enumerate(rows):
             y = 178 + dy * i
             w = 247 * value / rows[0][1]
@@ -330,7 +368,7 @@ def render_education(card, width, height, animate=False):
                     (269 + v, y + dy - 10),
                     (269 - v, y + dy - 10),
                 ],
-                [INK, BLUE, "#5782cc", "#8ea8df", RED][i] if i < n - 1 else RED,
+                fills[i] if i < n - 1 else RED,
                 motion("rise", 0.12 * i),
             )
             text(545, y + dy * 0.39, label, 36, GRAY, 335)
@@ -401,14 +439,15 @@ def render_education(card, width, height, animate=False):
         add(
             '<svg x="14" y="177" width="872" height="527" viewBox="14 177 872 527" overflow="hidden">'
         )
-        rect(14, 177, 872, 527, "#dbe6d2")
+        land, contour, river = (WHITE, RULE, BLUE) if illustrated else ("#dbe6d2", "#99b29b", "#88bde3")
+        rect(14, 177, 872, 527, land)
         for i in range(10):
             y = 190 + i * 46
             add(
-                f'<path d="M14 {y} Q240 {y + 126} 445 {y + 22} T886 {y + 15}" fill="none" stroke="#99b29b" stroke-width="3"/>'
+                f'<path d="M14 {y} Q240 {y + 126} 445 {y + 22} T886 {y + 15}" fill="none" stroke="{contour}" stroke-width="3"/>'
             )
         add(
-            '<path d="M393 177 C190 403 695 452 457 704" stroke="#88bde3" stroke-width="55" fill="none"/>'
+            f'<path d="M393 177 C190 403 695 452 457 704" stroke="{river}" stroke-width="55" fill="none"/>'
         )
         add("</svg>")
         angle = radians(card["bearing"])

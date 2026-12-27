@@ -1,0 +1,21 @@
+deck "TypeMan in Chromium" : Explainer<3:4> {
+  style "xkcd"
+  music none
+  use m = metrics("evidence/font_benchmarks.json")
+
+  hook "Can TypeMan run *smoother?*" { for 1.4s }
+  spark_trend "Frames *per second*" {
+    bounds (m.bounds.fps_min, m.bounds.fps_max)
+    point "Raw" m.fps_trend.s0
+    point "Pruned" m.fps_trend.s1
+    point "MarkSet" m.fps_trend.s2
+    point "Packed" m.fps_trend.s3
+    point "Shipped" m.fps_trend.s4
+    source "TypeMan in Chromium"
+    for 2.5s
+  }
+  delta m.fps_trend.s0 -> m.fps_trend.s4 "Raw to *shipped*" { for 2s }
+  flow "Prune" -> "Pack" -> "Ship" { title "From raw font"; for 1.8s }
+  flag "Your browser *may differ.*" { for 1.5s }
+  stamp "TypeMan" { item "Pruning" DONE; item "Packing" DONE; item "Shipped build" LIVE; for 1.6s }
+}

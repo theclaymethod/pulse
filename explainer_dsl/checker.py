@@ -1319,10 +1319,19 @@ class Checker:
 
     def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
              fit_tempo: bool = False, *, measured_pacing: bool = False) -> DeckIR:
+        declared = [stmt for stmt in node.stmts if isinstance(stmt, s.Style)]
+        for i, stmt in enumerate(declared):
+            if i:
+                self.err("E0102", "duplicate visual style", stmt.span)
+            if stmt.name not in STYLES:
+                self.err("E0901", f"unknown style {stmt.name!r}", stmt.span,
+                         "expected a visual style", f"choose from {', '.join(STYLES)}")
+        if not style and declared and declared[0].name in STYLES:
+            style = declared[0].name
         has_studio = any(isinstance(scen, s.Beat) and scen.kind in WELCH_KINDS for scen in node.stmts)
         theme, self.studio = check_studio(self, node, has_studio)
         has_demo = any(isinstance(stmt, s.Beat) and stmt.kind in DEMO_KINDS for stmt in node.stmts)
-        aspects = (*ASPECTS, "3:4") if has_studio or has_demo else ASPECTS
+        aspects = (*ASPECTS, "3:4", "4:5") if style or has_studio or has_demo else ASPECTS
         aspect = node.aspect or ("3:4" if has_studio else "1:1")
         if aspect not in aspects:
             self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(aspects)}>")
@@ -1461,7 +1470,7 @@ class Checker:
         evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, CaptureV, MetricsV))}
         deck = DeckIR(node.title.value, aspect if aspect in aspects else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
-                      publish, emits, round(clock, 2), effects, music=music, theme=theme, budget=budget)
+                      publish, emits, round(clock, 2), effects, music=music, theme=theme, budget=budget, style=style)
         by_path = {e.path: f"sha256:{e.sha256}" for e in evidence.values()}
         for beat in beats:
             body = json.dumps([beat.kind, beat.say, [[c.effect, c.op, c.args] for c in beat.ops]], sort_keys=True)
@@ -1470,7 +1479,8 @@ class Checker:
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
         palette = STYLES[style].colors if style else None
-        self.diags.extend(check_deck_craft(deck, swiss=self.swiss, palette=palette, measured_pacing=measured_pacing))
+        self.diags.extend(check_deck_craft(deck, swiss=self.swiss, palette=palette, aspects=aspects,
+                                           measured_pacing=measured_pacing))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):

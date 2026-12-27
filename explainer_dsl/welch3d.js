@@ -5,6 +5,7 @@ window.setupWelch = async function (output = document.querySelector('[data-welch
   const { rows, camera: dolly, poster, ratio, focus, framing, cutaway, plane, cinema, particles,
     geometry_clock: geometryClock = 1, particle_clock: particleClock = 1 } = card.studio;
   const samples = card.shutter_samples ?? 1;
+  const face = card.font ?? 'Inter';
   const fps = 60;
   const { ivory, amber } = card.palette,
     steel = '#B9C5D6',
@@ -40,7 +41,7 @@ window.setupWelch = async function (output = document.querySelector('[data-welch
     c.textAlign = align;
     c.textBaseline = 'alphabetic';
     c.fillStyle = color;
-    c.font = weight + ' ' + px + 'px ' + (mono ? 'Plex' : 'Inter');
+    c.font = weight + ' ' + px + 'px ' + (mono ? 'Plex' : face);
     c.letterSpacing = (mono ? 0 : -px * 0.026) + 'px';
     c.fillText(str, x, y, Math.min(10000, max));
     c.restore();
@@ -505,10 +506,10 @@ window.setupWelch = async function (output = document.querySelector('[data-welch
     matte.addColorStop(at, 'rgba(11,14,20,' + a + ')');
   function heading(text, y, px, color, weight) {
     c.save();
-    c.font = weight + ' ' + px + 'px Inter';
+    c.font = weight + ' ' + px + 'px ' + face;
     c.letterSpacing = -px * 0.045 + 'px';
     const fit = Math.min(1, 960 / c.measureText(text).width);
-    c.font = weight + ' ' + px * fit + 'px Inter';
+    c.font = weight + ' ' + px * fit + 'px ' + face;
     c.letterSpacing = -px * fit * 0.045 + 'px';
     c.fillStyle = color;
     c.fillText(text, pad, y, 960);

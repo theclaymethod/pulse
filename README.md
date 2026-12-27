@@ -65,16 +65,35 @@ Use `beat eval score --video clip.mp4 --beat deck.beat --note "…"` to record f
 
 ### Choose a visual style
 
+Add one line inside the deck, such as `style "xkcd"`. Change the quoted name to restyle
+the same scenes. [Try the six-scene TypeMan example](examples/style_switch.beat),
+which reads its frame rates from [the benchmark data](examples/evidence/font_benchmarks.json).
+A CLI option overrides the declaration for one build.
+
+```bash
+bin/beat render examples/style_switch.beat -o out/sketch.mp4
+bin/beat render examples/style_switch.beat --style 3b1b --target feed -o out/board.mp4
+bin/beat render examples/style_switch.beat --style welch --target square -o out/studio.mp4
+```
+
+Phone targets include `portrait` (1080×1440), `feed` (1080×1350) and `square` (1080×1080).
+When mixing studio footage with cards, keep `theme "welch3d"` and add the visual style alongside it.
+The Welch pack also sets the WebGPU studio's material palette and heading type. The other packs
+leave the 3D materials intact.
+
 ```sh
 bin/beat check examples/font_computers_v11.beat --style obsidian
 bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice qwen3 --music m3 -o out/pitch.mp4
 bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
 ```
 
-Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Omit it to keep the original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
+Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Without either setting, Beat keeps its original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
 
 | Style | Treatment |
 | --- | --- |
+| `xkcd` | Cream notebook paper, hand lettering, ink outlines and open arrows. Strokes follow the exact data points on every seek. |
+| `3b1b` | Serif math on a charcoal grid, arrowed axes, cerulean curves and gold highlights |
+| `welch` | Dark anodized panels, beveled bars, tabular readouts and amber highlights |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -86,7 +105,7 @@ Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use 
 
 The style registry in `explainer_dsl/styles.py` separates signal colors, data marks and text. The checker requires at least 4.5:1 for normal text and 3:1 for large type and data marks. These checks cover the renderer's palette. Source images and clips retain their original pixels.
 
-To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. This captures 36 settled square frames with Chrome and FFmpeg and arranges them in a 1080 by 1350 PNG.
+To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. Chrome and FFmpeg capture six square frames per style and stack the rows in a 1080-pixel-wide PNG.
 
 ### Put screenshots and clips in the video
 

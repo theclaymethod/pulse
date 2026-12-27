@@ -97,6 +97,15 @@ deck "Beat ships" : Explainer<1:1, 12s..30s> {
 
 The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line and the deck stops compiling.
 
+### Visual styles
+
+Write `style "xkcd"`, `style "3b1b"` or `style "welch"` inside the deck.
+All names accepted by `--style` are valid. `theme` is an alias for a visual style except
+for the studio directive `theme "welch3d"`, which can coexist with a style. Declaring two
+visual styles is an error. A command-line override takes precedence. Selection changes
+the output receipt while preserving the content hash, measurements and scene timings.
+Styled decks also accept `Explainer<3:4>` (portrait) and `Explainer<4:5>` (feed).
+
 ### Grammar
 
 ```
@@ -105,7 +114,7 @@ capture   := "capture" String "{" step* "}"
 effect    := "effect" Name "{" (op "(" (name ":" Type),* ")" ("->" Type)?)* "}"
 deck      := "deck" String (dur ".." dur | ":" "Explainer" "<" aspect ("," dur ".." dur)? ">")? "{" stmt* "}"
 stmt      := "voice" name ("@" Number)?
-           | "theme" String
+           | ("style" | "theme") String
            | "welch_stage" "{" dolly? "}"
            | "emit" ("all" | name ("," name)*)
            | "hold" dur | "transition" name

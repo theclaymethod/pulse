@@ -318,6 +318,37 @@ function _fmtNum(val, dec, prefix, suffix, forcePlus) {
   const body = dec <= 0 ? String(Math.round(val)) : val.toFixed(dec);
   return prefix + sign + body + suffix;
 }
+function fitCopy() {
+  for (const copy of document.querySelectorAll('.scene .copy')) {
+    const body = copy.firstElementChild;
+    const type = [...body.querySelectorAll('.hero,.bigstat,h1')];
+    const room = copy.clientHeight - parseFloat(getComputedStyle(copy).paddingTop) - parseFloat(getComputedStyle(copy).paddingBottom);
+    const over = () => body.offsetHeight > room || type.some(el => el.scrollWidth > el.clientWidth + 1);
+    const sizes = type.map(el => parseFloat(getComputedStyle(el).fontSize));
+    const resize = scale => type.forEach((el, i) => { el.style.fontSize = (sizes[i] * scale).toFixed(1) + 'px'; });
+    let scale = 1;
+    while (scale > .4 && over()) resize(scale -= .02);
+    saveLine(type);
+  }
+}
+function updateTracers(sec) {
+  for (const group of document.querySelectorAll('[data-tracer]')) {
+    const spec = group.tracer ||= JSON.parse(group.dataset.tracer);
+    const last = spec.points.length - 1;
+    const at = _easeOutCubic((sec - spec.delay) / spec.dur) * last;
+    const i = Math.min(last - 1, Math.floor(at)), part = at - i;
+    const [a, b] = [spec.points[i], spec.points[i + 1]];
+    const x = a[0] + (b[0] - a[0]) * part, y = a[1] + (b[1] - a[1]) * part;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u = (b[0] - a[0]) / length * spec.slope, v = (b[1] - a[1]) / length * spec.slope;
+    const ends = {drop: [x, y, x, spec.floor], reach: [x, y, spec.wall, y], tangent: [x - u, y - v, x + u, y + v]};
+    for (const el of group.children) {
+      const values = el.dataset.part === 'dot' ? {cx: x, cy: y}
+        : Object.fromEntries(['x1', 'y1', 'x2', 'y2'].map((key, n) => [key, ends[el.dataset.part][n]]));
+      for (const [key, value] of Object.entries(values)) el.setAttribute(key, value.toFixed(2));
+    }
+  }
+}
 function pauseAll() {
   for (const a of document.getAnimations({subtree: true})) { a.pause(); }
 }
@@ -367,14 +398,25 @@ function updateMotionNodes(sec) {
     orb.setAttribute('transform', 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')');
   }
 }
+// Chrome keeps a scaled layer's old raster between seeks, so edge pixels depend on the frame before.
+// Rebuilding an illustrated scene's layers makes each frame depend only on its time.
+function freshLayers() {
+  const scene = document.querySelector('.stage > .backdrop')?.parentElement;
+  if (!scene) return;
+  scene.style.display = 'none';
+  scene.offsetHeight;
+  scene.style.display = '';
+}
 window.seek = function(sec) {
   if (updateWelch) { updateWelch(sec); return 1; }
+  freshLayers();
   for (const a of document.getAnimations({subtree: true})) {
     a.pause();
     a.currentTime = sec * 1000;
   }
   seekCover(sec);
   updateMotionNodes(sec);
+  updateTracers(sec);
   const plate = document.querySelector('.plate img[data-frames]');
   updateKinetic(sec);
   const decoding = updateDemo(sec);
@@ -400,6 +442,7 @@ document.fonts.ready.then(async () => {
   }
   pauseAll();
   prepareCover();
+  fitCopy();
   updateKinetic = setupKinetic();
   updateDemo = setupDemo();
   await window.seek(0);

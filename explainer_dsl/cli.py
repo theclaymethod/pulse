@@ -29,13 +29,14 @@ from .styles import STYLES
 SUFFIX = {
     "square": ".mp4",
     "portrait": ".mp4",
+    "feed": ".mp4",
     "reel": ".mp4",
     "landscape": ".mp4",
     "wide": ".mp4",
     "essay": ".html",
     "sheet": ".pdf",
 }
-DEFAULT_TARGET = {"3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "landscape"}
+DEFAULT_TARGET = {"4:5": "feed", "3:4": "portrait", "1:1": "square", "9:16": "reel", "16:9": "landscape"}
 
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
@@ -163,8 +164,8 @@ def _build_target(deck, path, target, out, engine, music, profile, style, run_ev
     else:
         handler = cls(out, style=style)
     built = run(deck, handler)
-    if style:
-        built.receipt["style"] = style
+    if deck.style:
+        built.receipt["style"] = deck.style
     eval_receipt = None
     if run_eval and built.ok and issubclass(cls, video.Video) and built.path.is_file():
         eval_receipt = evaluate_video(built.path, deck=path, strict=strict_eval, mode=eval_mode, aspect=cls.aspect)

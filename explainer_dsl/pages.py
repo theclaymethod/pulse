@@ -13,6 +13,8 @@ from .dataviz import KIND_KICKERS, _delta_pill_text, render_dataviz_svg
 from .demo import closing_still
 from .effects import SIGNATURES, Handler, Multi, register
 from .ir import EDUCATION_KINDS, SVG_KINDS
+from .motifs import motif_for
+from .motifs.base import Stage
 from .video import Built
 from .styles import STYLES
 
@@ -78,12 +80,13 @@ class Page(Handler):
     handles = frozenset(SIGNATURES)
 
     def __init__(self, out: Path = Path("."), style: str | None = None):
-        self.style = style
-        self.style_css = STYLES[style].stylesheet() if style else ""
+        self.style = self.style_override = style
         self.out = Path(out)
 
     def begin(self, deck):
         super().begin(deck)
+        self.style = self.style_override or deck.style
+        self.style_css = STYLES[self.style].stylesheet() if self.style else ""
         self.sections: list[dict] = []
         self.drops: list[str] = []
         self.wipe = False
@@ -126,7 +129,11 @@ class Page(Handler):
         if self.style and card.get("plate"):
             kind = "proof"
             card = {**card, "headline": card.get("headline") or card.get("text", "")}
-        return f"<div class='card {kind}'>{draw(kind, self, card, section['moves'])}</div>"
+        motif = motif_for(self.style)
+        chosen = motif.casting(card)
+        art = motif.cast(Stage(kind, card, 900, 760 if chosen.owns_content else 480, animate=False)) if chosen else ""
+        words = titled(card) if art and chosen.owns_content else draw(kind, self, card, section["moves"])
+        return f"<div class='card {kind}'>{words}{art}</div>"
 
     def chips(self, beat) -> str:
         found = [f"<span class='chip ok'>{esc(name)} sha256 {self.deck.evidence[name].sha256[:8]}</span>" for name in beat.evidence]
@@ -154,7 +161,7 @@ def _(page, card, moves):
 def _(page, card, moves):
     chip = f"<span class='tag'>{esc(card['chip'])}</span>" if card.get("chip") else ""
     return (f"<div class='figure'><s>{esc(card['before'])}</s><span class='to'>→</span><b>{esc(card['after'])}</b>"
-            f"<small>{esc(card.get('unit', ''))}</small></div><div class='sub'>{esc(card['sub'])} {chip}</div>")
+            f"<small>{esc(card.get('unit', ''))}</small></div><div class='sub'>{rich(card['sub'])} {chip}</div>")
 
 
 @draw.when("proof", Page)
@@ -252,7 +259,7 @@ def _(page, card, moves):
 def _draw_dataviz(page, card, moves):
     kind = card["type"]
     if kind in EDUCATION_KINDS:
-        return f'<div class="dvsvg">{render_dataviz_svg(card, 820, 780)}</div>'
+        return f'<div class="dvsvg">{render_dataviz_svg(card, 820, 780, style=page.style)}</div>'
     kicker = "" if page.style else f"<span class='tag ink'>{KIND_KICKERS[kind]}</span>"
     delta = f"<span class='tag'>{esc(_delta_pill_text(card['delta']))}</span>" if card.get("delta") else ""
     src = f"<div class='sub'>{esc(card['source'])}</div>" if card.get("source") else ""

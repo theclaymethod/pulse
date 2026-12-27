@@ -1,4 +1,4 @@
-"""Compare the six styles on six beats, using the video renderer's HTML and plates."""
+"""Compare all styles on six beats, using the video renderer's HTML and plates."""
 from __future__ import annotations
 
 import argparse
@@ -50,9 +50,9 @@ def capture(deck_file: Path, work: Path, dest: Path):
                 else:
                     browser.shot(frame)
                 frames.append(f"<img src='{frame.name}'>")
-            rows.append(f"<section><h2>{style.title()}</h2><div>{''.join(frames)}</div></section>")
+            rows.append(f"<section><h2>{style}</h2><div>{''.join(frames)}</div></section>")
         browser.call("Emulation.setDeviceMetricsOverride", {
-            "width": 1080, "height": 1350, "deviceScaleFactor": 1, "mobile": False,
+            "width": 1080, "height": 98 + len(rows) * 209, "deviceScaleFactor": 1, "mobile": False,
         })
         sheet = work / "sheet.html"
         sheet.write_text("""<!doctype html><meta charset="utf-8"><style>
@@ -62,7 +62,7 @@ def capture(deck_file: Path, work: Path, dest: Path):
         h2{font-size:23px;line-height:40px;letter-spacing:-.6px}
         section{height:209px}
         div{display:flex;gap:8px}img{display:block;width:164px;height:164px}
-        </style>""" + f"<h1>{html.escape(deck.title)} in six Beat styles</h1>" + "".join(rows) + "<script>window.ready=1</script>")
+        </style>""" + f"<h1>{html.escape(deck.title)} in {len(rows)} Beat styles</h1>" + "".join(rows) + "<script>window.ready=1</script>")
         browser.open(sheet)
         browser.evaluate("Promise.all([...document.images].map(i=>i.decode())).then(()=>true)")
         dest.parent.mkdir(parents=True, exist_ok=True)

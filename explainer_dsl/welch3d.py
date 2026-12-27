@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from . import syntax as s
 from .cinema import CINEMA_PROPS, optics, particle_field, sim_clock
 from .ir import WELCH_ROWS, BeatIR
+from .styles import STYLES
 from .subframes import Signal, Subframe, expression, subframe
 
 if TYPE_CHECKING:
@@ -174,8 +175,6 @@ def check_studio(check: Checker, deck: s.Deck, enabled: bool) -> tuple[str | Non
         if not enabled:
             check.err("E0901", "welch3d needs a 3D scene", stmt.span)
         if isinstance(stmt, s.Theme):
-            if stmt.name != "welch3d":
-                check.err("E0901", 'expected theme "welch3d"', stmt.span)
             continue
         settings = {}
         for prop in stmt.props:
@@ -389,12 +388,18 @@ def _assets() -> str:
     return f'<style>{fonts}</style>{sources}<script>{studio}</script>'
 
 
-def stage_html(card: dict, width: int, height: int, seconds: float, *, shutter_samples: int = 1) -> str:
+def stage_html(card: dict, width: int, height: int, seconds: float, *, shutter_samples: int = 1, style: str | None = None) -> str:
     """No server, network or module loader needed in the headless file:// page."""
     payload = {
         key: card[key] for key in ("type", "title", "subtitle", "takeaway", "detail", "studio", "proof_caption") if key in card
     }
-    data = html.escape(json.dumps(dict(payload, seconds=seconds, palette=PALETTE, shutter_samples=shutter_samples)), quote=True)
+    palette = PALETTE
+    if style == "welch":
+        colors = STYLES[style].colors
+        palette = dict(PALETTE, cobalt=colors["signal"], amber=colors["gold"],
+                       emerald=colors["ok"], ivory=colors["ink"])
+        payload["font"] = STYLES[style].font
+    data = html.escape(json.dumps(dict(payload, seconds=seconds, palette=palette, shutter_samples=shutter_samples)), quote=True)
     return (
         f'<canvas width="{width}" height="{height}" style="display:block" data-welch="{data}"></canvas>'
         + _assets()

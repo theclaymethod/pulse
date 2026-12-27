@@ -23,6 +23,7 @@ class Parser:
         self.problems = problems
         self.hold: s.Prop | None = None
         self.transition: s.Prop | None = None
+        self.motif: s.Prop | None = None
         self.prefix: tuple[str, ...] = ()
 
     @property
@@ -148,6 +149,9 @@ class Parser:
                 elif self.word("transition"):
                     token = self.next()
                     self.transition = s.Prop("transition", (self.primary(),), token.span)
+                elif self.word("motif"):
+                    token = self.next()
+                    self.motif = s.Prop("motif", self.items(named=True), token.span)
                 else:
                     deck.stmts.append(self.statement())
                 if self.tok.kind not in ("nl", ";", "}", "eof"):
@@ -173,9 +177,10 @@ class Parser:
     def statement(self):
         self.prefix = ()
         head = self.expect("id", "a statement")
-        if head.text == "theme":
-            theme = self.expect("str", 'a theme such as "welch3d"')
-            return s.Theme(theme.text, head.span.to(theme.span))
+        if head.text in ("style", "theme"):
+            name = self.expect("str", 'a quoted style such as "3b1b"')
+            directive = s.Theme if head.text == "theme" and name.text == "welch3d" else s.Style
+            return directive(name.text, head.span.to(name.span))
         if head.text == "voice":
             if self.tok.kind == "str":
                 name = self.next()
@@ -248,6 +253,8 @@ class Parser:
             props.append(self.hold)
         if self.transition and not any(p.name in ("transition", "enter") for p in props):
             props.append(self.transition)
+        if self.motif and head.text not in WELCH_KINDS and not any(p.name == "motif" for p in props):
+            props.append(self.motif)
         return s.Beat(head.text, items, tuple(props), head.span)
 
     def demo_call(self, name: Token) -> s.Call:

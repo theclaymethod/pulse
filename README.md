@@ -77,16 +77,35 @@ Use `beat eval score --video clip.mp4 --beat deck.beat --note "…"` to record f
 
 ### Choose a visual style
 
+Add one line inside the deck, such as `style "xkcd"`. Change the quoted name to restyle
+the same scenes. [Try the six-scene TypeMan example](examples/style_switch.beat),
+which reads its frame rates from [the benchmark data](examples/evidence/font_benchmarks.json).
+A CLI option overrides the declaration for one build.
+
+```bash
+bin/beat render examples/style_switch.beat -o out/sketch.mp4
+bin/beat render examples/style_switch.beat --style 3b1b --target feed -o out/board.mp4
+bin/beat render examples/style_switch.beat --style welch --target square -o out/studio.mp4
+```
+
+Phone targets include `portrait` (1080×1440), `feed` (1080×1350) and `square` (1080×1080).
+When mixing studio footage with cards, keep `theme "welch3d"` and add the visual style alongside it.
+The Welch pack also sets the WebGPU studio's material palette and heading type. The other packs
+leave the 3D materials intact.
+
 ```sh
 bin/beat check examples/font_computers_v11.beat --style obsidian
 bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice qwen3 --music m3 -o out/pitch.mp4
 bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
 ```
 
-Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Omit it to keep the original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
+Use `--style` on `check`, `build`, `render`, `watch`, or when building from source with `eval` or `publish --build`. Without either setting, Beat keeps its original renderer selection. The same deck, evidence hashes and narration work across styles. The build manifest records the style in its receipt.
 
 | Style | Treatment |
 | --- | --- |
+| `xkcd` | A comic panel on cream paper. Stick figures deliver the line, point at the reading that matters, shrug at a caveat and celebrate a finished list. Lines pass through the exact data points. |
+| `3b1b` | A mathematical blackboard. Glowing curves and vectors on a Cartesian grid, dashed projections to the axes, and curly braces that measure each difference |
+| `welch` | An optical bench. Lit glass and anodized slabs, solid columns, 45 degree leader pins and a tabular readout under each trend |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -94,11 +113,55 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `glass` | Translucent cards with highlighted edges over warm stone |
 | `riso` | Cobalt type, coral overprint and a fine halftone on newsprint |
 
+#### Style motifs
+
+The three illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
+
+| Role | `xkcd` | `3b1b` | `welch` |
+| --- | --- | --- | --- |
+| `hook` | Two figures, one speaking | A function with a moving tangent | A probe through stacked slabs |
+| `callout` | Two figures, one speaking | Two vectors and their sum | Rays meeting at a focus |
+| `spark_trend` | A figure pointing at the reading | Projections and a brace on the change | A leader pin and a readout table |
+| `bar_compare` | A figure reading out the lead | A brace on the margin | A pinned winner |
+| `delta` | Columns and a pointing figure | A braced interval on a number line | Machined columns and a dimension line |
+| `flow` | Hand-ruled boxes | Mapped nodes | An exploded stack |
+| `flag` | A shrug and a dry note | A curve inside an error band | Tolerance rings on a plate |
+| `stamp` | A hand-ticked list | Results gathered by a brace | Racked modules |
+
+Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
+
+```
+flag "Your browser *may differ.*" { motif pose="think" note="batteries not included" }
+hook "Read the numbers" { motif off }
+```
+
+`motif off` at deck level turns the drawings off for the scenes after it.
+
+To add a style, register its colors and type in `styles.py`, then subclass `Motif` in a new module, decorate one function per role, and list the instance in `motifs/__init__.py`:
+
+```python
+class Ledger(Motif):
+    name = "ledger"
+    illustrated = True
+
+LEDGER = Ledger()
+
+@LEDGER.stage("hook", share=.5)
+def opens_book(scene):       # scene.width, scene.height, scene.card, scene.tune
+    return LEDGER.text(0, 80, "Assets", 60)
+
+@LEDGER.annotates("spark_trend")
+def circles_total(plot):     # plot.focus, plot.note, plot.segments, plot.taken
+    return ""
+```
+
+A role without a registration keeps the plain layout. Renderers call `motif_for(style)` and never compare style names. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
+
 Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
 
 The style registry in `explainer_dsl/styles.py` separates signal colors, data marks and text. The checker requires at least 4.5:1 for normal text and 3:1 for large type and data marks. These checks cover the renderer's palette. Source images and clips retain their original pixels.
 
-To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. This captures 36 settled square frames with Chrome and FFmpeg and arranges them in a 1080 by 1350 PNG.
+To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.beat -o out/styles.png`. Chrome and FFmpeg capture six square frames per style and stack the rows in a 1080-pixel-wide PNG.
 
 ### Put screenshots and clips in the video
 

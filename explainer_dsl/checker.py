@@ -24,6 +24,7 @@ from .ir import (ALL_KINDS, ASPECTS, DATAVIZ_KINDS, DEFAULT_BUDGET, DEFAULT_TEMP
 from .kinetic import MotionTypo, PRIMITIVES, PRIMITIVE_ALIASES, TYPE_MOTIONS, check_motion
 from .motion import TRANSITIONS, normalize_transition
 from .parser import DEMO_ACTIONS, parse
+from .motifs import tunings
 from .styles import STYLES
 from .timing import auto_tempo, deck_wpm, qwen_seconds, words
 from .welch3d import STUDIO_PROPS, check_studio, lower_welch
@@ -36,7 +37,7 @@ CLIPS = (".mp4", ".mov", ".webm")
 CELLS = ("ok", "warn", "bad", "off")
 SURFACES = ("ink", "accent")
 PLATE_ZOOM = (1.2, 6.0)
-COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion")
+COMMON_PROPS = ("say", "for", "enter", "transition", "host", "speaker", "motion", "motif")
 PROPS = {
     **{kind: (*STUDIO_PROPS, row, "subtitle", "takeaway", "detail",
               *(("ratio", "cutaway", "slice_plane") if kind == "tensor_cube" else ()),
@@ -645,7 +646,7 @@ class Checker:
             elif prop.name in props and prop.name not in REPEATABLE:
                 self.err("E0102", f"`{prop.name}` is set twice", prop.span, "second value")
             else:
-                if (prop.name != "motion" and prop.name not in DEMO_ACTIONS
+                if (prop.name not in ("motion", "motif") and prop.name not in DEMO_ACTIONS
                         and not (node.kind in WELCH_KINDS and prop.name in (WELCH_ROWS[node.kind], *STUDIO_PROPS))
                         and any(isinstance(x, s.Named) for x in prop.items)):
                     self.err("E0002", f"unexpected named option in `{prop.name}`", prop.span,
@@ -672,6 +673,10 @@ class Checker:
                 self.err("E0104", f"`{node.kind}` is written: {usage}", node.span, "wrong arguments")
             return ok
 
+        if "motif" in props:
+            tuned = self.tune_motif(props["motif"][0])
+            if tuned:
+                card["motif"] = tuned
         camera = []
         items = node.items
         plate = one("media") or one("clip")
@@ -1303,6 +1308,29 @@ class Checker:
                 return None
         return lens
 
+    def tune_motif(self, prop: s.Prop) -> dict:
+        """Optional adjustments to how a style stages one scene. They never carry data."""
+        allowed = tunings()
+        usage = 'write `motif off`, or options such as `motif pose="shrug" note="..."`'
+        if len(prop.items) == 1 and isinstance(prop.items[0], s.Ref) and prop.items[0].path == ("off",):
+            return {"off": True}
+        tuned = {}
+        for item in prop.items:
+            if not isinstance(item, s.Named) or item.name in tuned:
+                self.err("E0105", "`motif` takes each option once, by name", item.span, "", usage)
+            elif item.name == "note" and isinstance(item.value, s.Str):
+                tuned["note"] = self.text(item.value, 6, "motif note")
+            elif item.name not in allowed:
+                self.err("E0103", f"`motif` has no option `{item.name}`", item.span, "unknown option",
+                         suggest(item.name, (*allowed, "note")))
+            elif not isinstance(item.value, s.Str) or item.value.value not in allowed[item.name]:
+                self.err("E0105", f"unknown motif {item.name}", item.value.span, "", f"choose from {', '.join(allowed[item.name])}")
+            else:
+                tuned[item.name] = item.value.value
+        if not prop.items:
+            self.err("E0105", "`motif` needs a setting", prop.span, "", usage)
+        return tuned
+
     def discharge(self, item):
         name = item.path[0] if isinstance(item, s.Ref) and len(item.path) == 1 else None
         if name not in self.claims:
@@ -1319,10 +1347,19 @@ class Checker:
 
     def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
              fit_tempo: bool = False, *, measured_pacing: bool = False) -> DeckIR:
+        declared = [stmt for stmt in node.stmts if isinstance(stmt, s.Style)]
+        for i, stmt in enumerate(declared):
+            if i:
+                self.err("E0102", "duplicate visual style", stmt.span)
+            if stmt.name not in STYLES:
+                self.err("E0901", f"unknown style {stmt.name!r}", stmt.span,
+                         "expected a visual style", f"choose from {', '.join(STYLES)}")
+        if not style and declared and declared[0].name in STYLES:
+            style = declared[0].name
         has_studio = any(isinstance(scen, s.Beat) and scen.kind in WELCH_KINDS for scen in node.stmts)
         theme, self.studio = check_studio(self, node, has_studio)
         has_demo = any(isinstance(stmt, s.Beat) and stmt.kind in DEMO_KINDS for stmt in node.stmts)
-        aspects = (*ASPECTS, "3:4") if has_studio or has_demo else ASPECTS
+        aspects = (*ASPECTS, "3:4", "4:5") if style or has_studio or has_demo else ASPECTS
         aspect = node.aspect or ("3:4" if has_studio else "1:1")
         if aspect not in aspects:
             self.err("E0205", f"unknown aspect {aspect}", node.aspect_span, f"Aspect<{' | '.join(aspects)}>")
@@ -1461,7 +1498,7 @@ class Checker:
         evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, CaptureV, MetricsV))}
         deck = DeckIR(node.title.value, aspect if aspect in aspects else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
-                      publish, emits, round(clock, 2), effects, music=music, theme=theme, budget=budget)
+                      publish, emits, round(clock, 2), effects, music=music, theme=theme, budget=budget, style=style)
         by_path = {e.path: f"sha256:{e.sha256}" for e in evidence.values()}
         for beat in beats:
             body = json.dumps([beat.kind, beat.say, [[c.effect, c.op, c.args] for c in beat.ops]], sort_keys=True)
@@ -1470,7 +1507,8 @@ class Checker:
             beat.id = hashlib.sha256(body.encode()).hexdigest()[:12]
         deck.hash = hashlib.sha256(json.dumps([deck.title, voice, tempo, [b.id for b in beats]]).encode()).hexdigest()[:12]
         palette = STYLES[style].colors if style else None
-        self.diags.extend(check_deck_craft(deck, swiss=self.swiss, palette=palette, measured_pacing=measured_pacing))
+        self.diags.extend(check_deck_craft(deck, swiss=self.swiss, palette=palette, aspects=aspects,
+                                           measured_pacing=measured_pacing))
         return deck
 
     def narrative(self, node: s.Deck, beats: list[BeatIR]):

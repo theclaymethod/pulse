@@ -20,7 +20,7 @@ def subtitle(card: dict, title: str) -> str:
     return ""
 
 
-def cover_html(card: dict, title: str, *, closing: bool = False) -> str:
+def cover_html(card: dict, title: str, *, closing: bool = False, art: str = "", padding: str = "") -> str:
     headline = html.escape(card["text"]).replace("\n", " ")
     headline = re.sub(r"\*(.+?)\*", r"<em>\1</em>", headline)
     if "proves" in card:
@@ -34,6 +34,9 @@ def cover_html(card: dict, title: str, *, closing: bool = False) -> str:
     description = html.escape(subtitle(card, title))
     if not description:
         raise ValueError('add a distinct one-line description to the opening hook')
+    if art:
+        return (f'<div class="beat-cover staged" style="padding:{padding}"><div class="words"><strong>{headline}</strong>'
+                f'<p>{description}</p></div>{art}</div>')
     return (f'<div class="beat-cover"><strong>{headline}</strong>'
             f'<p>{description}</p></div>')
 
@@ -42,6 +45,10 @@ COVER_CSS = """
 .beat-cover{position:absolute;inset:0;z-index:99;display:flex;flex-direction:column;
  justify-content:center;align-items:flex-start;padding:10% 7%;gap:4vmin;font-family:'Helvetica Neue',Arial,sans-serif;
  color:var(--ink,#1d1d1b);background:var(--paper,#f6f2e9)}
+.beat-cover.staged{gap:0;align-items:stretch;justify-content:flex-start}
+.beat-cover .words{position:relative;z-index:1;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:3vmin}
+.beat-cover .cast{position:relative;z-index:1;flex:none;margin-bottom:48px;align-self:flex-end;overflow:visible}
+.beat-cover .backdrop{position:absolute;inset:0}
 .beat-cover strong{font-size:14vmin;line-height:1;letter-spacing:-.04em;
  font-weight:700;text-wrap:balance;max-width:100%}
 .beat-cover strong em{color:var(--accent_dark,#b83113);font-style:normal}
@@ -57,11 +64,26 @@ COVER_CSS = """
 .proof-cover ol{padding-left:1.08em}
 .proof-cover li{padding-left:.35em;margin-bottom:.6em}
 .proof-caption{position:absolute;z-index:90;bottom:0;left:0;right:0;color:#344039;background:#f6f2e9;
- padding:23px 4%;font:600 31px/1.2 'Helvetica Neue',Arial,sans-serif;text-align:center;white-space:pre-wrap}
+ padding:23px 4%;box-sizing:border-box;height:84px;font:600 31px/1.2 'Helvetica Neue',Arial,sans-serif;text-align:center;white-space:pre-wrap}
 """
+
+PROOF_CAPTION_H = 84
 
 # The title and subtitle never inherit a scene's transform, mask, or opacity.
 COVER_JS = """
+// A slightly smaller size that saves a whole line beats a stranded word.
+function saveLine(type) {
+  const sizes = type.map(el => parseFloat(getComputedStyle(el).fontSize));
+  const resize = scale => type.forEach((el, i) => { el.style.fontSize = (sizes[i] * scale).toFixed(1) + 'px'; });
+  const lines = () => Math.max(...type.map(el => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))));
+  const before = lines();
+  if (before < 3) return;
+  for (let scale = .98; scale > .8; scale -= .02) {
+    resize(scale);
+    if (lines() < before) return;
+  }
+  resize(1);
+}
 function prepareCover() {
   const cover = document.querySelector('.beat-cover');
   if (!cover) return;
@@ -70,7 +92,14 @@ function prepareCover() {
       throw Error('Shorten the request or proof claims to fit the opening cover');
     return;
   }
-  for (const el of cover.children) {
+  const words = cover.querySelector('.words');
+  if (words) {
+    const lines = [...words.children];
+    const tall = () => lines.reduce((sum, el) => sum + el.offsetHeight, 24) > words.clientHeight;
+    for (let size = parseFloat(getComputedStyle(lines[0]).fontSize); size > 40 && tall();) lines[0].style.fontSize = (size -= 2) + 'px';
+    saveLine([lines[0]]);
+  }
+  for (const el of (words ?? cover).children) {
     let size = parseFloat(getComputedStyle(el).fontSize);
     while (size > 24 && (el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > innerHeight * .54)) {
       el.style.fontSize = (size -= 2) + 'px';

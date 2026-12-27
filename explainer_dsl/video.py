@@ -58,11 +58,12 @@ class Video(Handler):
         self.playwright = False
         self.shutter_samples = shutter_samples
         self.measured_pacing = measured_pacing
-        self.style = style
+        self.style = self.style_override = style
         self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
 
     def begin(self, deck):
         super().begin(deck)
+        self.style = self.style_override or deck.style
         self.cards: list[dict] = []
         self.wipe = False
         self.drops: list[str] = []
@@ -132,7 +133,7 @@ class Video(Handler):
             return built
         uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in WELCH_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
         uses_motion = any(card.get("motion") or card.get("transition") or card.get("type") == "delta" for card in lowered["cards"])
-        native = self.resolved == "3:4" or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
+        native = self.resolved in ("3:4", "4:5") or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
         if self.playwright or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 dict(lowered, title=self.deck.title),
@@ -179,6 +180,11 @@ class Video(Handler):
 @register
 class Square(Video):
     name, aspect, summary = "square", "1:1", "1080x1080 voiced MP4"
+
+
+@register
+class Feed(Video):
+    name, aspect, summary = "feed", "4:5", "1080x1350 voiced MP4"
 
 
 @register

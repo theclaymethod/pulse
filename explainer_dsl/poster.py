@@ -84,6 +84,27 @@ function saveLine(type) {
   }
   resize(1);
 }
+// Hang the poster's drawing where the scene draws it and note where its title has to land,
+// so the fade between them changes nothing but the description.
+function inkBox(el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect();
+}
+function seatDrawing(cover, words) {
+  const scene = document.querySelector('.scene:not(.wide)'), drawing = scene?.querySelector('.cast');
+  if (!drawing) return;
+  words.style.flex = '0 0 ' + (drawing.getBoundingClientRect().top - words.getBoundingClientRect().top) + 'px';
+}
+function landTitle(cover) {
+  const title = cover.querySelector('.words strong'), hero = document.querySelector('.scene:not(.wide) .hero');
+  if (!title || !hero) return;
+  for (const a of hero.closest('.copy').getAnimations({subtree: true})) a.currentTime = 1e4;
+  const [from, to, box] = [inkBox(title), inkBox(hero), title.getBoundingClientRect()];
+  title.style.transformOrigin = (from.left - box.left) + 'px ' + (from.top - box.top) + 'px';
+  cover.landing = {title, x: to.left - from.left, y: to.top - from.top,
+    scale: parseFloat(getComputedStyle(hero).fontSize) / parseFloat(getComputedStyle(title).fontSize)};
+}
 function prepareCover() {
   const cover = document.querySelector('.beat-cover');
   if (!cover) return;
@@ -94,6 +115,7 @@ function prepareCover() {
   }
   const words = cover.querySelector('.words');
   if (words) {
+    seatDrawing(cover, words);
     const lines = [...words.children];
     const tall = () => lines.reduce((sum, el) => sum + el.offsetHeight, 24) > words.clientHeight;
     for (let size = parseFloat(getComputedStyle(lines[0]).fontSize); size > 40 && tall();) lines[0].style.fontSize = (size -= 2) + 'px';
@@ -107,11 +129,17 @@ function prepareCover() {
     if (!el.textContent.trim() || el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > innerHeight * .54)
       throw Error('Shorten the opening title or description to fit the poster');
   }
+  landTitle(cover);
 }
 function seekCover(sec) {
   const cover = document.querySelector('.beat-cover');
-  if (cover && !cover.classList.contains('proof-cover'))
-    cover.style.opacity = Math.min(1, Math.max(0, (.5 - sec) / .15));
+  if (!cover || cover.classList.contains('proof-cover')) return;
+  const landing = cover.landing;
+  cover.style.opacity = Math.min(1, Math.max(0, ((landing ? .65 : .5) - sec) / .15));
+  if (!landing) return;
+  const part = Math.min(1, Math.max(0, (sec - .35) / .15)), at = part * part * (3 - 2 * part);
+  landing.title.style.transform = `translate(${landing.x * at}px, ${landing.y * at}px) scale(${1 + (landing.scale - 1) * at})`;
+  cover.querySelector('.words p').style.opacity = 1 - part;
 }
 """
 

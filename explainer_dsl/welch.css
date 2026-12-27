@@ -1,32 +1,26 @@
-:root{
- --alloy:linear-gradient(153deg,#2b3c54 0%,#161e2b 35%,var(--surface) 58%,#10141c 100%);
- --rim:inset 0 1px #ffffff54,inset 0 -2px #070b12,0 2px 3px #0007,0 22px 40px #0008;
- --readout:'SF Mono','Geist Mono',Menlo,monospace
-}
-.card{background:var(--alloy);border:1px solid #60748c5e;border-radius:18px;box-shadow:var(--rim)}
-.stage .scene .copy{justify-content:flex-end;padding-bottom:4px}
-.stage .scene.wide .copy{justify-content:center}
-.stage .hero,.stage h1,.card .big,.card .mid,body .beat-cover strong{letter-spacing:-.036em;font-weight:600;line-height:1.06}
-.stage .hl,.card mark,.card .to,.stage .delta-arrow,body .beat-cover strong em{color:var(--gold)}
+.card{background:linear-gradient(150deg,#2f2922,#1c1917 55%,#151312);border:0;border-radius:4px}
+.stage .scene:not(.wide) .copy{padding-bottom:0}
+.stage .hero,.stage h1,.card .big,.card .mid,body .beat-cover strong{letter-spacing:-.012em;font-weight:500;line-height:1.08}
+.stage .hl,.card mark,.card .to,body .beat-cover strong em{color:var(--gold);font-style:normal}
+.stage .delta-arrow{color:var(--brown)}
 .stage .bigstat,.card .stat,.card .bar em,.stage .delta-before,.stage .dpill,.stage .sstate{
- font-family:var(--readout);font-variant-numeric:tabular-nums;letter-spacing:-.06em}
-.stage .bigstat{font-weight:500;color:var(--ink)}
-.stage .sstate,.stage .dpill{background:none;color:var(--gold);font-size:34px;padding:0}
-.stage .src{font:500 27px var(--face);letter-spacing:0}
-.stage .choice,.card .node,.card.flag .row .tag{font-family:var(--face);font-weight:600;background:var(--alloy);
- border:1px solid var(--rule);border-radius:10px;box-shadow:var(--rim);color:var(--ink)}
-.stage .choice.on,.card.flag .row .tag.ink,.card .node.now{border-color:var(--signal);
- color:var(--accent_dark);background:#142947;box-shadow:inset 0 1px #9fd4ff99,0 0 24px #4a8fe726}
+ font-family:var(--face);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.stage .bigstat{font-weight:600;color:var(--ink)}
+.stage .delta-before{font-weight:400;color:var(--tan)}
+.stage .sstate,.stage .dpill{background:none;color:var(--gold);font-size:38px;font-weight:500;padding:0}
+.stage .src{font:400 28px var(--face);letter-spacing:0}
+.stage .choice,.card .node,.card.flag .row .tag{font-family:var(--face);font-weight:500;letter-spacing:0;text-transform:none;background:#2a2520;
+ border:0;border-top:2px solid #fff3dcb0;border-radius:2px;box-shadow:0 16px 26px #0007;color:var(--ink)}
+.stage .choice.on,.card.flag .row .tag.ink,.card .node.now{background:#4c3c1b;color:var(--gold)}
 .card .band,.stage .srow,.card.stamp .item{border-color:var(--rule)}
-.stage .sname{font-weight:600}
-.stage .prog{height:4px}
-.card.rank .bar i,.stage .prog i{background:linear-gradient(#afc1d6,#627a99);border-radius:3px;box-shadow:inset 0 2px #ffffff54,0 5px 9px #0006}
-.card.rank .bar.won i,.stage .prog i{background:linear-gradient(#7db9fe,var(--signal) 35%,#2c6bbd)}
+.stage .sname{font-weight:500}
+.card.rank .bar i{background:linear-gradient(#a3967f,#6f6555);border-radius:0;box-shadow:inset 0 2px #fff3dc99,0 8px 14px #0007}
+.card.rank .bar.won i{background:linear-gradient(#f1c65f,#b98a2b)}
 .card.rank .bar.won em{color:var(--gold)}
-.stage.has-plate .plate,.card .media{border-radius:10px;box-shadow:var(--rim);outline:1px solid #9fb7da52}
-.motif-welch text{font-family:var(--face);letter-spacing:-.02em}
+.stage.has-plate .plate,.card .media{border-radius:3px;outline:1px solid #fff3dc40;box-shadow:0 26px 44px #000a}
+.motif-welch text{font-family:var(--face);font-variant-numeric:tabular-nums}
 body .beat-cover .words{justify-content:flex-end;padding-bottom:4px}
-body .proof-cover{background:var(--alloy);color:var(--ink)}
+body .proof-cover{background:#1c1917;color:var(--ink)}
 body .proof-cover h2{color:var(--grey)}
-body .proof-cover section{border-color:#B9C5D94d}
-body .beat-cover p{border:0;padding:0;color:var(--grey);font-weight:500}
+body .proof-cover section{border-color:#C4B8A24D}
+body .beat-cover p{border:0;padding:0;color:var(--grey);font-weight:400}

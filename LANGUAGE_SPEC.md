@@ -114,8 +114,8 @@ property adjusts one scene. At deck level it applies to the scenes after it, and
 | --- | --- |
 | `motif off` | Plain layout with no drawing or annotation. |
 | `motif note="..."` | Replace the drawn note. Six words at most, and no bare numerals. |
-| `motif pose="shrug"` | `xkcd` pose: `stand`, `explain`, `point`, `shrug`, `think`, `cheer`, `check` or `listen`. |
-| `motif figure="ponytail"` | `xkcd` speaker: `cueball` or `ponytail`. |
+| `motif pose="shrug"` | `xkcd` pose: `stand`, `explain`, `point`, `shrug`, `think`, `cheer`, `check`, `listen` or `sit`. |
+| `motif figure="ponytail"` | `xkcd` speaker: `cueball`, `megan`, `ponytail` or `blackhat`. |
 | `motif brace="none"` | Leave out the `3b1b` chart brace. |
 | `motif pin="none"` | Leave out the `welch` chart pin. |
 

@@ -882,6 +882,8 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
                                     plate_image=plate_image)
         motion = bind_motion(card, seconds) if card.get("motion") else []
     root = f"beat-{card['type']}" + (" has-plate" if card.get("plate") else "")
+    if card["type"] not in DEMO_KINDS and motif_for(style).illustrated:
+        root += " illustrated"
     body = body.replace("<div class='stage ", f"<div class='stage {root} ", 1)
     if not motion:
         return body, cues
@@ -983,14 +985,15 @@ def _panel(aspect: str, profile: str, *, captioned: bool = False) -> Box:
 
 def _cover(card: dict, title: str, style: str | None, aspect: str, profile: str) -> str:
     """The poster shares the hook's drawing, so the first cut changes only the words."""
+    motif = motif_for(style)
     _, _, sw, sh = safe_box(aspect, profile)
-    drawing, _ = _staging(motif_for(style), card, sw, sh - 48, 2.0, animate=False)
+    drawing, _ = _staging(motif, card, sw - motif.inset * 2, sh - motif.inset * 2 - 48, 2.0, animate=False)
     if not drawing:
         return cover_html(card, title)
-    m = safe_margins(aspect, profile)
+    m = {side: margin + motif.inset for side, margin in safe_margins(aspect, profile).items()}
     w, h = ASPECT_DIMS[aspect]
     panel = _panel(aspect, profile)
-    return cover_html(card, title, art=motif_for(style).backdrop(w, h, panel).replace("id='", "id='cover-").replace("url(#", "url(#cover-") + drawing,
+    return cover_html(card, title, art=motif.backdrop(w, h, panel).replace("id='", "id='cover-").replace("url(#", "url(#cover-") + drawing,
                       padding=f"{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px")
 
 
@@ -1002,6 +1005,9 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
     w, h = ASPECT_DIMS[aspect]
     m = safe_margins(aspect, profile)
     _, _, sw, sh = safe_box(aspect, profile)
+    if not card.get("plate"):
+        m = {side: margin + motif.inset for side, margin in m.items()}
+        sw, sh = sw - motif.inset * 2, sh - motif.inset * 2
     kind = card["type"]
     wide, tall = w > h, h > w
     title_fs = 66 if wide else 56 if not tall else 60

@@ -195,6 +195,9 @@ def test_illustrated_frames_seek_exactly(tmp_path):
                     if at in direct:
                         assert shot.read_bytes() == direct[at], (name, beat.kind, at)
                 assert browser.evaluate("window.beatWebGLAttempts") == 0
+                if name == "welch" and beat.kind == "hook":
+                    turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
+                    assert len(turned) == 2
             assert len(frames) == 3
     finally:
         browser.close()
@@ -208,6 +211,17 @@ def test_motifs_cover_every_semantic_role():
     assert all(motif_for(name) is PLAIN for name in (None, *set(NAMES) - set(ILLUSTRATED)))
 
 
+def test_illustrated_type_is_embedded_and_licensed():
+    faces = Path(__file__).resolve().parents[1] / "explainer_dsl" / "faces"
+    for name in ILLUSTRATED:
+        sheet = STYLES[name].stylesheet()
+        assert sheet.count("@font-face") == len(STYLES[name].faces) > 0
+        assert "url(data:font/woff2;base64," in sheet and "url(http" not in sheet
+    assert not any("@font-face" in STYLES[name].stylesheet() for name in set(NAMES) - set(ILLUSTRATED))
+    for family in ("serif", "sans"):
+        assert "SIL OPEN FONT LICENSE" in (faces / f"{family}.LICENSE").read_text().upper()
+
+
 def _scene(card, style):
     return _card_html(card, "3:4", "v11", 0, 1, 2.0, style=style, structured=True)[0]
 
@@ -219,6 +233,9 @@ def test_motif_overrides_stay_optional_and_checked():
     assert all("motif" not in beat.card for beat in plain.beats)
     posed, _ = check(source.replace(hook, hook + '; motif pose="think" figure="ponytail"'), EXAMPLES)
     assert posed.beats[0].card["motif"] == {"pose": "think", "figure": "ponytail"}
+    drawings = {who: _scene({**plain.beats[0].card, "motif": {"figure": who, "pose": "sit"}}, "xkcd")
+                for who in ("cueball", "megan", "ponytail", "blackhat")}
+    assert len(set(drawings.values())) == 4
     assert _scene(posed.beats[0].card, "xkcd") != _scene(plain.beats[0].card, "xkcd")
     for style in ("3b1b", "welch", "swiss"):
         assert _scene(posed.beats[0].card, style) == _scene(plain.beats[0].card, style)

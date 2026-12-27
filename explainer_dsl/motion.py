@@ -349,6 +349,28 @@ function updateTracers(sec) {
     }
   }
 }
+// Turn a solid around its upright axis. motifs/solid.py draws the same projection at rest.
+function updateOrbits(sec) {
+  for (const group of document.querySelectorAll('[data-orbit]')) {
+    const spec = group.orbit ||= JSON.parse(group.dataset.orbit);
+    const part = _clamp01(sec / spec.seconds) - .5;
+    const yaw = (spec.yaw + spec.sweep * part) * Math.PI / 180, pitch = spec.pitch * Math.PI / 180;
+    const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
+    let at = 0;
+    spec.n.forEach((count, face) => {
+      const points = [];
+      for (let i = 0; i < count; i++, at += 3) {
+        const [x, y, z] = [spec.v[at], spec.v[at + 1], spec.v[at + 2]];
+        const side = x * cy - z * sy, back = x * sy + z * cy;
+        const rise = y * cp + back * sp, deep = back * cp - y * sp;
+        const size = spec.scale * spec.distance / (spec.distance + deep);
+        points.push((spec.at[0] + side * size).toFixed(1) + ' ' + (spec.at[1] - rise * size).toFixed(1));
+      }
+      const path = group.children[face];
+      path.setAttribute('d', 'M' + points.join('L') + (path.getAttribute('fill') === 'none' ? '' : 'Z'));
+    });
+  }
+}
 function pauseAll() {
   for (const a of document.getAnimations({subtree: true})) { a.pause(); }
 }
@@ -401,7 +423,7 @@ function updateMotionNodes(sec) {
 // Chrome keeps a scaled layer's old raster between seeks, so edge pixels depend on the frame before.
 // Rebuilding an illustrated scene's layers makes each frame depend only on its time.
 function freshLayers() {
-  const scene = document.querySelector('.stage > .backdrop')?.parentElement;
+  const scene = document.querySelector('.stage.illustrated');
   if (!scene) return;
   scene.style.display = 'none';
   scene.offsetHeight;
@@ -417,6 +439,7 @@ window.seek = function(sec) {
   seekCover(sec);
   updateMotionNodes(sec);
   updateTracers(sec);
+  updateOrbits(sec);
   const plate = document.querySelector('.plate img[data-frames]');
   updateKinetic(sec);
   const decoding = updateDemo(sec);
@@ -428,7 +451,7 @@ window.seek = function(sec) {
   }
   return 1;
 };
-document.fonts.ready.then(async () => {
+Promise.all([...document.fonts].map(face => face.load())).then(() => document.fonts.ready).then(async () => {
   if (window.setupWelch) {
     try { updateWelch = await window.setupWelch(); }
     catch (error) {
@@ -441,8 +464,8 @@ document.fonts.ready.then(async () => {
     }
   }
   pauseAll();
-  prepareCover();
   fitCopy();
+  prepareCover();
   updateKinetic = setupKinetic();
   updateDemo = setupDemo();
   await window.seek(0);

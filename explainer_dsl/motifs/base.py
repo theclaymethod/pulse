@@ -78,6 +78,7 @@ class Motif:
     em = 0.6
     capitals = False  # lettering is set in capitals, which run wider
     lift = 0.0  # height a bar's top face adds above its measured edge
+    inset = 0  # room between a drawn panel border and the content
     brackets = False  # the annotation fills the right margin, so point labels keep out of it
     options: Mapping[str, tuple[str, ...]] = {}
 

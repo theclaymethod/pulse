@@ -396,7 +396,7 @@ def stage_html(card: dict, width: int, height: int, seconds: float, *, shutter_s
     palette = PALETTE
     if style == "welch":
         colors = STYLES[style].colors
-        palette = dict(PALETTE, cobalt=colors["signal"], amber=colors["gold"],
+        palette = dict(PALETTE, cobalt=colors["blue"], amber=colors["gold"],
                        emerald=colors["ok"], ivory=colors["ink"])
         payload["font"] = STYLES[style].font
     data = html.escape(json.dumps(dict(payload, seconds=seconds, palette=palette, shutter_samples=shutter_samples)), quote=True)

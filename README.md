@@ -145,9 +145,9 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 
 | Style | Treatment |
 | --- | --- |
-| `xkcd` | A comic panel on cream paper. Stick figures deliver the line, point at the reading that matters, shrug at a caveat and celebrate a finished list. Lines pass through the exact data points. |
-| `3b1b` | A mathematical blackboard. Glowing curves and vectors on a Cartesian grid, dashed projections to the axes, and curly braces that measure each difference |
-| `welch` | An optical bench. Lit glass and anodized slabs, solid columns, 45 degree leader pins and a tabular readout under each trend |
+| `xkcd` | Black pen on white paper, inside a hand-ruled panel. Small-headed stick figures ask the question from beside a desk, stand on the shorter column, shrug at a caveat and celebrate a finished list. Lettering is drawn capitals. Lines wander between samples and pass through the exact data points. |
+| `3b1b` | Manim on a black canvas. Flat strokes on a blue number plane, Riemann rectangles, tangents, vectors with solid tips, tapered gold braces, and Computer Modern with italic variables |
+| `welch` | A dark studio table under one warm light. Matte slabs, terrain and columns in true perspective on a slow turntable, fine leaders ending in a dot, and a tabular readout under each trend |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -161,14 +161,14 @@ The three illustrated styles draw a different picture for the same scene. A deck
 
 | Role | `xkcd` | `3b1b` | `welch` |
 | --- | --- | --- | --- |
-| `hook` | Two figures, one speaking | A function with a moving tangent | A probe through stacked slabs |
-| `callout` | Two figures, one speaking | Two vectors and their sum | Rays meeting at a focus |
+| `hook` | A visitor with a question at someone's desk | A Riemann sum under a function, with a moving tangent | A path descending a loss surface |
+| `callout` | Two figures, one speaking | A linear map carrying its basis vectors | A plane folded along two creases |
 | `spark_trend` | A figure pointing at the reading | Projections and a brace on the change | A leader pin and a readout table |
 | `bar_compare` | A figure reading out the lead | A brace on the margin | A pinned winner |
-| `delta` | Columns and a pointing figure | A braced interval on a number line | Machined columns and a dimension line |
-| `flow` | Hand-ruled boxes | Mapped nodes | An exploded stack |
-| `flag` | A shrug and a dry note | A curve inside an error band | Tolerance rings on a plate |
-| `stamp` | A hand-ticked list | Results gathered by a brace | Racked modules |
+| `delta` | Two columns, with a figure on the shorter one | A braced interval on a number line | Two solid columns and a dimension line |
+| `flow` | Hand-ruled boxes | Labelled blocks joined by arrows | An exploded stack |
+| `flag` | A shrug and a dry note | A normal curve, shaded to one deviation | A hill of readings with level rings |
+| `stamp` | A hand-ticked list | Results gathered by a brace | The stack seated as one block |
 
 Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
 
@@ -198,6 +198,8 @@ def circles_total(plot):     # plot.focus, plot.note, plot.segments, plot.taken
 ```
 
 A role without a registration keeps the plain layout. Renderers call `motif_for(style)` and never compare style names. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
+
+The three styles embed their type from `explainer_dsl/faces/`, so a frame looks the same on every machine. The hand lettering is original to Beat and is drawn by `tools/hand_font.py`. The serif is a subset of CMU Serif and the sans a subset of Source Sans 3, both renamed under the SIL Open Font License.
 
 Styled videos use Beat's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
 

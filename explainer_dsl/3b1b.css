@@ -1,36 +1,31 @@
-.card{background-image:linear-gradient(#58c4dd1c 1.5px,transparent 1.5px),linear-gradient(90deg,#58c4dd1c 1.5px,transparent 1.5px);
- background-size:54px 54px;background-position:center}
-.stage .card{background-image:none}
 .stage .hookwrap,.stage .choices,.stage .delta-row,.stage .delta-foot,.card.flow .flowrow{align-items:center;justify-content:center;text-align:center}
-.stage .scene .fit{align-items:center;gap:28px}
+.stage .scene .fit{align-items:center;gap:26px}
 .stage .scene :is(.src,.delta-foot){margin-inline:auto;justify-content:center}
 .stage.beat-stamp h1,.stage.beat-flow h1,.stage .headrow{text-align:center;justify-content:center}
-.stage .hero,.stage h1,.stage .bigstat,.card .big,.card .mid,body .beat-cover strong{font-weight:500;letter-spacing:-.012em}
-.stage .hl,.card mark,.stage .bigstat,.card .stat,.card .figure b,body .beat-cover strong em{font-style:italic;color:var(--accent);text-shadow:0 0 .22em #58c4dd80}
-.stage .bigstat{color:var(--gold);text-shadow:0 0 .22em #f0c65480}
-.stage .delta-before,.stage .choice,.card .node{font:500 italic 46px/1.2 var(--face)}
+.stage .hero,.stage h1,.stage .bigstat,.card .big,.card .mid,body .beat-cover strong{font-weight:400;letter-spacing:0;line-height:1.14}
+.stage .hl,.card mark,body .beat-cover strong em{font-style:normal;color:var(--yellow)}
+.stage .bigstat,.card .stat,.card .figure b{font-style:normal;color:var(--yellow)}
+.stage .delta-before,.stage .choice,.card .node{font:400 50px/1.2 var(--face)}
+.stage .delta-before{color:var(--accent)}
 .card .node{font-size:1.17em}
-.card.flow>.tag.plain{align-self:center}
-.stage .delta-arrow,.card .to,.card .bar.won em{color:var(--gold)}
+.card.flow>.tag.plain{align-self:center;font-weight:400}
+.stage .delta-arrow,.card .to{color:var(--ink)}
+.card .bar.won em{color:var(--yellow)}
 .stage .choice,.card .node,.card.flag .row .tag{border:0;padding:.1em .32em;color:var(--grey);background:none}
-.stage .choice.on,.card.flag .row .tag.ink,.card .node.now{color:var(--gold);background:transparent;
- box-shadow:0 3px var(--gold),0 10px 14px -12px var(--gold)}
+.stage .choice.on,.card.flag .row .tag.ink,.card .node.now{color:var(--yellow);background:transparent;outline:3px solid var(--yellow)}
 .card.flow .node:nth-child(1){color:var(--accent)}
-.card.flow .node:nth-child(3){color:var(--violet)}
+.card.flow .node:nth-child(3){color:var(--gold)}
 .card.flow .node:last-child{color:var(--ok)}
-.stage .dpill{padding:0;background:none;color:var(--gold);font:italic 500 40px var(--face)}
-.stage .src{font:italic 500 30px var(--face)}
+.stage .dpill{padding:0;background:none;color:var(--yellow);font:400 42px var(--face)}
+.stage .src{font:400 28px var(--face)}
 .stage .srow,.card .band,.card.stamp .item{border-color:var(--rule)}
-.stage .sname{font-weight:500}
-.stage .prog{height:3px;background:var(--rule)}
-.stage .prog i{background:var(--gold);box-shadow:0 0 10px var(--gold)}
-.card.rank .bar i{height:1cqw;background:var(--violet);position:relative;color:var(--violet)}
-.card.rank .bar.won i{background:var(--accent);color:var(--accent);box-shadow:0 0 14px #58c4dd66}
-.card.rank .bar i:after{content:"";position:absolute;right:0;top:-.7cqw;width:2.4cqw;height:2.4cqw;border-radius:50%;background:currentColor}
-.stage.has-plate .plate,.card .boxed{outline:2px solid var(--gold);box-shadow:0 0 32px #58c4dd21}
-.motif-3b1b text{font-family:var(--face);font-weight:500}
+.stage .sname{font-weight:400}
+.card.rank .bar i{background:color-mix(in srgb,var(--grid) 45%,var(--surface));border:3px solid var(--grid)}
+.card.rank .bar.won i{background:color-mix(in srgb,var(--ok) 45%,var(--surface));border-color:var(--ok)}
+.stage.has-plate .plate,.card .boxed{outline:3px solid var(--yellow);box-shadow:none}
+.motif-3b1b text{font-family:var(--face)}
 body .beat-cover .words{text-align:center}
 body .proof-cover{background:var(--surface);color:var(--ink)}
 body .proof-cover h2{color:var(--grey)}
-body .proof-cover section{border-color:#B9C5D94d}
-body .beat-cover p{border:0;padding:0;color:var(--grey);font-style:italic}
+body .proof-cover section{border-color:#BBBBBB4D}
+body .beat-cover p{border:0;padding:0;color:var(--grey)}

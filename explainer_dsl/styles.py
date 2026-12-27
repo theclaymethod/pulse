@@ -1,10 +1,27 @@
 """Beat style packs. Keep layout profiles, media geometry and timing independent."""
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
+
+
+@dataclass(frozen=True)
+class Face:
+    """A bundled typeface, so a style letters the same on every machine."""
+    family: str
+    file: str
+    weights: str = "400 700"
+    slant: str = "normal"
+
+    @lru_cache(maxsize=None)
+    def css(self) -> str:
+        data = base64.b64encode((Path(__file__).with_name("faces") / f"{self.file}.woff2").read_bytes()).decode()
+        return (f"@font-face{{font-family:'{self.family}';font-weight:{self.weights};font-style:{self.slant};"
+                f"src:url(data:font/woff2;base64,{data}) format('woff2')}}")
 
 
 @dataclass(frozen=True)
@@ -12,10 +29,12 @@ class Style:
     colors: Mapping[str, str]
     font: str
     css: str
+    faces: tuple[Face, ...] = ()
 
     def stylesheet(self) -> str:
+        faces = "".join(face.css() for face in self.faces)
         tokens = "".join(f"--{key}:{value};" for key, value in self.colors.items())
-        return f":root{{{tokens}--face:{self.font};}}" + COMMON + self.css
+        return f"{faces}:root{{{tokens}--face:{self.font};}}" + COMMON + self.css
 
 
 def _colors(*, paper, ink, surface, grey, rule, signal, text, flag, ok, accent=None, warn=None, bar=None, **pigments):
@@ -68,14 +87,19 @@ def _illustration(name):
 .stage .sname{color:var(--ink);overflow-wrap:anywhere}
 .stage .sstate,.card.stamp .item .tag{background:none;padding:0;color:var(--grey);letter-spacing:0}
 .stage .sstate.live,.card.stamp .item .tag.ok{color:var(--ok);background:none}
-.stage .src{font-size:25px}
+.stage .src{font-size:27px}
 .stage .meta:empty{display:none}
 .stage .choices{gap:24px}
 .stage .choice{font-size:38px}
-.stage .prog{height:5px;margin-top:20px}
+.stage .prog{visibility:hidden;height:5px;margin-top:20px}
 .stage .toprule{height:0;margin:0}
 .stage .topband{border:0;padding-top:0}
 .stage .hookwrap{gap:28px}
+/* The words and their drawing are one group, centered in the frame. */
+.stage .scene{justify-content:center}
+.stage .scene:not(.wide) .copy{flex:0 1 auto}
+.stage .scene.wide{align-items:center}
+.stage .scene.wide .copy{align-self:stretch}
 .scene .src,.scene .delta-foot{margin-left:0;justify-content:flex-start}
 .stage .headrow h1{font-size:82px!important}
 .stage .scene :is(.hero,h1,.bigstat){overflow-wrap:normal}
@@ -96,7 +120,6 @@ body .beat-cover,.stage.type-poster :is(.hero,.anim-num,.choice),
 .stage.type-poster .hero .hl,.stage.type-poster .choice.on{color:var(--highlight)}
 .stage.ink .bigstat,.stage.ink .src{color:var(--paper)}
 .stage.accent .bigstat{color:inherit}
-.stage.ink .prog i{background:var(--paper)}
 """ + Path(__file__).with_name(name + ".css").read_text()
 
 
@@ -212,21 +235,26 @@ STYLES = {
 .prog{height:12px}
 """),
     "xkcd": Style(
-        _colors(paper="#FAF7F0", ink="#1F1F1B", surface="#FFFCF6", grey="#494842",
-                rule="#C5C7C0", signal="#C93B2B", text="#BE3323", flag="#FAF7F0",
-                ok="#275DAD", blue="#275DAD", wash="#FFE5A0", warn="#C93B2B"),
-        "Noteworthy,'Chalkboard SE','Bradley Hand','Comic Sans MS',cursive",
-        _illustration("xkcd")),
+        _colors(paper="#FEFEFC", ink="#141414", surface="#FEFEFC", grey="#4F4F4F",
+                rule="#C9C9C6", signal="#D4281C", text="#C22115", flag="#FEFEFC",
+                ok="#2A6A35", blue="#2B66B0", wash="#F1EBD2", warn="#C22115", bar="#8D8D8A"),
+        "'Beat Hand','xkcd Script','Comic Neue','Comic Sans MS',cursive",
+        _illustration("xkcd"),
+        (Face("Beat Hand", "hand"),)),
     "3b1b": Style(
-        _colors(paper="#0E1117", ink="#F4F6FA", surface="#141923", grey="#B9C5D9",
-                rule="#364358", signal="#58C4DD", text="#58C4DD", flag="#0E1117",
-                ok="#83C167", gold="#F0C654", violet="#C78DFF", warn="#FC6255", wash="#39311D"),
-        "'STIX Two Text','Cambria Math',Baskerville,Georgia,serif",
-        _illustration("3b1b")),
+        _colors(paper="#111111", ink="#FFFFFF", surface="#16181E", grey="#DDDDDD",
+                rule="#444444", signal="#58C4DD", text="#58C4DD", flag="#111111",
+                ok="#83C167", gold="#F0C656", yellow="#FFFF00", violet="#B189C6", grid="#29ABCA",
+                warn="#FC6255", wash="#33301A"),
+        "'Beat Serif','CMU Serif','Latin Modern Roman','Cambria Math',Georgia,serif",
+        _illustration("3b1b"),
+        (Face("Beat Serif", "serif"), Face("Beat Serif", "serif-italic", slant="italic"))),
     "welch": Style(
-        _colors(paper="#0A0D13", ink="#F2F5FA", surface="#131822", grey="#B6C4D7",
-                rule="#354359", signal="#4A8FE7", text="#82B9FF", flag="#0A0D13",
-                ok="#48B884", bar="#74869F", gold="#E89B3C", warn="#FF8977", wash="#392B1D"),
-        "'Avenir Next'," + SANS,
-        _illustration("welch")),
+        _colors(paper="#111010", ink="#F4ECDC", surface="#1A1817", grey="#C4B8A2",
+                rule="#3D3832", signal="#FFD35A", text="#FFD35A", flag="#111010",
+                ok="#8FB58A", bar="#948979", gold="#FFD35A", tan="#DFD0B9", brown="#948979",
+                blue="#6FB7C4", warn="#F0876A", wash="#332B1A"),
+        "'Beat Sans','Myriad Pro','Source Sans 3'," + SANS,
+        _illustration("welch"),
+        (Face("Beat Sans", "sans", "200 900"),)),
 }

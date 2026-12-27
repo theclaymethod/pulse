@@ -244,6 +244,18 @@ STYLES = {
                 rule="#354F62", signal="#FFB64C", text="#FFC164", flag="#15283A",
                 ok="#63C8BC", sea="#102337", land="#25445A", coast="#507589"),
         "'Avenir Next'," + SANS, _illustration("wendover")),
+    "branch": Style(
+        _colors(paper="#111E30", ink="#F5F8FD", surface="#192C42", grey="#BCD0E4",
+                rule="#3F5974", signal="#FFB455", text="#FFC06D", flag="#111E30",
+                ok="#67DDC2", bar="#7B9FC6", warn="#FF9985", wash="#4A3524"),
+        "'Avenir Next'," + SANS,
+        _illustration("branch")),
+    "codingtrain": Style(
+        _colors(paper="#FFF9EE", ink="#302044", surface="#FFFCF6", grey="#514561",
+                rule="#D8C9CC", signal="#D91B66", text="#B71051", flag="#FFF9EE",
+                ok="#096654", bar="#6B60B9", warn="#AC4416", wash="#FFE27C"),
+        "'Chalkboard SE','Comic Sans MS','Arial Rounded MT Bold',sans-serif",
+        _illustration("codingtrain")),
     "xkcd": Style(
         _colors(paper="#FEFEFC", ink="#141414", surface="#FEFEFC", grey="#4F4F4F",
                 rule="#C9C9C6", signal="#D4281C", text="#C22115", flag="#FEFEFC",

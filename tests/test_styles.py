@@ -21,7 +21,7 @@ from explainer_dsl.styles import STYLES
 from explainer_dsl.video import Portrait, Square
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard")
+ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain")
 EDITORIAL = ("vox", "wendover")
 NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
 
@@ -172,7 +172,11 @@ def test_illustrated_frames_seek_exactly(tmp_path):
         edu, _ = compile_file(EXAMPLES / "templates_20_showcase.beat")
         equation = next(b for b in edu.beats if b.kind == "equation_morph")
         maps, _ = compile_file(EXAMPLES / "pacific.beat")
-        for beat in (*deck.beats, equation, *maps.beats[1:3]):
+        charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
+        bars = next(b for b in charts.beats if b.kind == "bar_compare")
+        minimal, _ = compile_file(EXAMPLES / "minimal.beat")
+        callout = next(b for b in minimal.beats if b.kind == "callout")
+        for beat in (*deck.beats, equation, bars, callout, *maps.beats[1:3]):
             frames = set()
             styles = EDITORIAL if beat.kind in ("map", "route_map") else ILLUSTRATED
             for name in styles:

@@ -12,7 +12,7 @@ bin/beat build deck.json --evidence fixtures/metrics.json --style swiss \
   --target square --voice say --music none --strict -o out/demo.mp4
 ```
 
-`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt` and `mustard`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
+`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `vox`, `wendover`, `branch` and `codingtrain`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
 
 A JSON build produces the 60 fps MP4, `demo-contact.png`, `demo.manifest.json` and a `demo.eval.json` report from local `video-eval`. Evaluation runs automatically. Add `--strict` to fail on a missing evaluator, a score below 100 or a failed check. The manifest records the measured timeline, renderer receipt and evaluation. Use `vforge lint out/demo.mp4 --jsonl` for an independent media check.
 
@@ -153,6 +153,8 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `mustard` | A jet-age travel poster. Airliners fly the trend and leave triple-stripe contrails, a banner tows the winning margin, and lists arrive on a split-flap board |
 | `vox` | Cream paper, charcoal headlines, yellow marker bars, terracotta and cobalt routes |
 | `wendover` | Navy charts, amber and teal flight paths, ringed hubs and distance pins |
+| `branch` | Branch Education inspired cutaways. A pixel display lifts off its socket, vertical traces follow a curve and the heights of two chips compare values. |
+| `codingtrain` | The Coding Train inspired sketchbook. A locomotive trails rainbow steam, a pen circles the key reading and a route connects each step. |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -181,7 +183,7 @@ See the [map grammar and checks](LANGUAGE_SPEC.md#offline-route-maps).
 
 #### Style motifs
 
-The five illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
+Illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.
 
 | Role | `xkcd` | `3b1b` | `welch` | `kurzgesagt` | `mustard` |
 | --- | --- | --- | --- | --- | --- |
@@ -193,6 +195,13 @@ The five illustrated styles draw a different picture for the same scene. A deck 
 | `flow` | Hand-ruled boxes | Labelled blocks joined by arrows | An exploded stack | A rocket touring planets | Luggage labels on a flight path |
 | `flag` | A shrug and a dry note | A normal curve, shaded to one deviation | A hill of readings with level rings | A bird drifting near a black hole | A detour around a storm |
 | `stamp` | A hand-ticked list | Results gathered by a brace | The stack seated as one block | Checked planets and a small party | A split-flap board and parked tails |
+
+Try the same benchmark with either style. The same `--style` option works on Direct JSON decks.
+
+```sh
+bin/beat build examples/style_switch.beat --style branch --target essay -o out/branch.html
+bin/beat build examples/style_switch.beat --style codingtrain --target essay -o out/codingtrain.html
+```
 
 Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
 

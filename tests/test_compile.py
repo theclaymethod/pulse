@@ -490,6 +490,7 @@ def test_json_cli_rechecks_measured_audio_before_capture(base, monkeypatch, caps
     ("build", "swiss", "square", "1:1"), ("build-json", "obsidian", "portrait", "3:4"),
     ("render", "hinoki", "landscape", "16:9"), ("build", "braun", "square", "1:1"),
     ("build", "glass", "portrait", "3:4"), ("build", "riso", "landscape", "16:9"),
+    ("render", "branch", "portrait", "3:4"), ("build-json", "codingtrain", "square", "1:1"),
 ])
 def test_json_cli_builds_checked_media_and_records_eval(base, monkeypatch, capsys, command, style, target, aspect):
     from explainer_dsl.eval_runner import EvalReceipt

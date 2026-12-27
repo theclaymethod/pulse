@@ -253,12 +253,13 @@ def build_xfade_filter(
     fps: int = 60,
     *,
     transition_s: float = DEFAULT_TRANSITION_S,
+    default_enabled: bool = True,
 ) -> tuple[str | None, list[dict]]:
     """Build an ffmpeg xfade filter_complex that preserves EXACT total duration & beat starts.
 
     Each segment i before a non-cut transition is tail-padded by T_i frames so that the
     transition sweeps across [start_{i+1}, start_{i+1} + T_i] without shortening total length
-    or shifting any audio beat onset.
+    or shifting any audio beat onset. `default_enabled=False` cuts wherever a card names no transition.
     """
     if len(timeline) < 2:
         return None, [{"transition": "cut", "pad_tail_frames": 0, "dur_frames": 0} for _ in timeline]
@@ -269,7 +270,7 @@ def build_xfade_filter(
         if idx == 0:
             continue
         prev_card = timeline[idx - 1]["card"]
-        tname = resolve_beat_transition(entry["card"], prev_card, idx)
+        tname = resolve_beat_transition(entry["card"], prev_card, idx, default_enabled=default_enabled)
         if tname == "cut":
             continue
         dur_f = transition_duration_frames(timeline[idx - 1]["frames"], entry["frames"], fps=fps, seconds=transition_s)

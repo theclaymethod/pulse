@@ -67,7 +67,7 @@ class Xkcd(Motif):
     def cell(self, x, y, width, height, fill, ink) -> str:
         return self.bar(x, y, width, height, fill)
 
-    def ribbon(self, points, color, floor) -> str:
+    def ribbon(self, points, color, floor, animate=True) -> str:
         return self.halo(self.trace(points), 8)
 
     def delta_arrow(self) -> str:

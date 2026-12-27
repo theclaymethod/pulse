@@ -884,7 +884,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
                                     plate_image=plate_image)
         motion = bind_motion(card, seconds) if card.get("motion") else []
     root = f"beat-{card['type']}" + (" has-plate" if card.get("plate") else "")
-    if card["type"] not in DEMO_KINDS and motif_for(style).illustrated:
+    if card["type"] not in DEMO_KINDS and motif_for(style).name:
         root += " illustrated"
     body = body.replace("<div class='stage ", f"<div class='stage {root} ", 1)
     if not motion:
@@ -1111,7 +1111,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         bottom = m['bottom'] + (PROOF_CAPTION_H if card.get("proof_caption") else 0)
         body = (
             f"<div class='stage paper geography' style='padding:{m['top']}px {m['right']}px {bottom}px {m['left']}px'>"
-            f"{speaker_badge}{title}<div class='edubox'>{svg}</div>{note}{src}</div>"
+            f"{ambient if motif.illustrated else ''}{speaker_badge}{title}<div class='edubox'>{svg}</div>{note}{src}</div>"
         )
         return body, [(0.12, "tick", 0), (0.36, "sweep"), (1.12, "land")]
 
@@ -1318,7 +1318,7 @@ body{{font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Ari
 .scene .copy{{flex:1;min-height:0;min-width:0}}
 .scene .fit{{display:flex;flex-direction:column;gap:inherit}}
 .scene .cast{{flex:none;display:block;overflow:visible}}
-.stage>*:not(.ambient,.backdrop){{position:relative;z-index:1}}
+.stage>*:not(.ambient,.backdrop,.mat){{position:relative;z-index:1}}
 :where(.stage.beat-delta) .delta-row{{display:flex;align-items:center;gap:22px}}
 :where(.stage.beat-delta) .delta-before{{font-family:'Geist Mono',Menlo,monospace;font-weight:600;color:{p['grey']};text-decoration:line-through;text-decoration-thickness:3px;font-variant-numeric:tabular-nums}}
 :where(.stage.beat-delta) .delta-arrow{{display:inline-block;transform-origin:left center;font-family:'Geist Mono',Menlo,monospace;font-size:64px;font-weight:700;color:{p['accent']}}}
@@ -1390,7 +1390,11 @@ h1{{font-weight:700;line-height:1;letter-spacing:-0.012em;word-spacing:0.05em;te
     from .pages import CSS
     panel = " ".join(f"{margins[side] - 32}px" for side in ("top", "right", "bottom", "left"))
     theme = STYLES[style].stylesheet()
-    layers = MOTION_CSS + theme if motif_for(style).illustrated else theme + MOTION_CSS
+    if motif_for(style).illustrated:
+        # These scenes cut in, so their title and axes are already arriving on the first frame. A delta still counts up to its title.
+        layers = MOTION_CSS + theme + ".stage:not(.beat-delta) :is(.mask-clip>:is(h1,.hero),.chartbox){animation-delay:-.07s!important}"
+    else:
+        layers = theme + MOTION_CSS
     return CSS + css + layers + f"""
 .stage{{--panel:{panel}}}
 .stage .card{{flex:1;min-height:0;aspect-ratio:auto;justify-content:center}}
@@ -1679,7 +1683,9 @@ def render_v11_video(
         elif opening["card"]["type"] == "hook":
             opening["body"] += _cover(opening["card"], lowered_deck.get("title", ""), style, aspect, profile)
         total_frames = cursor
-        xfade_graph, transition_plan = build_xfade_filter(timeline, fps=FPS)
+        xfade_graph, transition_plan = build_xfade_filter(
+            timeline, fps=FPS, default_enabled=not motif_for(style).illustrated,  # Two full-page drawings sliding past each other strobe.
+        )
         for idx, e in enumerate(timeline):
             e["transition"] = transition_plan[idx]["transition"]
             e["pad_tail_frames"] = transition_plan[idx]["pad_tail_frames"]

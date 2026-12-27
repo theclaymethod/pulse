@@ -19,6 +19,7 @@ class Mustard(Motif):
     em = 0.76
     capitals = True
     brackets = True
+    inset = 24
     bracket_top = -math.inf
     options = {"craft": CRAFT}
 
@@ -81,18 +82,22 @@ class Mustard(Motif):
         return default
 
     def backdrop(self, width, height, panel, seed=0) -> str:
-        """A printed sheet: sunrays over a desert horizon. The style sheet adds the paper border."""
+        """A printed sheet, sunrays over a desert horizon, held in a paper mat that crops the artwork."""
         rng = random.Random(f"mustard-{seed}")
-        cx, cy = width * (.5 + .16 * ((seed % 3) - 1)), height * .93
+        left, top, right, bottom = panel
+        cx, cy = width * (.5 + .16 * ((seed % 3) - 1)), bottom - 46
         reach = math.hypot(width, height) * 1.1
         rays = "".join(
             f"M{cx:.0f} {cy:.0f}L{cx + reach * math.cos(a):.0f} {cy + reach * math.sin(a):.0f}L{cx + reach * math.cos(a + step / 2):.0f} {cy + reach * math.sin(a + step / 2):.0f}Z"
             for step in (math.pi / 14,) for a in (math.pi + step * i for i in range(14)))
-        far = _buttes(width, height, height * .957, rng, 26)
-        near = _buttes(width, height, height * .974, rng, 15)
+        far = _buttes(width, height, bottom - 28, rng, 26)
+        near = _buttes(width, height, bottom - 12, rng, 13)
+        opening = f"M{left} {top}V{bottom}H{right}V{top}Z"
         return (f"<svg class='backdrop' viewBox='0 0 {width} {height}' aria-hidden='true'><rect width='{width}' height='{height}' fill='{GOLD}'/>"
                 f"<path d='{rays}' fill='#E9AB2E'/>"
-                f"<path d='{far}' fill='{TEAL}'/><path d='{near}' fill='{DEEP}'/></svg>")
+                f"<path d='{far}' fill='{TEAL}'/><path d='{near}' fill='{DEEP}'/></svg>"
+                f"<svg class='mat' viewBox='0 0 {width} {height}' aria-hidden='true'><path d='M0 0H{width}V{height}H0Z{opening}' fill='{CREAM}'/>"
+                f"<path d='{opening}' fill='none' stroke='{INK}' stroke-width='6'/></svg>")
 
     # Reusable pieces of the airfield.
 

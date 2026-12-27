@@ -293,4 +293,12 @@ STYLES = {
                 blue="#1F6468", wash="#FDF4DC"),
         "Futura,'Avenir Next','Century Gothic'," + SANS,
         _illustration("mustard")),
+    "fireship": Style(
+        _colors(paper="#0D0E12", ink="#F7F8FA", surface="#16181F", grey="#AEB6C4",
+                rule="#2C303B", signal="#FF5A1F", text="#FF8038", flag="#0D0E12",
+                ok="#7EE787", bar="#737C8F", warn="#FF7B72", gold="#FFC83D", violet="#D2A8FF",
+                blue="#79C0FF", wash="#33190F"),
+        "'Beat Display','Inter Tight',Inter," + SANS,
+        _illustration("fireship"),
+        (Face("Beat Display", "display", "400 900"), Face("Beat Code", "code", "400 800"))),
 }

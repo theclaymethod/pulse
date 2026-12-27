@@ -107,9 +107,9 @@ visual styles is an error. A command-line override takes precedence. Selection c
 the output receipt while preserving the content hash, measurements and scene timings.
 Styled decks also accept `Explainer<3:4>` (portrait) and `Explainer<4:5>` (feed).
 
-`xkcd`, `3b1b`, `welch`, `kurzgesagt` and `mustard` illustrate a scene from its kind and data. The optional `motif`
+`xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `branch`, `codingtrain` and `fireship` illustrate a scene from its kind and data. The optional `motif`
 property adjusts one scene. At deck level it applies to the scenes after it, and a scene's own
-`motif` wins. Options for another style have no effect, so a deck can carry them through a switch.
+`motif` wins. These styles cut between scenes unless a scene names a `transition`. Options for another style have no effect, so a deck can carry them through a switch.
 
 | Form | Effect |
 | --- | --- |

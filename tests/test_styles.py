@@ -1,6 +1,7 @@
 """Style selection, color contrast and browser-rendered Beat frames."""
 import json
 import shutil
+import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -16,12 +17,13 @@ from explainer_dsl.demo_capture import WEBGL_AUDIT
 from explainer_dsl.diagnostics import BeatError, Span
 from explainer_dsl.effects import run
 from explainer_dsl.ir import DATAVIZ_KINDS
+from explainer_dsl.motion import build_xfade_filter
 from explainer_dsl.motifs import MOTIFS, PLAIN, motif_for
 from explainer_dsl.styles import STYLES
 from explainer_dsl.video import Portrait, Square
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain")
+ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain", "fireship")
 EDITORIAL = ("vox", "wendover")
 NAMES = ("swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
 
@@ -161,55 +163,69 @@ def test_visual_and_studio_directives_are_independent():
         assert code in exc.value.codes
 
 
+def _cyan_pixels(shot: Path) -> int:
+    rgb = subprocess.run(["ffmpeg", "-v", "error", "-i", str(shot), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    found, at = 0, rgb.find(b"\0\xff\xff")
+    while at >= 0:
+        found += at % 3 == 0
+        at = rgb.find(b"\0\xff\xff", at + 1)
+    return found
+
+
 @pytest.mark.render
-def test_illustrated_frames_seek_exactly(tmp_path):
+@pytest.mark.parametrize("name", [*ILLUSTRATED, *EDITORIAL])
+def test_styled_frames_seek_exactly(name, tmp_path):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
         pytest.skip("Chrome required for frame comparisons")
+    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
+    edu, _ = compile_file(EXAMPLES / "templates_20_showcase.beat")
+    maps, _ = compile_file(EXAMPLES / "pacific.beat")
+    charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
+    minimal, _ = compile_file(EXAMPLES / "minimal.beat")
+    beats = (*deck.beats, *(next(b for b in source.beats if b.kind == kind) for source, kind in (
+        (edu, "equation_morph"), (charts, "bar_compare"), (minimal, "callout"))), *maps.beats[1:3])
     browser = _ChromeCDP(chrome, 1080, 1440)
     try:
-        deck, _ = compile_file(EXAMPLES / "style_switch.beat")
-        edu, _ = compile_file(EXAMPLES / "templates_20_showcase.beat")
-        equation = next(b for b in edu.beats if b.kind == "equation_morph")
-        maps, _ = compile_file(EXAMPLES / "pacific.beat")
-        charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
-        bars = next(b for b in charts.beats if b.kind == "bar_compare")
-        minimal, _ = compile_file(EXAMPLES / "minimal.beat")
-        callout = next(b for b in minimal.beats if b.kind == "callout")
-        for beat in (*deck.beats, equation, bars, callout, *maps.beats[1:3]):
-            frames = set()
-            styles = EDITORIAL if beat.kind in ("map", "route_map") else ILLUSTRATED
-            for name in styles:
-                body, _ = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
-                html = (f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
-                        f"<style>{_page_css(1080, 1440, name)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
-                path = tmp_path / f"{name}-{beat.kind}.html"
-                path.write_text(html)
-                shot = path.with_suffix(".png")
-                direct = {}
-                keyframes = (15, 23, 41, 48, 102) if name in EDITORIAL else (23, 41)
-                for at in keyframes:
-                    browser.open(path)
-                    browser.evaluate(f"window.seek({at}/60)")
-                    browser.shot(shot)
-                    direct[at] = shot.read_bytes()
-                frames.add(direct[23])
+        for beat in beats:
+            body, _ = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
+            html = (f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
+                    f"<style>{_page_css(1080, 1440, name)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
+            assert BANNED_CYAN not in html.lower() and "\u2014" not in html
+            path = tmp_path / f"{beat.kind}.html"
+            path.write_text(html)
+            shot = path.with_suffix(".png")
+            direct = {}
+            geography = beat.kind in ("map", "route_map")
+            keyframes = (15, 23, 41, 48, 102) if geography else (23, 41)
+            for at in keyframes:
                 browser.open(path)
-                # Paint between seeks, as an export does, so stale rasters would show up.
-                reverse = (48, 102, 1, 48, 15, 102) if name in EDITORIAL else ()
-                for at in (*range(1, 42), *reverse):
-                    browser.evaluate(f"window.seek({at}/60)")
-                    if at in direct or at % 8 == 0:
-                        browser.shot(shot)
-                    if at in direct:
-                        assert shot.read_bytes() == direct[at], (name, beat.kind, at)
-                assert browser.evaluate("window.beatWebGLAttempts") == 0
-                if name == "welch" and beat.kind == "hook":
-                    turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
-                    assert len(turned) == 2
-            assert len(frames) == len(styles)
+                browser.evaluate(f"window.seek({at}/60)")
+                browser.shot(shot)
+                direct[at] = shot.read_bytes()
+            assert _cyan_pixels(shot) == 0, (name, beat.kind)
+            browser.open(path)
+            # Paint between seeks, as an export does, so stale rasters would show up.
+            reverse = (48, 102, 1, 48, 15, 102) if geography else ()
+            for at in (*range(1, 42), *reverse):
+                browser.evaluate(f"window.seek({at}/60)")
+                if at in direct or at % 8 == 0:
+                    browser.shot(shot)
+                if at in direct:
+                    assert shot.read_bytes() == direct[at], (name, beat.kind, at)
+            assert browser.evaluate("window.beatWebGLAttempts") == 0
+            if name == "welch" and beat.kind == "hook":
+                turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
+                assert len(turned) == 2
     finally:
         browser.close()
+
+
+def test_every_illustrated_scene_has_its_own_drawing():
+    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
+    for beat in deck.beats:
+        assert len({_scene(beat.card, name) for name in ILLUSTRATED}) == len(ILLUSTRATED), beat.kind
 
 
 def test_motifs_cover_every_semantic_role():
@@ -223,12 +239,13 @@ def test_motifs_cover_every_semantic_role():
 
 def test_illustrated_type_is_embedded_and_licensed():
     faces = Path(__file__).resolve().parents[1] / "explainer_dsl" / "faces"
-    for name in ILLUSTRATED:
+    bundled = {name for name in NAMES if STYLES[name].faces}
+    assert bundled == {"xkcd", "3b1b", "welch", "fireship"}
+    for name in NAMES:
         sheet = STYLES[name].stylesheet()
-        assert sheet.count("@font-face") == len(STYLES[name].faces) > 0
-        assert "url(data:font/woff2;base64," in sheet and "url(http" not in sheet
-    assert not any("@font-face" in STYLES[name].stylesheet() for name in set(NAMES) - set(ILLUSTRATED))
-    for family in ("serif", "sans"):
+        assert sheet.count("@font-face") == len(STYLES[name].faces) and "url(http" not in sheet
+        assert ("url(data:font/woff2;base64," in sheet) == (name in bundled)
+    for family in ("serif", "sans", "display", "code"):
         assert "SIL OPEN FONT LICENSE" in (faces / f"{family}.LICENSE").read_text().upper()
 
 
@@ -339,7 +356,7 @@ LETTERING = """(() => {
 
 
 @pytest.mark.render
-@pytest.mark.parametrize("name", ["kurzgesagt", "mustard"])
+@pytest.mark.parametrize("name", ["kurzgesagt", "mustard", "branch", "codingtrain", "fireship"])
 def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
@@ -364,3 +381,15 @@ def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
                 assert found["count"] and not found["clipped"] and not found["struck"], (aspect, i, card["type"], found)
         finally:
             browser.close()
+
+
+def test_scenes_without_a_named_transition_cut_when_defaults_are_off():
+    scenes = [({"type": "hook"}, 114), ({"type": "spark_trend"}, 120), ({"type": "delta", "transition": "slideup"}, 96)]
+    timeline, start = [], 0
+    for card, frames in scenes:
+        timeline.append({"card": card, "start": start, "frames": frames})
+        start += frames
+    _, plan = build_xfade_filter(timeline, default_enabled=False)
+    assert [entry["transition"] for entry in plan] == ["cut", "cut", "slideup"]
+    _, plan = build_xfade_filter(timeline)
+    assert [entry["transition"] for entry in plan] == ["cut", "smoothleft", "slideup"]

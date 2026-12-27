@@ -38,8 +38,8 @@ class Branch(Motif):
     def pads(self, role, width, height, default):
         left, right, top, bottom = default
         if role == "spark_trend":
-            return max(left, 118), max(right, 74), max(118, top), max(bottom, 86)
-        return left, right, max(76, top), bottom
+            return max(left, 118), max(right, 74), max(150, top), max(bottom, 86)
+        return left, right, max(132, top), bottom
 
     def bar(self, x, y, width, height, fill, attrs="", *, data=False):
         if not data:
@@ -51,7 +51,7 @@ class Branch(Motif):
                 f"<path d='M{x} {y + height}h{width}v-{height}l-{bevel} {bevel}v{height - 2 * bevel}"
                 f"H{x + bevel}Z' fill='#14172b' opacity='.38'/></g>")
 
-    def ribbon(self, points, color, floor):
+    def ribbon(self, points, color, floor, animate=True):
         # Copper traces fall vertically from the measured line to the substrate.
         traces = []
         for (x, y), (u, v) in zip(points, points[1:]):
@@ -123,7 +123,7 @@ def inspect(scene: Stage):
     return _assembly(scene, ("0011100", "0100010", "0000010", "0001100", "0001000", "0000000", "0001000"))
 
 
-@BRANCH.stage("callout", "flag", share=.46)
+@BRANCH.stage("callout", "flag", share=.54)
 def signal(scene: Stage):
     return _assembly(scene, ("0001000", "0001000", "0001000", "0001000", "0001000", "0000000", "0001000"))
 
@@ -152,7 +152,7 @@ def contacts(scene: Stage):
     items = scene.card.get("items") or [{"text": n} for n in scene.card.get("nodes", [])]
     w, h = scene.width, scene.height
     step = h / max(1, len(items))
-    radius = min(92, step * .44, w * .12)
+    radius = min(122, step * .44, w * .14)
     x = radius + 10
     bus = drawn(f"M{x} {step/2}V{h - step/2}", "#ecab58", 6, scene.animate, dur=.6)
     parts = [bus]
@@ -174,13 +174,17 @@ def contacts(scene: Stage):
 
 @BRANCH.annotates("spark_trend", "bar_compare")
 def measure(plot: Plot):
-    label = plot.note
-    if not label:
+    """A dimension line over the chart, from one measured point to the other."""
+    if not plot.note:
         return ""
-    w, _ = plot.canvas
-    color = BRANCH.colors["accent"]
-    # Keep the measurement above the plot and any inflection marker.
+    width, _ = plot.canvas
+    accent = BRANCH.colors["accent"]
+    start, end = sorted((plot.base[0], plot.focus[0]))
+    level = plot.frame[1] - 46
+    size = min(44, (width - 24) / (len(plot.note) * BRANCH.em))
+    half = len(plot.note) * size * BRANCH.em / 2
+    middle = max(half + 8, min(width - half - 8, (start + end) / 2))
     delay = min(2.4, float(plot.card.get("seconds") or 2) * .45)
-    line = drawn(f"M8 15V52H{w - 8}V15", color, 2, plot.animate, delay=delay)
-    words = BRANCH.text(w / 2, 38, label, 40, "accent", anchor="middle", span=w - 50, weight=600)
+    line = drawn(f"M{start:.1f} {level + 26:.1f}V{level:.1f}H{end:.1f}V{level + 26:.1f}", accent, 3, plot.animate, delay=delay)
+    words = BRANCH.text(middle, level - 24, plot.note, size, "accent", anchor="middle", weight=600)
     return line + appear(words, delay + .1, plot.animate, effect="rise")

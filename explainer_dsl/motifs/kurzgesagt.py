@@ -109,12 +109,14 @@ class Kurzgesagt(Motif):
         stars = []
         for i in range(74):
             x, y = rng.uniform(0, width), rng.uniform(0, height * .93)
-            if i % 7 == 0:  # The big sparkles keep to the margins, clear of the words.
-                x = rng.choice((rng.uniform(.015, .055), rng.uniform(.945, .985))) * width
+            big = i % 7 == 0 and height > width * 1.2  # They need the clear bands a tall frame leaves above and below the words.
+            if big:
+                x, y = rng.uniform(.08, .92) * width, rng.choice((rng.uniform(.047, .062), rng.uniform(.872, .905))) * height
             beat = f"animation:kzTwinkle {rng.uniform(1.6, 3.4):.2f}s ease-in-out {-rng.uniform(0, 3):.2f}s infinite;transform-origin:{x:.0f}px {y:.0f}px"
             tint = rng.choice(("#FFF8EC", "#FFE795", "#CDB0FF", "#A3D3FF"))
-            stars.append(f"<path d='{_spark(x, y, rng.uniform(9, 17))}' fill='{tint}' style='{beat}'/>" if i % 7 == 0
-                         else f"<circle cx='{x:.0f}' cy='{y:.0f}' r='{rng.uniform(1.6, 3.8):.1f}' fill='{tint}' fill-opacity='.55' style='{beat}'/>")
+            faint = .55 if .05 < x / width < .95 else .22  # Far stars at the edges, so nothing bright meets the frame.
+            stars.append(f"<path d='{_spark(x, y, rng.uniform(9, 17))}' fill='{tint}' style='{beat}'/>" if big
+                         else f"<circle cx='{x:.0f}' cy='{y:.0f}' r='{rng.uniform(1.6, 3.8):.1f}' fill='{tint}' fill-opacity='{faint}' style='{beat}'/>")
         hills = "".join(f"<path d='{_hills(width, height, height * share, rng, tall)}' fill='{color}'/>"
                         for share, tall, color in ((.925, 46, "#2E1C6E"), (.952, 34, "#3D2587"), (.978, 24, "#52309F")))
         return (f"<svg class='backdrop' viewBox='0 0 {width} {height}' aria-hidden='true'>"
@@ -155,7 +157,7 @@ class Kurzgesagt(Motif):
         def surface(x):
             return cy - math.sqrt(max(0.0, reach * reach - (x - middle) ** 2))
 
-        low = h + 170  # The world runs on under the progress bar and off the page.
+        low = h + 300  # The world runs on under the progress bar and off the page.
 
         def cap(depth, fill):
             r = reach - depth
@@ -165,7 +167,11 @@ class Kurzgesagt(Motif):
         spots = "".join(f'<ellipse cx="{middle + u * w:.1f}" cy="{surface(middle + u * w) + d:.1f}" rx="{s * w:.1f}" ry="{s * w * .3:.1f}" fill="#4A2FA5" fill-opacity=".7"/>'
                         for u, d, s in ((-.24, 66, .05), (.06, 92, .07), (.27, 58, .035)))
         halo = f'<circle cx="{middle:.1f}" cy="{cy:.1f}" r="{reach + 30:.1f}" fill="#9364EE" fill-opacity=".13"/>'
-        return f'{halo}{cap(0, RAMPS["teal"][1])}{cap(13, "#7A52DB")}{cap(44, "#6240C4")}{spots}', surface
+        # The lit rim dims into the body before the page edge, as a horizon does.
+        rim = (f'<linearGradient id="kz-rim" gradientUnits="userSpaceOnUse" x1="-24" y1="0" x2="{w + 24:.0f}" y2="0">'
+               + "".join(f'<stop offset="{at}" stop-color="{color}"/>' for at, color in ((0, "#6B49C9"), (.15, RAMPS["teal"][1]), (.85, RAMPS["teal"][1]), (1, "#6B49C9")))
+               + "</linearGradient>")
+        return f'{halo}{rim}{cap(0, "url(#kz-rim)")}{cap(13, "#7A52DB")}{cap(44, "#6240C4")}{spots}', surface
 
     def tree(self, x: float, y: float, size: float, hue: str = "teal") -> str:
         light, base, dark = RAMPS[hue]

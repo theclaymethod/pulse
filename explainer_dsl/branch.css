@@ -18,3 +18,5 @@ body .beat-cover p{font-weight:500;color:var(--grey);padding:0;border:0}
 .stage:is(.ink,.accent)>.backdrop{visibility:hidden}
 .stage:is(.ink,.accent) .hl{background:none;color:inherit}
 .stage.beat-spark_trend .copper{animation:wipeClip 1.15s ease-in-out .32s both}
+body .proof-cover{background:var(--paper);color:var(--ink)}
+body .proof-cover h2{color:var(--grey)}

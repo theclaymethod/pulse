@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .base import Change, Motif, Plot, Stage, appear, drawn
-from .draw import inked, straight
+from .draw import sketched
 
 INK = "#302044"
 PINK = "#f34783"
@@ -35,13 +35,11 @@ class CodingTrain(Motif):
     def pads(self, role, width, height, default):
         left, right, top, bottom = default
         if role == "spark_trend":
-            return max(122, left), max(74, right), max(top, 124), max(86, bottom)
-        return left, right, max(top, 78), bottom
+            return max(122, left), max(74, right), max(top, 132), max(86, bottom)
+        return left, right, max(top, 104), bottom
 
     def trace(self, points):
-        # Join the pen passes into one path so the dash reveal advances point by point.
-        segments = [inked([a, b], i, 1.6) for i, (a, b) in enumerate(zip(points, points[1:]))]
-        return straight(points[:1]) + "".join(" " + path.split(" ", 3)[3] for path in segments)
+        return sketched(points, "marker", 1.6)
 
     def delta_arrow(self):
         return ("<svg width='112' height='60' viewBox='0 0 112 60' aria-hidden='true'>"
@@ -51,7 +49,7 @@ class CodingTrain(Motif):
 
     def axes(self, left, top, width, height, *, xticks=(), yticks=()):
         bottom = top + height
-        axes = inked([(left, top), (left, bottom), (left + width + 12, bottom)], "book")
+        axes = sketched([(left, top), (left, bottom), (left + width + 12, bottom)], "book")
         return f"<path d='{axes}' stroke='{INK}' stroke-width='5' fill='none' stroke-linecap='round'/>"
 
     def bar(self, x, y, width, height, fill, attrs="", *, data=False):
@@ -62,7 +60,7 @@ class CodingTrain(Motif):
                 f"stroke='{INK}' stroke-width='4'/><path d='M{x + r} {y + r * .6}h{width - 2*r}' "
                 "stroke='white' opacity='.66' stroke-width='5' stroke-linecap='round'/></g>")
 
-    def ribbon(self, points, color, floor):
+    def ribbon(self, points, color, floor, animate=True):
         d = self.trace(points)
         return "".join(f"<path class='rainbow' d='{d}' transform='translate(0 {i * 8})' stroke='{c}' "
                        "stroke-width='9' fill='none' stroke-linecap='round'/>"
@@ -174,6 +172,8 @@ def stations(scene: Stage):
         if state:
             node += TRAIN.text(w - 5, y + size * .23, state, size * .6, "accent_dark" if state == "LIVE" else "ok",
                                anchor="end", weight=700, span=w * .21)
+        elif i == len(items) - 1 and i and len(item["text"]) * TRAIN.em * size < w * .36:
+            node += f"<g transform='translate({w * .64} {y - 160}) scale({w * .36 / 860:.3f})'>{_engine(scene.animate)}</g>"
         stops.append(appear(node, i * .1, scene.animate, effect="trainBounce", origin=(x, y), dur=.44))
     return "".join(parts + stops)
 
@@ -182,8 +182,12 @@ def stations(scene: Stage):
 def circle_reading(plot: Plot):
     x, y = plot.focus
     delay = min(2.4, float(plot.card.get("seconds") or 2) * .45)
-    circle = drawn(f"M{x-26} {y-5}c0 -29 58 -39 55 4s-65 35 -59 -3q3 -22 23 -27", INK, 5,
-                   plot.animate, delay=delay, dur=.34)
+    if plot.role == "spark_trend":
+        mark = f"M{x-20} {y-4}c0 -22 43 -28 41 3s-48 26 -44 -2q2 -16 17 -20"
+    else:  # A bar's value sits right beside its tip, so the pen underlines it instead.
+        wide = len(plot.focus_value) * TRAIN.em * 34
+        mark = f"M{x+30} {y+27}q{wide*.5} -9 {wide} -2q-{wide*.3} 1 -{wide*.62} 9"
+    circle = drawn(mark, INK, 5, plot.animate, delay=delay, dur=.34)
     if not plot.note:
         return circle
     w, _ = plot.canvas

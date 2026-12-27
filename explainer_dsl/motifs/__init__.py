@@ -10,13 +10,14 @@ from .base import PLAIN, Motif
 from .branch import BRANCH
 from .codingtrain import TRAIN
 from .editorial import VOX, WENDOVER
+from .fireship import FIRESHIP
 from .kurzgesagt import KURZGESAGT
 from .manim import MANIM
 from .mustard import MUSTARD
 from .welch import WELCH
 from .xkcd import XKCD
 
-MOTIFS: dict[str, Motif] = {motif.name: motif for motif in (XKCD, MANIM, WELCH, KURZGESAGT, MUSTARD, VOX, WENDOVER, BRANCH, TRAIN)}
+MOTIFS: dict[str, Motif] = {motif.name: motif for motif in (XKCD, MANIM, WELCH, KURZGESAGT, MUSTARD, VOX, WENDOVER, BRANCH, TRAIN, FIRESHIP)}
 
 
 def motif_for(style: str | None) -> Motif:

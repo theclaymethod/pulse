@@ -55,7 +55,7 @@ class Manim(Motif):
             return f'<rect {box} fill="{fill}" fill-opacity=".62" stroke="{fill}" stroke-width="3"{attrs}/>'
         return f'<rect {box} fill="{fill}"{attrs}/>'
 
-    def ribbon(self, points, color, floor) -> str:
+    def ribbon(self, points, color, floor, animate=True) -> str:
         """The region under a curve, shaded flat as `get_area_under_graph` does."""
         area = [(points[0][0], floor), *points, (points[-1][0], floor)]
         return f'<path d="{straight(area)} Z" fill="{color}" fill-opacity=".24"/>'
@@ -86,16 +86,18 @@ class Manim(Motif):
         """Run the board off the frame, except toward words that sit beside it."""
         return -70 if scene.beside else -BLEED, 0, scene.width + BLEED, scene.height + BLEED
 
-    def dissolved(self, content: str, area: tuple[float, float, float, float], *, top: float, left: float = 0) -> str:
-        """Fade a board out over `top` pixels below the words and `left` pixels beside them."""
+    def dissolved(self, content: str, area: tuple[float, float, float, float], *, top: float, left: float = 0, floor: float | None = None) -> str:
+        """Fade a board out over `top` pixels below the words, `left` pixels beside them, and down to `floor`."""
         x, y, right, bottom = area
         box = f'x="{x:.1f}" y="{y:.1f}" width="{right - x:.1f}" height="{bottom - y:.1f}"'
-        for name, length, end in (("below", top, f'x2="{x:.1f}" y2="{y + top:.1f}"'), ("beside", left, f'x2="{x + left:.1f}" y2="{y:.1f}"')):
-            if length:
-                content = (f'<defs><linearGradient id="ramp-{name}" gradientUnits="userSpaceOnUse" x1="{x:.1f}" y1="{y:.1f}" {end}>'
-                           '<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>'
-                           f'<mask id="fade-{name}" maskUnits="userSpaceOnUse" {box}><rect {box} fill="url(#ramp-{name})"/></mask></defs>'
-                           f'<g mask="url(#fade-{name})">{content}</g>')
+        ramps = [("below", (x, y), (x, y + top))] if top else []
+        ramps += [("beside", (x, y), (x + left, y))] if left else []
+        ramps += [("floor", (x, floor), (x, floor - top))] if floor else []
+        for name, clear, solid in ramps:
+            content = (f'<defs><linearGradient id="ramp-{name}" gradientUnits="userSpaceOnUse" x1="{clear[0]:.1f}" y1="{clear[1]:.1f}" x2="{solid[0]:.1f}" y2="{solid[1]:.1f}">'
+                       '<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+                       f'<mask id="fade-{name}" maskUnits="userSpaceOnUse" {box}><rect {box} fill="url(#ramp-{name})"/></mask></defs>'
+                       f'<g mask="url(#fade-{name})">{content}</g>')
         return content
 
     def plane(self, origin: Point, unit: float, scene: Stage, *, labels: tuple = ()) -> str:
@@ -117,7 +119,7 @@ class Manim(Motif):
         board = (f'<g fill="none"><path d="{d["minor"]}" stroke="{c["grid"]}" stroke-opacity=".17" stroke-width="1.5"/>'
                  f'<path d="{d["major"]}" stroke="{c["grid"]}" stroke-opacity=".52" stroke-width="2"/>'
                  f'<path d="{d["axes"]} {d["marks"]}" stroke="{c["ink"]}" stroke-width="3"/></g>')
-        return self.dissolved(board, area, top=unit * 1.5, left=unit * 1.5 if scene.beside else 0) + numerals
+        return self.dissolved(board, area, top=unit * 1.5, left=unit * 1.5 if scene.beside else 0, floor=scene.height + 60) + numerals
 
     def vector(self, start: Point, tip: Point, color: str, animate: bool, *, weight: float = 9, delay: float = .1, dur: float = .32) -> str:
         """A `Vector`: a flat stroke with a solid triangular tip."""

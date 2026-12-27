@@ -12,7 +12,7 @@ bin/beat build deck.json --evidence fixtures/metrics.json --style swiss \
   --target square --voice say --music none --strict -o out/demo.mp4
 ```
 
-`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `vox`, `wendover`, `branch` and `codingtrain`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
+`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `vox`, `wendover`, `branch`, `codingtrain` and `fireship`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
 
 A JSON build produces the 60 fps MP4, `demo-contact.png`, `demo.manifest.json` and a `demo.eval.json` report from local `video-eval`. Evaluation runs automatically. Add `--strict` to fail on a missing evaluator, a score below 100 or a failed check. The manifest records the measured timeline, renderer receipt and evaluation. Use `vforge lint out/demo.mp4 --jsonl` for an independent media check.
 
@@ -128,7 +128,7 @@ A CLI option overrides the declaration for one build.
 bin/beat render examples/style_switch.beat -o out/sketch.mp4
 bin/beat render examples/style_switch.beat --style 3b1b --target feed -o out/board.mp4
 bin/beat render examples/style_switch.beat --style welch --target square -o out/studio.mp4
-bin/beat render examples/youtuber_styles.beat --style mustard -o out/poster.mp4
+bin/beat render examples/style_switch.beat --style mustard -o out/poster.mp4
 ```
 
 Phone targets include `portrait` (1080×1440), `feed` (1080×1350) and `square` (1080×1080).
@@ -138,7 +138,7 @@ leave the 3D materials intact.
 
 ```sh
 bin/beat check examples/font_computers_v11.beat --style obsidian
-bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice qwen3 --music m3 -o out/pitch.mp4
+bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --music m3 -o out/pitch.mp4
 bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
 ```
 
@@ -150,11 +150,12 @@ Use `--style` on `check`, `build`, `render`, `watch`, or when building from sour
 | `3b1b` | Manim on a black canvas. Flat strokes on a blue number plane, Riemann rectangles, tangents, vectors with solid tips, tapered gold braces, and Computer Modern with italic variables |
 | `welch` | A dark studio table under one warm light. Matte slabs, terrain and columns in true perspective on a slow turntable, fine leaders ending in a dot, and a tabular readout under each trend |
 | `kurzgesagt` | A flat-vector cosmos. Planets with lit rims, layered hills and round birds that watch the chart, react to a caveat and say what changed |
-| `mustard` | A jet-age travel poster. Airliners fly the trend and leave triple-stripe contrails, a banner tows the winning margin, and lists arrive on a split-flap board |
+| `mustard` | A jet-age travel poster in a paper mat. Airliners fly the trend and leave triple-stripe contrails, a banner tows the winning margin, and lists arrive on a split-flap board |
 | `vox` | Cream paper, charcoal headlines, yellow marker bars, terracotta and cobalt routes |
 | `wendover` | Navy charts, amber and teal flight paths, ringed hubs and distance pins |
-| `branch` | Branch Education inspired cutaways. A pixel display lifts off its socket, vertical traces follow a curve and the heights of two chips compare values. |
-| `codingtrain` | The Coding Train inspired sketchbook. A locomotive trails rainbow steam, a pen circles the key reading and a route connects each step. |
+| `branch` | A Branch Education cutaway. A chip lifts off its socket layer by layer, copper traces drop from the curve, and a dimension line measures the change |
+| `codingtrain` | The Coding Train's sketchbook. A locomotive trails rainbow steam, a pen marks the key reading and a track connects each step |
+| `fireship` | Fireship's hundred seconds. A flame burns inside a clock of a hundred ticks on editor black, and claims, changes and steps appear as real code, diffs and shell pipes |
 | `swiss` | Archival paper, vermilion, strong rules and bottom-aligned headlines |
 | `obsidian` | Slate panels on black, brass accents and a vermilion light |
 | `hinoki` | Cypress and cedar, centered serif type and persimmon italics |
@@ -196,12 +197,19 @@ Illustrated styles draw a different picture for the same scene. A deck names rol
 | `flag` | A shrug and a dry note | A normal curve, shaded to one deviation | A hill of readings with level rings | A bird drifting near a black hole | A detour around a storm |
 | `stamp` | A hand-ticked list | Results gathered by a brace | The stack seated as one block | Checked planets and a small party | A split-flap board and parked tails |
 
-Try the same benchmark with either style. The same `--style` option works on Direct JSON decks.
+| Role | `branch` | `codingtrain` | `fireship` |
+| --- | --- | --- | --- |
+| `hook` | A chip lifted off its socket | A locomotive with rainbow steam | A flame in a hundred-tick clock |
+| `callout` | The same assembly with a signal lit | The locomotive | The claim declared as a constant, with the block on fire |
+| `spark_trend` | Copper traces and a dimension line | A rainbow line with the reading circled | A burning line and a code comment |
+| `bar_compare` | A dimension line on the lead | The winning value underlined | A code comment with the lead |
+| `delta` | Two silicon blocks at scale | Two trains racing to scale | A diff with bars to scale |
+| `flow` | Chips on a power bus | Stations on a track | Commands piped into each other |
+| `flag` | The assembly with a warning lit | A crossing sign | A line that might throw |
+| `stamp` | Chips on a power bus | Stations on a track | A finished terminal run |
 
-```sh
-bin/beat build examples/style_switch.beat --style branch --target essay -o out/branch.html
-bin/beat build examples/style_switch.beat --style codingtrain --target essay -o out/codingtrain.html
-```
+`vox` and `wendover` draw maps and routes. Their other scenes use the type-led layout.
+
 
 Notes such as "+62.6% from Raw" come from the scene's own data. Nothing needs configuring. To adjust one scene, add a `motif` property. A style ignores options that belong to another.
 
@@ -317,11 +325,11 @@ The command delivers a 1080×1440, 60 fps MP4, a matching 1080×1350 proof card,
 
 ### Check timing before you render
 
-Run `beat check pitch.beat --voice qwen3 --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.
+Run `beat check pitch.beat --profile v11` with the same overrides as your build. Before audio exists, Beat predicts Qwen3 line lengths from syllables and stressed words, with numerals expanded and acronyms spelled out (`explainer_dsl/timing.py`). On the ten decks it was fitted to, mean absolute duration drift is 2.2%, down from 13.3% in v1.2. On 13 other Qwen3 decks it is 4.0%. Cached audio replaces the prediction when present. `wpm` is words over screen time. W0607 flags a deck outside 220 to 310 WPM. W0608 flags a line longer than its card budget and says when the narration will run into the next beat.
 
 Add `--auto-tempo` to `check`, `build` or `render` to replace the deck's tempo with the one between 1.35x and 2.05x that keeps the deck in 220 to 245 WPM with the fewest W0608 lines. If a line is too long at every tempo in that band, W0608 still reports it, so shorten the line. The choice ignores the voice cache, so `check` and `build` always agree.
 
-W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates, `crop` to a different region, or set `surface: ink` or `surface: accent` on a `callout`. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --voice qwen3 --profile v11 --eval --strict` to measure the encoded frames.
+W0606 marks a predicted gap over six seconds between substantial visual changes. Repeating the same image under a new name or changing only text on a paper layout may leave the picture too similar. Switch plates, `crop` to a different region, or set `surface: ink` or `surface: accent` on a `callout`. This check estimates scene changes from the deck. Clip motion, low-contrast cuts and external edits can change the result. Use `beat build pitch.beat --profile v11 --eval --strict` to measure the encoded frames.
 
 Beat v1.1 adds 5 typed, aspect-independent Swiss-editorial data-visualization primitives (`bar_compare`, `pareto_scatter`, `spark_trend`, `waterfall_delta`, `matrix_heatmap`) with strict JSON/CSV provenance (`E0308` / `E0309`), static pre-render craft checks (`E0601`-`E0605`), and closed-loop `beat eval` / `beat render --eval --strict` integration with `~/.local/bin/video-eval`.
 
@@ -331,7 +339,7 @@ Design and research: [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md). v1.1 proof: `beat_v11
 beat check   examples/font_computers_v11.beat
 beat check   examples/bad_claim.beat                 # type errors, exit 1
 beat trace   examples/minimal.beat                   # flat effect program
-beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --voice qwen3 --music m3 --eval --strict
+beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --music m3 --eval --strict
 beat eval    out/font_computers_v11.reel.mp4 --strict
 beat watch   examples/beat_ships.beat                # auto-recheck & rebuild essay on save
 beat publish examples/beat_ships.beat --drop-url URL # dry-run by default; add --execute to upload
@@ -342,11 +350,10 @@ beat targets
 
 From the Audio Audition Reel (zero paid API calls):
 
-- **Voices (`--voice` or `voice "qwen3"` / `voice qwen3` in `.beat`):**
-  1. **`V3` `qwen3`** (ranked #1): `mlx-audio` `Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit` via `~/.venvs/mlx-audio` (gracefully falls back to `kokoro` `am_michael` if the venv is absent, or macOS `say` if Kokoro is absent).
-  2. **`V2` `am_michael` / `v2`** (ranked #2): Kokoro v1.0 ONNX.
-  3. **`V1` `af_heart` / `v1`** (ranked #3): Kokoro v1.0 ONNX.
-  4. **`V4` `chatterbox` / `v4`**: `mlx-audio` `chatterbox-turbo-4bit` via `~/.venvs/mlx-audio`.
+- **Voices (`--voice studio-narrator` or `voice "studio-narrator"` in `.beat`):**
+  1. **`studio-narrator`**, the default: VoxCPM2 8-bit at 48 kHz.
+  2. **`ainthony`**, then **`chatterbox` / `v4`**: `chatterbox-turbo-4bit` via `~/.venvs/mlx-audio`.
+  3. **`am_michael` / `v2`** and **`af_heart` / `v1`**: Kokoro v1.0 ONNX.
 - **Music beds (`--music` or `music "m3"` / `music m3` in `.beat`):**
   1. **`M3` `m3`** (ranked #1): `x-space` Bun/JS DSP + Schroeder room reverb (`explainer_dsl/dsp/m3_xspace.mjs`; gracefully falls back to `m1` if `bun` is absent).
   2. **`M1` `m1`** (ranked #2): `fast-explainer` pure-Python DSP pulse (150 BPM).

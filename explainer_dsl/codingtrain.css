@@ -24,3 +24,6 @@ body .beat-cover p{border:0;padding:0;color:var(--grey)}
 .stage:is(.ink,.accent)>.backdrop{visibility:hidden}
 .stage:is(.ink,.accent) .hl{background:none;color:inherit}
 .stage.beat-spark_trend .rainbow{animation:wipeClip 1.15s ease-in-out .32s both}
+.stage .dpill{font-size:32px}
+body .proof-cover{background:var(--paper);color:var(--ink)}
+body .proof-cover h2{color:var(--grey)}

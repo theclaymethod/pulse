@@ -1,0 +1,33 @@
+@keyframes fsBurn0{to{d:path('M0 0C-64 0 -100 -40 -100 -94C-100 -138 -80 -170 -74 -214C-56 -196 -44 -184 -32 -170C-30 -222 8 -262 56 -298C40 -252 52 -218 70 -190C92 -160 104 -132 104 -98C104 -40 64 0 0 0Z')}}
+@keyframes fsBurn1{to{d:path('M0 0C-46 0 -69 -29 -69 -66C-69 -104 -46 -126 -36 -166C-21 -150 -12 -140 -3 -130C4 -160 20 -186 40 -206C34 -166 69 -122 69 -68C69 -29 46 0 0 0Z')}}
+@keyframes fsBurn2{to{d:path('M0 0C-27 0 -40 -18 -40 -41C-40 -70 -10 -88 3 -122C14 -94 42 -74 42 -43C42 -18 27 0 0 0Z')}}
+@keyframes fsIgnite{0%{transform:scale(.2,0);opacity:0}30%{opacity:1}62%{transform:scale(1.05,1.10)}100%{transform:none;opacity:1}}
+@keyframes fsLight{from{opacity:0}to{opacity:1}}
+@keyframes fsBlink{0%{opacity:1}50%,100%{opacity:0}}
+.stage .hero,.stage h1,.card .big,.card .mid,body .beat-cover strong{font-weight:800;letter-spacing:-.045em;line-height:1.03}
+.stage .hl,.card mark,body .beat-cover strong em{color:var(--accent_dark);background:none}
+.stage .bigstat,.card .stat{font-family:'Beat Code',Menlo,monospace;font-weight:600;letter-spacing:-.07em;color:var(--accent_dark);font-variant-numeric:tabular-nums}
+.stage :is(.delta-before,.choice,.sstate,.src,.dpill),.card :is(.node,.tag,.bar em){font-family:'Beat Code',Menlo,monospace;font-weight:600;letter-spacing:-.03em}
+.stage .src{color:#7FAE6E}
+.stage .src:before{content:"// "}
+.stage .scene:not(.wide) .copy{padding-bottom:6px}
+.stage .delta-arrow,.card .to{color:var(--accent)}
+.stage :is(.choice,.choice.on,.dpill,.kicker){border:0;border-radius:0;background:none;padding:0;color:var(--ink);text-transform:none}
+.stage .choice.on{color:var(--accent_dark);box-shadow:0 5px var(--accent)}
+.stage .headrow .dpill{color:var(--accent_dark);font-size:32px}
+.stage .kicker{font-family:'Beat Code',Menlo,monospace;color:var(--grey);font-size:28px;letter-spacing:-.03em}
+.card .node,.card.flag .row .tag{border:0;border-radius:10px;background:#1F222B;color:var(--ink)}
+.card .node.now,.card.flag .row .tag.ink{background:var(--accent);color:var(--paper)}
+.stage .srow,.card .band,.card.stamp .item{border-color:var(--rule)}
+.card{border-radius:20px}
+.card.rank .bar i{border-radius:6px}
+.card.rank .bar.won i,.stage .prog i{background:linear-gradient(90deg,#FF3D2E,#FF7A1A 60%,#FFC83D)}
+.stage .prog{height:8px}
+.stage.has-plate .plate,.card .boxed{outline:0;border-radius:14px;box-shadow:0 0 0 2px var(--rule)}
+.motif-fireship text{font-family:var(--face)}
+.motif-fireship :is(.code,.val){font-family:'Beat Code',Menlo,monospace;font-weight:600;font-variant-numeric:tabular-nums}
+body .beat-cover p{border:0;padding:0;color:var(--grey);font-weight:500}
+body .proof-cover,body .proof-caption{background:var(--paper);color:var(--ink)}
+body .proof-cover h2{color:var(--grey)}
+body .proof-cover p{color:var(--ink)}
+body .proof-cover section{border-color:#FFFFFF2E}

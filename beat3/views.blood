@@ -1,0 +1,123 @@
+namespace beat3
+
+pub fn fields(mut r: Review, t: Tree, i: u64, allowed: str) {
+    for child in t.nodes[i].children {
+        let field = t.nodes[child]
+        if !among(allowed, field.key) {
+            if i == 1 && field.kind == "record" && t.field(1, "bind") == 0 {
+                r.patches.insert(r.errors.len(), Edit { start: field.key_start,
+                    end: field.key_start + field.key.len(), insert: "bind" })
+            }
+            let hint = if i == 1 { ". Use aspect = ratio(w = 3, h = 4) for portrait." } else { "" }
+            r.error(field.span, "E0201", "Unknown field ${field.key} in ${t.nodes[i].text}. Allowed fields: $allowed$hint")
+        }
+    }
+}
+
+priv fn measurement(mut r: Review, mut beat: Beat, mut row: Row, t: Tree, i: u64, source: str) {
+    let node = t.nodes[i]
+    if reading(r, t, i) is .Some(x) {
+        let key = if node.kind == "ref" { node.text.clone() }
+                  else { source[node.span.start..node.span.end].clone() }
+        record_value(mut beat, key, x)
+        row.value = display(x)
+        row.amount = x.value
+    } else {
+        let span = if i == 0 { beat.span } else { node.span }
+        r.error(span, "E0302", "Expected a numeric metric, diff, ratio, round or claim")
+    }
+}
+priv fn media(mut r: Review, mut beat: Beat, mut row: Row, t: Tree, i: u64, kinds: str) {
+    let n = t.nodes[i]
+    for asset in r.score.assets {
+        if n.kind == "ref" && n.text == asset.id && among(kinds, asset.kind) {
+            add_unique(mut beat.origins, asset.hash)
+            row.media = asset.path.clone()
+            return
+        }
+    }
+    let span = if i == 0 { beat.span } else { n.span }
+    r.error(span, "E0302", "Expected a bound $kinds reference")
+}
+priv fn label(mut r: Review, mut beat: Beat, t: Tree, i: u64) -> str {
+    if t.nodes[i].kind != "string" || t.nodes[i].text.trim().is_empty() {
+        r.error(beat.span, "E0201", "Expected nonempty display text")
+        return ""
+    }
+    interpolate(mut r, mut beat, t.nodes[i], false).replace("*", "")
+}
+pub fn build_view(mut r: Review, mut beat: Beat, t: Tree, i: u64, source: str) {
+    let n = t.nodes[i]
+    let tag = n.text
+    if n.kind != "call" || !among("poster flow photo clip stat bars chart compare code tensor checklist stage3d", tag) {
+        r.error(beat.span, "E0201", "Expected a supported view call")
+        return
+    }
+    beat.view_source = source[n.span.start..n.span.end].clone()
+    let title = t.field(i, "title")
+    if tag != "compare" || title != 0 {
+        let text = label(mut r, mut beat, t, title)
+        beat.title = move text
+    }
+    if tag == "poster" { fields(mut r, t, i, "title") }
+    else if tag == "stat" {
+        fields(mut r, t, i, "title value")
+        let row = Row { label: "" }
+        measurement(mut r, mut beat, mut row, t, t.field(i, "value"), source)
+        beat.rows.push(move row)
+    } else if among("photo clip stage3d", tag) {
+        let row = Row { label: "" }
+        if tag == "stage3d" {
+            fields(mut r, t, i, "title asset orbit stat")
+            media(mut r, mut beat, mut row, t, t.field(i, "asset"), "scene3d")
+            if t.field(i, "stat") != 0 { measurement(mut r, mut beat, mut row, t, t.field(i, "stat"), source) }
+        } else {
+            fields(mut r, t, i, "title media")
+            let kind = if tag == "photo" { "image" } else { "clip" }
+            media(mut r, mut beat, mut row, t, t.field(i, "media"), kind)
+        }
+        beat.rows.push(move row)
+    } else if tag == "compare" {
+        fields(mut r, t, i, "title a b axis winner")
+        for key in ["a", "b"] {
+            let panel = t.field(i, key)
+            if t.nodes[panel].kind != "call" || t.nodes[panel].text != "panel" {
+                r.error(n.span, "E0201", "Expected two comparison panels")
+                continue
+            }
+            fields(mut r, t, panel, "label media")
+            let row = Row { label: label(mut r, mut beat, t, t.field(panel, "label")) }
+            media(mut r, mut beat, mut row, t, t.field(panel, "media"), "image clip")
+            beat.rows.push(move row)
+        }
+    } else {
+        let key = match tag {
+            "flow" => "steps", "code" => "lines", "checklist" => "items", _ => "rows"
+        }
+        fields(mut r, t, i, "title $key winner highlight")
+        let list = t.nodes[t.field(i, key)]
+        if list.kind != "list" || list.children.is_empty() { r.error(n.span, "E0201", "Expected nonempty $key") }
+        for child in list.children {
+            let item = t.nodes[child]
+            let row = Row { label: "" }
+            if tag == "code" && item.kind == "string" { row.label = item.text.clone() }
+            else if tag == "flow" { row.label = label(mut r, mut beat, t, child) }
+            else {
+                if item.kind != "call" || (tag == "checklist" && item.text != "item") ||
+                   (tag != "checklist" && !among("bar point cell", item.text)) {
+                    r.error(item.span, "E0201", "Invalid row in $tag")
+                    continue
+                }
+                row.label = label(mut r, mut beat, t, t.field(child, "label"))
+                if tag == "checklist" {
+                    fields(mut r, t, child, "label state")
+                    row.value = t.val(child, "state")
+                } else {
+                    fields(mut r, t, child, "label value")
+                    measurement(mut r, mut beat, mut row, t, t.field(child, "value"), source)
+                }
+            }
+            beat.rows.push(move row)
+        }
+    }
+}

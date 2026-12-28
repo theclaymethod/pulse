@@ -1,0 +1,88 @@
+namespace beat3
+
+// Reuse the exact layer geometry, ordering and frame clock from the project.
+// Embed evidence for file:// playback. No server or cross-origin image reads.
+pub fn chrome(score: Score) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let project = bloodshot(score)?
+    for asset in score.assets {
+        if asset.kind == "image" {
+            let data = std.sys.Fs.read(asset.path)?
+            let mime = if data.len() > 0 && data[0] == 137 { "image/png" } else { "image/jpeg" }
+            let uri = "data:$mime;base64,${std.enc.base64_str(data, .Standard)}"
+            project = project.replace(std.json.encode(std.sys.Fs.resolve(asset.path)?), std.json.encode(uri))
+        }
+    }
+    let payload = project.replace("<", "\\u003c")
+    """
+<!doctype html><meta charset="utf-8"><title>Beat v3</title>
+<style>body{margin:0;background:#141829;color:white;font:20px system-ui;display:grid;height:100vh;place-items:center}
+canvas{max-width:100vw;max-height:100vh}canvas[hidden]{display:none}</style>
+<main>WebGPU required</main><canvas hidden></canvas>
+<script type="module">
+const project = $payload
+const message = document.querySelector("main"), screen = document.querySelector("canvas")
+const [w,h] = project.size
+screen.width = w
+screen.height = h
+async function start() {
+  const adapter = await navigator.gpu?.requestAdapter()
+  if (!adapter) return
+  const device = await adapter.requestDevice()
+  const surface = screen.getContext("webgpu")
+  surface.configure({device,format:navigator.gpu.getPreferredCanvasFormat(),
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_DST})
+  const raster = new OffscreenCanvas(w,h)
+  const ctx = raster.getContext("2d",{willReadFrequently:true})
+  const images = new Map()
+  for (const src of Object.values(project.media)) {
+    if (typeof src !== "string" || images.has(src)) continue
+    const image = new Image()
+    image.src = src
+    await image.decode()
+    images.set(src,image)
+  }
+  const end = Math.max(...project.clips.map(c=>c.at+c.duration))
+  function draw(frame) {
+    if (!Number.isInteger(frame) || frame<0 || frame>=end) throw Error("Frame out of range")
+    for (const c of project.clips) {
+      if (frame<c.at || frame>=c.at+c.duration) continue
+      const [x,y,width,height] = c.rect, src = project.media[c.src]
+      if (typeof src === "string") {
+        const im = images.get(src), scale = Math.min(width/im.width,height/im.height)
+        const a = im.width*scale, b = im.height*scale
+        ctx.drawImage(im,x+(width-a)/2,y+(height-b)/2,a,b)
+      } else if (src.type === "solid") {
+        ctx.fillStyle = src.color
+        const [a,b] = c.transform?.tx || []
+        const t = a ? Math.max(0,Math.min(1,(frame-c.at-a.at)/(b.at-a.at))) : 0
+        ctx.fillRect(x+(a ? b.value*t*t*(3-2*t) : 0),y,width,height)
+      } else {
+        ctx.fillStyle = src.color
+        ctx.font = (src.font.includes("Menlo") ? "400 "+src.size+"px monospace" : "700 "+src.size+"px Helvetica, sans-serif")
+        ctx.textBaseline = "middle"
+        ctx.fillText(src.text,x,y+height/2,width)
+      }
+    }
+    device.queue.copyExternalImageToTexture({source:raster},{texture:surface.getCurrentTexture()},[w,h])
+    screen.dataset.frame = frame
+    return device.queue.onSubmittedWorkDone()
+  }
+  message.hidden = true
+  screen.hidden = false
+  const frame = new URLSearchParams(location.search).get("frame")
+  let live = frame === null
+  window.beat3 = {frames:end, seek(f){live=false;return draw(f)}}
+  const start = performance.now()
+  function tick(now) {
+    if (!live) return
+    const f = Math.floor((now-start)*Number(project.rate)/1000)%end
+    draw(f)
+    requestAnimationFrame(tick)
+  }
+  if (live) requestAnimationFrame(tick)
+  else await draw(Number(frame))
+}
+start().catch(error=>{screen.hidden=true;message.hidden=false;message.textContent=error.message})
+</script>
+"""
+}

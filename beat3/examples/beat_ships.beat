@@ -1,0 +1,110 @@
+film(
+  title = "Beat ships",
+  aspect = ratio(w = 1, h = 1),
+  budget = range(min = 12s, max = 30s),
+  outputs = [square, reel, essay, sheet],
+  voice = speaker(id = "edge:en-US-AndrewMultilingualNeural", rate = 1.50x),
+  bind = {
+    diag = image(path = "examples/evidence/diagnostics.png"),
+    compiled = image(path = "examples/evidence/compiled.png"),
+    m = metrics(
+      path = "examples/evidence/metrics.json",
+      recipe = "pytest -q",
+    ),
+    speedup = claim(value = 3x),
+  },
+  story = [
+    open(
+      id = "cold_open",
+      view = poster(title = "Explainers that *typecheck*"),
+      time = say(text = "Explainers now fail at compile time."),
+    ),
+    show(
+      id = "pipeline",
+      view = flow(title = "One file", steps = ["Source", "Typecheck", "Handlers"]),
+      time = say(text = "One source is checked, then handed to renderers."),
+    ),
+    prove(
+      id = "reject_claim",
+      view = photo(title = "Bad claims *fail to compile*", media = $diag),
+      motion = [
+        wipe(at = 0s, over = 300ms),
+        loupe(
+          at = rejects,
+          over = rejects,
+          from = point(x = 0.50, y = 0.74),
+          to = point(x = 0.66, y = 0.34),
+          zoom = 2x,
+          size = 0.52,
+        ),
+      ],
+      time = say(text = "Here the compiler [rejects](rejects) an unverified claim."),
+    ),
+    prove(
+      id = "caught_stat",
+      view = stat(title = "Bad decks caught *before render*", value = $m.bad_programs.caught),
+      time = say(text = "Every bad deck was caught before rendering."),
+    ),
+    prove(
+      id = "classes",
+      view = bars(
+        title = "Rejections by class",
+        rows = [
+          bar(label = "Budget", value = $m.caught.budget),
+          bar(label = "Proof", value = $m.caught.provenance),
+          bar(label = "Story", value = $m.caught.story),
+        ],
+        winner = max,
+      ),
+      time = say(text = "Budget, proof and story rules all fire."),
+    ),
+    prove(
+      id = "fixed_diff",
+      view = compare(
+        a = panel(label = "Rejected", media = $diag),
+        b = panel(label = "Compiled", media = $compiled),
+        axis = rows,
+        winner = b,
+      ),
+      time = say(text = "One deck is rejected, the fixed deck compiles."),
+    ),
+    show(
+      id = "swap_handler",
+      view = code(
+        title = "Swap the handler",
+        lines = [
+          "beat3 render beat_ships.beat",
+          "  --engine bloodshot",
+          "  --target portrait",
+        ],
+        highlight = 2,
+      ),
+      motion = [wipe(at = 0s, over = 300ms)],
+      time = say(text = "Swap the engine, keep the same source."),
+    ),
+    assert(
+      id = "faster",
+      view = stat(title = "Authoring feels *faster*", value = $speedup),
+      time = say(text = "Writing decks feels about {$speedup} faster."),
+    ),
+    caveat(
+      id = "honest_guess",
+      of = $speedup,
+      view = poster(title = "Speedup is a *guess*, not measured."),
+      time = say(text = "Honest caveat, that speedup is a guess."),
+    ),
+    close(
+      id = "shipped",
+      view = checklist(
+        title = "Shipped Dec 24",
+        items = [
+          item(label = "Parser", state = done),
+          item(label = "Typechecker", state = done),
+          item(label = "Swappable engines", state = done),
+        ],
+      ),
+      time = say(text = "Parser, typechecker and swappable engines shipped."),
+    ),
+  ],
+  publish = context(card = "CTX-PROD-236"),
+)

@@ -1,0 +1,148 @@
+namespace beat3
+
+pub fn record_value(mut beat: Beat, key: str, x: Reading) {
+    if !x.claim.is_empty() { add_unique(mut beat.claims, x.claim) }
+    for origin in x.origins { add_unique(mut beat.origins, origin) }
+    beat.readings.insert(key.clone(), x.clone())
+}
+
+priv fn number_in(s: str) -> bool {
+    let lower = std.text.ascii_lower_str(s)
+    let i = 0u64
+    while i < lower.len() {
+        if !std.text.is_ascii_alnum(lower.byte(i)) {
+            i += 1
+            continue
+        }
+        let start = i
+        let numeric = false
+        while std.text.is_ascii_alnum(byte_at(lower, i)) {
+            if digit(lower.byte(i)) { numeric = true }
+            i += 1
+        }
+        let word = lower[start..i]
+        if numeric && !among("2d 3d", word) { return true }
+        if among("zero two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion twice thrice double triple half quarter", word) { return true }
+        // Singular articles such as "One source" occur in the reference films.
+        if word == "one" {
+            let rest = lower[i..lower.len()].trim()
+            if rest.is_empty() || rest.starts_with("percent") || rest.starts_with("times") ||
+               rest.starts_with("point") || rest.starts_with("%") || rest.starts_with("hundred") { return true }
+        }
+    }
+    false
+}
+
+pub fn interpolate(mut r: Review, mut beat: Beat, n: Node, spoken: bool) -> str {
+    let s = n.text
+    let out = ""
+    let i = 0u64
+    loop {
+        let start = s.find_from(r"{$", i) ?? s.len()
+        let literal = s[i..start]
+        if spoken && number_in(literal) {
+            r.error(n.span, "E0305", r"Use a visible {$metric.path} or {$claim} for spoken numbers")
+        }
+        out.push(literal)
+        if start == s.len() { break }
+        let end = s.find_from("}", start + 2) ?? s.len()
+        if end == s.len() {
+            r.error(n.span, "E0302", "Unterminated reference splice")
+            break
+        }
+        let key = s[start + 2..end].clone()
+        if reference(r, key) is .Some(x) {
+            if spoken && !beat.readings.contains(key) {
+                r.error(n.span, "E0305", "Spoken value $key must also appear in this view")
+            }
+            if !spoken { record_value(mut beat, key, x) }
+            if spoken && x.unit == "x" { out.push("${decimal(x.value)} times") }
+            else { out.push(display(x)) }
+        } else { r.error(n.span, "E0302", "Unknown numeric reference $key") }
+        i = end + 1
+    }
+    move out
+}
+
+priv fn cues(mut r: Review, mut beat: Beat, s: str, span: Span) {
+    let i = 0u64
+    let marks = Set.new<str>()
+    loop {
+        let start = s.find_from("[", i) ?? s.len()
+        beat.speech.push(s[i..start])
+        if start == s.len() { break }
+        let mid = s.find_from("](", start + 1) ?? s.len()
+        if mid == s.len() { r.error(span, "E0703", "Expected [phrase](cue_id)")
+            break }
+        let end = s.find_from(")", mid + 2) ?? s.len()
+        let phrase = s[start + 1..mid]
+        let name = s[mid + 2..end]
+        if end == s.len() || !valid_name(name) || phrase.trim().is_empty() || phrase.contains("[") ||
+           !marks.insert(name.clone()) {
+            r.error(span, "E0703", "Malformed or duplicate cue $name")
+            break
+        }
+        let offset = beat.speech.len()
+        beat.speech.push(phrase)
+        beat.cues.push(Cue { id: name.clone(), phrase: phrase.clone(), start_byte: offset, end_byte: beat.speech.len() })
+        i = end + 1
+    }
+}
+
+pub fn timing(mut r: Review, mut beat: Beat, t: Tree, id: u64) {
+    let clock = t.field(id, "time")
+    let n = t.nodes[clock]
+    if n.kind != "call" || !among("say hold", n.text) {
+        r.error(beat.span, "E0701", "Expected time = say(text = ...) or hold(span = ...)")
+        return
+    }
+    fields(mut r, t, clock, if n.text == "say" { "text span" } else { "span" })
+    let span = t.field(clock, "span")
+    let duration = seconds(t.nodes[span])
+    if n.text == "say" {
+        let text = t.nodes[t.field(clock, "text")]
+        if text.kind != "string" || text.text.trim().is_empty() {
+            r.error(n.span, "E0701", "Expected speech text")
+            return
+        }
+        let line = interpolate(mut r, mut beat, text, true)
+        cues(mut r, mut beat, line, text.span)
+        if span == 0 {
+            let words = 0u64
+            for part in beat.speech.split(" ") { if !part.trim().is_empty() { words += 1 } }
+            duration = 0.35 + words.to_f64() / (2.5 * r.score.rate)
+        }
+    }
+    if duration <= 0.0 || duration > 86400.0 {
+        r.error(n.span, "E0701", "Expected a positive duration in seconds or milliseconds")
+        return
+    }
+    beat.frames = std.num.max(1u64, (duration * r.score.fps.to_f64()).round().to_u64())
+    let motions = t.field(id, "motion")
+    if motions != 0 && t.nodes[motions].kind != "list" { r.error(beat.span, "E0703", "Expected motion list") }
+    for m in t.nodes[motions].children {
+        let effect = Motion { kind: t.nodes[m].text.clone(), span: t.nodes[m].span }
+        if t.nodes[m].kind != "call" { r.error(t.nodes[m].span, "E0703", "Expected a motion call") }
+        for j in t.nodes[m].children {
+            let field = t.nodes[j]
+            if !among("at over", field.key) { continue }
+            if field.kind == "ident" {
+                let found = false
+                for cue in beat.cues { if field.text == cue.id { found = true } }
+                if !found { r.error(field.span, "E0703", "Undeclared cue ${field.text} in ${beat.id}") }
+                if field.key == "at" { effect.at_cue = field.text.clone() }
+                else { effect.over_cue = field.text.clone() }
+            } else if seconds(field) < 0.0 || seconds(field) > duration || (field.key == "over" && seconds(field) == 0.0) {
+                r.error(field.span, "E0703", "Expected a scoped cue or time in s or ms")
+            } else {
+                let count = (seconds(field) * r.score.fps.to_f64()).round().to_u64()
+                if field.key == "at" { effect.start_frame = count }
+                else { effect.frames = std.num.max(1u64, count) }
+            }
+        }
+        if effect.start_frame + effect.frames > beat.frames {
+            r.error(effect.span, "E0703", "Motion extends past the beat")
+        }
+        beat.motion.push(move effect)
+    }
+}

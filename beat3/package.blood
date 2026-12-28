@@ -1,0 +1,5 @@
+Package {
+    name: "beat3"
+    version: "3.0.0"
+    entry: "beat3.main"
+}

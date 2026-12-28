@@ -1,0 +1,150 @@
+namespace beat3
+
+// An escaped spelling of a key must not shadow another measurement or pin.
+priv fn unique_keys(c: std.json.Cursor, depth: u64) -> bool fails { std.json.Bad } {
+    if depth > 80 { return false }
+    let scan = c
+    if c.kind()? == .Object {
+        let keys = Set.new<str>()
+        while (scan.next_field()?) is .Some(field) {
+            if !keys.insert(field.key_str()?) || !unique_keys(field.value, depth + 1)? { return false }
+        }
+    } else if c.kind()? == .Array {
+        while (scan.next_elem()?) is .Some(item) {
+            if !unique_keys(item, depth + 1)? { return false }
+        }
+    }
+    true
+}
+pub fn decode_pins(raw: str) -> Map<str, str> {
+    if !(unique_keys(std.json.Cursor.new(raw), 0) ?? false) { return Map.new() }
+    std.json.decode<Map<str, str>>(raw) ?? Map.new()
+}
+
+// Pin exactly the bytes also used for numeric projections. Recipes are inert.
+pub fn load_asset(mut r: Review, t: Tree, i: u64, pins: Map<str, str>, locking: bool) needs { std.sys.Fs } {
+    let n = t.nodes[i]
+    let path = t.val(i, "path")
+    if t.nodes[t.field(i, "path")].kind != "string" || path.is_empty() || path.contains("\0") {
+        r.error(n.span, "E0304", "Evidence requires a file path")
+        return
+    }
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => {
+            r.error(n.span, "E0304", "Missing or unreadable evidence: $path")
+            return
+        }
+    }
+    let hash = digest(data)
+    if data.is_empty() || (!locking && (pins.get(path) ?? "") != hash) {
+        r.error(n.span, "E0304", "Empty file or missing/stale beat.lock pin for $path")
+    }
+    r.pins.insert(path.clone(), hash.clone())
+    r.score.assets.push(Asset { id: n.key.clone(), kind: n.text.clone(), path: path.clone(),
+        bytes: data.len(), hash: move hash, recipe: t.val(i, "recipe") })
+    if n.text == "metrics" {
+        let raw = std.text.from_utf8(data) ?? ""
+        let cursor = std.json.Cursor.new(raw)
+        if (cursor.kind() ?? .Null) != .Object || !(unique_keys(cursor, 0) ?? false) ||
+           !(try cursor.skip_value()).is_ok() || !cursor.at_end() {
+            r.error(n.span, "E0304", "Expected a JSON object with unique keys in $path")
+        } else { r.metrics.insert(n.key.clone(), move raw) }
+    }
+}
+
+priv fn metric(raw: str, parts: Vec<str>, hash: str) -> Reading from {} fails { std.json.Bad } {
+    let cur = std.json.Cursor.new(raw)
+    let origin = hash.clone()
+    for j in 1..parts.len() {
+        cur = cur.field(parts[j])?
+        origin.push("/${parts[j]}")
+    }
+    let unit = ""
+    if cur.kind()? == .Object {
+        unit = cur.field("unit")?.as_str()?
+        cur = cur.field("value")?
+    }
+    Reading { value: cur.as_f64()?, unit: move unit, origins: [move origin] }
+}
+
+pub fn reference(r: Review, name: str) -> Option<Reading> {
+    if r.bindings.lookup(name) is .Some(bound) { return .Some(move bound) }
+    let parts = name.split(".")
+    if parts.len() < 2 { return .None }
+    for part in parts { if !valid_name(part) { return .None } }
+    let .Some(raw) = r.metrics.lookup(parts[0]) else { return .None }
+    for asset in r.score.assets {
+        if asset.id == parts[0] {
+            let x = metric(raw, parts, asset.hash) catch { std.json.Bad { .. } => return .None }
+            if !x.value.is_finite() || (!x.unit.is_empty() && !among("s ms x % fps deg", x.unit)) { return .None }
+            return .Some(move x)
+        }
+    }
+    .None
+}
+
+// No literal operand can enter a measurement, even in an otherwise grounded tree.
+pub fn reading(r: Review, t: Tree, i: u64) -> Option<Reading> {
+    let n = t.nodes[i]
+    if n.kind == "ref" { return reference(r, n.text) }
+    if n.kind != "call" || n.children.len() != 2 { return .None }
+    if n.text == "round" {
+        let .Some(x) = reading(r, t, t.field(i, "value")) else { return .None }
+        let places = t.nodes[t.field(i, "places")]
+        if places.kind != "number" || !places.unit.is_empty() || places.number < 0.0 ||
+           places.number > 6.0 || places.number.round() != places.number || !x.claim.is_empty() { return .None }
+        let scale: f64 = 1.0
+        for _ in 0..places.number.to_u64() { scale *= 10.0 }
+        x.value = (x.value * scale).round() / scale
+        if !x.value.is_finite() { return .None }
+        return .Some(move x)
+    }
+    if !among("diff ratio", n.text) { return .None }
+    let .Some(a) = reading(r, t, t.field(i, "a")) else { return .None }
+    let .Some(b) = reading(r, t, t.field(i, "b")) else { return .None }
+    if !a.claim.is_empty() || !b.claim.is_empty() { return .None }
+    if a.unit != b.unit {
+        if a.unit == "s" && b.unit == "ms" {
+            a.unit = "ms"
+            a.value *= 1000.0
+        } else if b.unit == "s" && a.unit == "ms" { b.value *= 1000.0 }
+        else { return .None }
+    }
+    if n.text == "ratio" {
+        if b.value == 0.0 { return .None }
+        a.value /= b.value
+        a.unit = "x"
+    } else { a.value -= b.value }
+    if !a.value.is_finite() { return .None }
+    for origin in b.origins { add_unique(mut a.origins, origin) }
+    .Some(move a)
+}
+pub fn display(x: Reading) -> str {
+    let unit = if x.unit == "x" { "×" } else { x.unit.clone() }
+    "${decimal(x.value)}$unit"
+}
+pub fn bind_all(mut r: Review, t: Tree, pins: Map<str, str>, locking: bool) needs { std.sys.Fs } {
+    let bind = t.field(1, "bind")
+    if bind != 0 && t.nodes[bind].kind != "record" { r.error(t.nodes[bind].span, "E0201", "Expected a binding record") }
+    for i in t.nodes[bind].children {
+        let n = t.nodes[i]
+        if n.kind != "call" { r.error(n.span, "E0201", "Expected a binding call") }
+        else if among("image clip metrics scene3d", n.text) {
+            fields(mut r, t, i, "path recipe")
+            load_asset(mut r, t, i, pins, locking)
+        } else if n.text == "claim" {
+            let value = t.nodes[t.field(i, "value")]
+            if value.kind != "number" || n.children.len() != 1 {
+                r.error(n.span, "E0301", "A claim requires one numeric value")
+            } else {
+                r.bindings.insert(n.key.clone(), Reading { value: value.number, unit: value.unit.clone(), claim: n.key.clone() })
+            }
+        } else if reading(r, t, i) is .Some(x) { r.bindings.insert(n.key.clone(), move x) }
+        else { r.error(n.span, "E0302", "Expected evidence, a claim, or a grounded diff, ratio or round") }
+    }
+}
+pub fn decimal(value: f64) -> str {
+    let raw = "$value"
+    if raw.ends_with(".0") { return raw[0..raw.len() - 2].clone() }
+    move raw
+}

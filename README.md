@@ -199,7 +199,9 @@ The [Direct JSON example](examples/real_engineering.json) uses the same defaults
 - `proof` fits the full screenshot inside 32 px side margins on square, portrait and feed video with profile v11. Tall images shrink to preserve their edges. Use `crop` for a deliberate close-up.
 - `spec_sheet` accepts rows like `item "Framing" "Near full width"`. Omit narration for a 3.2 second piano ending, or use `--music none` for silence. Existing `stamp` rows still work.
 
-Beat uses Studio Narrator at native speed by default. Each narrated scene gets at least 0.4 seconds after speech, with a separate reading hold for proof covers.
+Beat uses Studio Narrator at native speed by default. Narrated documentary scenes reserve 0.4 seconds after speech, or 0.25 seconds for a narrated `spec_sheet` or `stamp`. Proof covers have a separate reading hold.
+
+For a speech-only proof, give the final sheet a spoken conclusion such as `say "Show the report, then isolate the error."`. A silent sheet can fail the trailing-silence check. Run `bin/beat eval film.mp4 --deck film.beat --mode proof --strict` when the opening sheet is intentionally held for reading.
 #### Style motifs
 
 Illustrated styles draw a different picture for the same scene. A deck names roles. Each style's motif in `explainer_dsl/motifs/` decides what they look like.

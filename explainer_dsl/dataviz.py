@@ -1648,6 +1648,7 @@ def render_v11_video(
     duration_budget: tuple[float, float] | None = None,
     measured_pacing: bool = False,
     exact_budget: bool = False,
+    picture_timeline: list[dict] | None = None,
 ) -> dict:
     """Render a Beat v1.1 deck (with data-viz primitives & safe-margin profiles) to 60fps H.264 MP4."""
     began = time.time()
@@ -1671,10 +1672,16 @@ def render_v11_video(
     with tempfile.TemporaryDirectory(prefix=".beat-render-", dir=out_path.parent.resolve()) as tmp:
         work = Path(tmp)
         paced = measured_pacing
-        voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
-                       if paced else _synth_voices(cards, voice_name, tempo, engine, work))
+        if picture_timeline is None:
+            voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
+                           if paced else _synth_voices(cards, voice_name, tempo, engine, work))
+            timeline, cursor = narration_timeline(cards, engineering, paced)
+        else:
+            # The bundle already measured the takes and aligned the words. Do not
+            # synthesize again or quantize the clock a second time.
+            timeline = [dict(entry, card=card) for entry, card in zip(picture_timeline, cards, strict=True)]
+            cursor = sum(entry["frames"] for entry in timeline)
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
-        timeline, cursor = narration_timeline(cards, engineering, paced)
         proof_claims = cards[0].get("proves", [])
         if exact_budget and duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
             raise DurationBudgetError(
@@ -1711,6 +1718,12 @@ def render_v11_video(
             e["pad_tail_frames"] = transition_plan[idx]["pad_tail_frames"]
 
         page_css = _page_css(w, h, style, profile) + DEMO_CSS + COVER_CSS
+        if proof_claims and aspect == "3:4":
+            # Reserve space for the numbered proof line inside the safe area.
+            page_css += """
+            .stage:not(.geography):has(+ .proof-caption){bottom:64px}
+            .stage:not(.geography) + .proof-caption{bottom:64px}
+            """
 
         def _capture_batch(entries: list[dict]):
             if not entries:
@@ -1796,7 +1809,9 @@ def render_v11_video(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(_encode_seg, timeline))
 
-        narration = master_narration(timeline, total_frames, work, fps=FPS)
+        silent = picture_timeline is not None
+        audio_input = [] if silent else ["-i", master_narration(timeline, total_frames, work, fps=FPS)]
+        audio_output = ["-an"] if silent else ["-c:a", "aac", "-b:a", "256k", "-ar", str(SR)]
         transitions_used = [e["transition"] for e in timeline[1:] if e["transition"] != "cut"]
 
         if xfade_graph:
@@ -1807,14 +1822,14 @@ def render_v11_video(
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 *seg_inputs,
-                "-i", narration,
+                *audio_input,
                 "-filter_complex", xfade_graph,
-                "-map", "[vout]", "-map", f"{audio_idx}:a",
+                "-map", "[vout]", *([] if silent else ["-map", f"{audio_idx}:a"]),
                 "-frames:v", str(total_frames),
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
                 "-profile:v", "high", "-pix_fmt", "yuv420p", "-chroma_sample_location", "left",
                 "-g", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                "-c:a", "aac", "-b:a", "256k", "-ar", str(SR),
+                *audio_output,
                 "-movflags", "+faststart", out_path,
             ])
         else:
@@ -1828,10 +1843,13 @@ def render_v11_video(
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 "-f", "concat", "-safe", "0", "-i", listing,
-                "-i", narration,
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", str(SR),
+                *audio_input,
+                "-c:v", "copy", *audio_output,
                 "-movflags", "+faststart", out_path,
             ])
+
+        if silent:
+            return {"frames": total_frames, "webgl_contexts": 0, "transitions": transitions_used}
 
         # Contact sheet
         contact = out_path.with_name(out_path.stem + "-contact.png")

@@ -42,7 +42,8 @@ def _lines(card: dict) -> list[str]:
             return ["  →  ".join(card[key])]
     if card.get("cols") and card.get("rows"):
         return ["   ".join(card["cols"]), *[
-            "   ".join([row["label"], *map(str, row["cells"])]) for row in card["rows"]
+            "   ".join(map(str, row if isinstance(row, list) else [row["label"], *row["cells"]]))
+            for row in card["rows"]
         ]]
     if card["type"] == "split":
         return [card["a"]["label"] + "   /   " + card["b"]["label"]]

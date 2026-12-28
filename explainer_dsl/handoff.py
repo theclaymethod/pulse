@@ -91,6 +91,7 @@ def export_bundle(deck: DeckIR, out: Path, aspect: str, style: str | None, *, bl
                 program, movie = render(card["cutaway"], entry["frames"], FPS, work, beat.index)
                 generated[beat.index] = (program, movie)
                 card.update(plate="clip", media=str(movie))
+                entry["card"].update(plate="clip", media=str(movie))
             if card.get("plate") == "clip":
                 still = work / f"{beat.index}.png"
                 subprocess.run(["ffmpeg", "-v", "error", "-i", card["media"], "-frames:v", "1", str(still)], check=True)
@@ -151,6 +152,19 @@ def export_bundle(deck: DeckIR, out: Path, aspect: str, style: str | None, *, bl
             (job / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
         if bloodshot:
             from .bloodshot import write_project
-            write_project(job)
+            # Keep simple layouts editable. Complex scenes share native timing
+            # across cuts, including the outgoing tail of each transition.
+            native = any(
+                b.kind not in {"hook", "proof", "flag"} or b.motion
+                or any(k in b.card for k in ("proves", "crop", "loupe", "transition"))
+                or (b.kind == "hook" and b.card.get("media"))
+                for b in deck.beats
+            ) or sum(b.card.get("plate") == "media" for b in deck.beats) > 1
+            if native:
+                from .dataviz import render_v11_video
+                picture = job / "motion.mp4"
+                render_v11_video(dict(cards=cards, style=style, title=deck.title), picture,
+                                 aspect=aspect, picture_timeline=timeline)
+            write_project(job, native_motion=native)
         job.replace(out)
         return frames

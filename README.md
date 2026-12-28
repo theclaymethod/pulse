@@ -78,10 +78,14 @@ Run `bin/beat export brief.beat --style vox -o out/brief` with an empty or new o
 bin/beat export brief.beat --to bloodshot --style vox -o out/brief
 cd out/brief
 bloodshot project validate bloodshot.json
-bloodshot project render bloodshot.json -o bloodshot.mp4
+bloodshot project render bloodshot.json --engine metal -o bloodshot.mp4
 ```
 
-The export adds an editable Bloodshot v1 timeline to the same bundle. Install Bloodshot 0.1.1 on your PATH before exporting. Beat calls `bloodshot project measure` to fit emphasized words with CoreText. Try `--style swiss`, `wendover` or `welch` to change typography and layout on the same narration clock. Keep the folder together. The project uses relative media paths, editable titles and backgrounds, and the measured narration track. Original clip sound is muted. Short clips hold their last picture. Type entrances use a vertical move and numeric morphs show their final value. Path and camera cues remain in `tokens.json` for manual editing. Recorded demo stages use their closing still.
+Beat exports a Bloodshot v1 project with one measured narration track. Keep the folder together. Use Bloodshot 0.1.1 and select `--engine metal` on macOS. For internal explainers, add `--internal` to the Beat export command.
+
+Simple title, proof and choice layouts use editable Bloodshot layers and CoreText measurement. Rich decks use Beat’s native scene renderer for the entire picture so transitions span cuts without changing the narration clock. Charts, diagrams, demos, proof covers, authored motion and repeated stills select this path automatically. It requires local Chrome or Chromium, plus WebGPU for studio scenes. Beat writes a silent `motion.mp4` and places one trimmed clip per beat in Bloodshot. You can edit the cuts, but changing a graphic or its text requires editing the deck and exporting again. The Rust preview is a simplified layout reference.
+
+A screenshot cannot supply an interaction. Use a recorded clip or demo for live behavior and a chart or pipeline for changes over time.
 
 On macOS, Bloodshot 0.1.1 needs a separate Metal project renderer. If the standalone release reports a missing `scripts/bloodshot`, build the helper in a matching v0.1.1 source checkout with `scripts/install-toolchain.sh` then `scripts/bloodshot _project-render --build-only`. Set `BLOODSHOT_PROJECT_RENDER` to the absolute path of `target/project_render` in that checkout. The project editor composites on Metal. For a native MetalRT assembly, point Beat at the toolchain-ready SDK checkout and export [the bearing example](examples/bearing.beat).
 

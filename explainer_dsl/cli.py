@@ -142,7 +142,7 @@ def build(
     if measured_pacing and not any(beat.say for beat in deck.beats):
         raise ValueError("ship needs narration; add a say line or use beat render for a silent deck")
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
-    if deck.theme == "welch3d" and (backend in ("fframes", "bloodshot") or not issubclass(HANDLERS[target], video.Video)):
+    if deck.theme == "welch3d" and (backend == "fframes" or not issubclass(HANDLERS[target], video.Video)):
         raise ValueError("welch3d requires a browser video target, try beat render --target portrait")
     if shutter_samples != 1 and deck.theme != "welch3d":
         raise ValueError("--shutter-samples requires a welch3d browser video")

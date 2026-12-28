@@ -623,7 +623,7 @@ def _subtitle_from_scene(scene: dict[str, Any], headline_plain: str) -> str:
     return ""
 
 
-def write_project(root: Path) -> None:
+def write_project(root: Path, *, native_motion: bool = False) -> None:
     grid = json.loads((root / "beats.json").read_text())
     layout = json.loads((root / "scene_ir.json").read_text())
     tokens = json.loads((root / "tokens.json").read_text()) if (root / "tokens.json").is_file() else {}
@@ -652,10 +652,18 @@ def write_project(root: Path) -> None:
         "id": "voice", "src": "voice", "track": 0, "at": 0, "in": 0,
         "duration": grid["frames"], "video": False,
     }]
+    if native_motion:
+        if _clip_frames(root / "motion.mp4", fps) != grid["frames"]:
+            raise ValueError("native animation does not match the narration clock")
+        media["motion"] = "motion.mp4"
     space_cache: dict[tuple[str, int, float], float] = {}
 
     for i, (beat, scene) in enumerate(zip(grid["beats"], layout["scenes"], strict=True)):
         start, duration = beat["start_frame"], beat["frames"]
+        if native_motion:
+            clips.append({"id": f"motion-{i}", "src": "motion", "track": 1, "at": start,
+                          "in": start, "duration": duration, "audio": False, "rect": [0, 0, w, h]})
+            continue
         card = beat["card"]
         kind = beat["kind"]
         track_cursor = [1]

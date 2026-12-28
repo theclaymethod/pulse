@@ -26,12 +26,21 @@ def _visible(card: dict) -> tuple[float, float, float, float]:
 def plate_rect(card: dict, aspect: str, profile: str) -> tuple[int, int, int, int]:
     x, y, width, height = safe_box(aspect, profile)
     _, _, sw, sh = _visible(card)
+    # A finished shot with its own titles can use the entire canvas, without
+    # cropping a different aspect ratio or covering a proof caption.
+    if (card.get("plate") == "clip" and not card.get("headline") and not card.get("proof_caption")
+            and not card.get("text") and not card.get("loupe")):
+        w, h = ASPECT_DIMS[aspect]
+        if sw * h == sh * w:
+            return 0, 0, w, h
     room = height - HEAD_CLEAR - FOOT_CLEAR
     # Text keeps its safe margin. Media may extend into the gutters, but never
     # crop the source to force a particular width or cover an attached caption.
     available = width - 24
     if aspect in BLEED_ASPECTS and profile == "v11":
-        available = ASPECT_DIMS[aspect][0] - 2 * MEDIA_INSET
+        # A crop can put lettering against the edge. Keep 92% of the width and round the 4% inset to a pixel.
+        inset = round(ASPECT_DIMS[aspect][0] * 0.04) if card.get("crop") else MEDIA_INSET
+        available = ASPECT_DIMS[aspect][0] - 2 * inset
         if card.get("proof_caption"):
             room -= max(0, PROOF_CAPTION_H - y)
     scale = min(available / sw, room / sh)

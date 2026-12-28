@@ -192,12 +192,6 @@ class Parser:
                 number = self.expect("num", "a tempo such as 1.65x")
                 tempo = s.Num(number.value, number.unit, number.span)
             return s.Voice(name.text, tempo, head.span.to(name.span))
-        if head.text == "music":
-            if self.tok.kind == "str":
-                name = self.next()
-            else:
-                name = self.expect("id", "a music bed preset (m3, m1, m2, or none)")
-            return s.Music(name.text, head.span.to(name.span))
         if head.text in ("use", "let"):
             name = self.expect("id", "a name")
             if head.text == "use" and self.tok.kind == "str":
@@ -289,6 +283,17 @@ class Parser:
 
     def properties(self, kind: str) -> list[s.Prop]:
         name = self.tok
+        if kind == "proof" and self.word("cutaway"):
+            self.next()
+            self.expect("{")
+            commands = []
+            self.skip_breaks()
+            while self.tok.kind != "}":
+                op = self.expect("id", "camera, explode, ring or balls")
+                commands.append(s.Call(op.text, self.items(), op.span))
+                self.skip_breaks()
+            self.next()
+            return [s.Prop("cutaway", tuple(commands), name.span)]
         if kind == "scene":
             self.expect("id", "a GPU layer")
             args, _ = self.arguments(name.text, layer=True)

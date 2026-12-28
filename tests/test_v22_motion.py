@@ -170,13 +170,12 @@ def test_waterfall_pareto_heatmap_svgs_animate_cleanly():
 @pytest.mark.parametrize("style_name", tuple(STYLES))
 def test_delta_card_and_styles_carry_kinetic_motion(style_name):
     card = {"type": "delta", "before": "63.5", "after": "25.4", "unit": "%", "sub": "Smaller *bundle*", "chip": "Shipped"}
-    body, cues = _card_html(card, "1:1", "v11", 1, 5, 2.2, style=style_name)
+    body = _card_html(card, "1:1", "v11", 1, 5, 2.2, style=style_name)
     assert "data-from='63.5'" in body and "data-to='25.4'" in body
     assert "data-final='25.4%'" in body
     assert "drawRule" in body and "headlineRise" in body
     assert "data-ambient='1'" in body
     assert "data-prog-from='20.000'" in body and "data-prog-to='40.000'" in body
-    assert cues
     css = _page_css(1080, 1080, style=style_name)
     assert "headlineRise" in css and "drawRule" in css and "slideNumIn" in css
     assert BANNED_CYAN not in body.lower() and "\u2014" not in body

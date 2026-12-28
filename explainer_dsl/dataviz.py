@@ -23,7 +23,7 @@ from pathlib import Path
 from . import documentary
 from .audio import (
     SR,
-    build_soundtrack as _audio_build_soundtrack,
+    master_narration,
     loudness as _loudness,
     normalize as _normalize,
     synth_voices as _audio_synth_voices,
@@ -35,7 +35,7 @@ from .dialogue import HOST_BADGE_STYLES, host_display_name
 from .educational_svg import render_education
 from .geometry import ASPECT_DIMS, safe_box, safe_margins
 from .ir import DATAVIZ_KINDS, DEMO_KINDS, EDUCATION_KINDS, MAP_KINDS, WELCH_KINDS, check_runtime, swiss_beat_seconds, swiss_minimum
-from .poster import COVER_CSS, PROOF_CAPTION_H, cover_html, inspect_frame
+from .poster import COVER_CSS, MAX_COVER_SECONDS, PROOF_CAPTION_H, cover_html, inspect_frame
 from .kinetic import CURVES, EXIT_BEZIER, bind_motion
 from .motion import (
     KINETIC_EASE,
@@ -872,15 +872,15 @@ def _speaker_badge_html(card: dict, speaker_order: list[str] | None = None, *, i
 
 def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
                *, style: str | None = None, speaker_order: list[str] | None = None,
-               structured: bool = False, plate_image: str = "", shutter_samples: int = 1) -> tuple[str, list[tuple]]:
+               structured: bool = False, plate_image: str = "", shutter_samples: int = 1) -> str:
     if card["type"] in WELCH_KINDS:
         from .welch3d import stage_html
-        return stage_html(card, *ASPECT_DIMS[aspect], seconds, shutter_samples=shutter_samples, style=style), []
+        return stage_html(card, *ASPECT_DIMS[aspect], seconds, shutter_samples=shutter_samples, style=style)
     if card["type"] in DEMO_KINDS:
-        body, cues = _demo_html(card), card["_shot"]["cues"]
+        body = _demo_html(card)
         motion = bind_motion(card, seconds) if card.get("motion") else _title_motion(card, seconds)
     else:
-        body, cues = _template_html(card, aspect, profile, beat_index, total_beats, seconds,
+        body = _template_html(card, aspect, profile, beat_index, total_beats, seconds,
                                     style=style, speaker_order=speaker_order, structured=structured,
                                     plate_image=plate_image)
         motion = bind_motion(card, seconds) if card.get("motion") else []
@@ -891,7 +891,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
         root += " cropped"
     body = body.replace("<div class='stage ", f"<div class='stage {root} ", 1)
     if not motion:
-        return body, cues
+        return body
     actions = motion
     data = esc(json.dumps({"actions": actions, "seconds": seconds}, separators=(",", ":")))
     poster = card["type"] in ("hook", "callout", "flag") and not card.get("plate") and any(
@@ -909,7 +909,7 @@ def _card_html(card: dict, aspect: str, profile: str, beat_index: int, total_bea
             "</svg>"
         )
         body = body.removesuffix("</div>") + stroke + "</div>"
-    return body, cues
+    return body
 
 
 def _demo_html(card: dict) -> str:
@@ -948,7 +948,7 @@ def attach_shots(timeline: list[dict], aspect: str, profile: str, *, strict: boo
         for n, i in enumerate(run):
             offset = (timeline[i]["start"] - timeline[run[0]]["start"]) / FPS
             cards[i]["_shot"] = {
-                "data": data, "cues": shot.cues[n], "offset": round(offset, 6),
+                "data": data, "offset": round(offset, 6),
                 "title_held": (n > 0 and titles[n - 1] == titles[n], n + 1 < len(run) and titles[n + 1] == titles[n]),
             }
             # Bind print evidence to the exact state visible on the beat's last frame.
@@ -1004,7 +1004,7 @@ def _cover(card: dict, title: str, style: str | None, aspect: str, profile: str)
 
 def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total_beats: int, seconds: float,
                    *, style: str | None, speaker_order: list[str] | None,
-                   structured: bool, plate_image: str) -> tuple[str, list[tuple]]:
+                   structured: bool, plate_image: str) -> str:
     palette = STYLES[style].colors if style else PALETTE
     motif = motif_for(style)
     w, h = ASPECT_DIMS[aspect]
@@ -1018,7 +1018,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
     title_fs = 66 if wide else 56 if not tall else 60
     if motif.casting(card):
         title_fs = round(title_fs * 1.5)  # fitCopy shrinks long lines to their share of the scene.
-    cues: list[tuple] = []
 
     track = "prog light" if kind == "stamp" else "prog"
     progress = _progress_html(beat_index, total_beats, seconds, track, styled=bool(style))
@@ -1049,9 +1048,11 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"{progress}"
             f"</div>"
         )
-        return body, [(0.1, "tick", 0), (0.38, "land"), (0.68, "sweep")]
+        return body
     if card.get("plate"):
         x, y, pw, ph = plate_rect(card, aspect, profile)
+        if (pw, ph) == ASPECT_DIMS[aspect]:
+            return f"<div class='stage paper'><div class='plate' style='position:absolute;inset:0'>{plate_image}</div></div>"
         headline = rich(card.get("headline") or card.get("text", ""))
         # Place the headline against the image, including when letterboxing a wide still.
         if aspect in BLEED_ASPECTS and profile == "v11":
@@ -1066,7 +1067,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"<div class='plate' style='position:absolute;left:{x}px;top:{y}px;width:{pw}px;height:{ph}px;"
             f"'>{plate_image}</div>{progress}</div>"
         )
-        return body, [(0.12, "land")]
+        return body
 
     if kind == "delta":
         before_raw = str(card.get("before", "0"))
@@ -1089,7 +1090,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         )
         big_fs = 148 if wide else 134 if not tall else 160 if motif.illustrated else 124
         before_fs = 66 if wide else 58 if not tall else 52
-        cues = [(0.10, "land"), (0.38, "tick", 0), (0.58, "sweep")]
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1109,7 +1109,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{progress}"
             f"</div>"
         )
-        return body, cues
+        return body
 
     if kind in MAP_KINDS:
         title = f"<h1>{rich(card['title'])}</h1>" if card.get("title") else ""
@@ -1121,7 +1121,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"<div class='stage paper geography' style='padding:{m['top']}px {m['right']}px {bottom}px {m['left']}px'>"
             f"{ambient if motif.illustrated else ''}{speaker_badge}{title}<div class='edubox'>{svg}</div>{note}{src}</div>"
         )
-        return body, [(0.12, "tick", 0), (0.36, "sweep"), (1.12, "land")]
+        return body
 
     if kind in DATAVIZ_KINDS:
         kicker = KIND_KICKERS[kind]
@@ -1137,7 +1137,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         svg_w = sw
         svg_h = max(240, sh - header_h - footer_h - 18)
         svg = render_dataviz_svg(card, svg_w, svg_h, animate=True, style=style)
-        cues = [(0.12, "tick", 0), (0.36, "land"), (0.65, "sweep")]
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1150,14 +1149,13 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"{progress}"
             f"</div>"
         )
-        return body, cues
+        return body
 
     if kind == "hook":
         kicker = f"<div class='kicker' style='{_anim('rise', 0.20, 0.0, KINETIC_EASE)}'>{esc(card['kicker'])}</div>" if card.get("kicker") else ""
         hero_fs = 128 if wide else 108 if not tall else 112
         if motif.casting(card):
             hero_fs = round(hero_fs * 1.35)
-        cues = [(0.08, "boom"), (0.35, "sweep")]
         body = (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1167,7 +1165,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{progress}"
             f"</div>"
         )
-        return body, cues
+        return body
 
     if kind == "callout":
         stat = ""
@@ -1175,7 +1173,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             stat_span = animated_num_span(card["stat"], dur=0.50, delay=0.06)
             stat = f"<div class='bigstat' style='{_anim('popIn', 0.34, 0.04, SPRING_EASE)}'>{stat_span}</div>"
         src = f"<div class='src' style='margin-top:16px;{_anim('fadeIn', 0.24, 0.18)}'>{esc(card['source'])}</div>" if card.get("source") else ""
-        cues = [(0.10, "land"), (0.35, "sweep")]
         surface = card.get("surface", "paper")
         light = " light" if surface == "ink" else ""
         callout_prog = _progress_html(beat_index, total_beats, seconds, f"prog{light}", styled=bool(style))
@@ -1187,7 +1184,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{callout_prog}"
             f"</div>"
         )
-        return body, cues
+        return body
 
     if kind == "flag":
         lbl = f"<div class='kicker dark' style='{_anim('rise', 0.20, 0.0, KINETIC_EASE)}'>{esc(card['label'])}</div>" if card.get("label") else ""
@@ -1195,7 +1192,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             f"<span class='choice {'on' if ch == card.get('chosen') else ''}' style='{_anim('popIn', 0.28, 0.14 + idx * 0.06, SPRING_EASE)}'>{esc(ch)}</span>"
             for idx, ch in enumerate(card.get("choices", []))
         )
-        cues = [(0.10, "buzz"), (0.40, "land")]
         body = (
             f"<div class='stage flagbg' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1205,7 +1201,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{progress}"
             f"</div>"
         )
-        return body, cues
+        return body
 
     if kind == "stamp":
         items_html = "".join(
@@ -1216,7 +1212,6 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         )
         ground, title_color = ("paper", palette["ink"]) if motif.illustrated else ("ink", palette["paper"])
         title = f"<div class='mask-clip'><h1 style='font-size:{title_fs}px;color:{title_color};margin-bottom:{0 if motif.illustrated else 24}px;{_anim('headlineRise', 0.20, 0.04, KINETIC_EASE)}'>{rich(card['title'])}</h1></div>" if card.get("title") else ""
-        cues = [(0.12 + idx * 0.12, "stamp", idx) for idx in range(len(card.get("items", [])))] + [(0.68, "chord")]
         body = (
             f"<div class='stage {ground}' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
             f"{ambient}"
@@ -1226,13 +1221,13 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
             + f"{progress}"
             f"</div>"
         )
-        return body, [] if style == documentary.STYLE else cues
+        return body
 
     if motif.casting(card):
         title = f"<h1 style='font-size:{title_fs}px;{_anim('headlineRise', 0.18, 0.04, KINETIC_EASE)}'>{rich(card['title'])}</h1>" if card.get("title") else ""
         return (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
-            f"{ambient}{speaker_badge}{staged(title)}{progress}</div>", [(0.12, "land"), (0.36, "tick", 0)]
+            f"{ambient}{speaker_badge}{staged(title)}{progress}</div>"
         )
 
     if style or structured or card.get("motion"):
@@ -1250,19 +1245,18 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
                 m["bottom"] = max(m["bottom"], PROOF_CAPTION_H)
         return (
             f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
-            f"{ambient if motif.illustrated else ''}{content}{progress}</div>", [(0.12, "land")]
+            f"{ambient if motif.illustrated else ''}{content}{progress}</div>"
         )
 
     # Fallback for any other beat kind rendered inside a Beat v1.1 deck
     headline = card.get("title") or card.get("text") or card.get("headline") or kind
-    cues = [(0.12, "land")]
     body = (
         f"<div class='stage paper' style='padding:{m['top']}px {m['right']}px {m['bottom']}px {m['left']}px'>"
         f"<div class='toprule'></div>"
         f"<div class='hookwrap'><div class='kicker'>{esc(kind.upper())}</div><div class='hero' style='font-size:{title_fs + 10}px'>{rich(headline)}</div></div>"
         f"{progress}</div>"
     )
-    return body, cues
+    return body
 
 
 MOTION_CSS = """
@@ -1570,16 +1564,6 @@ def _synth_voices(cards: list[dict], voice_name: str, tempo: float, engine: str 
     return _audio_synth_voices(cards, voice_name, tempo, engine, work)
 
 
-def _build_soundtrack(
-    timeline: list[dict],
-    total_frames: int,
-    work: Path,
-    target_lufs: float = -14.0,
-    music: str | None = None,
-) -> tuple[Path, str]:
-    return _audio_build_soundtrack(timeline, total_frames, work, fps=FPS, music=music, target_lufs=target_lufs)
-
-
 def _dolly_plate(card: dict, work: Path, index: int, frames: int, aspect: str, profile: str) -> str:
     """Move the plate into the seekable stage so a dolly moves footage and typography together."""
     w, h = ASPECT_DIMS[aspect]
@@ -1607,6 +1591,51 @@ class DurationBudgetError(ValueError):
     """The audio-locked timeline is outside the requested duration range."""
 
 
+def narration_timeline(cards: list[dict], engineering: bool, paced: bool) -> tuple[list[dict], int]:
+    """Resolve the shared render and interchange clock after measuring the takes."""
+    proof_claims = cards[0].get("proves", [])
+    for n, claim in enumerate(proof_claims, 1):
+        cards[n]["proof_caption"] = f"{n}/{len(proof_claims)}   {claim}"
+    if proof_claims:
+        cards[1]["transition"] = "cut"
+    timeline: list[dict] = []
+    cursor = 0
+    for idx, card in enumerate(cards):
+        closing = bool(proof_claims) and idx == len(cards) - 1 and card["type"] == "callout"
+        if "proves" in card:
+            sec = MAX_COVER_SECONDS
+            if card.get("_voice_seconds", 0) > sec:
+                raise ValueError("proof narration exceeds three seconds. Shorten it or move it to the first demonstration.")
+        elif engineering and card.get("_voice_seconds"):
+            sec = documentary.narration_seconds(card["type"], card["_voice_seconds"],
+                                                kinetic=bool(card.get("motion") or card.get("plate") == "clip"))
+        elif paced and card.get("_voice_seconds"):
+            breath = 0.45 if idx == len(cards) - 1 else 0.30
+            sec = max(swiss_minimum(card["type"]), card["_voice_seconds"] + breath)
+        elif card.get("_voice_seconds"):
+            sec = swiss_beat_seconds(card["type"], card["_voice_seconds"])
+        else:
+            sec = float(card.get("seconds", swiss_minimum(card["type"])))
+        frames = (math.ceil(sec * FPS - 1e-6) if paced or engineering else round(sec * FPS / GRID) * GRID)
+        dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
+        # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
+        # and progress rails stay alive across the entire beat with zero dead frozen frames.
+        motion_frames = 1 if "proves" in card or closing else frames
+        if closing:
+            card["transition"] = "cut"
+        timeline.append({
+            "index": idx,
+            "card": card,
+            "start": cursor,
+            "frames": frames,
+            "seconds": frames / FPS,
+            "motion": motion_frames,
+            "dolly_plate": dolly_plate,
+        })
+        cursor += frames
+    return timeline, cursor
+
+
 def render_v11_video(
     lowered_deck: dict,
     out_path: Path,
@@ -1614,7 +1643,6 @@ def render_v11_video(
     aspect: str,
     engine: str | None = None,
     profile: str = "v11",
-    music: str | None = None,
     playwright: bool = False,
     shutter_samples: int = 1,
     duration_budget: tuple[float, float] | None = None,
@@ -1637,7 +1665,6 @@ def render_v11_video(
     voice_cfg = lowered_deck.get("voice", {})
     voice_name = voice_cfg.get("name", "af_heart")
     tempo = float(voice_cfg.get("tempo", 1.65))
-    chosen_music = music if music is not None else lowered_deck.get("music", "solo-piano" if engineering else None)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1647,43 +1674,8 @@ def render_v11_video(
         voice_label = (_audio_synth_voices(cards, voice_name, tempo, engine, work, require_voxcpm2=True)
                        if paced else _synth_voices(cards, voice_name, tempo, engine, work))
         speaker_order = list(dict.fromkeys(sp for c in cards if (sp := _card_host(c))))
+        timeline, cursor = narration_timeline(cards, engineering, paced)
         proof_claims = cards[0].get("proves", [])
-        for n, claim in enumerate(proof_claims, 1):
-            cards[n]["proof_caption"] = f"{n}/{len(proof_claims)}   {claim}"
-        if proof_claims:
-            cards[1]["transition"] = "cut"
-        timeline: list[dict] = []
-        cursor = 0
-        for idx, card in enumerate(cards):
-            closing = bool(proof_claims) and idx == len(cards) - 1 and card["type"] == "callout"
-            if "proves" in card:
-                sec = max(card["seconds"], card.get("_voice_seconds", 0) + 0.30)
-            elif engineering and card.get("_voice_seconds"):
-                sec = documentary.narration_seconds(card["type"], card["_voice_seconds"])
-            elif paced and card.get("_voice_seconds"):
-                breath = 0.45 if idx == len(cards) - 1 else 0.30
-                sec = max(swiss_minimum(card["type"]), card["_voice_seconds"] + breath)
-            elif card.get("_voice_seconds"):
-                sec = swiss_beat_seconds(card["type"], card["_voice_seconds"])
-            else:
-                sec = float(card.get("seconds", swiss_minimum(card["type"])))
-            frames = (math.ceil(sec * FPS - 1e-6) if paced or engineering else round(sec * FPS / GRID) * GRID)
-            dolly_plate = card.get("plate") and (idx == 0 or any(m["kind"] == "camera_dolly" for m in card.get("motion", [])))
-            # Capture full beat motion so animated numbers, SVG draws, pulsing dots, ambient drift,
-            # and progress rails stay alive across the entire beat with zero dead frozen frames.
-            motion_frames = 1 if "proves" in card or closing else frames
-            if closing:
-                card["transition"] = "cut"
-            timeline.append({
-                "index": idx,
-                "card": card,
-                "start": cursor,
-                "frames": frames,
-                "seconds": frames / FPS,
-                "motion": motion_frames,
-                "dolly_plate": dolly_plate,
-            })
-            cursor += frames
         if exact_budget and duration_budget and not duration_budget[0] <= cursor / FPS <= duration_budget[1]:
             raise DurationBudgetError(
                 f"measured duration {cursor / FPS:.2f}s is outside the deck budget "
@@ -1697,9 +1689,9 @@ def render_v11_video(
                 image = (_dolly_plate(e["card"], work, e["index"], e["frames"], aspect, profile)
                          if e["dolly_plate"] else "")
                 if proof_claims and e is timeline[-1] and e["card"]["type"] == "callout":
-                    e["body"], e["cues"] = cover_html(e["card"], "", closing=True), []
+                    e["body"] = cover_html(e["card"], "", closing=True)
                 else:
-                    e["body"], e["cues"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
+                    e["body"] = _card_html(e["card"], aspect, profile, e["index"], len(cards), e["seconds"], style=style,
                                                      speaker_order=speaker_order, structured=True, plate_image=image,
                                                      shutter_samples=shutter_samples)
                 if (caption := e["card"].get("proof_caption")) and e["card"]["type"] not in WELCH_KINDS:
@@ -1708,7 +1700,7 @@ def render_v11_video(
         opening = timeline[0]
         if "proves" in opening["card"]:
             opening["body"] = cover_html(opening["card"], lowered_deck.get("title", ""))
-        elif opening["card"]["type"] == "hook":
+        elif opening["card"]["type"] == "hook" and not (engineering and opening["card"].get("plate") == "clip"):
             opening["body"] += _cover(opening["card"], lowered_deck.get("title", ""), style, aspect, profile)
         total_frames = cursor
         xfade_graph, transition_plan = build_xfade_filter(
@@ -1804,7 +1796,7 @@ def render_v11_video(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(_encode_seg, timeline))
 
-        bed, music_label = _build_soundtrack(timeline, total_frames, work, target_lufs=-14.0, music=chosen_music)
+        narration = master_narration(timeline, total_frames, work, fps=FPS)
         transitions_used = [e["transition"] for e in timeline[1:] if e["transition"] != "cut"]
 
         if xfade_graph:
@@ -1815,7 +1807,7 @@ def render_v11_video(
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 *seg_inputs,
-                "-i", bed,
+                "-i", narration,
                 "-filter_complex", xfade_graph,
                 "-map", "[vout]", "-map", f"{audio_idx}:a",
                 "-frames:v", str(total_frames),
@@ -1836,7 +1828,7 @@ def render_v11_video(
             _run([
                 "ffmpeg", "-v", "error", "-y",
                 "-f", "concat", "-safe", "0", "-i", listing,
-                "-i", bed,
+                "-i", narration,
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", str(SR),
                 "-movflags", "+faststart", out_path,
             ])
@@ -1885,7 +1877,6 @@ def render_v11_video(
                 "audio": f"lufs:{lufs:.1f}",
                 "peak": f"{peak:.1f}",
                 "voice": voice_label,
-                "music": music_label,
                 "profile": profile,
                 **({"style": style} if style else {}),
                 "transitions": f"{len(transitions_used)}:{','.join(transitions_used) or 'cut'}",
@@ -1898,7 +1889,7 @@ def render_v11_video(
                 f"ok=1 mp4={out_path} contact={contact} profile={profile} "
                 f"video={w}x{h}@{FPS} seconds={total_frames / FPS:.2f} cards={len(timeline)} "
                 f"transitions={len(transitions_used)} "
-                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} music={music_label} "
+                f"audio=lufs:{lufs:.1f} peak:{peak:.1f} voice={voice_label} "
                 f"checks=decode:0{black_check} render_s={elapsed}"
             ),
         }

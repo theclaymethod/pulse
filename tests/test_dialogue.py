@@ -20,12 +20,10 @@ from explainer_dsl.audio import (
 from explainer_dsl.checker import check
 from explainer_dsl.dataviz import _card_html
 from explainer_dsl.dialogue import (
-    DEFAULT_CROSSFADE_S,
     DIALOGUE_SAMPLE_RATE,
     build_voxcpm2_dialogue_payload,
-    crossfade_turns,
     host_display_name,
-    mix_dialogue_turns,
+    join_dialogue_turns,
     normalize_dialogue_speaker,
     parse_dialogue_turns,
     synthesize_dialogue_turns,
@@ -92,33 +90,9 @@ def test_parse_dialogue_turns_validation():
         ])
 
 
-def test_crossfade_timing_and_equal_power():
-    sr = DIALOGUE_SAMPLE_RATE
-    overlap = round(DEFAULT_CROSSFADE_S * sr)
-    assert overlap == 5760
-
-    clips = [array.array("f", [1.0, 1.0]) * (sr * n) for n in (1, 2, 1)]
-    mixed, starts = crossfade_turns(clips, sr=sr, overlap_s=DEFAULT_CROSSFADE_S)
-    assert starts == [0, sr - overlap, 3 * sr - 2 * overlap]
-    assert len(mixed) // 2 == 4 * sr - 2 * overlap
-
-    # Verify equal-power crossfade energy cos^2 + sin^2 == 1 on orthogonal L/R channels.
-    left = array.array("f", [1.0, 0.0] * sr)
-    right = array.array("f", [0.0, 1.0] * sr)
-    out, _ = crossfade_turns([left, right], sr=sr, overlap_s=DEFAULT_CROSSFADE_S)
-    mid_start = sr - overlap
-    assert abs(out[mid_start * 2] - 1.0) < 1e-6
-    assert abs(out[mid_start * 2 + 1] - 0.0) < 1e-6
-    end_idx = (sr - 1) * 2
-    assert abs(out[end_idx] - 0.0) < 1e-5
-    assert abs(out[end_idx + 1] - 1.0) < 1e-5
-    for k in range(0, overlap, 256):
-        idx = (mid_start + k) * 2
-        power = out[idx] ** 2 + out[idx + 1] ** 2
-        assert abs(power - 1.0) < 1e-5
-
-    with pytest.raises(ValueError):
-        crossfade_turns([array.array("f", [0.0, 0.0] * 100)], sr=sr, overlap_s=DEFAULT_CROSSFADE_S)
+def test_empty_dialogue_rejected(tmp_path):
+    with pytest.raises(ValueError, match="No turn"):
+        join_dialogue_turns([], tmp_path / "empty.wav")
 
 
 def test_single_model_voxcpm2_payload_and_trim_hygiene(tmp_path: Path):
@@ -155,17 +129,17 @@ def test_single_model_voxcpm2_payload_and_trim_hygiene(tmp_path: Path):
     assert all(Path(e["wav"]).is_file() and e["seconds"] > 0.5 for e in entries)
 
 
-def test_mix_dialogue_turns_real_ffmpeg_loudness(tmp_path: Path):
+def test_join_dialogue_turns_real_ffmpeg_loudness(tmp_path: Path):
     wav_a = tmp_path / "a.wav"
     wav_b = tmp_path / "b.wav"
     out = tmp_path / "mix.wav"
     _write_sine_wav(wav_a, seconds=0.8, freq=220.0)
     _write_sine_wav(wav_b, seconds=0.8, freq=330.0)
-    _, starts_s, total_s = mix_dialogue_turns([wav_a, wav_b], out, overlap_s=0.120, target_lufs=-14.0)
+    _, starts_s, total_s = join_dialogue_turns([wav_a, wav_b], out, target_lufs=-14.0)
     assert out.is_file()
     assert starts_s[0] == 0.0
-    assert abs(starts_s[1] - 0.68) < 0.02
-    assert abs(total_s - 1.48) < 0.02
+    assert abs(starts_s[1] - 0.8) < 0.02
+    assert abs(total_s - 1.6) < 0.02
 
 
 def test_checker_speaker_host_and_quote_evidence_isolation(tmp_path: Path):
@@ -227,7 +201,7 @@ deck "Dual host edu" : Explainer<1:1, 6s..20s> {
     assert "E0105" in err.value.codes
 
     # Verify speaker badge renders cleanly in card HTML.
-    body, _ = _card_html(
+    body = _card_html(
         deck.beats[1].card,
         "1:1",
         "v11",

@@ -67,7 +67,7 @@ def test_plate_and_lens_stay_clear_of_headline_progress_bar_and_edges(base, aspe
 def test_every_swiss_card_carries_one_progress_bar(base):
     media = {"type": "proof", "headline": "Look", "media": str(base / "shot.png"), "plate": "media"}
     for card in (media, {"type": "hook", "text": "Look"}, {"type": "callout", "text": "Look", "surface": "ink"}):
-        assert _card_html(card, "1:1", "v11", 0, 2, 2.0)[0].count("animation:progBar") == 1
+        assert _card_html(card, "1:1", "v11", 0, 2, 2.0).count("animation:progBar") == 1
 
 
 def test_recropping_a_plate_counts_as_a_visual_change(base):

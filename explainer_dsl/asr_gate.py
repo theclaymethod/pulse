@@ -310,7 +310,7 @@ def canonicalize_for_asr(text: str) -> list[str]:
     expanded = normalize_for_tts(text, phonetic_pitfalls=False).lower()
     # Collapse filler "and" inside spoken numbers ("one hundred and five" -> "one hundred five").
     expanded = re.sub(r"\b(hundred|thousand|million|billion)\s+and\s+", r"\1 ", expanded)
-    expanded = expanded.replace("-", " ")
+    expanded = expanded.replace("-", " ").replace("’", "'")
     return _WORD_RE.findall(expanded)
 
 

@@ -1,0 +1,33 @@
+deck "Inside a thrust bearing" {
+  voice "studio-narrator" @ 1x
+  emit portrait
+  use model = metrics("evidence/bearing.json")
+  hook "What carries the *load?*" {
+    say "What carries the load inside a bearing?"
+  }
+  proof "Separate the *rings*" {
+    cutaway {
+      camera (-3, 5, 10) -> (3, 3, 9)
+      explode 0.72
+      ring steel (0.6, 1.2, 0.24)
+      balls brass (0.9, 0.17, 14)
+      ring steel (0.6, 1.2, 0.24)
+    }
+    say "Lift the rings apart to see the balls."
+  }
+  proof "{model.balls} balls touch both rings" {
+    cutaway {
+      camera (1, 0.28, 4) -> (1, 0.28, 4)
+      explode 0
+      ring steel (0.6, 1.2, 0.24)
+      balls brass (0.9, 0.17, 14)
+      ring steel (0.6, 1.2, 0.24)
+    }
+    say "Each ball touches both rings when assembled."
+  }
+  flag "What transfers the load?" {
+    choices "The gap" "The balls"
+    chosen "The balls"
+    say "The balls transfer force between the rings."
+  }
+}

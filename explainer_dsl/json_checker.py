@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import documentary
-from .audio import MUSIC_CHOICES, RETIRED_VOICES, VOICE_MIGRATION
+from .poster import MAX_COVER_SECONDS
+from .audio import RETIRED_VOICES, VOICE_MIGRATION
 from .checker import CLIPS, NATIVE_VOICES, STILLS, SURFACES, _load_csv_metrics, spoken_seconds
 from .geometry import ASPECT_DIMS
 from .grounding import Mention, Metric, measurements, mentions
@@ -283,11 +284,9 @@ class _Checker:
             limit = high
         elif native:
             limit = MAX_VOICED_SECONDS - SNAP
-        # Beat proof covers have a separate reading hold, independent of the
-        # ordinary hook clock. The compiler derives it from all visible copy.
-        if kind == "hook" and _text(card.get("request")) and isinstance(card.get("proves"), list):
-            count = sum(words(s) for s in [card.get("text", ""), card["request"], *card["proves"]])
-            low = high = limit = max(5, math.ceil((count + 7) / 5 * 10) / 10)
+        cover = kind == "hook" and "proves" in card
+        if cover:
+            low = high = limit = MAX_COVER_SECONDS
         duration = 0
         for field in ("voice", "say"):
             if field not in card:
@@ -298,9 +297,13 @@ class _Checker:
                 continue
             speech = spoken_seconds(line, pace)
             duration = max(low, grid_seconds(speech))
-            if self.documentary:
-                # The renderer extends a proof cover when speech outlasts the reading hold.
-                duration = max(low, documentary.narration_seconds(kind, speech))
+            if cover:
+                duration = MAX_COVER_SECONDS
+                if speech > limit:
+                    self.error("E0202", f"{path}.{field}", "proof narration exceeds three seconds",
+                               "shorten the opening line or move it to the first demonstration")
+            elif self.documentary:
+                duration = max(low, documentary.narration_seconds(kind, speech, kinetic=bool(card.get("motion") or card.get("plate") == "clip")))
             elif speech > limit:
                 cap = math.floor(limit * pace / 60)
                 self.error("E0202", f"{path}.{field}", f"about {speech:.1f}s exceeds {limit:g}s",
@@ -320,10 +323,12 @@ class _Checker:
         if not isinstance(deck, dict) or not isinstance(deck.get("cards"), list) or not deck["cards"]:
             self.error("E0105", "cards", "expected a nonempty array", "supply a JSON object with cards")
             return
+        if "music" in deck:
+            self.error("E0105", "music", "unsupported deck property", "remove music and score the exported film externally")
         self.documentary = deck.get("style") == documentary.STYLE
         cards = deck["cards"]
         self.card_count = len(cards)
-        for key, choices in (("aspect", ASPECT_DIMS), ("style", STYLES), ("music", MUSIC_CHOICES)):
+        for key, choices in (("aspect", ASPECT_DIMS), ("style", STYLES)):
             if key in deck and (not _text(deck[key]) or deck[key] not in choices):
                 self.error("E0105", key, f"invalid {key}", "choose one of " + ", ".join(choices))
         if "title" in deck and not isinstance(deck["title"], str):

@@ -121,7 +121,7 @@ def _scene(beat: BeatIR, seconds: float, w: int, h: int, colors, description: st
             path = _plain(motion.path) if motion.path else f"M{x} {round(h*.76)} h{width}"
             layers.append(dict(op="path_draw", args=[path], stroke=9, length=width if not motion.path else 2*w,
                                color=accent, **time))
-    if not layers:
+    if not layers and not has_image:
         raise ValueError(f"{beat.kind} has no native text or supported layers")
     return dict(name=f"{beat.index+1} {title or beat.kind}", duration=seconds, bg=bg, layers=layers)
 

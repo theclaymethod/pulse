@@ -166,7 +166,7 @@ def test_frame_zero_and_nonmonotonic_seek(tmp_path):
     try:
         for i in (0, 1, 2, 4):
             beat = deck.beats[i]
-            body, _ = _card_html(beat.card, "3:4", "v11", i, len(deck.beats), beat.seconds)
+            body = _card_html(beat.card, "3:4", "v11", i, len(deck.beats), beat.seconds)
             path = tmp_path / f"scene{i}.html"
             path.write_text(f"<!doctype html><meta charset=utf-8>{body}<script>{PAGE_SEEK_JS}</script>")
             browser.open(path)

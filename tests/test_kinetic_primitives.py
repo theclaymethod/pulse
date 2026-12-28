@@ -132,7 +132,7 @@ def chrome():
 
 
 def open_card(chrome, tmp_path, card, seconds=1.6):
-    body, _ = _card_html(card, "1:1", "v11", 0, 1, seconds)
+    body = _card_html(card, "1:1", "v11", 0, 1, seconds)
     page = tmp_path / "motion.html"
     page.write_text(f"<!doctype html><meta charset='utf-8'><style>{_page_css(1080, 1080)}</style>"
                     f"<body>{body}<script>{PAGE_SEEK_JS}</script>")
@@ -255,7 +255,7 @@ def test_dolly_moves_decoded_clip_and_headline_together(base, chrome):
                   'clip: "colors.mp4"; motion: camera_dolly(1, 60, 0) duration=0.1s ease=linear; say')
     card = check(source, base)[0].beats[1].card
     plate = _dolly_plate(card, base, 0, 12, "1:1", "v11")
-    body, _ = _card_html(card, "1:1", "v11", 0, 1, 2.0, plate_image=plate)
+    body = _card_html(card, "1:1", "v11", 0, 1, 2.0, plate_image=plate)
     page = base / "clip.html"
     page.write_text(f"<!doctype html><style>{_page_css(1080, 1080)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
     chrome.open(page)

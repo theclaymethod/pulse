@@ -2,6 +2,10 @@
 
 Beat is a typed language for fast visual explanation. A `.beat` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `portrait` (1080×1440), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
+### Narrate an internal brief
+
+Use `bin/beat render brief.beat --internal -o brief.mp4` for an internal explainer. The same preset works with `check`, `build`, `ship`, `capture` and narrated `export` bundles, including Bloodshot. It selects VoxCPM2 Studio Narrator, keeps explicit dialogue speakers and sets a 1.5× speech floor. Faster valid deck tempos stay in effect. Beat adjusts speech before timing the visuals, so a minimum reading hold can still outlast the spoken line. Omit `--internal` for consumer videos.
+
 ### Build a video directly from JSON
 
 Use a fast-explainer deck or Beat’s lowered `.deck.json`. The build runs the same static checks as `check` before synthesizing speech. A separate check needs no renderer, speech model or network.
@@ -9,10 +13,10 @@ Use a fast-explainer deck or Beat’s lowered `.deck.json`. The build runs the s
 ```sh
 bin/beat check deck.json --evidence fixtures/metrics.json --json
 bin/beat build deck.json --evidence fixtures/metrics.json --style swiss \
-  --target square --voice say --music none --strict -o out/demo.mp4
+  --target square --voice studio-narrator --strict -o out/demo.mp4
 ```
 
-`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `vox`, `wendover`, `branch`, `codingtrain` and `fireship`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra. The `say` example uses macOS speech.
+`build-json` and `check-json` select JSON explicitly. `build`, `render` and `check` recognize the `.json` extension. The video target defaults to the deck aspect or square. Choose one of `square`, `portrait`, `feed`, `reel` or `landscape`. The native renderer supports `swiss`, `obsidian`, `hinoki`, `braun`, `glass`, `riso`, `xkcd`, `3b1b`, `welch`, `kurzgesagt`, `mustard`, `vox`, `wendover`, `branch`, `codingtrain` and `fireship`. Use Chrome and FFmpeg locally, or select `--backend playwright` with the demo extra.
 
 A JSON build produces the 60 fps MP4, `demo-contact.png`, `demo.manifest.json` and a `demo.eval.json` report from local `video-eval`. Evaluation runs automatically. Add `--strict` to fail on a missing evaluator, a score below 100 or a failed check. The manifest records the measured timeline, renderer receipt and evaluation. Use `vforge lint out/demo.mp4 --jsonl` for an independent media check.
 
@@ -58,6 +62,58 @@ cargo run -- render movie.mp4
 ```
 
 The browser backend renders a narrated card deck. Install the `demo` extra for explicit Playwright capture or omit the backend to use Beat’s Chrome client. The `webgpu` extra runs silent GPU scene decks through the same compiler as `beat webgpu`. Choose a `.wgsl` or `.mp4` output.
+
+### Hand off a film
+
+Run `bin/beat export brief.beat --style vox -o out/brief` with an empty or new output directory. Use `voice "studio-narrator" @ 1x` in the source and the same style and aspect in the browser render to match the bundle clock. Export uses native VoxCPM2 Studio Narrator by default and honors explicit dialogue speakers. It needs FFmpeg, the local voice pack and, for speech, mlx_whisper with a cached model. Export stops on missing alignment or any normalized word error. Silent decks get a silent track and an empty word list.
+
+- `beats.json` gives each beat’s start frame and sample, frame count, spoken line, evidence references and the global word grid. The 60 fps clock has exactly 800 samples per frame. Whisper word boundaries are estimates in sample units, with exclusive ends.
+- `narration.wav` is mono 48 kHz PCM16. Place it at frame zero.
+- `evidence.json` maps source IDs to relative paths under `plates/`, hashes and claims. Original clips and captured states travel with the bundle. Supply Blender, WebGPU or live footage as inputs.
+- `tokens.json` holds the palette, typeface and motion in beat order.
+
+### Render a Bloodshot project
+
+```sh
+bin/beat export brief.beat --to bloodshot --style vox -o out/brief
+cd out/brief
+bloodshot project validate bloodshot.json
+bloodshot project render bloodshot.json -o bloodshot.mp4
+```
+
+The export adds an editable Bloodshot v1 timeline to the same bundle. Install Bloodshot 0.1.1 on your PATH before exporting. Beat calls `bloodshot project measure` to fit emphasized words with CoreText. Try `--style swiss`, `wendover` or `welch` to change typography and layout on the same narration clock. Keep the folder together. The project uses relative media paths, editable titles and backgrounds, and the measured narration track. Original clip sound is muted. Short clips hold their last picture. Type entrances use a vertical move and numeric morphs show their final value. Path and camera cues remain in `tokens.json` for manual editing. Recorded demo stages use their closing still.
+
+On macOS, Bloodshot 0.1.1 needs a separate Metal project renderer. If the standalone release reports a missing `scripts/bloodshot`, build the helper in a matching v0.1.1 source checkout with `scripts/install-toolchain.sh` then `scripts/bloodshot _project-render --build-only`. Set `BLOODSHOT_PROJECT_RENDER` to the absolute path of `target/project_render` in that checkout. The project editor composites on Metal. For a native MetalRT assembly, point Beat at the toolchain-ready SDK checkout and export [the bearing example](examples/bearing.beat).
+
+```sh
+export BEAT_BLOODSHOT_SDK=/absolute/path/to/bloodshot
+bin/beat check examples/bearing.beat
+bin/beat export examples/bearing.beat --to bloodshot --style welch -o out/bearing
+bloodshot project render out/bearing/bloodshot.json -o out/bearing.mp4
+```
+
+Inside a `proof`, use one `cutaway` in place of a media file. The camera moves between two (x, y, z) positions looking at the origin. Both z values must be at least 1. The parts stack bottom to top. The gap between neighbors grows from zero to the `explode` distance (0–10 scene units) over the measured beat.
+
+```beat
+cutaway {
+  camera (-3, 5, 10) -> (3, 3, 9)
+  explode 0.72
+  ring steel (0.6, 1.2, 0.24)
+  balls brass (0.9, 0.17, 14)
+  ring steel (0.6, 1.2, 0.24)
+}
+```
+
+Use 2–12 parts in steel, brass or graphite. Rings take inner radius, outer radius and height. Balls take pitch radius, ball radius and count (3–64). Beat builds the generated Blood scene in a private SDK copy and saves its source and silent 960×810 clip together under `plates/`. The generated illustration does not count toward the deck’s evidence minimum. Change the deck and export again to adjust the 3D motion.
+
+For a comparison on the identical measured clock, run the following in the exported directory. The Rust preview uses the first frame of each movie. The last command attaches the bundle narration without re-encoding the picture.
+
+```sh
+cargo run -- render silent.mp4
+ffmpeg -i silent.mp4 -i narration.wav -c:v copy -c:a aac -movflags +faststart fframes.mp4
+```
+
+### Silent fframes project
 
 Both fframes commands typecheck a card deck and write a new or empty project directory. The default is `<stem>.fframes`. It contains `Cargo.toml`, `src/main.rs`, `scene_ir.json` and local stills. The Rust program embeds the scene data and media at compile time. Rendering requires macOS with Metal, system fonts and FFmpeg for MP4 output. Cargo resolves fframes and its Skia renderer at exactly 1.5.0. Rust 1.101.0 built and rendered the portrait export of `examples/minimal.beat` (390 frames at 60 fps). Rust 1.90.0 rejects `map_or_default` in fframes-media.
 
@@ -105,7 +161,7 @@ bin/beat eval demo.mp4 --aspect 3:4 --mode proof --strict
 
 `--aspect 3:4` and `--target portrait` select 1080×1440 when building a deck and require it when scoring a video. Use `--aspect 4:5` or `--target feed` for 1080×1350. Beat detects both presets automatically, even with older versions of video-eval. FFprobe verifies the frame dimensions, square pixels and display orientation. `beat eval deck.beat --target all` includes portrait.
 
-Use `--mode proof` to declare that the opening still is a cover sheet. Beat allows a hold from frame zero lasting at least five seconds when the poster passes and footage follows. It discounts the cover time from the first cadence gap. Shorter freezes, a frozen video and later holds still fail. Standard mode applies the usual hold limit throughout.
+Use `--mode proof` to report the opening hold. Both modes reject an opening still longer than three seconds. Pause to read the claims.
 
 The evaluation JSON preserves the original score, checks and reviews under `video_eval` and the measured intervals under `picture`. `proof_cover_s` records any allowance. The Beat score includes the poster check.
 
@@ -138,7 +194,7 @@ leave the 3D materials intact.
 
 ```sh
 bin/beat check examples/font_computers_v11.beat --style obsidian
-bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice studio-narrator --music m3 -o out/pitch.mp4
+bin/beat render examples/font_computers_v11.beat --target square --style riso --profile v11 --voice studio-narrator -o out/pitch.mp4
 bin/beat build examples/minimal.beat --target essay --style hinoki -o out/pitch.html
 ```
 
@@ -191,15 +247,31 @@ bin/beat render film.beat --target portrait -o film.mp4
 bin/beat build-json examples/real_engineering.json --target square -o square.mp4
 ```
 
-The [29-line template](examples/real_engineering.beat) comes with a replaceable
+Start an explainer on a short question. Cut to the mechanism, then show the consequence. Reserve `request` and `proves` for a walkthrough that needs a readable proof sheet. Those fields freeze the opening for three seconds.
+
+For an assembly, render the actual parts and camera in Blender first. Keep the projected screen, input and machine state on the same frame clock. In Real Engineering, a matching-aspect clip with an empty headline plays edge to edge on a `hook`, `proof`, or closing `flag`. Put the opening title and final outcome in the footage itself when using that format. Supply a headline when the footage needs a separate caption. The `exploded_layers` diagram is for abstract flows.
+
+```beat
+hook "Where’s the *CPU?*" {
+  motion: mask_rise enter stagger(55ms)
+  say "Where’s the processor?"
+}
+proof "" {
+  clip: "assembly.mp4"
+  transition cut
+  say "Look beneath the screen."
+}
+```
+
+The [compiler example](examples/real_engineering.beat) comes with a replaceable
 `film.png`. Use `style "real_engineering"` or `--style real_engineering` on an existing deck.
 The [Direct JSON example](examples/real_engineering.json) uses the same defaults.
 
 - `exploded_layers "Source" -> "Checks" -> "Frames"` turns two or three labels into an animated assembly. Existing `flow` cards work too.
-- `proof` fits the full screenshot inside 32 px side margins on square, portrait and feed video with profile v11. Tall images shrink to preserve their edges. Use `crop` for a deliberate close-up.
-- `spec_sheet` accepts rows like `item "Framing" "Near full width"`. Omit narration for a 3.2 second piano ending, or use `--music none` for silence. Existing `stamp` rows still work.
+- `proof` fits the full screenshot inside 32 px side margins on square, portrait and feed video with profile v11. Tall images shrink to preserve their edges. Use `crop` for a deliberate close-up with 4% side margins.
+- `spec_sheet` accepts rows like `item "Framing" "Near full width"`. Omit narration for a silent 3.2 second ending. Existing `stamp` rows still work.
 
-Beat uses Studio Narrator at native speed by default. Narrated documentary scenes reserve 0.4 seconds after speech, or 0.25 seconds for a narrated `spec_sheet` or `stamp`. Proof covers have a separate reading hold.
+Beat uses Studio Narrator at native speed by default. Narrated documentary clips and motion cues reserve 0.22 seconds after speech, with a 1.2 second opening floor and 1.4 seconds for other shots. Static scenes reserve 0.4 seconds, or 0.25 seconds for a narrated `spec_sheet` or `stamp`. Proof covers last three seconds.
 
 For a speech-only proof, give the final sheet a spoken conclusion such as `say "Show the report, then isolate the error."`. A silent sheet can fail the trailing-silence check. Run `bin/beat eval film.mp4 --deck film.beat --mode proof --strict` when the opening sheet is intentionally held for reading.
 #### Style motifs
@@ -359,7 +431,7 @@ Design and research: [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md). v1.1 proof: `beat_v11
 beat check   examples/font_computers_v11.beat
 beat check   examples/bad_claim.beat                 # type errors, exit 1
 beat trace   examples/minimal.beat                   # flat effect program
-beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --voice studio-narrator --music m3 --eval --strict
+beat render  examples/font_computers_v11.beat --target square|reel|landscape|all --voice studio-narrator --eval --strict
 beat eval    out/font_computers_v11.reel.mp4 --strict
 beat watch   examples/beat_ships.beat                # auto-recheck & rebuild essay on save
 beat publish examples/beat_ships.beat --drop-url URL # dry-run by default; add --execute to upload
@@ -369,12 +441,7 @@ beat targets
 ### Local `$0` Audio Stack (Ranked Defaults)
 
 - **Local voices** are selected with `--voice` or `voice "studio-narrator" @ 1x` inside a deck. Use `studio-narrator` for VoxCPM2 8-bit, `ainthony` or `chatterbox` for Chatterbox, and `am_michael` or `af_heart` for Kokoro.
-- **Documentary music** defaults to `solo-piano`, the felt piano from M2 without the pad or bass layer.
-- **Music beds (`--music` or `music "m3"` / `music m3` in `.beat`):**
-  1. **`M3` `m3`** (ranked #1): `x-space` Bun/JS DSP + Schroeder room reverb (`explainer_dsl/dsp/m3_xspace.mjs`; gracefully falls back to `m1` if `bun` is absent).
-  2. **`M1` `m1`** (ranked #2): `fast-explainer` pure-Python DSP pulse (150 BPM).
-  3. **`M2` `m2`** (ranked #3): `handstand` `sound.py` pure-Python felt piano + warm pad (Dmaj9 / Bm9).
-- **Mixing & mastering:** ffmpeg `sidechaincompress` ducks the music bed smoothly under speech and masters the mix to **`-14.0 LUFS`** integrated (with `-1.0 dBTP`-safe limiting).
+Beat masters one dry mono narration track to −14 LUFS. Add the score and sound effects in the editor after export.
 
 Tests and proof build:
 

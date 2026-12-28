@@ -52,7 +52,7 @@ def _property_source(lines, tokens, indices, prop):
         if depth == 0 and token.kind in (";", "}", "nl", "eof"):
             stop = token.span
             break
-        depth += (token.kind in ("(", "[")) - (token.kind in (")", "]"))
+        depth += (token.kind in ("(", "[", "{")) - (token.kind in (")", "]", "}"))
     source = lines[start.line - 1:stop.line]
     source[-1] = source[-1][:stop.col - 1]
     source[0] = source[0][start.col - 1:]
@@ -121,7 +121,7 @@ def compact(source):
         for p in b.props:
             raw = _property_source(lines, tokens, indices, p)
             multiline = "\n" in raw
-            if multiline:
+            if multiline and p.name != "cutaway":
                 raw = " ".join(line.strip() for line in raw.splitlines())
             value = raw[len(p.name):].lstrip(": ")
             if b.kind in WELCH_KINDS and not multiline:
@@ -205,7 +205,7 @@ def result(source):
         deck, warnings = check(source, EXAMPLES)
     except BeatError as err:
         return [(d.code, d.message) for d in err.diagnostics]
-    return (manifest(deck), deck.emits, deck.music, [d.code for d in warnings])
+    return (manifest(deck), deck.emits, [d.code for d in warnings])
 
 
 # Each pair is (mutation, expected correction). Use independently specified answers.

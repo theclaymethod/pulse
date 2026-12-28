@@ -335,7 +335,6 @@ class Shot:
         self.spots: list[dict] = []
         self.pins: list[dict] = []
         self.switch: dict | None = None
-        self.cues: list[list[tuple]] = [[] for _ in cards]
         self.hand: dict | None = None
 
     # lookups
@@ -506,7 +505,6 @@ class Shot:
             raise self.error("E0801", "the click lands before the cursor arrives", "drop at= to click on arrival")
         self.clicks.append({"at": round(t, 4), "device": self.active, "point": list(cursor_point(rect)), "style": action["style"],
                             "rect": [rect[k] for k in "xywh"], "state": self.now_state})
-        self.cues[self.where[0]].append((start, "click"))
         recorded = self.next_action(("click",), key)
         if recorded:
             self.warn_skipped(recorded["index"])
@@ -555,13 +553,11 @@ class Shot:
                 if total:
                     gap = min(instant - (instants[i - 1] if i else 0), instants[i + 1] - instant)
                     u += 0.3 * math.sin(i * 2.4) * gap / total
-                self.cues[self.where[0]].append((start + u * length, "key"))
             at = self.offset + start + max(0.0, u) * length
             if "point" in state:
                 self.replay_pointer(state, previous, at)
             if "key" in state:
                 self.keys.append({"at": round(at, 4), "device": self.active, "key": state["key"]})
-                self.cues[self.where[0]].append((at - self.offset, "key"))
             self.advance(at, state["index"])
             previous = at
         self.clock = start + length
@@ -584,7 +580,6 @@ class Shot:
         if state["action"] == "click":
             self.clicks.append({"at": round(at, 4), "device": self.active, "point": point,
                                 "style": "ring", "state": self.now_state})
-            self.cues[self.where[0]].append((at - self.offset, "click"))
 
     def do_spotlight_mask(self, action):
         start = self.begin(action, max(self.clock, self.landed))

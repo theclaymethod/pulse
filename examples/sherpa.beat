@@ -1,6 +1,5 @@
 deck "Sherpa’s MRI comparison" : Explainer<3:4, 17s..32s> {
   voice "studio-narrator" @ 1.00x
-  music none
   emit portrait
   use sherpa = capture("captures/sherpa")
 
@@ -12,7 +11,7 @@ deck "Sherpa’s MRI comparison" : Explainer<3:4, 17s..32s> {
     proves "Open the fee breakdown."
     proves "Draft a call script."
     proves "Review the redacted brief."
-    say "Maya has two prices for the same knee scan. Can she check what is included and ask for help without sharing her name?"
+    say "Compare two prices for one scan."
   }
 
   demo_stage(capture=sherpa, device=mobile, state=home, frame=iphone) "The cash price" {

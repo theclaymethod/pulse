@@ -131,7 +131,7 @@ def test_seek_real_video_frames_inside_safe_box(deck, tmp_path, handler, aspect)
     browser = _ChromeCDP(chrome, w, h)
     try:
         for i, card in enumerate(cards):
-            body, _ = _card_html(card, aspect, "v11", i, len(cards), card["seconds"])
+            body = _card_html(card, aspect, "v11", i, len(cards), card["seconds"])
             path = tmp_path / f"card{i}.html"
             path.write_text(
                 f'<!doctype html><meta charset="utf-8"><style>{_page_css(w, h)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>'

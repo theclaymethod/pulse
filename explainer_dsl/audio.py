@@ -1,19 +1,10 @@
-"""Local $0 voice backends and DSP music beds for Beat.
-
-Ranked defaults:
-- Voices: studio-narrator (VoxCPM2 8-bit 48kHz via ~/dev/voice-pack/voices/studio-narrator) > ainthony (Chatterbox via ~/dev/voice-pack/voices/ainthony) > chatterbox (mlx-audio Chatterbox-Turbo 4bit) > am_michael (kokoro V2) > af_heart (kokoro V1) > say.
-- Music beds: M3 (x-space Bun/JS DSP + Schroeder reverb) > M1 (fast-explainer Python DSP pulse) > M2 (handstand felt piano + warm pad).
-"""
+"""Local voice synthesis and single-track narration mastering."""
 from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
-import random
 import re
-import shutil
-import struct
 import subprocess
 import tempfile
 import wave
@@ -33,9 +24,9 @@ VOICE_CACHE = Path(os.environ.get("BEAT_VOICE_CACHE", Path.home() / ".cache/fast
 MLX_AUDIO_PYTHON = Path.home() / ".venvs/mlx-audio/bin/python"
 EXPLAINER_CARDS_HOME = Path.home() / "dev/explainer-cards"
 VOICE_PACK_HOME = Path.home() / "dev/voice-pack"
-M3_SCRIPT = Path(__file__).parent / "dsp/m3_xspace.mjs"
 
 DEFAULT_VOICE = "studio-narrator"
+INTERNAL_TEMPO = 1.5
 VOICE_ROTATION = (
     "studio-narrator",
     "british-editorial",
@@ -46,7 +37,6 @@ VOICE_ROTATION = (
     "kinetic-creator",
 )
 VOICE_RANK = ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_heart")
-MUSIC_RANK = ("m3", "m1", "m2")
 
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
 VOXCPM2_MODEL_ID = "mlx-community/VoxCPM2-8bit"
@@ -63,10 +53,6 @@ HEAD_TAIL_TRIM_FILTER = (
     "areverse,"
     "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.05,"
     "areverse"
-)
-WARM_BROADCAST_EQ_FILTER = (
-    "highpass=f=80,"
-    "acompressor=threshold=-18dB:ratio=2:attack=10:release=120:makeup=1"
 )
 VOXCPM2_VOICE_PACK_NAMES = frozenset(VOICE_ROTATION)
 
@@ -142,14 +128,13 @@ def voice_pack_ref_path(voice_name: str, pack_home: Path | None = None) -> Path 
 
 def _voice_pack_meta(
     canonical: str, pack_home: Path | None = None
-) -> tuple[str, int | None, float | None, str | None]:
-    """Return (engine, inference_timesteps, cfg_value, dsp) for a voice-pack entry."""
+) -> tuple[str, int | None, float | None]:
+    """Return (engine, inference_timesteps, cfg_value) for a voice-pack entry."""
     root = pack_home or VOICE_PACK_HOME
     manifest = root / "manifest.json"
     raw_engine = ""
     steps: int | None = None
     cfg: float | None = None
-    dsp: str | None = None
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text())
@@ -159,8 +144,6 @@ def _voice_pack_meta(
                 steps = int(entry["inference_timesteps"])
             if entry.get("cfg_value") is not None:
                 cfg = float(entry["cfg_value"])
-            if entry.get("dsp"):
-                dsp = str(entry["dsp"]).strip().lower()
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
     if raw_engine in ("voxcpm2", "voxcpm2-8bit") or (
@@ -170,11 +153,10 @@ def _voice_pack_meta(
             "voxcpm2",
             steps or VOXCPM2_INFERENCE_TIMESTEPS,
             cfg if cfg is not None else VOXCPM2_CFG_VALUE,
-            dsp or "warm_broadcast",
         )
     if raw_engine in ("chatterbox", "chatterbox-turbo-4bit"):
-        return "chatterbox", None, None, dsp
-    return "chatterbox", None, None, dsp
+        return "chatterbox", None, None
+    return "chatterbox", None, None
 
 
 RETIRED_VOICES = frozenset({"qwen3", "qwen", "qwen3-tts", "v3"})
@@ -189,7 +171,6 @@ VOICE_CHOICES = tuple(
         *sorted(_discover_voice_pack_aliases().keys() - RETIRED_VOICES),
     ))
 )
-MUSIC_CHOICES = ("m3", "m1", "m2", "xspace", "pulse", "felt", "solo-piano", "none")
 
 _ENGINE_ALIASES = {
     "voxcpm2": "voxcpm2",
@@ -200,22 +181,6 @@ _ENGINE_ALIASES = {
     "v1": "kokoro",
     "kokoro": "kokoro",
     "say": "say",
-}
-
-_MUSIC_ALIASES = {
-    "m3": "m3",
-    "xspace": "m3",
-    "x-space": "m3",
-    "m1": "m1",
-    "pulse": "m1",
-    "fast-explainer": "m1",
-    "m2": "m2",
-    "felt": "m2",
-    "piano": "m2",
-    "solo-piano": "solo-piano",
-    "handstand": "m2",
-    "none": "none",
-    "off": "none",
 }
 
 def check_voice_request(*names: str | None) -> None:
@@ -231,22 +196,11 @@ class VoiceProfile:
     ref_audio: str | None = None
     inference_timesteps: int | None = None
     cfg_value: float | None = None
-    dsp: str | None = None
 
     @property
     def label(self) -> str:
         base = f"{self.engine}:{self.voice}"
         return f"{base}(fallback:{self.fallback_from})" if self.fallback_from else base
-
-
-@dataclass(frozen=True)
-class MusicProfile:
-    preset: str
-    fallback_from: str | None = None
-
-    @property
-    def label(self) -> str:
-        return f"{self.preset}(fallback:{self.fallback_from})" if self.fallback_from else self.preset
 
 
 def _run(cmd: list, stdin: str | None = None):
@@ -264,11 +218,6 @@ def kokoro_ready(home: Path | None = None) -> bool:
     root = home or EXPLAINER_CARDS_HOME
     py = root / ".venv/bin/python"
     return py.exists() and (root / "models/kokoro-v1.0.onnx").exists() and (root / "kokoro_tts.py").exists()
-
-
-def bun_path() -> str | None:
-    local = Path.home() / ".bun/bin/bun"
-    return str(local) if local.exists() else shutil.which("bun")
 
 
 def _fallback_to_kokoro_or_say(requested: str, *, kokoro_ok: bool) -> VoiceProfile:
@@ -305,14 +254,13 @@ def resolve_voice_profile(
             ref_path = voice_pack_ref_path(pack_voice, pack_home)
             if not mlx_available or ref_path is None or not ref_path.is_file():
                 return _fallback_to_kokoro_or_say(pack_voice, kokoro_ok=kokoro_available)
-            pack_engine, pack_steps, pack_cfg, pack_dsp = _voice_pack_meta(pack_voice, pack_home)
+            pack_engine, pack_steps, pack_cfg = _voice_pack_meta(pack_voice, pack_home)
             return VoiceProfile(
                 engine=pack_engine,
                 voice=pack_voice,
                 ref_audio=str(ref_path),
                 inference_timesteps=pack_steps,
                 cfg_value=pack_cfg,
-                dsp=pack_dsp,
             )
 
     if raw_engine:
@@ -324,14 +272,13 @@ def resolve_voice_profile(
     elif not raw_voice_l:
         ref_path = voice_pack_ref_path(DEFAULT_VOICE, pack_home)
         if mlx_available and ref_path is not None and ref_path.is_file():
-            def_engine, def_steps, def_cfg, def_dsp = _voice_pack_meta(DEFAULT_VOICE, pack_home)
+            def_engine, def_steps, def_cfg = _voice_pack_meta(DEFAULT_VOICE, pack_home)
             return VoiceProfile(
                 engine=def_engine,
                 voice=DEFAULT_VOICE,
                 ref_audio=str(ref_path),
                 inference_timesteps=def_steps,
                 cfg_value=def_cfg,
-                dsp=def_dsp,
             )
         if mlx_available:
             ainthony_ref = voice_pack_ref_path("ainthony", pack_home)
@@ -353,14 +300,13 @@ def resolve_voice_profile(
         target = pack_aliases.get(raw_voice_l, DEFAULT_VOICE)
         ref_path = voice_pack_ref_path(target, pack_home)
         if ref_path is not None and ref_path.is_file():
-            _, target_steps, target_cfg, target_dsp = _voice_pack_meta(target, pack_home)
+            _, target_steps, target_cfg = _voice_pack_meta(target, pack_home)
             return VoiceProfile(
                 engine="voxcpm2",
                 voice=target,
                 ref_audio=str(ref_path),
                 inference_timesteps=target_steps or VOXCPM2_INFERENCE_TIMESTEPS,
                 cfg_value=target_cfg if target_cfg is not None else VOXCPM2_CFG_VALUE,
-                dsp=target_dsp or "warm_broadcast",
             )
         if raw_voice_l in pack_aliases and target != DEFAULT_VOICE:
             return _fallback_to_kokoro_or_say(target, kokoro_ok=kokoro_available)
@@ -369,7 +315,6 @@ def resolve_voice_profile(
             voice="default",
             inference_timesteps=VOXCPM2_INFERENCE_TIMESTEPS,
             cfg_value=VOXCPM2_CFG_VALUE,
-            dsp="warm_broadcast",
         )
 
     if canonical == "chatterbox":
@@ -391,22 +336,6 @@ def resolve_voice_profile(
         return VoiceProfile(engine="kokoro", voice=speaker)
 
     return VoiceProfile(engine="say", voice="Samantha")
-
-
-def resolve_music_profile(music: str | None = None, *, bun_available: bool | None = None) -> MusicProfile:
-    """Resolve music bed preset with graceful fallback (M3 > M1 > M2)."""
-    raw = (music or "").strip().lower()
-    if not raw:
-        has_bun = (bun_path() is not None) if bun_available is None else bun_available
-        return MusicProfile(preset="m3" if has_bun else "m1", fallback_from=None if has_bun else "m3")
-    canonical = _MUSIC_ALIASES.get(raw)
-    if canonical is None:
-        raise ValueError(f"unknown music preset {music!r}; expected one of: {', '.join(MUSIC_CHOICES)}")
-    if canonical == "m3":
-        has_bun = (bun_path() is not None) if bun_available is None else bun_available
-        if not has_bun:
-            return MusicProfile(preset="m1", fallback_from="m3")
-    return MusicProfile(preset=canonical)
 
 
 def _mlx_synth_batch(
@@ -484,14 +413,12 @@ for job in payload["jobs"]:
     _run([py, "-c", script], stdin=json.dumps(payload))
 
 
-def _voice_trim_filter(tempo: float, *, dsp: str | None = None) -> str:
-    """Head/tail-only dead-air trim (zero stop_periods=-1), optional tempo, edge fades, and optional DSP."""
+def _voice_trim_filter(tempo: float) -> str:
+    """Head/tail-only dead-air trim (zero stop_periods=-1), optional tempo, and edge fades."""
     parts = [HEAD_TAIL_TRIM_FILTER]
     if abs(tempo - 1.0) > 1e-4:
         parts.append(f"atempo={tempo}")
     parts.append("afade=t=in:d=0.010,areverse,afade=t=in:d=0.025,areverse")
-    if dsp == "warm_broadcast":
-        parts.append(WARM_BROADCAST_EQ_FILTER)
     return ",".join(parts)
 
 
@@ -505,8 +432,6 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
         key_parts.extend((VOXCPM2_MODEL_ID, HEAD_TAIL_TRIM_FILTER))
         key_parts.append(profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS)
         key_parts.append(profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE)
-        if profile.dsp:
-            key_parts.append(profile.dsp)
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
     key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
@@ -606,7 +531,7 @@ def synth_voices(
         speakers = list(dict.fromkeys(e["speaker"] for e in entries))
         return f"voxcpm2:{'+'.join(speakers)}"
     profile = resolve_voice_profile(voice_name=voice_name, engine=engine)
-    if require_voxcpm2 and (profile.engine != "voxcpm2" or tempo != 1):
+    if require_voxcpm2 and profile.engine != "voxcpm2":
         raise ValueError("native VoxCPM2-8bit needs the local MLX Audio environment")
     cache = cache_dir or VOICE_CACHE
     cache.mkdir(parents=True, exist_ok=True)
@@ -636,7 +561,7 @@ def synth_voices(
         else:
             for raw, spoken in todo.values():
                 _run(["say", "-v", profile.voice, "-r", "150", "-o", raw, spoken])
-        trim_filter = _voice_trim_filter(tempo, dsp=profile.dsp)
+        trim_filter = _voice_trim_filter(tempo)
         for wav, (raw, _) in todo.items():
             with tempfile.TemporaryDirectory(dir=cache, prefix=f".{wav.stem}-") as staging:
                 pending = Path(staging) / wav.name
@@ -661,231 +586,6 @@ def synth_voices(
     return profile.label
 
 
-def _midi(note: int) -> float:
-    return 440.0 * 2 ** ((note - 69) / 12.0)
-
-
-def _tone(freq: float, seconds: float, decay: float, harmonics=((1, 1.0),), attack: float = 0.002) -> list[float]:
-    count = int(seconds * SR)
-    ramp = max(1, int(attack * SR))
-    return [
-        sum(g * math.sin(2 * math.pi * freq * h * i / SR) for h, g in harmonics)
-        * math.exp(-decay * i / SR) * min(1.0, i / ramp) * min(1.0, (count - i) / 96)
-        for i in range(count)
-    ]
-
-
-def _kick(seconds: float = 0.2, punch: float = 1.0) -> list[float]:
-    count = int(seconds * SR)
-    out = []
-    for i in range(count):
-        t = i / SR
-        phase = 2 * math.pi * (48 * t + (130 / 30) * (1 - math.exp(-30 * t)))
-        out.append(math.sin(phase) * math.exp(-t * 16 / punch) * min(1.0, i / 48) * min(1.0, (count - i) / 200))
-    return out
-
-
-def _noise(seconds: float, decay: float, rng: random.Random, dark: float = 0.0) -> list[float]:
-    count = int(seconds * SR)
-    out, prev, smooth = [], 0.0, 0.0
-    for i in range(count):
-        white = rng.uniform(-1, 1)
-        smooth += (1 - dark) * (white - smooth)
-        sample = smooth if dark else white - prev
-        prev = white
-        out.append(sample * math.exp(-decay * i / SR) * min(1.0, i / 24) * min(1.0, (count - i) / 96))
-    return out
-
-
-def _write_stereo_wav(path: Path, left: list[float], right: list[float], fade_s: float = 0.05):
-    count = len(left)
-    fade = int(fade_s * SR)
-    peak = max(1e-6, max((abs(v) for v in left), default=0.0), max((abs(v) for v in right), default=0.0))
-    scale = min(1.0, 0.92 / peak)
-    buf = bytearray(count * 4)
-    for i in range(count):
-        g = scale * min(1.0, (count - i) / max(1, fade))
-        lv = max(-1.0, min(1.0, math.tanh(left[i] * 1.1) * g))
-        rv = max(-1.0, min(1.0, math.tanh(right[i] * 1.1) * g))
-        struct.pack_into("<hh", buf, i * 4, int(lv * 32767), int(rv * 32767))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "wb") as out:
-        out.setnchannels(2)
-        out.setsampwidth(2)
-        out.setframerate(SR)
-        out.writeframes(bytes(buf))
-
-
-def generate_m1_pulse(out_wav: Path, total_seconds: float, timeline: list[dict] | None = None, fps: int = 60) -> Path:
-    """M1: fast-explainer procedural pulse (150 BPM, pure Python stdlib)."""
-    rng = random.Random(24)
-    count = int(round(total_seconds * SR))
-    left, right = [0.0] * count, [0.0] * count
-
-    def put(sound: list[float], at: float, gain: float = 1.0, pan: float = 0.0):
-        start = int(round(at * SR))
-        gl, gr = gain * math.sqrt(0.5 * (1 - pan)), gain * math.sqrt(0.5 * (1 + pan))
-        for i, val in enumerate(sound[: max(0, count - start)]):
-            left[start + i] += val * gl
-            right[start + i] += val * gr
-
-    thump = _kick()
-    hat = _noise(0.03, 150, rng)
-    clap = _noise(0.08, 52, rng, dark=0.55)
-    bass_line = [45, 45, 48, 43, 50, 45, 52, 47]
-    step = 0.2
-    for idx in range(int(total_seconds / step)):
-        at = idx * step
-        put(hat, at, 0.14, pan=0.22 if idx % 2 else -0.22)
-        if idx % 4 == 2:
-            put(clap, at, 0.28)
-        if idx % 2 == 0 and not timeline:
-            put(thump, at, 0.72)
-
-    if timeline:
-        for n, e in enumerate(timeline):
-            at = e["start"] / fps
-            put(thump, at, 0.90)
-            put(_tone(_midi(bass_line[n % len(bass_line)]), 0.18, 9.0, ((1, 1.0), (2, 0.3)), 0.004), at, 0.48)
-            for cue in e.get("cues", ()):
-                when = at + cue[0]
-                if cue[1] == "land":
-                    put(_tone(_midi(84), 0.24, 12.0, ((1, 1.0), (2, 0.35))), when, 0.28)
-                elif cue[1] == "tick":
-                    put(_tone(_midi(78), 0.05, 70.0, ((1, 1.0), (2.2, 0.35)), 0.001), when, 0.24)
-                elif cue[1] == "boom":
-                    put(_kick(0.36, 2.0), when, 0.65)
-                elif cue[1] == "stamp":
-                    put(_tone(_midi(76 + 2 * (cue[2] % 5)), 0.16, 16.0), when, 0.28)
-                    put(thump, when, 0.50)
-                elif cue[1] == "chord":
-                    for note in (57, 64, 69, 76):
-                        put(_tone(_midi(note), min(0.55, max(0.15, total_seconds - when)), 5.0), when, 0.18)
-    else:
-        for n in range(max(1, int(total_seconds / 1.4))):
-            at = n * 1.4
-            put(thump, at, 0.85)
-            put(_tone(_midi(bass_line[n % len(bass_line)]), 0.18, 9.0, ((1, 1.0), (2, 0.3)), 0.004), at, 0.50)
-            for k in range(3):
-                put(_tone(_midi(69 + 2 * ((n + k) % 5)), 0.16, 18.0, ((1, 1.0), (2, 0.3))), at + 0.2 * k, 0.24, -0.3 + 0.3 * k)
-
-    put(_tone(_midi(81), 0.14, 14.0), max(0.0, total_seconds - 0.16), 0.35)
-    _write_stereo_wav(out_wav, left, right, fade_s=0.05)
-    return out_wav
-
-
-def generate_m2_felt_piano(out_wav: Path, total_seconds: float, timeline: list[dict] | None = None,
-                           fps: int = 60, *, solo: bool = False) -> Path:
-    """M2: handstand sound.py felt piano + warm pad (Dmaj9 / Bm9, pure Python stdlib)."""
-    count = int(round(total_seconds * SR))
-    left, right = [0.0] * count, [0.0] * count
-
-    def put_hp(time_s: float, samples: list[float], pan: float):
-        start = int(round(time_s * SR))
-        gl = math.sqrt(max(0.0, 1.0 - pan))
-        gr = math.sqrt(max(0.0, 1.0 + pan))
-        for i, v in enumerate(samples[: max(0, count - start)]):
-            left[start + i] += v * gl
-            right[start + i] += v * gr
-
-    def hp_tone(time_s: float, key: int, dur: float, amp: float, pan: float, kind: str):
-        n = min(int(round(dur * SR)), max(0, count - int(round(time_s * SR))))
-        if n <= 0:
-            return
-        w = 2.0 * math.pi * _midi(key) / SR
-        samples = [0.0] * n
-        for i in range(n):
-            t = i / SR
-            rel = min(1.0, max(0.0, (dur - t) / 0.16))
-            if kind == "felt":
-                a = (
-                    math.sin(w * i)
-                    + 0.34 * math.sin(2.002 * w * i) * math.exp(-3.0 * t)
-                    + 0.15 * math.sin(3.013 * w * i) * math.exp(-6.0 * t)
-                    + 0.07 * math.sin(5.13 * w * i) * math.exp(-17.0 * t)
-                ) * (1.0 - math.exp(-115.0 * t)) * math.exp(-2.85 * t)
-            elif kind == "root":
-                a = (math.sin(w * i) + 0.22 * math.sin(2.0 * w * i) + 0.09 * math.sin(3.0 * w * i)) * (1.0 - math.exp(-20.0 * t)) * math.exp(-2.65 * t)
-            else:
-                a = (math.sin(w * i) + 0.51 * math.sin(1.002 * w * i + 0.2) + 0.13 * math.sin(2.0 * w * i)) * (math.sin(math.pi * t / max(0.01, dur)) ** 1.65)
-            samples[i] = a * rel * amp
-        put_hp(time_s, samples, pan)
-        if kind == "felt":
-            put_hp(time_s + 0.38, [v * 0.18 for v in samples], -pan)
-            put_hp(time_s + 0.76, [v * 0.07 for v in samples], pan)
-
-    chords = ([38, 54, 57, 61, 64], [35, 54, 57, 62, 66])
-    bar_s = 2.5
-    bars = max(1, math.ceil(total_seconds / bar_s))
-    for bar in range(bars):
-        tb = bar * bar_s
-        root, *notes = chords[bar % len(chords)]
-        if solo:
-            hp_tone(tb, root + 12, 2.0, 0.18, 0.01, "felt")
-        else:
-            for i, key in enumerate(notes):
-                hp_tone(tb + 0.065 * i, key, 3.2, 0.055, (i - 1.5) * 0.44, "pad")
-            hp_tone(tb, root + 12, 2.0, 0.42, 0.01, "root")
-            hp_tone(tb + 1.25, root + 12, 1.4, 0.22, 0.01, "root")
-        for i, (q, p) in enumerate([(0, 1), (1.0, 2), (2.0, 3), (2.5, 2)]):
-            hp_tone(tb + q * 0.625, notes[p] + (12 if bar % 2 == 0 and i == 2 else 0), 2.1, 0.15, ((-1) ** i) * 0.35, "felt")
-
-    if not solo:
-        put_hp(max(0.0, total_seconds - 0.18), _tone(_midi(74), 0.16, 12.0), 0.0)
-    _write_stereo_wav(out_wav, left, right, fade_s=0.18)
-    return out_wav
-
-
-def generate_foley(out_wav: Path, total_seconds: float, timeline: list[dict], fps: int = 60) -> bool:
-    """Quiet clicks and keystrokes for product demo cues. Returns False when the deck has none."""
-    cues = [(e["start"] / fps + when, kind) for e in timeline for when, kind, *_ in e.get("cues", ()) if kind in ("click", "key")]
-    if not cues:
-        return False
-    rng = random.Random(24)
-    count = round(total_seconds * SR)
-    track = [0.0] * count
-    click = [a + b for a, b in zip(_tone(1650, 0.03, 190, ((1, 0.5), (2.7, 0.25)), 0.0004), _noise(0.03, 260, rng, dark=0.3))]
-    keys = [[0.6 * a + b for a, b in zip(_tone(pitch, 0.035, 130, ((1, 0.35), (2.3, 0.2)), 0.0006), _noise(0.035, 190, rng, dark=0.6))]
-            for pitch in (420, 465, 390, 505, 440)]
-    for n, (at, kind) in enumerate(cues):
-        sound, gain = (click, 0.55) if kind == "click" else (keys[n * 3 % len(keys)], 0.17 + 0.05 * (n % 3))
-        start = round(at * SR)
-        for i, value in enumerate(sound[:max(0, count - start)]):
-            track[start + i] += value * gain
-    _write_stereo_wav(out_wav, track, track, fade_s=0.01)
-    return True
-
-
-def generate_m3_xspace(out_wav: Path, total_seconds: float, bpm: int = 124) -> Path:
-    """M3: x-space Bun/JS DSP + Schroeder room reverb."""
-    bun = bun_path()
-    if not bun:
-        raise RuntimeError("bun is required for M3 x-space music bed")
-    out_wav.parent.mkdir(parents=True, exist_ok=True)
-    _run([bun, M3_SCRIPT, out_wav, f"{total_seconds:.3f}", str(bpm)])
-    return out_wav
-
-
-def generate_music_bed(
-    preset: str,
-    out_wav: Path,
-    total_seconds: float,
-    timeline: list[dict] | None = None,
-    fps: int = 60,
-) -> MusicProfile:
-    """Generate the requested music bed WAV with graceful fallback (M3 -> M1)."""
-    profile = resolve_music_profile(preset)
-    if profile.preset == "none":
-        return profile
-    if profile.preset == "m3":
-        generate_m3_xspace(out_wav, total_seconds)
-    elif profile.preset in ("m2", "solo-piano"):
-        generate_m2_felt_piano(out_wav, total_seconds, timeline=timeline, fps=fps, solo=profile.preset == "solo-piano")
-    else:
-        generate_m1_pulse(out_wav, total_seconds, timeline=timeline, fps=fps)
-    return profile
-
-
 def loudness(path: Path) -> tuple[float, float]:
     res = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a", "-af", "ebur128=peak=true", "-f", "null", "-"],
@@ -902,7 +602,7 @@ def normalize(source: Path, out: Path, target_lufs: float = -14.0):
     for _ in range(5):
         _run([
             "ffmpeg", "-v", "error", "-y", "-i", source, "-af",
-            f"volume={gain:.2f}dB,alimiter=limit=0.80:level=false:attack=2:release=40",
+            f"volume={gain:.2f}dB,alimiter=limit=0.80:level=false:attack=2:release=40:latency=1",
             "-ar", SR, out,
         ])
         measured, _ = loudness(out)
@@ -911,77 +611,31 @@ def normalize(source: Path, out: Path, target_lufs: float = -14.0):
         gain += target_lufs - measured
 
 
-def ducking_filter_graph(*, threshold: float = 0.025, ratio: float = 6.0, attack_ms: int = 15, release_ms: int = 220) -> str:
-    """ffmpeg filter_complex that sidechain-ducks input [1:a] (music) under [0:a] (voice)."""
-    return (
-        "[0:a]asplit=2[vo][sc];"
-        f"[1:a][sc]sidechaincompress=threshold={threshold}:ratio={ratio:g}:"
-        f"attack={attack_ms}:release={release_ms}:makeup=1[bed_duck];"
-        "[vo][bed_duck]amix=inputs=2:normalize=0[m]"
-    )
 
-
-def build_soundtrack(
-    timeline: list[dict],
-    total_frames: int,
-    work: Path,
-    *,
-    fps: int = 60,
-    music: str | None = None,
-    target_lufs: float = -14.0,
-) -> tuple[Path, str]:
-    """Build voice + ducked music bed soundtrack mastered to target_lufs (-14.0 LUFS)."""
-    total = total_frames / fps
-    music_profile = resolve_music_profile(music)
-    raw = work / "bed_raw.wav"
-    bed = work / "bed.wav"
-    clips = [e for e in timeline if e["card"].get("_voice_wav")]
-
-    if music_profile.preset != "none":
-        music_profile = generate_music_bed(music_profile.preset, raw, total, timeline=timeline, fps=fps)
-
-    if not clips:
-        if music_profile.preset == "none":
-            _run([
-                "ffmpeg", "-v", "error", "-y",
-                "-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo",
-                "-t", f"{total:.3f}", bed,
-            ])
-        else:
-            normalize(raw, bed, target_lufs)
-        return bed, music_profile.label
-
-    said_raw = work / "voice_raw.wav"
-    said = work / "voice.wav"
-    inputs, graph = [], []
-    for k, e in enumerate(clips):
-        inputs += ["-i", e["card"]["_voice_wav"]]
-        delay_ms = round(e["start"] / fps * 1000)
-        graph.append(f"[{k}:a]adelay={delay_ms}:all=1[a{k}]")
-    labels = "".join(f"[a{k}]" for k in range(len(clips)))
-    graph.append(f"{labels}amix=inputs={len(clips)}:normalize=0,apad=whole_dur={total},pan=stereo|c0=c0|c1=c0[v]")
-    _run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-t", total, "-ar", SR, said_raw])
-    normalize(said_raw, said, target_lufs)
-    foley = work / "foley.wav"
-    if generate_foley(foley, total, timeline, fps):
-        dry = work / "voice_dry.wav"
-        said.rename(dry)
-        _run(["ffmpeg", "-v", "error", "-y", "-i", dry, "-i", foley, "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0[m]",
-              "-map", "[m]", "-ar", SR, said_raw])
-        normalize(said_raw, said, target_lufs)
-
-    if music_profile.preset == "none":
-        shutil.copy2(said, bed)
-        return bed, music_profile.label
-
-    bed_pre = work / "bed_pre.wav"
-    mixed = work / "mix_raw.wav"
-    normalize(raw, bed_pre, -21.0)
-    _run([
-        "ffmpeg", "-v", "error", "-y",
-        "-i", said, "-i", bed_pre,
-        "-filter_complex", ducking_filter_graph(),
-        "-map", "[m]", "-ar", SR, mixed,
-    ])
-    normalize(mixed, bed, target_lufs)
-    return bed, music_profile.label
+def master_narration(timeline: list[dict], total_frames: int, work: Path, *, fps: int = 60,
+                     target_lufs: float = -14.0) -> Path:
+    """Place each mono take exactly on its frame. Never overlap or truncate speech."""
+    raw, out = work / "takes.wav", work / "narration.wav"
+    length = round(total_frames * SR / fps)
+    cursor = 0
+    with wave.open(str(raw), "wb") as dest:
+        dest.setparams((1, 2, SR, 0, "NONE", ""))
+        for entry in timeline:
+            path = entry["card"].get("_voice_wav")
+            if not path:
+                continue
+            start = round(entry["start"] * SR / fps)
+            with wave.open(str(path)) as take:
+                if take.getparams()[:3] != (1, 2, SR):
+                    raise ValueError(f"expected mono 48 kHz PCM16 narration: {path}")
+                if start < cursor or start + take.getnframes() > length:
+                    raise ValueError("narration exceeds its slot. Shorten the voice line.")
+                dest.writeframesraw(bytes(2 * (start - cursor)))
+                dest.writeframesraw(take.readframes(take.getnframes()))
+                cursor = start + take.getnframes()
+        dest.writeframesraw(bytes(2 * (length - cursor)))
+    if cursor:
+        normalize(raw, out, target_lufs)
+    else:
+        raw.replace(out)
+    return out

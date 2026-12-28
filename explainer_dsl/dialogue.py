@@ -2,15 +2,13 @@
 
 Reconciled from voice-pack/.wt-dialogue-mode onto Beat's 7-voice VoxCPM2-8bit
 VOICE_ROTATION (48 kHz mono references, cfg_value=2.5, inference_timesteps=16,
-warm_broadcast DSP, head/tail-only silence trim with zero stop_periods=-1).
+head/tail-only silence trim with zero stop_periods=-1).
 Zero qwen3, zero kokoro, zero chatterbox fallback in dialogue mode.
 """
 from __future__ import annotations
 
-import array
 import hashlib
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -33,16 +31,13 @@ from .audio import (
     _run,
     _voice_pack_meta,
     _voice_trim_filter,
-    ducking_filter_graph,
-    generate_music_bed,
     loudness,
-    normalize,
+    master_narration,
     voice_pack_ref_path,
 )
 from .tts_normalize import normalize_for_tts
 
 DIALOGUE_SAMPLE_RATE = SR
-DEFAULT_CROSSFADE_S = 0.120
 DEFAULT_HOST_PAIR = ("british-editorial", "founder-engineer")
 DEFAULT_DIALOGUE_LUFS = -14.0
 
@@ -132,90 +127,6 @@ def parse_dialogue_turns(
     return turns
 
 
-def read_stereo_f32(path: Path, *, sr: int = DIALOGUE_SAMPLE_RATE) -> tuple[array.array, int]:
-    """Decode any audio file via ffmpeg to interleaved float32 stereo frames at `sr` Hz."""
-    raw = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-i", str(path),
-        "-ar", str(sr), "-ac", "2", "-f", "f32le", "-",
-    ])
-    samples = array.array("f")
-    samples.frombytes(raw)
-    if len(samples) % 2:
-        samples.append(0.0)
-    return samples, len(samples) // 2
-
-
-def write_stereo_wav(path: Path, samples: array.array, *, sr: int = DIALOGUE_SAMPLE_RATE) -> Path:
-    """Write interleaved float32 stereo samples to a 24-bit PCM stereo WAV via ffmpeg."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y",
-            "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-",
-            "-c:a", "pcm_s24le", str(path),
-        ],
-        input=samples.tobytes(),
-        capture_output=True,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"failed writing stereo WAV {path}: {proc.stderr.decode()[-800:]}")
-    return path
-
-
-def crossfade_turns(
-    clips: list[array.array],
-    *,
-    sr: int = DIALOGUE_SAMPLE_RATE,
-    overlap_s: float = DEFAULT_CROSSFADE_S,
-) -> tuple[array.array, list[int]]:
-    """Overlap adjacent interleaved stereo float32 clips with equal-power cos/sin crossfades.
-
-    Returns (mixed_samples, start_frame_offsets). Preserves constant energy across overlaps:
-    cos(theta)^2 + sin(theta)^2 == 1.
-    """
-    if not clips:
-        raise ValueError("Need at least one audio clip to crossfade")
-    overlap = max(0, round(overlap_s * sr))
-    frame_counts = [len(c) // 2 for c in clips]
-    if overlap > 0 and any(fc < overlap for fc in frame_counts):
-        raise ValueError(f"Need at least {overlap_s * 1000:.0f} ms ({overlap} frames) per clip")
-    if len(clips) == 1 or overlap == 0:
-        starts = [0]
-        for fc in frame_counts[:-1]:
-            starts.append(starts[-1] + fc)
-        out = array.array("f")
-        for c in clips:
-            out.extend(c)
-        return out, starts
-
-    starts = [0]
-    for fc in frame_counts[:-1]:
-        starts.append(starts[-1] + fc - overlap)
-    total_frames = starts[-1] + frame_counts[-1]
-    out = array.array("f", [0.0]) * (total_frames * 2)
-
-    # Precompute equal-power ramp across overlap frames.
-    denom = max(1, overlap - 1)
-    cos_w = [math.cos((math.pi / 2.0) * (k / denom)) for k in range(overlap)]
-    sin_w = [math.sin((math.pi / 2.0) * (k / denom)) for k in range(overlap)]
-
-    for i, (start, clip, fc) in enumerate(zip(starts, clips, frame_counts)):
-        base = start * 2
-        if i == 0:
-            out[base : base + fc * 2] = clip[: fc * 2]
-            continue
-        for k in range(overlap):
-            idx = base + k * 2
-            cw, sw = cos_w[k], sin_w[k]
-            out[idx] = out[idx] * cw + clip[k * 2] * sw
-            out[idx + 1] = out[idx + 1] * cw + clip[k * 2 + 1] * sw
-        tail_src = overlap * 2
-        tail_dst = base + tail_src
-        out[tail_dst : base + fc * 2] = clip[tail_src : fc * 2]
-    return out, starts
-
-
 def build_voxcpm2_dialogue_payload(
     jobs: list[dict],
     *,
@@ -228,7 +139,7 @@ def build_voxcpm2_dialogue_payload(
         ref_path = job.get("ref_audio") or voice_pack_ref_path(speaker)
         if not ref_path or not Path(ref_path).is_file():
             raise ValueError(f"Missing VoxCPM2 reference WAV for speaker {speaker!r}: {ref_path}")
-        _, steps, cfg, dsp = _voice_pack_meta(speaker)
+        _, steps, cfg = _voice_pack_meta(speaker)
         normalized_jobs.append({
             "speaker": speaker,
             "text": str(job["text"]),
@@ -236,7 +147,6 @@ def build_voxcpm2_dialogue_payload(
             "ref_audio": str(ref_path),
             "inference_timesteps": int(job.get("inference_timesteps") or steps or VOXCPM2_INFERENCE_TIMESTEPS),
             "cfg_value": float(job["cfg_value"]) if job.get("cfg_value") is not None else (cfg if cfg is not None else VOXCPM2_CFG_VALUE),
-            "dsp": job.get("dsp") or dsp or "warm_broadcast",
         })
     return {
         "model_id": VOXCPM2_MODEL_ID,
@@ -275,11 +185,11 @@ for job in payload["jobs"]:
 """
 
 
-def _dialogue_cache_path(cache: Path, speaker: str, tempo: float, text: str, ref_audio: str, steps: int, cfg: float, dsp: str) -> Path:
+def _dialogue_cache_path(cache: Path, speaker: str, tempo: float, text: str, ref_audio: str, steps: int, cfg: float) -> Path:
     key = hashlib.sha1(
         json.dumps([
-            "voxcpm2", speaker, 150, round(tempo, 4), text, _voice_trim_filter(tempo, dsp=dsp),
-            VOXCPM2_MODEL_ID, steps, cfg, dsp, ref_audio,
+            "voxcpm2", speaker, 150, round(tempo, 4), text, _voice_trim_filter(tempo),
+            VOXCPM2_MODEL_ID, steps, cfg, ref_audio,
         ]).encode()
     ).hexdigest()
     return cache / f"{key}.wav"
@@ -308,11 +218,10 @@ def synthesize_dialogue_turns(
         ref_path = voice_pack_ref_path(speaker)
         if ref_path is None or not ref_path.is_file():
             raise ValueError(f"Missing VoxCPM2 reference WAV for {speaker!r}")
-        _, steps, cfg, dsp = _voice_pack_meta(speaker)
+        _, steps, cfg = _voice_pack_meta(speaker)
         steps = steps or VOXCPM2_INFERENCE_TIMESTEPS
         cfg = cfg if cfg is not None else VOXCPM2_CFG_VALUE
-        dsp = dsp or "warm_broadcast"
-        wav = _dialogue_cache_path(cache, speaker, tempo, spoken, str(ref_path), steps, cfg, dsp)
+        wav = _dialogue_cache_path(cache, speaker, tempo, spoken, str(ref_path), steps, cfg)
         entry = {
             "index": idx,
             "speaker": speaker,
@@ -322,7 +231,6 @@ def synthesize_dialogue_turns(
             "ref_audio": str(ref_path),
             "inference_timesteps": steps,
             "cfg_value": cfg,
-            "dsp": dsp,
         }
         prepared.append(entry)
         if not wav.exists():
@@ -334,7 +242,6 @@ def synthesize_dialogue_turns(
                 "ref_audio": str(ref_path),
                 "inference_timesteps": steps,
                 "cfg_value": cfg,
-                "dsp": dsp,
             })
 
     if todo:
@@ -348,7 +255,7 @@ def synthesize_dialogue_turns(
             raw = entry.get("raw")
             if raw is None:
                 continue
-            trim_filter = _voice_trim_filter(tempo, dsp=entry["dsp"])
+            trim_filter = _voice_trim_filter(tempo)
             _run([
                 "ffmpeg", "-v", "error", "-y", "-i", raw,
                 "-af", trim_filter,
@@ -361,53 +268,25 @@ def synthesize_dialogue_turns(
     return prepared
 
 
-def mix_dialogue_turns(
-    turn_wavs: list[Path],
-    out_wav: Path,
-    *,
-    overlap_s: float = DEFAULT_CROSSFADE_S,
-    target_lufs: float = DEFAULT_DIALOGUE_LUFS,
-    music: str | None = None,
-    work_dir: Path | None = None,
-) -> tuple[Path, list[float], float]:
-    """Match each turn to `target_lufs`, equal-power crossfade, optionally duck music, master final WAV."""
+def join_dialogue_turns(turn_wavs: list[Path], out_wav: Path, *,
+                        target_lufs: float = DEFAULT_DIALOGUE_LUFS,
+                        work_dir: Path | None = None) -> tuple[Path, list[float], float]:
+    """Join speakers in script order on a single narration track."""
     if not turn_wavs:
         raise ValueError("No turn WAVs provided")
-    out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-
     with tempfile.TemporaryDirectory(dir=work_dir or out_wav.parent) as tmp:
         work = Path(tmp)
-        clips: list[array.array] = []
-        for idx, wav in enumerate(turn_wavs):
-            norm_wav = work / f"norm_{idx:02d}.wav"
-            normalize(Path(wav), norm_wav, target_lufs)
-            samples, _ = read_stereo_f32(norm_wav, sr=DIALOGUE_SAMPLE_RATE)
-            clips.append(samples)
-
-        mixed, start_frames = crossfade_turns(clips, sr=DIALOGUE_SAMPLE_RATE, overlap_s=overlap_s)
-        dry_wav = work / "dialogue_dry.wav"
-        write_stereo_wav(dry_wav, mixed, sr=DIALOGUE_SAMPLE_RATE)
-        total_s = (len(mixed) // 2) / DIALOGUE_SAMPLE_RATE
-
-        if music and music.strip().lower() not in ("none", "off"):
-            bed_raw = work / "bed_raw.wav"
-            bed_pre = work / "bed_pre.wav"
-            mixed_wav = work / "dialogue_mixed.wav"
-            generate_music_bed(music, bed_raw, total_s)
-            normalize(bed_raw, bed_pre, -21.0)
-            _run([
-                "ffmpeg", "-v", "error", "-y",
-                "-i", dry_wav, "-i", bed_pre,
-                "-filter_complex", ducking_filter_graph(),
-                "-map", "[m]", "-ar", str(DIALOGUE_SAMPLE_RATE), mixed_wav,
-            ])
-            normalize(mixed_wav, out_wav, target_lufs)
-        else:
-            normalize(dry_wav, out_wav, target_lufs)
-
-        starts_s = [round(sf / DIALOGUE_SAMPLE_RATE, 4) for sf in start_frames]
-        return out_wav, starts_s, total_s
+        timeline = []
+        cursor = 0
+        for i, wav in enumerate(turn_wavs):
+            take = work / f"turn-{i}.wav"
+            _run(["ffmpeg", "-v", "error", "-i", wav, "-ac", 1, "-ar", SR, take])
+            timeline.append({"start": cursor, "card": {"_voice_wav": take}})
+            with wave.open(str(take)) as clip:
+                cursor += clip.getnframes()
+        master_narration(timeline, cursor, work, fps=SR, target_lufs=target_lufs).replace(out_wav)
+        return out_wav, [e["start"] / SR for e in timeline], cursor / SR
 
 
 def render_dialogue_wav(
@@ -415,23 +294,19 @@ def render_dialogue_wav(
     out_wav: Path,
     *,
     tempo: float = 1.0,
-    overlap_s: float = DEFAULT_CROSSFADE_S,
-    music: str | None = None,
     target_lufs: float = DEFAULT_DIALOGUE_LUFS,
     timings_path: Path | None = None,
     cache_dir: Path | None = None,
 ) -> dict:
-    """End-to-end dual-host VoxCPM2-8bit dialogue script -> mastered 48kHz stereo WAV."""
+    """End-to-end dual-host VoxCPM2-8bit dialogue script -> mastered 48kHz mono WAV."""
     turns = parse_dialogue_turns(script, require_two_hosts=True)
     out_wav = Path(out_wav)
     with tempfile.TemporaryDirectory(dir=out_wav.parent) as tmp:
         entries = synthesize_dialogue_turns(turns, Path(tmp), tempo=tempo, cache_dir=cache_dir)
-        _, starts_s, total_s = mix_dialogue_turns(
+        _, starts_s, total_s = join_dialogue_turns(
             [e["wav"] for e in entries],
             out_wav,
-            overlap_s=overlap_s,
             target_lufs=target_lufs,
-            music=music,
             work_dir=Path(tmp),
         )
     lufs, peak = loudness(out_wav)
@@ -447,7 +322,6 @@ def render_dialogue_wav(
         "lufs": round(lufs, 2),
         "peak_dbfs": round(peak, 2),
         "sample_rate": DIALOGUE_SAMPLE_RATE,
-        "overlap_ms": round(overlap_s * 1000),
     }
 
 
@@ -457,9 +331,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Render a two-host VoxCPM2-8bit dialogue WAV (-14 LUFS, 48kHz).")
     parser.add_argument("script", type=Path, help="JSON array of {speaker, line} objects")
     parser.add_argument("-o", "--output", required=True, type=Path)
-    parser.add_argument("--music", choices=["m3", "m1", "m2", "none"], default="none")
     parser.add_argument("--tempo", type=float, default=1.0)
-    parser.add_argument("--overlap-ms", type=float, default=DEFAULT_CROSSFADE_S * 1000)
     parser.add_argument("--timings", type=Path, help="Write turn start times in seconds (JSON array)")
     args = parser.parse_args(argv)
     if not 0.5 <= args.tempo <= 2.0:
@@ -469,8 +341,6 @@ def main(argv=None) -> int:
         script,
         args.output,
         tempo=args.tempo,
-        overlap_s=args.overlap_ms / 1000.0,
-        music=None if args.music == "none" else args.music,
         timings_path=args.timings,
     )
     print(json.dumps(receipt))

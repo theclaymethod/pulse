@@ -1,4 +1,4 @@
-"""Unit tests for Beat's local $0 voice backends, DSP music beds, ducking, and graceful fallback."""
+"""Unit tests for Beat's local $0 voice backends, dry mastering, and graceful fallback."""
 from __future__ import annotations
 
 import math
@@ -20,20 +20,13 @@ from explainer_dsl.audio import (
     VOXCPM2_CFG_VALUE,
     VOXCPM2_INFERENCE_TIMESTEPS,
     VOXCPM2_MODEL_ID,
-    WARM_BROADCAST_EQ_FILTER,
     _mlx_synth_batch,
     _voice_trim_filter,
-    build_soundtrack,
-    ducking_filter_graph,
-    generate_m1_pulse,
-    generate_m2_felt_piano,
-    generate_m3_xspace,
+    master_narration,
     loudness,
-    resolve_music_profile,
     resolve_voice_profile,
     synth_voices,
     voice_pack_ref_path,
-    bun_path,
 )
 from explainer_dsl.checker import check
 from explainer_dsl.parser import parse
@@ -106,88 +99,53 @@ def test_resolve_voice_unknown_engine_raises():
         resolve_voice_profile("af_heart", engine="nonexistent")
 
 
-def test_resolve_music_profiles_and_fallback():
-    m3 = resolve_music_profile("m3", bun_available=True)
-    assert m3.preset == "m3"
-    assert m3.fallback_from is None
-
-    # Default picks M3 when bun is available, else falls back to M1.
-    assert resolve_music_profile(None, bun_available=True).preset == "m3"
-    fb = resolve_music_profile(None, bun_available=False)
-    assert fb.preset == "m1"
-    assert fb.fallback_from == "m3"
-
-    assert resolve_music_profile("m3", bun_available=False).preset == "m1"
-    assert resolve_music_profile("m1").preset == "m1"
-    assert resolve_music_profile("m2").preset == "m2"
-    assert resolve_music_profile("xspace", bun_available=True).preset == "m3"
-    assert resolve_music_profile("pulse").preset == "m1"
-    assert resolve_music_profile("felt").preset == "m2"
-    assert resolve_music_profile("none").preset == "none"
-
-    with pytest.raises(ValueError, match="unknown music preset"):
-        resolve_music_profile("dubstep")
+@pytest.mark.parametrize("preset", ["m3", "none", '"pulse"'])
+def test_removed_music_directive_is_rejected(preset):
+    from explainer_dsl.diagnostics import BeatError
+    base = Path(__file__).resolve().parents[1] / "examples"
+    source = (base / "minimal.beat").read_text()
+    check(source, base)
+    with pytest.raises(BeatError):
+        check(source.replace("{", "{ music " + preset + "\n", 1), base)
 
 
-def test_parse_quoted_voice_and_music_statements():
+def test_parse_quoted_voice_statements():
     examples = Path(__file__).resolve().parent.parent / "examples"
     base_src = (examples / "minimal.beat").read_text()
     src_quoted = base_src.replace(
         'deck "Smallest honest deck" {',
-        'deck "Smallest honest deck" {\n  voice "chatterbox" @ 1.65x\n  music "m3"',
+        'deck "Smallest honest deck" {\n  voice "chatterbox" @ 1.65x',
         1,
     )
     prog = parse(src_quoted)
     assert prog.deck is not None
     deck, _ = check(src_quoted, base=examples)
     assert deck.voice == "chatterbox"
-    assert deck.music == "m3"
 
     src_bare = base_src.replace(
         'deck "Smallest honest deck" {',
-        'deck "Smallest honest deck" {\n  voice chatterbox @ 1.65x\n  music m2',
+        'deck "Smallest honest deck" {\n  voice chatterbox @ 1.65x',
         1,
     )
     deck_bare, _ = check(src_bare, base=examples)
     assert deck_bare.voice == "chatterbox"
-    assert deck_bare.music == "m2"
 
 
-def test_ducking_filter_graph_uses_sidechaincompress():
-    graph = ducking_filter_graph()
-    assert "sidechaincompress" in graph
-    assert "asplit=2[vo][sc]" in graph
-    assert "amix=inputs=2:normalize=0" in graph
+def test_silent_narration_preserves_exact_frames(tmp_path):
+    path = master_narration([], 91, tmp_path)
+    with wave.open(str(path)) as audio:
+        assert audio.getnframes() == 91 * 800
+        assert not any(audio.readframes(audio.getnframes()))
 
 
-def test_music_generators_produce_valid_stereo_wavs(tmp_path: Path):
-    m1 = generate_m1_pulse(tmp_path / "m1.wav", 1.2)
-    m2 = generate_m2_felt_piano(tmp_path / "m2.wav", 1.2)
-    for wav_path in (m1, m2):
-        assert wav_path.is_file()
-        with wave.open(str(wav_path)) as w:
-            assert w.getnchannels() == 2
-            assert w.getframerate() == SR
-            assert w.getnframes() > int(1.0 * SR)
-
-    if bun_path():
-        m3 = generate_m3_xspace(tmp_path / "m3.wav", 1.2)
-        assert m3.is_file()
-        with wave.open(str(m3)) as w:
-            assert w.getnchannels() == 2
-            assert w.getframerate() == SR
-            assert w.getnframes() > int(1.0 * SR)
-
-
-def test_build_soundtrack_ducks_and_hits_target_lufs(tmp_path: Path):
+def test_master_narration_hits_target_lufs(tmp_path: Path):
     voice_wav = _write_test_voice(tmp_path / "voice_clip.wav", seconds=1.2)
     timeline = [
         {"start": 12, "frames": 120, "card": {"_voice_wav": str(voice_wav)}, "cues": []},
         {"start": 132, "frames": 60, "card": {}, "cues": []},
     ]
-    out_wav, music_label = build_soundtrack(timeline, total_frames=192, work=tmp_path, fps=60, music="m1", target_lufs=-14.0)
+    out_wav = master_narration(timeline, total_frames=192, work=tmp_path, fps=60, target_lufs=-14.0)
     assert out_wav.is_file()
-    assert music_label == "m1"
     lufs, peak = loudness(out_wav)
     assert -14.6 <= lufs <= -13.4, f"expected ~-14.0 LUFS, got {lufs}"
     assert peak <= 0.0, f"expected non-clipping peak, got {peak}"
@@ -239,7 +197,6 @@ def test_voice_pack_voices_resolve_with_reference_wav(requested: str, expected_e
     if expected_engine == "voxcpm2":
         assert prof.inference_timesteps == 16
         assert prof.cfg_value == 2.5
-        assert prof.dsp == "warm_broadcast"
 
 
 @pytest.mark.parametrize(
@@ -326,7 +283,6 @@ def test_default_voice_is_studio_narrator_and_never_qwen3(tmp_path: Path):
     assert default_prof.voice == "studio-narrator"
     assert default_prof.inference_timesteps == 16
     assert default_prof.cfg_value == 2.5
-    assert default_prof.dsp == "warm_broadcast"
     assert default_prof.ref_audio is not None and Path(default_prof.ref_audio).is_file()
     assert default_prof.fallback_from is None
 
@@ -376,9 +332,6 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     assert "stop_periods=-1" not in f_native
     assert "atempo=" not in f_native
 
-    f_warm = _voice_trim_filter(1.0, dsp="warm_broadcast")
-    assert "stop_periods=-1" not in f_warm
-    assert WARM_BROADCAST_EQ_FILTER in f_warm
 
     f_fast = _voice_trim_filter(1.5)
     assert "stop_periods=-1" not in f_fast
@@ -411,7 +364,7 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     assert payload["cfg_value"] == 2.5
     assert payload["ref_audio"].endswith("voices/british-editorial/reference.wav")
 
-    # Verify synth_voices routes default "" and all rotating voices -> voxcpm2 with real ffmpeg head/tail trim + warm_broadcast.
+    # Verify synth_voices routes default "" and all rotating voices -> voxcpm2 with real ffmpeg head/tail trim.
     monkeypatch.undo()
     seen_calls: list[dict] = []
 

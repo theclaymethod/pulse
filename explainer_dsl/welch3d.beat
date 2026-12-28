@@ -8,7 +8,6 @@ deck "How smaller numbers save memory" : Explainer<3:4, 8s..26s> {
     camera_orbit(yaw=30, pitch=4)
   }
   voice "science-female" @ 1.00x
-  music none
   emit portrait
   use m = metrics("welch3d.metrics.json")
 

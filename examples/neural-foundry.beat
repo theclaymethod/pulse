@@ -1,6 +1,5 @@
 deck "Neural Foundry v2" : Explainer<3:4, 15s..28s> {
   voice "studio-narrator" @ 1.00x
-  music none
   emit portrait
   use kart = capture("captures/kart")
 
@@ -10,7 +9,7 @@ deck "Neural Foundry v2" : Explainer<3:4, 15s..28s> {
     proves "Drive with four keys."
     proves "Undo the last turn with Backspace."
     proves "Reveal the race as text."
-    say "This race runs inside a font. Watch the keys as I drive, then look at the text behind the track."
+    say "This race runs inside a font."
   }
 
   demo_stage(capture=kart, state=start, frame=frameless) "Drive the kart" {
@@ -20,7 +19,7 @@ deck "Neural Foundry v2" : Explainer<3:4, 15s..28s> {
   }
   demo_stage(capture=kart, state=start, frame=frameless) "Rewind one move" {
     play(to=rewind)
-    say "Backspace takes us back to the drift."
+    say "Press Backspace to take us back to the drift."
   }
   demo_stage(capture=kart, state=start, frame=frameless) "Read the moves" {
     play(to=text)

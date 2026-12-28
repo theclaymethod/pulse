@@ -6,7 +6,6 @@ deck "How a font draws a Game Boy screen" : Explainer<3:4, 34s..53s> {
     camera_orbit(yaw=38, pitch=6)
   }
   voice "science-female" @ 1.00x
-  music none
   emit portrait
   use m = metrics("evidence/cartridgeboy.json")
   let overhead = m.storage.display - m.storage.base

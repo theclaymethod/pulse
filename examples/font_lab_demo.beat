@@ -43,7 +43,6 @@ capture "font-lab" {
 
 deck "Font Lab, live" : Explainer<1:1, 15s..24s> {
   voice "founder-engineer" @ 1.00x
-  music m3
   emit portrait
   use lab = capture("captures/font-lab")
 

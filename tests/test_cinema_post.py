@@ -150,8 +150,7 @@ def test_render_shutter_samples_on_silent_portrait(tmp_path):
         pytest.skip("FFmpeg and Chrome required")
     shutil.copy2(EVIDENCE / "clarity_steering.json", tmp_path)
     deck = tmp_path / "cinema.beat"
-    deck.write_text(SOURCE.replace('theme "welch3d"', 'theme "welch3d"\n  music none')
-                    .replace("for 4s", "for 1.5s"))
+    deck.write_text(SOURCE.replace("for 4s", "for 1.5s"))
     output = tmp_path / "cinema.mp4"
     assert main(["render", str(deck), "--shutter-samples", "3", "-o", str(output)]) == 0
     assert output.stat().st_size > 0

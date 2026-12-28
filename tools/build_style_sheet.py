@@ -36,7 +36,7 @@ def capture(deck_file: Path, work: Path, dest: Path):
             for i, card in enumerate(cards):
                 frame = work / f"{style}-{i}.png"
                 page = frame.with_suffix(".html")
-                body, _ = _card_html(card, "1:1", "v11", i, len(cards), deck.beats[i].seconds, style=style)
+                body = _card_html(card, "1:1", "v11", i, len(cards), deck.beats[i].seconds, style=style)
                 page.write_text(f"<!doctype html><meta charset='utf-8'><style>{css}</style>"
                                 f"<body>{body}<script>{PAGE_SEEK_JS}</script></body>")
                 browser.open(page)

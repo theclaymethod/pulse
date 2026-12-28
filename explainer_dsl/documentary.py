@@ -12,8 +12,10 @@ ALIASES = {"exploded_layers": "flow", "spec_sheet": "stamp"}
 SHEET_HOLD = 3.2
 
 
-def narration_seconds(kind: str, speech: float) -> float:
+def narration_seconds(kind: str, speech: float, *, kinetic: bool = False) -> float:
     """Let the last word land before the cut, even for speech longer than a Swiss beat."""
+    if kinetic:
+        return max(1.2 if kind == "hook" else 1.4, speech + 0.22)
     # Leave room for the voice clip’s own silence and frame rounding under
     # video-eval’s 400 ms tail limit on a narrated closing sheet.
     pause = 0.25 if kind == "stamp" else 0.4

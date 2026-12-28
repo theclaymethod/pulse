@@ -248,7 +248,8 @@ function headlineTrack(title, moves, seconds) {
     el.em = parseFloat(css.fontSize);
     el.spacing = parseFloat(css.letterSpacing) || 0;
     // The word keeps its set width, so tightening its tracking never reflows the line.
-    if (!(el instanceof SVGElement)) el.style.width = el.getBoundingClientRect().width + 'px';
+    // Measure layout before the parent band’s scaleX(0) entrance transform.
+    if (!(el instanceof SVGElement)) el.style.width = css.width;
   }
   const splits = moves.filter(m => m.kind === 'split_reveal').map(m => ({m, at: cueStart(m, seconds)}));
   const rule = splits.length ? divider(units.title) : null;
@@ -356,7 +357,8 @@ function setupKinetic() {
       const w = stage.querySelector('.hookwrap').clientWidth;
       const pad = el === title && byKind('track_expand').length ? 0.75 : 0.91;
       const cap = stage.clientHeight * (el === number ? 0.55 : number || el !== title ? 0.19 : 0.36);
-      el.style.fontSize = Math.min(cap, 100 * pad * w / el.offsetWidth) + 'px';
+      const titleCap = parseFloat(getComputedStyle(stage).getPropertyValue('--title-cap')) * innerWidth;
+      el.style.fontSize = Math.min(cap, el === title && titleCap ? titleCap : Infinity, 100 * pad * w / el.offsetWidth) + 'px';
     }
   }
   if (type.length && title) updates.push(headlineTrack(title, type, seconds));

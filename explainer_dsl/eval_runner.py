@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .geometry import ASPECT_DIMS
-from .poster import inspect_frame
+from .poster import MAX_COVER_SECONDS, inspect_frame
 from .asr_gate import (
     DEFAULT_MAX_WER,
     DEFAULT_MIN_NUMERIC_RECALL,
@@ -83,26 +83,21 @@ def _portrait_stream(video: Path, aspect: str) -> bool:
             and not any(s.get("rotation", 0) % 180 for s in track.get("side_data_list", [])))
 
 
-def _allow_proof_cover(data: dict) -> None:
-    """Exempt only a readable opening hold that ends before the video does."""
+def _check_opening(data: dict) -> None:
+    """Measure the opening directly. video-eval only reports holds above 3.5 s."""
     picture = data.get("picture", {})
+    curve = picture.get("curve", [])
     holds = picture.get("holds_s", [])
-    if not data["poster"]["ok"] or not holds:
+    if holds and holds[0][0] == 0:
+        end = holds[0][1]
+    elif curve:
+        end = next((t for t, energy in curve[1:] if energy >= 0.001), picture.get("duration_s", 0))
+    else:
         return
-    start, end = holds[0]
-    if start != 0 or not 5 <= end < picture.get("duration_s", 0):
-        return
-    # A single different frame at EOF is not a demonstration.
-    curve = picture.get("curve")
-    if curve and end >= curve[-1][0]:
-        return
-    data["proof_cover_s"] = end
-    data["checks"]["holds"] = len(holds) == 1
-    # video-eval also flags gaps between scene changes longer than six
-    # seconds. Count the part after the cover, including a slow first scene.
-    gaps = picture.get("dead_zones_s", [])
-    if gaps and gaps[0][0] == 0 and "cadence" in data.get("review", {}):
-        data["review"]["cadence"] = len(gaps) == 1 and gaps[0][1] - end <= 6
+    if end > MAX_COVER_SECONDS:
+        data["checks"]["holds"] = False
+    if data["mode"] == "proof":
+        data["proof_cover_s"] = end
 
 
 def evaluate_video(
@@ -177,8 +172,7 @@ def evaluate_video(
         data["poster"] = inspect_frame(video)
         checks["poster"] = data["poster"]["ok"]
         data["mode"] = mode
-        if mode == "proof":
-            _allow_proof_cover(data)
+        _check_opening(data)
         signals = [*checks.values(), *review.values()]
         measured = round(100 * sum(signals) / len(signals))
         score = data["score"] = measured if equal_weights else min(score, measured)

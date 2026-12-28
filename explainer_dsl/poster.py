@@ -10,6 +10,9 @@ from collections import Counter
 from pathlib import Path
 
 
+MAX_COVER_SECONDS = 3.0
+
+
 def subtitle(card: dict, title: str) -> str:
     headline = card.get("text", "").replace("*", "").casefold().strip(" .!?")
     options = (card.get("description"), title, card.get("voice"), card.get("kicker"))

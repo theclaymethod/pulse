@@ -80,7 +80,7 @@ Use the score command only for a real review. The example numbers illustrate the
 
 ## Reproduce the ergonomics benchmark
 
-Run `python3 evals/agent_ergonomics_bench.py`. Use `--show examples/minimal.beat` to inspect an abbreviated script. The rewrite is a benchmark for these examples, not a general formatter. It keeps wide lines only when the original used them. It checks manifests, output targets, music and warning codes, or the full rejected diagnostic codes and messages. The intentional negative example remains negative.
+Run `python3 evals/agent_ergonomics_bench.py`. Use `--show examples/minimal.beat` to inspect an abbreviated script. The rewrite is a benchmark for these examples, not a general formatter. It keeps wide lines only when the original used them. It checks manifests, output targets and warning codes, or the full rejected diagnostic codes and messages. The intentional negative example remains negative.
 
 | Measure across six examples | Original | Compact | Reduction |
 |---|---:|---:|---:|

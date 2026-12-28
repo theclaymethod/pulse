@@ -42,3 +42,8 @@ body .proof-caption{bottom:4vmin;color:var(--ink);background:transparent;font:50
 .stage.beat-proof.paper:not(.cropped) .card.proof{color:var(--paper)}
 .stage.beat-proof.paper:not(.cropped) .plate{outline-color:#9b907c!important}
 .stage.beat-proof.cropped h1{font-size:7.4vmin!important}
+body .beat-cover:not(.proof-cover) strong{font-size:7.6vmin}
+.stage.type-poster.paper,.stage.type-poster.flagbg{--highlight:var(--brass)}
+.stage.type-poster.ink{--highlight:#873514}
+.stage.type-poster.accent{--highlight:#422513}
+.stage.type-poster.beat-hook{--title-cap:0.09}

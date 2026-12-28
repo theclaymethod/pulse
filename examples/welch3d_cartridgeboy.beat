@@ -3,7 +3,6 @@ deck "How CartridgeBOY draws a frame" : Explainer<3:4, 39s..59s> {
   theme "welch3d"
   welch_stage { camera_dolly(zoom=1.04, yaw=14, pitch=2) }
   voice "science-female" @ 1.00x
-  music none
   emit portrait
   use m = metrics("evidence/cartridgeboy.json")
   let saved = round((1 - m.storage.base / m.storage.rom) * 100, 2)

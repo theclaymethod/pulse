@@ -84,8 +84,8 @@ def _illustration(name):
 .stage .headrow h1{overflow-wrap:normal}
 .stage .hero,.stage h1,.card .mid,.card .big{line-height:1.12;word-spacing:normal}
 .stage .srow{gap:20px}
-.stage .sname{color:var(--ink);overflow-wrap:anywhere}
-.stage .sstate,.card.stamp .item .tag{background:none;padding:0;color:var(--grey);letter-spacing:0}
+.stage .sname{color:inherit;overflow-wrap:anywhere}
+.stage .sstate,.card.stamp .item .tag{background:none;padding:0;color:inherit;letter-spacing:0}
 .stage .sstate.live,.card.stamp .item .tag.ok{color:var(--ok);background:none}
 .stage .src{font-size:27px}
 .stage .meta:empty{display:none}

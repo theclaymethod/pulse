@@ -88,7 +88,7 @@ def test_all_styles_in_chromium(tmp_path):
         for name in NAMES:
             css = _page_css(1080, 1080, name)
             for i, beat in enumerate(deck.beats):
-                body, _ = _card_html(beat.card, "1:1", "v11", i, len(deck.beats), beat.seconds, style=name)
+                body = _card_html(beat.card, "1:1", "v11", i, len(deck.beats), beat.seconds, style=name)
                 frame = tmp_path / f"{name}-{i}.html"
                 html = f"<!doctype html><style>{css}</style><body>{body}<script>{PAGE_SEEK_JS}</script>"
                 assert BANNED_CYAN not in html.lower() and "\u2014" not in html
@@ -114,7 +114,7 @@ def test_all_styles_in_chromium(tmp_path):
                 kind = card["type"]
                 if kind not in ("proof", "code", "flow", "split", "rank"):
                     continue
-                body, _ = _card_html(card, "1:1", "v11", i, len(cards), 2, style=name)
+                body = _card_html(card, "1:1", "v11", i, len(cards), 2, style=name)
                 frame = tmp_path / f"{name}-legacy-{i}.html"
                 frame.write_text(f"<!doctype html><style>{css}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
                 browser.open(frame)
@@ -191,7 +191,7 @@ def test_styled_frames_seek_exactly(name, tmp_path):
     browser = _ChromeCDP(chrome, 1080, 1440)
     try:
         for beat in beats:
-            body, _ = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
+            body = _card_html(beat.card, "3:4", "v11", beat.index, len(deck.beats), beat.seconds, style=name)
             html = (f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
                     f"<style>{_page_css(1080, 1440, name)}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
             assert BANNED_CYAN not in html.lower() and "\u2014" not in html
@@ -253,7 +253,7 @@ def test_illustrated_type_is_embedded_and_licensed():
 
 
 def _scene(card, style):
-    return _card_html(card, "3:4", "v11", 0, 1, 2.0, style=style, structured=True)[0]
+    return _card_html(card, "3:4", "v11", 0, 1, 2.0, style=style, structured=True)
 
 
 def test_motif_overrides_stay_optional_and_checked():
@@ -270,7 +270,7 @@ def test_motif_overrides_stay_optional_and_checked():
     for style in (*(name for name in ILLUSTRATED if name != "xkcd"), "swiss"):
         assert _scene(posed.beats[0].card, style) == _scene(plain.beats[0].card, style)
 
-    quiet, _ = check(source.replace("music none", "music none\n  motif off"), EXAMPLES)
+    quiet, _ = check(source.replace('style "xkcd"', 'style "xkcd"\n  motif off'), EXAMPLES)
     for style in ILLUSTRATED:
         for before, after in zip(plain.beats, quiet.beats):
             if before.kind != "spark_trend":
@@ -328,7 +328,7 @@ def test_figures_never_touch_words_or_data(tmp_path):
         try:
             css = _page_css(*size, "xkcd")
             for i, card in enumerate(cards):
-                body, _ = _card_html(card, aspect, "v11", i, len(cards), 2.0, style="xkcd", structured=True)
+                body = _card_html(card, aspect, "v11", i, len(cards), 2.0, style="xkcd", structured=True)
                 frame = tmp_path / f"{size[1]}-{i}.html"
                 frame.write_text(f"<!doctype html><meta charset=utf-8><style>{css}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
                 browser.open(frame)
@@ -373,7 +373,7 @@ def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
         try:
             css = _page_css(*size, name)
             for i, card in enumerate(cards):
-                body, _ = _card_html(card, aspect, "v11", i, len(cards), 2.0, style=name, structured=True)
+                body = _card_html(card, aspect, "v11", i, len(cards), 2.0, style=name, structured=True)
                 frame = tmp_path / f"{size[1]}-{i}.html"
                 frame.write_text(f"<!doctype html><meta charset=utf-8><style>{css}</style><body>{body}<script>{PAGE_SEEK_JS}</script>")
                 browser.open(frame)
@@ -438,7 +438,7 @@ def test_documentary_screenshot_and_labels_fit(tmp_path, aspect, height):
         shot = deck.beats[2].card
         legacy = {k: v for k, v in shot.items() if k != "plate"}
         for i, card in enumerate([legacy, shot, deck.beats[1].card, deck.beats[-1].card]):
-            body, _ = _card_html(card, aspect, "v11", i, 4, 3, style=deck.style)
+            body = _card_html(card, aspect, "v11", i, 4, 3, style=deck.style)
             page = tmp_path / f"frame{i}.html"
             page.write_text(f"<!doctype html><meta charset=utf-8><script>{WEBGL_AUDIT}</script>"
                             f"<style>{_page_css(1080, height, deck.style)}</style>{body}<script>{PAGE_SEEK_JS}</script>")

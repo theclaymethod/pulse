@@ -1,6 +1,5 @@
 deck "How long is one second?" {
   voice "kinetic-creator" @ 1.00x
-  music none
   emit portrait
   use timing = metrics("evidence/kinetic_timing.json")
   let gaps = timing.letters - 1

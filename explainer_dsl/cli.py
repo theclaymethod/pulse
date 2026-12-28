@@ -17,7 +17,7 @@ from .asr_gate import (
     extract_reference_script,
     run_asr_gate,
 )
-from .audio import MUSIC_CHOICES, VOICE_CHOICES
+from .audio import VOICE_CHOICES
 from .checker import check
 from .demo_capture import CaptureError, capture_all, describe, load_scripts
 from .diagnostics import BeatError, render
@@ -41,13 +41,13 @@ DEFAULT_TARGET = {"4:5": "feed", "3:4": "portrait", "1:1": "square", "9:16": "re
 
 def compile_file(path: Path, engine: str | None = None, profile: str | None = None, style: str | None = None,
                  fit_tempo: bool = False, *, trace: evs.Trace | None = None,
-                 measured_pacing: bool = False) -> tuple[DeckIR, str]:
+                 measured_pacing: bool = False, internal: bool = False) -> tuple[DeckIR, str]:
     """Returns the checked deck and any rendered warnings. Raises BeatError on a type error."""
     source = path.read_text()
     if trace:
         trace.source = source
     deck, warnings = check(source, path.resolve().parent, engine=engine, profile=profile, style=style,
-                           fit_tempo=fit_tempo, measured_pacing=measured_pacing)
+                           fit_tempo=fit_tempo, measured_pacing=measured_pacing, internal=internal)
     if trace:
         trace.deck = deck
         trace.diagnostics(warnings)
@@ -116,7 +116,6 @@ def build(
     out: Path | None,
     engine: str | None = None,
     *,
-    music: str | None = None,
     profile: str | None = None,
     style: str | None = None,
     run_eval: bool = False,
@@ -127,25 +126,44 @@ def build(
     backend: str | None = None,
     shutter_samples: int = 1,
     measured_pacing: bool = False,
+    internal: bool = False,
     fresh_captures: list[Path] | None = None,
 ):
-    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace, measured_pacing=measured_pacing)
+    if internal:
+        engine = "voxcpm2"
+    deck, warnings = compile_file(path, engine, profile, style, fit_tempo, trace=trace,
+                                  measured_pacing=measured_pacing, internal=internal)
     if fresh_captures is not None:
         used = {Path(b.card["demo"]["capture"]) for b in deck.beats if b.kind == "demo_stage"}
         if not used or used != set(fresh_captures):
             raise CaptureError("the deck's demo stages must use the captures recorded by --from-e2e")
+    if backend != "bloodshot" and any("cutaway" in beat.card for beat in deck.beats):
+        raise ValueError("cutaway requires beat export --to bloodshot")
     if measured_pacing and not any(beat.say for beat in deck.beats):
         raise ValueError("ship needs narration; add a say line or use beat render for a silent deck")
     target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
-    if deck.theme == "welch3d" and (backend == "fframes" or not issubclass(HANDLERS[target], video.Video)):
+    if deck.theme == "welch3d" and (backend in ("fframes", "bloodshot") or not issubclass(HANDLERS[target], video.Video)):
         raise ValueError("welch3d requires a browser video target, try beat render --target portrait")
     if shutter_samples != 1 and deck.theme != "welch3d":
         raise ValueError("--shutter-samples requires a welch3d browser video")
+    if internal:
+        from .audio import DEFAULT_VOICE, resolve_voice_profile
+        if not issubclass(HANDLERS[target], video.Video):
+            raise ValueError("--internal needs a video target")
+        profile_voice = resolve_voice_profile(DEFAULT_VOICE, engine)
+        if profile_voice.engine != "voxcpm2" or profile_voice.voice != DEFAULT_VOICE:
+            raise ValueError("--internal needs local VoxCPM2 and the Studio Narrator voice pack")
     if backend and not issubclass(HANDLERS[target], video.Video):
         raise ValueError(f"{backend} requires a video target")
+    if backend in ("bundle", "bloodshot"):
+        from .handoff import export_bundle
+        out = out or path.with_suffix(f".{backend}")
+        frames = export_bundle(deck, out, HANDLERS[target].aspect, style, bloodshot=backend == "bloodshot", internal=internal)
+        return deck, video.Built(backend, out, True, receipt={"frames": frames},
+                                 log=f"ok=1 {backend}={out} frames={frames}"), warnings
     if backend == "fframes":
         from .fframes import export_project
-        if run_eval or strict_eval or music or engine:
+        if run_eval or strict_eval or engine:
             raise ValueError("fframes generates a silent project. Run beat eval on an encoded video.")
         out = out or path.with_suffix(".fframes")
         if out.suffix.lower() == ".mp4":
@@ -154,16 +172,16 @@ def build(
         return deck, video.Built("fframes", out, True, receipt={"frames": frames},
                                  log=f"ok=1 fframes={out} frames={frames}"), warnings
     out = _target_out(path, target, out, multi=False)
-    built = _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
+    built = _build_target(deck, path, target, out, engine, profile, style, run_eval, strict_eval, backend,
                           shutter_samples=shutter_samples, measured_pacing=measured_pacing, eval_mode=eval_mode)
     return deck, built, warnings
 
 
-def _build_target(deck, path, target, out, engine, music, profile, style, run_eval, strict_eval, backend,
+def _build_target(deck, path, target, out, engine, profile, style, run_eval, strict_eval, backend,
                   *, shutter_samples=1, measured_pacing=False, eval_mode="standard"):
     cls = HANDLERS[target]
     if issubclass(cls, video.Video):
-        handler = cls(out, engine=engine, profile=profile, music=music, style=style, shutter_samples=shutter_samples,
+        handler = cls(out, engine=engine, profile=profile, style=style, shutter_samples=shutter_samples,
                       measured_pacing=measured_pacing)
         handler.playwright = backend == "playwright"
     else:
@@ -194,7 +212,6 @@ def build_all(
     out: Path | None = None,
     engine: str | None = None,
     *,
-    music: str | None = None,
     profile: str | None = None,
     style: str | None = None,
     run_eval: bool = False,
@@ -209,7 +226,7 @@ def build_all(
     results = []
     for target in ALL_TARGETS:
         target_out = _target_out(path, target, out, multi=True)
-        built = _build_target(deck, path, target, target_out, engine, music, profile, style, run_eval, strict_eval, backend)
+        built = _build_target(deck, path, target, target_out, engine, profile, style, run_eval, strict_eval, backend)
         results.append(built)
     return deck, results, warnings
 
@@ -277,7 +294,6 @@ def publish_deck(
     execute: bool = False,
     auto_build: bool = False,
     engine: str | None = None,
-    music: str | None = None,
     runner=None,
     style: str | None = None,
 ):
@@ -285,7 +301,7 @@ def publish_deck(
     chosen_target = target or (deck.emits[0] if deck.emits else DEFAULT_TARGET[deck.aspect])
     chosen_artifact = artifact or _target_out(path, chosen_target, None, multi=False)
     if artifact is None and (auto_build or (execute and not chosen_artifact.is_file())):
-        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine, music=music, style=style)
+        _, built_target, _ = build(path, chosen_target, chosen_artifact, engine=engine, style=style)
         if not built_target.ok:
             return deck, built_target, warnings
     kwargs = {"drop_url": drop_url, "artifact": chosen_artifact, "text": text, "execute": execute}
@@ -383,8 +399,8 @@ def _ship(args, trace):
     proof.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".beat-ship-", dir=out.parent.resolve()) as tmp:
         staging = Path(tmp)
-        deck, built, warnings = build(args.file, "portrait", staging / out.name, engine="voxcpm2", music="none",
-                                      backend="playwright", trace=trace, measured_pacing=True,
+        deck, built, warnings = build(args.file, "portrait", staging / out.name, engine="voxcpm2",
+                                      backend="playwright", trace=trace, measured_pacing=True, internal=args.internal,
                                       shutter_samples=args.shutter_samples, fresh_captures=recorded if args.from_e2e else None)
         if warnings:
             print(warnings, file=sys.stderr)
@@ -442,7 +458,7 @@ def _json_command(args, trace) -> int:
     try:
         built = video.render_json(
             deck, args.file, target, out, aspect=HANDLERS[target].aspect, engine=args.voice,
-            profile=args.profile or "v11", music=args.music, style=args.style,
+            profile=args.profile or "v11", style=args.style,
             playwright=args.backend == "playwright", shutter_samples=args.shutter_samples,
         )
     except DurationBudgetError as error:
@@ -515,18 +531,22 @@ def _run(argv, trace) -> int:
         make.add_argument("--shutter-samples", type=int, default=1, metavar="N",
                           help="Welch WebGPU shutter samples per output frame, 1..32 (default: 1)")
         make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
-        make.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset (ranked: m3 > m1 > m2, or none)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval (automatic for JSON)")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
 
-    export = commands.add_parser("export", help="export a checked deck to a Rust project")
+    export = commands.add_parser("export", help="export a timed bundle, editable Bloodshot project or silent Rust project")
     export.add_argument("file", type=Path)
-    export.add_argument("--to", choices=["fframes"], required=True)
+    export.add_argument("--to", choices=["bundle", "fframes", "bloodshot"], default="bundle")
     export.add_argument("directory", type=Path, nargs="?")
     export.add_argument("-o", "--out", type=Path)
     export.add_argument("--target", choices=[k for k, v in SUFFIX.items() if v == ".mp4"])
     export.add_argument("--style", choices=tuple(STYLES))
+
+    for cmd in ("check", "build", "render", "ship", "capture", "export"):
+        commands.choices[cmd].add_argument(
+            "--internal", action="store_true",
+            help="internal .beat brief with VoxCPM2 Studio Narrator at 1.5x or faster")
 
     ev = commands.add_parser("eval", help="evaluate video or run report, score, meta",
                              epilog="Also: beat eval report | score --video clip.mp4 --scores 4/5/5/4/5 | meta")
@@ -537,7 +557,7 @@ def _run(argv, trace) -> int:
                        help="render target or expected video shape (all is for .beat files)")
     shape.add_argument("--aspect", choices=list(DEFAULT_TARGET), help="render or require this aspect (3:4 is 1080x1440)")
     ev.add_argument("--mode", choices=("standard", "proof"), default="standard",
-                    help="proof allows a readable opening cover held for at least 5 seconds before the action")
+                    help="proof reports the opening hold. Covers may last at most 3 seconds in either mode")
     ev.add_argument("-o", "--out", type=Path, help="optional output path for JSON report or built video")
     ev.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile when building from .beat")
     ev.add_argument("--strict", action="store_true", help="exit 1 if score < 100")
@@ -570,7 +590,6 @@ def _run(argv, trace) -> int:
     pub.add_argument("--text", help="custom caption text for the drop")
     pub.add_argument("--build", dest="auto_build", action="store_true", help="build the target before publishing")
     pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
-    pub.add_argument("--music", choices=list(MUSIC_CHOICES), help="music bed preset when building (ranked: m3 > m1 > m2, or none)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
     for cmd in ("check", "check-json", "build", "build-json", "render", "eval", "watch", "publish"):
@@ -637,6 +656,11 @@ def _run(argv, trace) -> int:
         return 0
 
     try:
+        if getattr(args, "internal", False):
+            if args.file.suffix.lower() == ".json" or getattr(args, "backend", None) in ("webgpu", "fframes"):
+                raise ValueError("--internal requires a narrated .beat deck and a speech-capable backend")
+            if getattr(args, "voice", None) or getattr(args, "fit_tempo", False) or getattr(args, "target", None) == "all":
+                raise ValueError("--internal selects Studio Narrator and its tempo for a single video target")
         if args.command in ("check-json", "build-json", "check", "build", "render"):
             if args.command.endswith("-json") or args.file.suffix.lower() == ".json":
                 if getattr(args, "fit_tempo", False):
@@ -671,7 +695,7 @@ def _run(argv, trace) -> int:
 
         if args.command == "export":
             deck, built, warnings = build(args.file, args.target, args.directory or args.out,
-                                          style=args.style, backend=args.backend, trace=trace)
+                                          style=args.style, backend=args.backend, trace=trace, internal=args.internal)
             if warnings:
                 print(warnings, file=sys.stderr)
             print(built.log)
@@ -686,7 +710,7 @@ def _run(argv, trace) -> int:
                 raise ValueError(f"{args.backend} requires a single video target")
             if args.backend == "webgpu":
                 from .geometry import ASPECT_DIMS
-                if args.run_eval or args.strict_eval or args.voice or args.music or args.style or args.fit_tempo:
+                if args.run_eval or args.strict_eval or args.voice or args.style or args.fit_tempo:
                     raise ValueError("webgpu supports silent GPU scene decks only")
                 args.width, args.height = ASPECT_DIMS[HANDLERS[args.target or "portrait"].aspect]
                 args.out = args.out or args.file.with_suffix(".mp4")
@@ -721,7 +745,6 @@ def _run(argv, trace) -> int:
                     args.file,
                     args.out,
                     args.voice,
-                    music=args.music,
                     profile=args.profile, style=args.style,
                     run_eval=args.run_eval,
                     strict_eval=args.strict_eval,
@@ -739,12 +762,11 @@ def _run(argv, trace) -> int:
                 args.target,
                 args.out,
                 args.voice,
-                music=args.music,
                 profile=args.profile, style=args.style,
                 run_eval=args.run_eval,
                 strict_eval=args.strict_eval,
                 fit_tempo=args.fit_tempo, trace=trace, backend=args.backend,
-                shutter_samples=args.shutter_samples,
+                shutter_samples=args.shutter_samples, internal=args.internal,
             )
             if warnings:
                 print(warnings, file=sys.stderr)
@@ -845,7 +867,6 @@ def _run(argv, trace) -> int:
                 execute=args.execute,
                 auto_build=args.auto_build, style=args.style,
                 engine=args.voice,
-                music=args.music,
             )
             if warnings:
                 print(warnings, file=sys.stderr)
@@ -855,7 +876,7 @@ def _run(argv, trace) -> int:
 
         deck, warnings = compile_file(
             args.file, getattr(args, "voice", None), getattr(args, "profile", None), getattr(args, "style", None),
-            getattr(args, "fit_tempo", False), trace=trace
+            getattr(args, "fit_tempo", False), trace=trace, internal=getattr(args, "internal", False)
         )
         if warnings:
             print(warnings, file=sys.stderr)

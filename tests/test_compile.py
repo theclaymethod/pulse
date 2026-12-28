@@ -135,7 +135,7 @@ def test_starred_flow_labels_and_delta_captions_draw_as_highlights(accepts, tmp_
     for card, bold in ((flow, "Beat"), (delta, "CSS")):
         page = Sheet().card({"card": card, "moves": []})
         assert f"<mark>{bold}</mark>" in page and "*" not in page and "&amp;amp;" not in page
-    native = _card_html(delta, "1:1", "v11", 4, 6, 2.0)[0]
+    native = _card_html(delta, "1:1", "v11", 4, 6, 2.0)
     assert "R&amp;D <span class='hl'>CSS</span>" in native
     monkeypatch.setenv("BEAT_FAST_EXPLAINER", "/nonexistent")
     chosen = []
@@ -352,7 +352,7 @@ def test_native_plates_show_full_image_and_late_clip_frames(base):
       proof "Film" { clip: "clip.mp4"; for 2.4s }
       stamp "End" { item "A" DONE; item "B" DONE; item "C" DONE; for 2s }
     }''')
-    _, built, _ = build(path, "square", base / "plates.mp4", music="m3")
+    _, built, _ = build(path, "square", base / "plates.mp4")
     assert built.ok, built.log
 
     def pixel(t, x=540, y=540):
@@ -510,7 +510,7 @@ def test_json_cli_builds_checked_media_and_records_eval(base, monkeypatch, capsy
         assert deck["cards"][0]["voice"] == "We passed twelve tests."
         assert Path(deck["cards"][1]["media"]).read_bytes() == (base / "shot.png").read_bytes()
         assert deck["style"] == style and deck["aspect"] == aspect
-        assert (opts["engine"], opts["music"], opts["duration_budget"]) == ("say", "m1", (3, 6))
+        assert (opts["engine"], opts["duration_budget"]) == ("say", (3, 6))
         output.touch()
         return dict(ok=True, receipt={"style": style}, measured=[{"start": 0}], log="rendered",
                     contact=base / "movie-contact.png")
@@ -521,7 +521,7 @@ def test_json_cli_builds_checked_media_and_records_eval(base, monkeypatch, capsy
     assert main(["check", *args, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"ok": True, "diagnostics": []}
     assert main([command, *args, "--style", style, "--target", target, "--voice", "say",
-                 "--music", "m1", "-o", str(out)]) == 0
+                 "-o", str(out)]) == 0
     report = json.loads(out.with_suffix(".manifest.json").read_text())
     assert report["target"] == target and report["video_eval"]["score"] == 100
     assert report["files"]["contact"].endswith("movie-contact.png")
@@ -535,7 +535,7 @@ def test_json_build_renders_local_mp4_and_contact_sheet(base, accepts):
     run(accepts(BASE), Square(base / "input.mp4", render=False))
     output = base / "movie.mp4"
     assert main(["build", str(path), "--style", "swiss", "--evidence", "metrics.json",
-                 "--voice", "studio-narrator", "--music", "none", "-o", str(output)]) == 0
+                 "--voice", "studio-narrator", "-o", str(output)]) == 0
     manifest = json.loads(output.with_suffix(".manifest.json").read_text())
     assert manifest["receipt"]["webgl_contexts"] == 0
     assert Path(manifest["files"]["contact"]).stat().st_size > 0

@@ -1,29 +1,28 @@
-deck "Beat documentary" : Explainer<3:4, 15s..30s> {
+deck "Why Beat stops the render" : Explainer<3:4, 9s..20s> {
   style "real_engineering"
   emit portrait
-  hook "Beat’s *documentary style*" {
-    request "Make screenshots larger and diagrams reusable."
-    proves "Build a diagram from labels."
-    proves "Show the full compiler report."
-    proves "Inspect a single error."
-    say "A compiler error can be hard to spot on a phone. Here's how Beat makes the evidence easier to read."
+  hook "Faster *than what?*" {
+    motion: word_slam enter stagger(65ms)
+    say "Faster than what?"
   }
   exploded_layers "Source" -> "Checks" -> "Frames" {
-    title "Inside Beat"
-    say "Three labels give us this exploded view."
+    title "Before the render"
+    say "Beat checks the script first."
   }
-  proof "The *compiler report*" {
+  proof "Find the *claim.*" {
     media: "evidence/diagnostics.png"
-    say "The screenshot now fills nearly the entire width."
+    motion: mask_rise enter
+    say "Look at the last error."
   }
   proof "The *speedup* needs evidence." {
     media: "evidence/diagnostics.png"
     crop: [0.006, 0.552, 0.988, 0.26]
-    say "Look closer. This claim needs a source."
+    motion: mask_rise enter
+    say "That speedup has no source."
   }
-  spec_sheet "Larger screenshots" {
-    item "Framing" "Near full width"
-    item "Diagram" "Three labels"
-    item "Narration" "Studio Narrator"
+  spec_sheet "Fix the claim" {
+    item "Measured" "Link the result"
+    item "Estimated" "Add a caveat"
+    item "Unknown" "Cut the number"
   }
 }

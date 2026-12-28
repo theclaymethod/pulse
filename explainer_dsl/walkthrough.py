@@ -24,7 +24,6 @@ capture "field-notes" {
 
 deck "Field Notes walkthrough" : Explainer<3:4, 12s..25s> {
   voice "studio-narrator" @ 1.00x
-  music none
   emit portrait
   use notes = capture("captures/field-notes")
 

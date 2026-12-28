@@ -1,6 +1,5 @@
 deck "TypeMan in Chromium" : Explainer<3:4> {
   style "xkcd"
-  music none
   use m = metrics("evidence/font_benchmarks.json")
 
   hook "Can TypeMan run *smoother?*" { for 1.4s }

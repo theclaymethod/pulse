@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from . import documentary, syntax as s
-from .audio import DEFAULT_VOICE, VOICE_ROTATION, RETIRED_VOICES, VOICE_MIGRATION
+from .poster import MAX_COVER_SECONDS
+from .audio import DEFAULT_VOICE, INTERNAL_TEMPO, VOICE_ROTATION, RETIRED_VOICES, VOICE_MIGRATION
 from .craft_checks import check_deck_craft
 from .demo import TITLE_CHARS, DemoError, check_action, check_stage, compile_shot, group_shots
 from .demo_capture import MANIFEST, CaptureError, load_manifest
@@ -751,6 +752,10 @@ class Checker:
         allowed = PROPS[node.kind] + common
         if node.kind in ("proof", "hook", "callout"):
             allowed += ("media", "clip", "crop", "loupe")
+        if node.kind == "proof":
+            allowed += ("cutaway",)
+        if self.documentary and node.kind == "flag":
+            allowed += ("clip",)
         for prop in node.props:
             if prop.name not in allowed:
                 shorthand = [k + "s" for k in ("line", "row") if k in allowed]
@@ -837,6 +842,8 @@ class Checker:
                         self.err("E0610", "a proof cover needs one request and three to five proves lines", node.span)
                     card["proves"] = claims
                 for key in ("text", "description"):
+                    if key == "text" and self.documentary and card.get("plate") == "clip" and "proves" not in card:
+                        continue  # A finished shot can carry its own opening title.
                     if key in card and not card[key].replace("*", "").strip():
                         self.err("E0610", f"opening {key} cannot be empty", node.span)
                 if len(card.get("description", "")) > 64:
@@ -857,7 +864,15 @@ class Checker:
                 label("unit", check_numerals=False)
                 label("chip")
             case "proof":
-                if plate:
+                if "cutaway" in props:
+                    from .cutaway import lower
+                    if props.keys() & {"media", "clip", "crop", "loupe", "pan", "start", "speed", "box"}:
+                        self.err("E0102", "cutaway supplies its own camera and media", node.span)
+                    try:
+                        card["cutaway"] = lower(props["cutaway"][0].items)
+                    except ValueError as error:
+                        self.err("E0105", str(error), props["cutaway"][0].span)
+                if plate or "cutaway" in props:
                     title = items[0] if head("s", 'proof "Headline" { media: "path.png" }') else None
                 elif title := items[1] if head("[es]s", 'proof evidence "Headline"') else None:
                     found = self.media(items[0], "proof")
@@ -1345,9 +1360,8 @@ class Checker:
         say, held = one("say"), one("for")
         if "proves" in card:
             if held:
-                self.err("E0610", "the proof cover holds automatically for its reading time", node.span)
-            count = sum(words(text) for text in [card.get("text", ""), card.get("request", ""), *card["proves"]])
-            beat.seconds = card["seconds"] = max(5.0, math.ceil((count + 7) / 5 * 10) / 10)
+                self.err("E0610", "proof covers automatically hold for three seconds", node.span)
+            beat.seconds = card["seconds"] = MAX_COVER_SECONDS
             if say:
                 beat.say = self.text(say.items[0], None, "say", check_numerals=False)
         elif self.documentary and node.kind == "stamp" and not say and not held:
@@ -1479,14 +1493,14 @@ class Checker:
         limit = ALL_KINDS[kind]["seconds"][1] + VOICE_GRACE
         return min(limit, MAX_VOICED_SECONDS - SNAP) if self.qwen and self.swiss else limit
 
-    def clock_voice(self, beat: BeatIR, span: Span, pace: int, *, measured_pacing: bool = False):
+    def clock_voice(self, beat: BeatIR, span: Span, pace: int, *, measured_pacing: bool = False, kinetic: bool = False):
         """Set a voiced beat's length from its narration and report lines that outrun the card."""
         low, high = ALL_KINDS[beat.kind]["seconds"]
         limit = self.line_limit(beat.kind)
         modeled = self.qwen and self.swiss
         speech = qwen_seconds(beat.say, self.tempo) if modeled else spoken_seconds(beat.say, pace)
         if self.documentary:
-            beat.seconds = documentary.narration_seconds(beat.kind, speech)
+            beat.seconds = documentary.narration_seconds(beat.kind, speech, kinetic=kinetic or beat.card.get("plate") == "clip")
             return
         if measured_pacing:
             beat.seconds = max(low, grid_seconds(speech + 0.25))
@@ -1587,7 +1601,7 @@ class Checker:
     # deck
 
     def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
-             fit_tempo: bool = False, *, measured_pacing: bool = False) -> DeckIR:
+             fit_tempo: bool = False, *, measured_pacing: bool = False, internal: bool = False) -> DeckIR:
         declared = [stmt for stmt in node.stmts if isinstance(stmt, s.Style)]
         for i, stmt in enumerate(declared):
             if i:
@@ -1612,8 +1626,8 @@ class Checker:
             else:
                 budget = (low.value, high.value)
         self.documentary = style == documentary.STYLE
-        voice, tempo = (DEFAULT_VOICE, 1.0) if measured_pacing or self.documentary else ("af_heart", DEFAULT_TEMPO)
-        music, emits, publish = None, [], []
+        voice, tempo = (DEFAULT_VOICE, 1.0) if internal or measured_pacing or self.documentary else ("af_heart", DEFAULT_TEMPO)
+        emits, publish = [], []
         for stmt in node.stmts:
             if isinstance(stmt, s.Voice):
                 voice = stmt.name
@@ -1632,15 +1646,17 @@ class Checker:
                         if stmt.tempo.unit != "x" or not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
                             self.err("E0203", f"{shown} speaks at about {wpm} wpm", stmt.tempo.span,
                                      f"WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>", "pick a tempo from 1.25x to 1.75x")
-            elif isinstance(stmt, s.Music):
-                music = stmt.name
         # Keep historical, text-only timing available for archived decks. Never load their audio.
         self.qwen = (engine or voice).strip().lower() in RETIRED_VOICES
         if self.qwen or voice.strip().lower() in RETIRED_VOICES:
             self.warn("W0611", VOICE_MIGRATION, node.title.span, "Analysis only", 'use voice "studio-narrator" @ 1x')
-        if measured_pacing and (voice.lower() not in NATIVE_VOICES or tempo != 1):
+        if internal:
+            if self.qwen or voice.lower() in RETIRED_VOICES:
+                self.err("E0203", VOICE_MIGRATION, node.title.span)
+            voice, tempo = DEFAULT_VOICE, max(INTERNAL_TEMPO, tempo)
+        elif measured_pacing and (voice.lower() not in NATIVE_VOICES or tempo != 1):
             self.err("E0203", 'ship requires native VoxCPM2, for example voice "studio-narrator" @ 1.00x', node.title.span)
-        self.native_voice = not self.qwen and voice.lower() in NATIVE_VOICES and tempo == 1
+        self.native_voice = not self.qwen and voice.lower() in NATIVE_VOICES and (internal or tempo == 1)
         self.voice = voice
         self.swiss = has_studio or self.native_voice or style is not None or profile is not None or any(
             stmt.kind in SVG_KINDS or stmt.kind in DEMO_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)
@@ -1673,9 +1689,13 @@ class Checker:
         elif fit_tempo and self.voiced:
             tempo = auto_tempo([(beat.kind, beat.say, self.line_limit(beat.kind)) for beat, _ in self.voiced])
         self.tempo = tempo
-        pace = SPEECH_WPM_PER_TEMPO if self.native_voice else max(1, round(PACE_WPM * tempo / PACE_TEMPO))
+        pace = round(SPEECH_WPM_PER_TEMPO * tempo) if self.native_voice else max(1, round(PACE_WPM * tempo / PACE_TEMPO))
+        if beats and "proves" in beats[0].card and spoken_seconds(beats[0].say or "", pace) > MAX_COVER_SECONDS:
+            self.err("E0202", "proof narration exceeds three seconds", nodes[0].span,
+                     "shorten the opening line or move it to the first demonstration")
+        animated = {id(b) for b, node in zip(beats, nodes) if any(p.name == "motion" for p in node.props)}
         for beat, span in self.voiced:
-            self.clock_voice(beat, span, pace, measured_pacing=measured_pacing)
+            self.clock_voice(beat, span, pace, measured_pacing=measured_pacing, kinetic=id(beat) in animated)
         for beat, node_beat in zip(beats, nodes):
             motions = []
             targets = set()
@@ -1753,7 +1773,7 @@ class Checker:
         evidence = {name: value.evidence for name, value in self.env.items() if isinstance(value, (FileV, CaptureV, MetricsV))}
         deck = DeckIR(node.title.value, aspect if aspect in aspects else "1:1", voice, tempo, wpm, pace, beats, evidence,
                       {name: {"value": c["value"], "caveated_by": c["caveated_by"]} for name, c in self.claims.items()},
-                      publish, emits, round(clock, 2), effects, music=music, theme=theme, budget=budget, style=style,
+                      publish, emits, round(clock, 2), effects, theme=theme, budget=budget, style=style,
                       budget_declared=bool(node.budget), runtime=runtime)
         by_path = {e.path: f"sha256:{e.sha256}" for e in evidence.values()}
         for beat in beats:
@@ -1823,12 +1843,12 @@ class Checker:
 
 def check(source: str, base: Path | str = ".", handlers: dict | None = None, *,
           engine: str | None = None, profile: str | None = None, style: str | None = None,
-          fit_tempo: bool = False, measured_pacing: bool = False) -> tuple[DeckIR, list[Diagnostic]]:
+          fit_tempo: bool = False, measured_pacing: bool = False, internal: bool = False) -> tuple[DeckIR, list[Diagnostic]]:
     program = parse(source)
     if not program.deck:
         raise BeatError([Diagnostic("E0002", "file has no deck", Span(1, 1, 2), "", 'start with: deck "Title" { ... }')])
     checker = Checker(Path(base), handlers)
-    deck = checker.deck(program.deck, engine, profile, style, fit_tempo, measured_pacing=measured_pacing)
+    deck = checker.deck(program.deck, engine, profile, style, fit_tempo, measured_pacing=measured_pacing, internal=internal)
     if any(d.severity == "error" for d in checker.diags):
         raise BeatError(checker.diags)
     return deck, checker.diags

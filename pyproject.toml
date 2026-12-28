@@ -19,7 +19,7 @@ markers = ["render: runs the real fast-explainer renderer"]
 packages = ["explainer_dsl", "explainer_dsl.motifs", "explainer_dsl.welch_assets"]
 
 [tool.setuptools.package-data]
-explainer_dsl = ["faces/*", "ne_110m_land.json", "*.css", "*.js", "*.beat", "*.wgsl", "dsp/*.mjs", "fframes_project/*.toml", "fframes_project/*.in"]
+explainer_dsl = ["faces/*", "ne_110m_land.json", "*.css", "*.js", "*.beat", "*.wgsl", "*.blood.in", "fframes_project/*.toml", "fframes_project/*.in"]
 "explainer_dsl.welch_assets" = ["*.woff2", "*.LICENSE", "*.js", "*.json"]
 
 [tool.setuptools.data-files]

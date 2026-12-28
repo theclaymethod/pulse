@@ -158,7 +158,7 @@ def test_surface_clock_changes_pixels_with_the_camera_at_the_same_pose(tmp_path)
                 call = program[:-1] + f", phase={offset})"
                 source = FILM.read_text().replace("memory_banks(banks=m.font.banks, rate=3)", call, 1)
                 deck, _ = check(source, FILM.parent)
-                body, _ = _card_html(deck.beats[1].card, "3:4", "v11", 1, len(deck.beats), 2)
+                body = _card_html(deck.beats[1].card, "3:4", "v11", 1, len(deck.beats), 2)
                 path = tmp_path / f"program-{index}-{step}.html"
                 path.write_text(
                     f"<!doctype html><meta charset=utf-8><script>{CONTEXT_GUARD}</script>{body}<script>{PAGE_SEEK_JS}</script>"
@@ -187,7 +187,7 @@ def test_native_webgpu_seek_parity_and_roundtrip(tmp_path):
     deck, _ = compile_file(FILM)
     browser = _ChromeCDP(chrome, 1080, 1440, webgpu=True)
     try:
-        body, _ = _card_html(deck.beats[1].card, "3:4", "v11", 1, len(deck.beats), 2)
+        body = _card_html(deck.beats[1].card, "3:4", "v11", 1, len(deck.beats), 2)
         path = tmp_path / "focus.html"
         path.write_text(
             f"<!doctype html><meta charset=utf-8><script>{CONTEXT_GUARD}</script>{body}<script>{PAGE_SEEK_JS}</script>"

@@ -5,7 +5,6 @@
     "name": "studio-narrator",
     "tempo": 1
   },
-  "music": "m3",
   "evidence": {
     "m": "evidence/pacific.json"
   },
@@ -19,8 +18,8 @@
         "Measure a stop in Hawaii.",
         "Compare both paths on the same map."
       ],
-      "voice": "Why does the shortest flight from Tokyo to San Francisco curve north? Let’s trace it on a map.",
-      "seconds": 7.2
+      "voice": "Why does the shortest route curve north?",
+      "seconds": 3.0
     },
     {
       "type": "route_map",

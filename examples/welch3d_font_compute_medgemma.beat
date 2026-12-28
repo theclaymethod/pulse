@@ -3,7 +3,6 @@ deck "How fonts can compute" : Explainer<3:4, 33s..65s> {
   theme "welch3d"
   welch_stage { camera_dolly(zoom=1.04, yaw=14, pitch=2) }
   voice "science-female" @ 1.00x
-  music none
   emit portrait
   use m = metrics("evidence/font_compute_medgemma.json")
   let billions = round(m.frontier.weights / 1000000000, 2)

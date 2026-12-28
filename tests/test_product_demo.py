@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import png
 
-from explainer_dsl.audio import generate_foley
+from explainer_dsl.audio import master_narration
 from explainer_dsl.checker import check
 from explainer_dsl.dataviz import CHROME_CANDIDATES, DEMO_CSS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css, attach_shots
 from explainer_dsl.demo import DemoError, bow, compile_shot, group_shots, stage_boxes
@@ -336,7 +336,7 @@ def test_a_click_waits_for_the_cursor_and_then_turns_the_page(site):
     assert click["point"] == path["points"][-1]
     turned = data["devices"]["desktop"]["plays"][-1]
     assert turned["state"] == 2 and turned["at"] > click["at"]
-    assert shot.cues[0] == [(pytest.approx(click["at"], abs=1e-3), "click")]
+    assert len(data["clicks"]) == 1
 
 
 def test_a_click_without_a_cursor_on_the_target_is_rejected(site):
@@ -361,7 +361,7 @@ def test_play_shows_every_key_in_order(site):
     plays = data["devices"]["desktop"]["plays"]
     assert [p["state"] for p in plays] == [0, 1, 2, 3, 4, 5, 6, 7, 8]
     assert [p["at"] for p in plays] == sorted(p["at"] for p in plays)
-    assert sum(kind == "key" for _, kind in shot.cues[0]) == 5
+    assert len({p["at"] for p in plays[3:8]}) == 5
 
 
 def test_play_to_a_snapshot_runs_through_the_steps_before_it(site):
@@ -476,11 +476,12 @@ def test_compiling_with_the_recorded_voice_never_fails_the_render(site):
 
 # output
 
-def test_clicks_and_keys_make_sound_and_silence_stays_silent(tmp_path):
-    out = tmp_path / "foley.wav"
-    assert not generate_foley(out, 1.0, [{"start": 0, "cues": [(0.1, "whoosh")]}])
-    assert generate_foley(out, 1.0, [{"start": 30, "cues": [(0.1, "click"), (0.2, "key")]}])
-    assert out.stat().st_size > 1000
+def test_clicks_and_keys_leave_narration_silent(tmp_path):
+    import wave
+    out = master_narration([{"start": 0, "card": {}, "cues": [(0.1, "click"), (0.2, "key")]}], 60, tmp_path)
+    with wave.open(str(out)) as audio:
+        assert audio.getnframes() == 48000
+        assert not any(audio.readframes(48000))
 
 
 def test_demo_styles_never_reach_other_cards():
@@ -521,7 +522,7 @@ def open_beats(browser, root, *beats):
 
     def show(index):
         entry = timeline[index]
-        body, _ = _card_html(entry["card"], "3:4", "v11", index, len(timeline), entry["seconds"], structured=True)
+        body = _card_html(entry["card"], "3:4", "v11", index, len(timeline), entry["seconds"], structured=True)
         page = root / f"beat{index}.html"
         page.write_text(f"<!doctype html><meta charset='utf-8'><style>{_page_css(*ASPECT_DIMS['3:4'])}{DEMO_CSS}</style>"
                         f"<body>{body}<script>{PAGE_SEEK_JS}</script></body>")

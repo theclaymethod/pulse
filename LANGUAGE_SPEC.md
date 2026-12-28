@@ -506,7 +506,7 @@ Explicit `key("w")`, `key("Backspace")` and `key("Cmd+K")` steps show up in a sh
 
 Recording writes PNG states, a 60 fps MP4 plate for each device and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. The browser disables WebGL and WebGL2. A WebGL request or a target that is missing, covered or outside the viewport stops the capture. Render and ship reuse verified plate and state files when the capture declaration matches. Use `beat ship --refresh-capture` after changes to a live app.
 
-**Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Beat holds the cover for at least five seconds and extends it to fit the copy or optional `say` line. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
+**Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Beat holds the cover for three seconds. Keep the optional `say` line within that limit or move it to the first demonstration. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
 
 **Stage.** `demo_stage` is a beat. Its budget is 1.6 to 3.4 seconds and its title holds 5 words on one line.
 
@@ -584,7 +584,7 @@ The checker walks every shot at every size the deck emits.
 
 ### Dual-host VoxCPM2-8bit dialogue
 
-Any beat may set `speaker "british-editorial"` (or any voice/alias in the 7-voice VoxCPM2-8bit `VOICE_ROTATION`: `studio-narrator`, `british-editorial`, `science-female`, `cinematic-trailer`, `founder-engineer`, `warm-female-host`, `kinetic-creator`). Dialogue mode loads `mlx-community/VoxCPM2-8bit` once, applies head/tail-only trimming with `warm_broadcast` DSP (zero `stop_periods=-1`, zero `qwen3`, zero `kokoro`), displays an active-host speaker badge on rendered frames, and provides `explainer_dsl.dialogue` for standalone equal-power 120 ms crossfaded WAV mixes mastered to -14.0 LUFS.
+Any beat may set `speaker "british-editorial"` (or any voice/alias in the 7-voice VoxCPM2-8bit `VOICE_ROTATION`: `studio-narrator`, `british-editorial`, `science-female`, `cinematic-trailer`, `founder-engineer`, `warm-female-host`, `kinetic-creator`). Dialogue mode loads `mlx-community/VoxCPM2-8bit` once, trims the edges of each take and places turns sequentially on a single narration track mastered to −14 LUFS. See the [export contract](README.md#hand-off-a-film) for plate and word timing.
 
 ---
 

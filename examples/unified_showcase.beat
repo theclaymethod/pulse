@@ -1,7 +1,6 @@
 deck "One pipeline for Beat" : Explainer<3:4, 15s..25s> {
   theme "welch3d"
   voice "studio-narrator" @ 1.00x
-  music none
   emit portrait
 
   use m = metrics("evidence/cartridgeboy.json")
@@ -12,7 +11,7 @@ deck "One pipeline for Beat" : Explainer<3:4, 15s..25s> {
     proves "Orbit and slice a data model."
     proves "Read data on animated slabs."
     proves "Follow focus and dust as narration sets the pace."
-    say "See how one Beat command takes a data model from a scene to a finished film."
+    say "One command builds the film."
   }
 
   tensor_cube "Slice the data" {

@@ -1,7 +1,6 @@
 deck "How Clarity updates a forecast" : Explainer<3:4, 23s..33s> {
   theme "welch3d"
   voice "science-female" @ 1.00x
-  music none
   emit portrait
   use m = metrics("evidence/clarity_steering.json")
   let drop = abs(pct(m.forecast.history, m.forecast.steered))

@@ -51,7 +51,7 @@ def _native_result(built: Built, result: dict) -> Built:
 
 
 def render_json(deck: dict, source: Path, target: str, out: Path, *, aspect: str, engine: str | None,
-                profile: str, music: str | None, style: str | None, playwright: bool, shutter_samples: int) -> Built:
+                profile: str, style: str | None, playwright: bool, shutter_samples: int) -> Built:
     """Send an already checked Direct JSON deck through the native video backend."""
     data = copy.deepcopy(documentary.json_defaults(deck, style))
     data["aspect"] = aspect
@@ -73,7 +73,7 @@ def render_json(deck: dict, source: Path, target: str, out: Path, *, aspect: str
                 path = media["path"] if isinstance(media, dict) else media
                 spec["media"] = str((source.parent / path).resolve())
     result = render_v11_video(
-        data, out, aspect=aspect, engine=engine, profile=profile, music=music,
+        data, out, aspect=aspect, engine=engine, profile=profile,
         playwright=playwright, shutter_samples=shutter_samples, duration_budget=json_budget(data), exact_budget=True,
     )
     return _native_result(Built(target, out, True, files={"deck": source}), result)
@@ -91,7 +91,6 @@ class Video(Handler):
         engine: str | None = None,
         render: bool = True,
         profile: str | None = None,
-        music: str | None = None,
         style: str | None = None,
         shutter_samples: int = 1,
         measured_pacing: bool = False,
@@ -100,7 +99,7 @@ class Video(Handler):
         self.shutter_samples = shutter_samples
         self.measured_pacing = measured_pacing
         self.style = self.style_override = style
-        self.out, self.engine, self.render, self.profile, self.music = Path(out), engine, render, profile, music
+        self.out, self.engine, self.render, self.profile = Path(out), engine, render, profile
 
     def begin(self, deck):
         super().begin(deck)
@@ -153,9 +152,6 @@ class Video(Handler):
             data["theme"] = self.deck.theme
         if self.style:
             data["style"] = self.style
-        chosen_music = self.music or self.deck.music
-        if chosen_music is not None:
-            data["music"] = chosen_music
         return data
 
     def finish(self) -> Built:
@@ -198,7 +194,7 @@ class Video(Handler):
         uses_motion = any(card.get("motion") or card.get("transition") or card["type"] == "delta"
                           or card["type"] == "flow" and any("*" in node for node in card["nodes"]) for card in lowered["cards"])
         native = self.resolved in ("3:4", "4:5") or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
-        if self.playwright or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
+        if self.playwright or self.engine == "voxcpm2" or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 dict(lowered, title=self.deck.title),
                 self.out,
@@ -207,7 +203,6 @@ class Video(Handler):
                 shutter_samples=self.shutter_samples,
                 engine=self.engine,
                 profile=self.profile or "v11",
-                music=self.music or self.deck.music,
                 duration_budget=self.deck.budget if self.deck.budget_declared or self.measured_pacing else None,
                 measured_pacing=self.measured_pacing,
             )

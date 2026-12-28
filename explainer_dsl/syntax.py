@@ -125,12 +125,6 @@ class WelchStage:
 
 
 @dataclass(frozen=True)
-class Music:
-    name: str
-    span: Span
-
-
-@dataclass(frozen=True)
 class Emit:
     targets: tuple[Ref, ...]
     span: Span

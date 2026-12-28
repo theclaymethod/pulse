@@ -146,8 +146,6 @@ def _numbers(text: str, *, embedded=False):
 
 def mentions(raw: str, default_unit="", *, strict_digits=False) -> Iterator[Mention]:
     text = (raw if strict_digits else mask_identifiers(raw)).replace("*", " ")
-    if not strict_digits:
-        text = re.sub(r"\b[23]D\b", "  ", text, flags=re.I)
     # Asking for a unit definition ("How long is one second?") makes no
     # assertion about how long a measurement took.
     if re.fullmatch(r"How (?:long|big|far) is one [a-z]+\?", text.strip(), re.I):

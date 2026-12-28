@@ -28,7 +28,9 @@ NUMERAL_OPT_OUTS = (
     re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\d+\b"),
     re.compile(r"\b[EW]\d{4}\b"),
     re.compile(r"\b(?:H\.?26[45]|HTTP/\d(?:\.\d)?|MP[34]|AV1|VP9|Base64|ES\d+|WebGL\d*|CSS\d+|HTML\d+)\b", re.I),
-    re.compile(r"\b(?:1:1|9:16|16:9|4:3|3:2)\b"),
+    # Format names aren't measurements. Keep decimals and timecodes visible.
+    re.compile(r"(?<!\d[.:])\b(?:1:1|9:16|16:9|4:3|3:2|3:4|4:5)\b(?![.:]\d|[%×])"),
+    re.compile(r"\b[23]D\b", re.I),
     # Identifiers that contain digits but measure nothing: HTTP status classes, part
     # names such as "15-key" or "64-bit", and operator applications such as "PLUS 2 2".
     re.compile(r"\b[1-5]xx\b"),

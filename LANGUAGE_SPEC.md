@@ -629,6 +629,8 @@ Media has one type, `Evidence<Image | Video>`, and one constructor, `file("path"
 1. `Evidence<Verified>` or `Number<Verified>`, or
 2. a `Claim<Unverified>` that is discharged by a `flag` with `caveat name`.
 
+In ordinary card text and narration, format names such as `3:4`, `4:5`, `2D` and `3D` need no evidence. In `"3D rendering is 37% faster"`, the percentage still needs a source. Map fields with strict digit checks retain their evidence requirements.
+
 Everything else is a type error:
 
 | Mistake | Code |

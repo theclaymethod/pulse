@@ -1,5 +1,21 @@
 # Render a narrated portrait with Beat and Grok
 
+## Linux · native Chrome + ffmpeg
+
+From the checkout with uv, ffmpeg and Chrome or Chromium installed, run:
+
+```bash
+uv sync --extra demo
+export XAI_API_KEY='<your-xai-key>'
+uv run bin/beat doctor
+uv run bin/beat render examples/grok_kinetic_template.beat --target portrait --style swiss --voice grok:eve -o grok.mp4
+uv run bin/beat eval grok.mp4 --aspect 3:4 --strict
+```
+
+Use a secret manager for the key in automation. Rendering calls Grok and incurs speech charges. The native renderer supports the 44 kinetic templates and 17 styles at 1080×1440, 60 fps with WebGL disabled. Leave the backend unset. Word cues use each recorded take’s duration, excluding the pause after it. These timings are estimates. Linux needs neither Metal nor MLX. Skip the Apple setup and Bloodshot export below.
+
+## macOS · Bloodshot
+
 Start in the supplied Beat checkout on Apple Silicon with Homebrew and Xcode command line tools. Run these blocks in one shell. Skip the Bloodshot build if a compatible CLI and Metal helper are installed.
 
 ```bash

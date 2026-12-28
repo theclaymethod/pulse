@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import wave
 from dataclasses import replace
@@ -20,6 +21,20 @@ from .fframes import export_project
 from .ir import DeckIR, check_runtime
 from .kinetic import bind_motion
 from .styles import STYLES
+
+
+def _portable_words(timeline: list[dict]) -> list[dict]:
+    """Estimate within each recorded take, excluding pauses between beats."""
+    grid = []
+    for entry in timeline:
+        card = entry["card"]
+        tokens = card.get("_voice_spoken", "").split()
+        origin = entry["start"] * SR // FPS
+        samples = round(card.get("_voice_seconds", 0) * SR)
+        for i, token in enumerate(tokens):
+            grid.append(dict(word=token, start_sample=origin + samples * i // len(tokens),
+                             end_sample=origin + samples * (i + 1) // len(tokens)))
+    return grid
 
 
 def _words(wav: Path, script: str) -> list[dict]:
@@ -96,7 +111,8 @@ def export_bundle(
         if deck.budget_declared:
             check_runtime(frames / FPS, deck.budget)
         wav = master_narration(timeline, frames, work, fps=FPS)
-        words = _words(wav, " ".join(c["_voice_spoken"] for c in cards if c.get("voice")))
+        portable = sys.platform.startswith("linux")
+        words = _portable_words(timeline) if portable else _words(wav, " ".join(c["_voice_spoken"] for c in cards if c.get("voice")))
         generated = {}
         preview, beats, motion = [], [], []
         for beat, entry in zip(deck.beats, timeline, strict=True):
@@ -160,7 +176,7 @@ def export_bundle(
         preset = STYLES[style] if style else None
         files = {
             "beats": dict(fps=FPS, frames=frames, sample_rate=SR, voice=voice, tempo=tempo, beats=beats,
-                          word_source="mlx-whisper" if words else None, words=words),
+                          word_source=("proportional" if portable else "mlx-whisper") if words else None, words=words),
             "tokens": dict(style=style, aspect=aspect, colors=dict(preset.colors if preset else PALETTE),
                            font=preset.font if preset else None, motion=motion),
             "evidence": dict(sources=evidence, claims=deck.claims),

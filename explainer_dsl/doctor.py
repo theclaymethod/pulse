@@ -70,7 +70,7 @@ def _check_python_uv() -> DoctorCheck:
     fixes = []
     if not py_ok:
         missing.append(f"Python {py_ver} (<3.11)")
-        fixes.append("brew install python@3.12")
+        fixes.append("uv python install 3.12" if sys.platform.startswith("linux") else "brew install python@3.12")
     if not uv_ok:
         missing.append("uv not found")
         fixes.append("curl -LsSf https://astral.sh/uv/install.sh | sh")
@@ -87,7 +87,7 @@ def _check_ffmpeg() -> DoctorCheck:
             False,
             True,
             f"{missing} not found on PATH",
-            "brew install ffmpeg",
+            "sudo apt install ffmpeg" if sys.platform.startswith("linux") else "brew install ffmpeg",
         )
     ver = _run_version([ffmpeg, "-version"]) or "ffmpeg ok"
     return DoctorCheck("ffmpeg", True, True, f"{ver} (ffprobe ok)")
@@ -102,7 +102,7 @@ def _check_chromium() -> DoctorCheck:
         False,
         True,
         "Google Chrome or Chromium not found",
-        "brew install --cask google-chrome  # or: uv run playwright install chromium",
+        "sudo apt install chromium" if sys.platform.startswith("linux") else "brew install --cask google-chrome",
     )
 
 
@@ -235,17 +235,17 @@ def _check_mlx_whisper() -> DoctorCheck:
 def run_doctor(env: Mapping[str, str] | None = None) -> tuple[bool, list[DoctorCheck]]:
     """Run all Beat environment checks without printing or returning any secret values."""
     source = os.environ if env is None else env
-    checks = [
-        _check_python_uv(),
-        _check_ffmpeg(),
-        _check_chromium(),
-        _check_bloodshot(),
-        _check_xai_tts(source),
-        _check_gemini_tts(source),
-        _check_openai_speech(source),
-        _check_voxcpm2_offline(),
-        _check_mlx_whisper(),
-    ]
+    checks = [_check_python_uv(), _check_ffmpeg(), _check_chromium()]
+    linux = sys.platform.startswith("linux")
+    if linux:
+        checks.append(DoctorCheck("renderer", True, True, "Native Chrome + ffmpeg (no Metal required)"))
+    else:
+        checks.append(_check_bloodshot())
+    checks.extend((_check_xai_tts(source), _check_gemini_tts(source), _check_openai_speech(source)))
+    if linux:
+        checks.append(DoctorCheck("word-timing", True, True, "Proportional to recorded speech duration (no MLX required)"))
+    else:
+        checks.extend((_check_voxcpm2_offline(), _check_mlx_whisper()))
     core_ok = all(c.ok for c in checks if c.required)
     tts_ready = any(c.ok for c in checks if c.name in ("xai-tts", "voxcpm2-offline"))
     return (core_ok and tts_ready), checks

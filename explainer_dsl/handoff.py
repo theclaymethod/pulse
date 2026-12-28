@@ -180,8 +180,9 @@ def export_bundle(
             if native:
                 from .dataviz import render_v11_video
                 picture = job / "motion.mp4"
-                render_v11_video(dict(cards=cards, style=style, title=deck.title), picture,
+                receipt = render_v11_video(dict(cards=cards, style=style, title=deck.title), picture,
                                  aspect=aspect, picture_timeline=timeline)
+                (job / "motion-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
             write_project(job, native_motion=native)
         job.replace(out)
         return frames

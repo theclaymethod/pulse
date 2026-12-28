@@ -1,5 +1,5 @@
 deck "Grok kinetic portrait template" {
-  voice "grok:eve" @ 1.00x
+  voice "grok:eve" @ 1.50x
   emit portrait
   use timing = metrics("evidence/kinetic_timing.json")
 

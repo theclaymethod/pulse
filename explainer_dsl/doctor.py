@@ -184,13 +184,13 @@ def _check_openai_speech(env: Mapping[str, str]) -> DoctorCheck:
             "openai-speech",
             True,
             False,
-            "OPENAI_API_KEY set (gpt-realtime-2.1-mini; legacy gpt-4o-mini-tts shuts down 2027-01-06; value redacted)",
+            "OPENAI_API_KEY set (gpt-realtime-2.1-mini; key check only; value redacted)",
         )
     return DoctorCheck(
         "openai-speech",
         False,
         False,
-        "OPENAI_API_KEY not set (gpt-realtime-2.1-mini; legacy gpt-4o-mini-tts shuts down 2027-01-06)",
+        "OPENAI_API_KEY not set (gpt-realtime-2.1-mini; key check only)",
         'export OPENAI_API_KEY="<your-openai-key>"  # or eval "$(ai-budget env --project beat)"',
     )
 
@@ -221,14 +221,14 @@ def _check_voxcpm2_offline() -> DoctorCheck:
 def _check_mlx_whisper() -> DoctorCheck:
     backend, _ = detect_asr_backend("mlx-whisper")
     if backend and backend.available and backend.binary and backend.model:
-        return DoctorCheck("mlx-whisper", True, False, f"{backend.binary} ({backend.model})")
+        return DoctorCheck("mlx-whisper", True, True, f"{backend.binary} ({backend.model})")
     reason = backend.reason if backend else "mlx_whisper not available"
     return DoctorCheck(
         "mlx-whisper",
         False,
-        False,
+        True,
         f"{reason} (needed for word-aligned beat export)",
-        "uv tool install mlx-whisper && mlx_whisper --help",
+        "uv tool install mlx-whisper && uvx hf download mlx-community/whisper-small-mlx",
     )
 
 

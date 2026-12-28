@@ -4,7 +4,7 @@ Beat v3 checks a story, its evidence and its narration before emitting an editab
 
 ## Build and check
 
-Use Blood 0.0.23 with its matching std-store and a native C toolchain. Run these commands from the repository root. The executable needs no interpreter. Only the movie command needs Bloodshot on PATH and a Mac with Metal.
+Use Blood 0.0.23 with its matching std-store and a native C toolchain. Run these commands from the repository root. The executable is native. Movie rendering needs Bloodshot on PATH and a Mac with Metal. Narration uses the external audio tools listed below.
 
 ```sh
 mkdir -p .scratch
@@ -64,6 +64,25 @@ The exit codes are 0 for success, 1 for a rejected story and 2 for incorrect arg
 
 `explain --json` includes the report, the score, and source, asset and serialized score sizes in bytes. A failed explanation is for debugging only. `score`, `export` and `render` refuse invalid input. `bench FILE` prints 100 warm in-process durations in nanoseconds, including source and lock reads, evidence hashing, parsing, verification and report encoding. Measure process launch separately.
 
+## Render a narrated movie
+
+Install `edge-tts`, FFmpeg (including `ffprobe`) and, for marked phrases, `mlx_whisper` with the `mlx-community/whisper-large-v3-turbo` model on Apple silicon. The first alignment can download the model. Edge sends the expanded spoken text to Microsoft's online speech service. Whisper runs locally. The compiler and all timing, alignment checks and project generation run in Blood.
+
+```sh
+uv tool install edge-tts
+uv tool install mlx-whisper
+.scratch/beat3 render beat3/examples/voiced.beat --voice deck -o .scratch/voiced.mp4
+bloodshot project validate .scratch/voiced.mp4.bloodshot.json --preflight
+```
+
+Use `--voice deck` to read an Edge speaker from the film, or override it with `--voice andrew`, `--voice ava` or `--voice ryan`. The corresponding IDs are `edge:en-US-AndrewMultilingualNeural`, `edge:en-US-AvaMultilingualNeural` and `edge:en-GB-RyanNeural`. With no flag, rendering stays silent and offline.
+
+For metered speech, explicitly select `--voice gemini-lite:Kore` (or another supported Gemini voice). Check `ai-budget status` for active audio coverage and sufficient headroom first. Start your local API Budget Guard proxy on port 4000. Beat checks active status, previews each `gemini-api tts` request with `--dry-run`, then uses `gemini-3.8-flash-lite-tts` through `http://127.0.0.1:4000/gemini` with project `explainer-dsl`. A rejected request stops the render. Selecting a deck alone cannot trigger paid speech.
+
+The [voiced example](examples/voiced.beat) uses the existing diagnostics image and lock. Its moving lens magnifies a photo along normalized canvas coordinates. In `[right on cue](again)`, the brackets select the second occurrence. `word_slam(at = again, over = again)` accents matching poster words at their individual measured onsets. Use one to eight space-separated words, optionally preceded by a heading and a newline. Set `stagger` for a fixed delay instead. The last word needs at least three animation frames. Mark whole words in English. A transcript mismatch, incomplete word, missing timestamp or out-of-range motion stops rendering with E0703.
+
+The internal rate has a 1.5× floor. Each take is decoded as audio only to 48 kHz PCM WAV with a 35 ms tail fade. Without a span, the WAV sample count sets the beat length, rounded up to a frame. Explicit spans pad short speech and reject overruns. Beat rechecks the measured budget and masters the full timeline to −14 LUFS with a −1 dBTP ceiling. Keep the adjacent `.mp4.voice/` directory with the editable project. It contains the takes, word transcripts for cued beats, measured `score.json` (cue and motion frames relative to the beat), `loudness.json` and `master.wav`. Failed attempts retain their files for inspection. Choose a fresh output name to retry.
+
 ## Current limits
 
-The timeline uses explicit spans or estimated narration lengths at 60 fps. Exports are silent. Cue declarations retain phrase boundaries and references. There is no speech synthesis, measured word alignment, audio QA or guessed animation timing for cues. Both backends draw the checked static layers and time-based wipes. Loupe, word slam and explode remain in the score. Stage continuity checks prior view and model identity without computing a 3D pose. Stage3D export fails closed. The Chrome target is an HTML player for stills and generated layers, with CPU text rasterization and WebGPU presentation. It does not encode a movie. Chart and tensor rows use the bar layout. The CLI does not publish, generate essays or produce a PDF.
+Standalone scores and silent exports use explicit spans or estimated narration at 60 fps. They preserve cue references and render timed wipes. Speech alignment, loupe and word slam require a voiced Bloodshot render. Stage continuity checks prior view and model identity without computing a 3D pose. Stage3D export fails closed. The Chrome target is an HTML player for stills and generated layers, with CPU text rasterization and WebGPU presentation. It does not encode a movie. Chart and tensor rows use the bar layout. The CLI does not publish, generate essays or produce a PDF.

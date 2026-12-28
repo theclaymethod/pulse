@@ -1,9 +1,9 @@
 namespace beat3
 
-priv const USAGE: str = "Usage: beat3 check|lock|explain|score|export|render|bench FILE [--format json | --json] [--lock PATH] [--update] [--engine bloodshot|chrome] [--target portrait|square|reel] [-o PATH]\n"
+priv const USAGE: str = "Usage: beat3 check|lock|explain|score|export|render|bench FILE [--format json | --json] [--lock PATH] [--update] [--engine bloodshot|chrome] [--target portrait|square|reel] [--voice deck|andrew|ava|ryan|gemini-lite:Kore] [-o PATH]\n"
 priv struct Options {
     command: str = "", file: str = "", engine: str = "bloodshot", output: str = "",
-    lock: str = "", update: bool = false, json: bool = false, target: str = "",
+    voice: str = "", lock: str = "", update: bool = false, json: bool = false, target: str = "",
 }
 priv fn options(args: Vec<str>) -> Option<Options> {
     if args.len() < 2 || !among("check lock explain score export render bench", args[0]) { return .None }
@@ -14,11 +14,15 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         i += 1
         if a == "--json" { o.json = true }
         else if a == "--update" { o.update = true }
-        else if among("--engine --lock --format --target -o --out", a) {
+        else if among("--engine --voice --lock --format --target -o --out", a) {
             if i == args.len() { return .None }
             let v = args[i]
             i += 1
             if a == "--engine" { o.engine = v.clone() }
+            else if a == "--voice" {
+                if v.is_empty() { return .None }
+                o.voice = v.clone()
+            }
             else if a == "--target" {
                 if !among("portrait square reel", v) { return .None }
                 o.target = v.clone()
@@ -32,6 +36,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         else { return .None }
     }
     if o.file.is_empty() || !among("bloodshot chrome", o.engine) || (o.update && o.command != "lock") { return .None }
+    if !o.voice.is_empty() && (o.command != "render" || o.engine != "bloodshot") { return .None }
     if o.lock.is_empty() { o.lock = std.path.join(std.path.parent(o.file) ?? ".", "beat.lock") }
     .Some(move o)
 }
@@ -39,7 +44,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
 priv struct Explanation {
     report: Report, score: Score, source_bytes: u64, score_bytes: u64, asset_bytes: u64,
 }
-priv fn render(project: str, destination: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+priv fn render(project: str, destination: str, voiced: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let movie = if destination.is_empty() { "beat3.mp4" } else { destination.clone() }
     let path = "$movie.bloodshot.json"
     if std.sys.Fs.exists(movie)? || std.sys.Fs.exists(path)? {
@@ -48,7 +53,8 @@ priv fn render(project: str, destination: str) -> u8 needs { std.sys.Stdio, std.
     }
     std.sys.Fs.write_atomic(path, project)?
     let cmd = std.sys.command("bloodshot")
-    cmd.args = ["project", "render", move path, "--engine", "metal", "--no-audio", "-o", move movie]
+    cmd.args = ["project", "render", move path, "--engine", "metal", "-o", move movie]
+    if !voiced { cmd.args.push("--no-audio") }
     let receipt = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => {
             std.sys.Stdio.eprintln(output.stderr)
@@ -118,8 +124,12 @@ priv fn run(o: Options) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process
         }
         result = std.json.encode(samples)
     } else if ok && among("score export render", o.command) {
+        if !o.voice.is_empty() {
+            let movie = if o.output.is_empty() { "beat3.mp4" } else { o.output.clone() }
+            if !narrate(mut r.score, source, o.voice, movie)? { return 1 }
+        }
         result = if o.command == "score" { std.json.encode(r.score) } else if o.engine == "chrome" { chrome(r.score)? } else { bloodshot(r.score)? }
-        if o.command == "render" && o.engine == "bloodshot" { return render(result, o.output)? }
+        if o.command == "render" && o.engine == "bloodshot" { return render(result, o.output, !o.voice.is_empty())? }
         if !o.output.is_empty() {
             std.sys.Fs.write_atomic(o.output, result)?
             return 0

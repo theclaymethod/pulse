@@ -1,0 +1,41 @@
+film(
+  title = "Beat speaks",
+  aspect = ratio(w = 3, h = 4),
+  voice = speaker(id = "edge:en-US-AndrewMultilingualNeural", rate = 1.5x),
+  bind = { errors = image(path = "examples/evidence/diagnostics.png") },
+  story = [
+    open(
+      view = checklist(title = "Beat speaks", items = [
+        item(label = "Original Request", state = heading),
+        item(label = "Turn a script into a narrated film.", state = text),
+        item(label = "Make the motion follow the voice.", state = text),
+        item(label = "What This Video Proves", state = heading),
+        item(label = "1.  Andrew reads the script.", state = text),
+        item(label = "2.  A lens tracks a spoken phrase.", state = text),
+        item(label = "3.  Words land on a repeated cue.", state = text),
+      ]),
+      time = say(text = "Can a voice direct a film? Listen closely.", span = 3s),
+    ),
+    show(
+      view = code(title = "1/3   The script", lines = [
+        "This is Andrew.", "I am reading the script.", " ", "[The evidence file", " is missing](focus)", " ", "loupe(at = focus, over = focus)",
+      ]),
+      time = say(text = "This is Andrew. I am reading the script. The brackets mark a cue.", span = 3450ms),
+    ),
+    prove(
+      view = photo(title = "2/3   Follow the error", media = $errors),
+      motion = [loupe(at = focus, over = focus, from = point(x = 0.27, y = 0.415),
+                     to = point(x = 0.40, y = 0.415), zoom = 2.3x, size = 0.42)],
+      time = say(text = "Look at the top of the report. [The evidence file is missing](focus). That is the error we need to fix.", span = 4800ms),
+    ),
+    show(
+      view = poster(title = "3/3   Wait for the repeat\nRight on cue."),
+      motion = [word_slam(at = again, over = again)],
+      time = say(text = "Listen for the phrase right on cue. Now watch it land, [right on cue](again).", span = 4050ms),
+    ),
+    close(
+      view = poster(title = "The voice sets the pace."),
+      time = say(text = "The same script now directs the voice and the motion.", span = 2700ms),
+    ),
+  ],
+)

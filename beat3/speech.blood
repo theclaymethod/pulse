@@ -36,13 +36,12 @@ priv fn number_in(s: str) -> bool {
 pub fn interpolate(mut r: Review, mut beat: Beat, n: Node, spoken: bool) -> str {
     let s = n.text
     let out = ""
+    let wording = ""
     let i = 0u64
     loop {
         let start = s.find_from(r"{$", i) ?? s.len()
         let literal = s[i..start]
-        if spoken && number_in(literal) {
-            r.error(n.span, "E0305", r"Use a visible {$metric.path} or {$claim} for spoken numbers")
-        }
+        if spoken { wording.push(literal) }
         out.push(literal)
         if start == s.len() { break }
         let end = s.find_from("}", start + 2) ?? s.len()
@@ -50,6 +49,7 @@ pub fn interpolate(mut r: Review, mut beat: Beat, n: Node, spoken: bool) -> str 
             r.error(n.span, "E0302", "Unterminated reference splice")
             break
         }
+        if spoken { wording.push(" ") }
         let key = s[start + 2..end].clone()
         if reference(r, key) is .Some(x) {
             if spoken && !beat.readings.contains(key) {
@@ -61,7 +61,30 @@ pub fn interpolate(mut r: Review, mut beat: Beat, n: Node, spoken: bool) -> str 
         } else { r.error(n.span, "E0302", "Unknown numeric reference $key") }
         i = end + 1
     }
+    if spoken && number_in(strip_cue_ids(wording)) {
+        r.error(n.span, "E0305", r"Use a visible {$metric.path} or {$claim} for spoken numbers")
+    }
     move out
+}
+
+// Cue names are metadata, so e.g. [zoom here](focus2) speaks no number.
+// Keep the phrase and all outside text. Malformed markup is rejected by cues.
+priv fn strip_cue_ids(s: str) -> str {
+    let plain = ""
+    let i = 0u64
+    loop {
+        let start = s.find_from("[", i) ?? s.len()
+        if start == s.len() { break }
+        let mid = s.find_from("](", start + 1) ?? s.len()
+        if mid == s.len() { break }
+        let end = s.find_from(")", mid + 2) ?? s.len()
+        if end == s.len() { break }
+        plain.push(s[i..start])
+        plain.push(s[start + 1..mid])
+        i = end + 1
+    }
+    plain.push(s[i..s.len()])
+    move plain
 }
 
 priv fn cues(mut r: Review, mut beat: Beat, s: str, span: Span) {
@@ -89,20 +112,78 @@ priv fn cues(mut r: Review, mut beat: Beat, s: str, span: Span) {
     }
 }
 
-pub fn timing(mut r: Review, mut beat: Beat, t: Tree, id: u64) {
+priv fn motion_shape(mut r: Review, t: Tree, m: u64, view: str) {
+    let n = t.nodes[m]
+    if n.kind != "call" || !among("wipe loupe word_slam explode", n.text) {
+        if n.kind == "call" { suggest_name(mut r, n.text, n.span.start, "wipe loupe word_slam explode") }
+        r.error(n.span, "E0703", "Use wipe, loupe, word_slam or explode, e.g. wipe(at = 0s, over = 300ms)")
+        return
+    }
+    let allowed = match n.text {
+        "loupe" => "at over from to zoom size", "word_slam" => "at over stagger",
+        "explode" => "at over gap", _ => "at over"
+    }
+    fields(mut r, t, m, allowed)
+    if t.field(m, "over") == 0 && t.nodes[t.field(m, "at")].kind != "ident" {
+        r.error(n.span, "E0703", "Give the motion a duration, e.g. over = 300ms or at = cue_id for a spoken phrase")
+    }
+    if n.text == "loupe" {
+        for key in ["from", "to"] {
+            let i = t.field(m, key)
+            let pt = t.nodes[i]
+            fields(mut r, t, i, "x y")
+            if pt.kind != "call" || pt.text != "point" {
+                r.error(n.span, "E0703", "Expected $key = point(x = 0.5, y = 0.5)")
+                continue
+            }
+            for coord in ["x", "y"] {
+                let v = t.nodes[t.field(i, coord)]
+                if v.kind != "number" || !v.unit.is_empty() || v.number < 0.0 || v.number > 1.0 {
+                    r.error(pt.span, "E0703", "Expected $coord between 0 and 1 without a unit")
+                }
+            }
+        }
+        let zoom = t.nodes[t.field(m, "zoom")]
+        let size = t.nodes[t.field(m, "size")]
+        if view != "photo" || zoom.unit != "x" || zoom.number <= 1.0 || zoom.number > 8.0 ||
+           !size.unit.is_empty() || size.number < 0.05 || size.number > 1.0 {
+            r.error(n.span, "E0703", "Use loupe on a photo with zoom above 1x through 8x and size from 0.05 through 1")
+        }
+    } else if n.text == "explode" {
+        let gap = t.nodes[t.field(m, "gap")]
+        if view != "stage3d" || gap.kind != "number" || !gap.unit.is_empty() || gap.number < 0.0 {
+            r.error(n.span, "E0703", "Use explode on stage3d with a nonnegative unitless gap, e.g. gap = 0.35")
+        }
+    } else if n.text == "word_slam" && t.field(m, "stagger") != 0 {
+        let delay = seconds(t.nodes[t.field(m, "stagger")])
+        let over = seconds(t.nodes[t.field(m, "over")])
+        if delay < 0.0 || (over >= 0.0 && delay > over) {
+            r.error(n.span, "E0703", "Expected a nonnegative stagger within the motion, e.g. stagger = 80ms")
+        }
+    }
+}
+
+pub fn timing(mut r: Review, mut beat: Beat, t: Tree, id: u64, source: str) {
     let clock = t.field(id, "time")
+    let short = t.field(id, "say")
     let n = t.nodes[clock]
-    if n.kind != "call" || !among("say hold", n.text) {
-        r.error(beat.span, "E0701", "Expected time = say(text = ...) or hold(span = ...)")
+    if short != 0 && clock != 0 {
+        r.error(beat.span, "E0701", "Use either say = \"...\" or time = say(text = \"...\", span = 2s)")
+        return
+    }
+    if short == 0 && (n.kind != "call" || !among("say hold", n.text)) {
+        if seconds(n) > 0.0 { suggest(mut r, n.span.start, n.span.end, "hold(span = ${n.text})") }
+        if n.kind == "string" { suggest(mut r, n.span.start, n.span.end, "say(text = ${std.json.encode(n.text)})") }
+        r.error(beat.span, "E0701", "Expected say = \"...\", time = say(text = \"...\") or time = hold(span = 1s)")
         return
     }
     fields(mut r, t, clock, if n.text == "say" { "text span" } else { "span" })
     let span = t.field(clock, "span")
     let duration = seconds(t.nodes[span])
-    if n.text == "say" {
-        let text = t.nodes[t.field(clock, "text")]
+    if short != 0 || n.text == "say" {
+        let text = t.nodes[if short != 0 { short } else { t.field(clock, "text") }]
         if text.kind != "string" || text.text.trim().is_empty() {
-            r.error(n.span, "E0701", "Expected speech text")
+            r.error(beat.span, "E0701", "Expected a nonempty speech string")
             return
         }
         let line = interpolate(mut r, mut beat, text, true)
@@ -119,21 +200,35 @@ pub fn timing(mut r: Review, mut beat: Beat, t: Tree, id: u64) {
     }
     beat.frames = std.num.max(1u64, (duration * r.score.fps.to_f64()).round().to_u64())
     let motions = t.field(id, "motion")
-    if motions != 0 && t.nodes[motions].kind != "list" { r.error(beat.span, "E0703", "Expected motion list") }
+    if motions != 0 && t.nodes[motions].kind != "list" {
+        let node = t.nodes[motions]
+        if node.kind == "call" { suggest(mut r, node.span.start, node.span.end, "[${source[node.span.start..node.span.end]}]") }
+        r.error(node.span, "E0703", "Wrap motions in a list, e.g. motion = [wipe(at = 0s, over = 300ms)]")
+        return
+    }
+    let names = Vec.new<str>()
+    for cue in beat.cues { names.push(cue.id.clone()) }
     for m in t.nodes[motions].children {
         let effect = Motion { kind: t.nodes[m].text.clone(), span: t.nodes[m].span }
-        if t.nodes[m].kind != "call" { r.error(t.nodes[m].span, "E0703", "Expected a motion call") }
+        motion_shape(mut r, t, m, beat.view)
         for j in t.nodes[m].children {
             let field = t.nodes[j]
             if !among("at over", field.key) { continue }
             if field.kind == "ident" {
-                let found = false
-                for cue in beat.cues { if field.text == cue.id { found = true } }
-                if !found { r.error(field.span, "E0703", "Undeclared cue ${field.text} in ${beat.id}") }
+                if !names.contains(field.text) {
+                    let available = std.text.join(names, " ")
+                    if !available.is_empty() { suggest_name(mut r, field.text, field.span.start, available) }
+                    r.error(field.span, "E0703", "Undeclared cue ${field.text} in ${beat.id}. Mark [phrase](${field.text}) in this beat's speech or use a time in s or ms")
+                }
                 if field.key == "at" { effect.at_cue = field.text.clone() }
                 else { effect.over_cue = field.text.clone() }
             } else if seconds(field) < 0.0 || seconds(field) > duration || (field.key == "over" && seconds(field) == 0.0) {
-                r.error(field.span, "E0703", "Expected a scoped cue or time in s or ms")
+                if field.kind == "string" && valid_name(field.text) {
+                    for cue in beat.cues {
+                        if cue.id == field.text { suggest(mut r, field.span.start, field.span.end, field.text) }
+                    }
+                }
+                r.error(field.span, "E0703", "Use a bare local cue id or a time within this beat, e.g. at = 0s, over = 300ms")
             } else {
                 let count = (seconds(field) * r.score.fps.to_f64()).round().to_u64()
                 if field.key == "at" { effect.start_frame = count }

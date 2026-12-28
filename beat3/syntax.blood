@@ -41,7 +41,21 @@ priv fn advance(s: str, last: Span, pos: u64) -> Span {
     while end < s.len() && !s.is_char_boundary(end) { end += 1 }
     Span { start: pos, end, line, col }
 }
-pub struct Syntax { span: Span, message: str }
+pub struct Syntax { span: Span, message: str, insert: str = "", replace: bool = false }
+
+// Only propose positional repairs for unambiguous single-field arguments.
+priv fn argument_hint(call: str, first: u8) -> str {
+    if first == '"' {
+        if call == "poster" { return "title = " }
+        if call == "say" { return "text = " }
+        if among("image clip metrics scene3d", call) { return "path = " }
+    }
+    if digit(first) || first == '-' {
+        if call == "hold" { return "span = " }
+        if call == "claim" { return "value = " }
+    }
+    ""
+}
 priv struct Parser { pos: u64 = 0, tree: Tree = Tree {} }
 priv fn Parser.space(mut p: Parser, s: str) {
     while p.pos < s.len() && std.text.is_ascii_space(s.byte(p.pos)) { p.pos += 1 }
@@ -75,7 +89,7 @@ priv fn Parser.number(mut p: Parser, s: str, mut n: Node) fails { Syntax } {
     if letter(byte_at(s, p.pos)) {
         n.unit = p.ident(s)?
         if !among("s ms x fps deg", n.unit) {
-            fail Syntax { span: n.span, message: "Unknown unit" }
+            fail Syntax { span: n.span, message: "Unknown unit. Use s, ms, x, fps, deg or %" }
         }
     } else if p.take(s, '%') { n.unit = "%" }
     n.text = s[start..p.pos].clone()
@@ -132,19 +146,33 @@ priv fn Parser.expr(mut p: Parser, s: str, key: str, depth: u64) -> u64 fails { 
             let key_start = p.pos
             if close != ']' {
                 let at = p.pos
+                if !letter(byte_at(s, at)) {
+                    let call = p.tree.nodes[id].text
+                    let hint = argument_hint(call, byte_at(s, at))
+                    let message = if !hint.is_empty() { "Use named fields in $call. Start this argument with $hint" }
+                        else { r"Expected name = value. Use named fields, e.g. ratio(w = 3, h = 4) or diff(a = $a, b = $b)" }
+                    fail Syntax { span: location(s, at), message: move message, insert: move hint }
+                }
                 name = p.ident(s)?
                 if p.tree.field(id, name) != 0 {
                     fail Syntax { span: location(s, at), message: "Duplicate field $name" }
                 }
                 p.space(s)
-                if !p.take(s, '=') { fail Syntax { span: location(s, p.pos), message: "Expected = after $name" } }
+                if !p.take(s, '=') {
+                    fail Syntax { span: location(s, p.pos), message: "Expected = after $name. Calls take named fields",
+                        insert: "=", replace: byte_at(s, p.pos) == ':' }
+                }
             }
             let child = p.expr(s, name, depth + 1)?
             p.tree.nodes[child].key_start = key_start
             p.tree.nodes[id].children.push(child)
             p.space(s)
             if p.take(s, close) { break }
-            if !p.take(s, ',') { fail Syntax { span: location(s, p.pos), message: "Expected comma or closing delimiter" } }
+            if !p.take(s, ',') {
+                let closing = if close == ')' { ")" } else if close == ']' { "]" } else { "}" }
+                let insert = if p.pos == s.len() { closing.clone() } else { ", " }
+                fail Syntax { span: location(s, p.pos), message: "Expected a comma or $closing after this value", insert: move insert }
+            }
             p.space(s)
         }
     }

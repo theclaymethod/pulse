@@ -1,0 +1,140 @@
+namespace beat3
+
+// Candidates refer to the original UTF-8 buffer. Only check_fixes publishes them.
+pub fn suggest(mut r: Review, start: u64, end: u64, insert: str) {
+    if r.patches.len() < 16 {
+        r.patches.insert(r.errors.len(), Edit { start, end, insert: insert.clone() })
+    }
+}
+
+// Identifiers are ASCII. Recognize one insertion, deletion, substitution or swap.
+priv fn nearby(a: str, b: str) -> bool {
+    if a.len() > b.len() { return nearby(b, a) }
+    if b.len() > a.len() + 1 { return false }
+    let i = 0u64
+    while i < a.len() && a.byte(i) == b.byte(i) { i += 1 }
+    if a.len() < b.len() { return a[i..a.len()] == b[i + 1..b.len()] }
+    if i == a.len() { return false }
+    if a[i + 1..a.len()] == b[i + 1..b.len()] { return true }
+    i + 1 < a.len() && a.byte(i) == b.byte(i + 1) && a.byte(i + 1) == b.byte(i) &&
+        a[i + 2..a.len()] == b[i + 2..b.len()]
+}
+
+pub fn suggest_name(mut r: Review, word: str, at: u64, allowed: str) {
+    if word.is_empty() { return }
+    let candidate = ""
+    for name in allowed.split(" ") {
+        if nearby(word, name) {
+            if !candidate.is_empty() { return }
+            candidate = name.clone()
+        }
+    }
+    if !candidate.is_empty() { suggest(mut r, at, at + word.len(), candidate) }
+}
+
+// Infer a missing field only when the expression has one conventional role.
+// A suggestion still has to pass the same checker as handwritten source.
+priv fn field_role(t: Tree, i: u64, field: Node) -> str {
+    let call = t.nodes[i].text
+    if call == "film" {
+        if field.kind == "record" && !field.children.is_empty() { return "bind" }
+        if field.kind == "list" && !field.children.is_empty() && t.nodes[field.children[0]].text == "open" { return "story" }
+        if field.kind == "call" {
+            return match field.text {
+                "speaker" => "voice", "range" => "budget", "ratio" => "aspect", "context" => "publish", _ => ""
+            }
+        }
+    }
+    if among("open show prove assert caveat close", call) && field.kind == "call" {
+        if among("say hold", field.text) { return "time" }
+        if among("poster flow photo clip stat bars chart compare code tensor checklist stage3d", field.text) { return "view" }
+    }
+    if among("say hold", call) && seconds(field) > 0.0 { return "span" }
+    if call == "say" && field.kind == "string" { return "text" }
+    if call == "poster" && field.kind == "string" { return "title" }
+    if call == "ratio" && field.key == "width" { return "w" }
+    if call == "ratio" && field.key == "height" { return "h" }
+    ""
+}
+
+pub fn fields(mut r: Review, t: Tree, i: u64, allowed: str) {
+    for child in t.nodes[i].children {
+        let field = t.nodes[child]
+        if among(allowed, field.key) { continue }
+        let hint = ""
+        if i == 1 {
+            hint = ". Use bind = { name = metrics(path = \"file.json\") } for evidence and aspect = ratio(w = 3, h = 4) for portrait"
+        }
+        let role = field_role(t, i, field)
+        if !role.is_empty() && among(allowed, role) && t.field(i, role) == 0 {
+            suggest(mut r, field.key_start, field.key_start + field.key.len(), role)
+            hint = ". Use $role for this value"
+        } else {
+            suggest_name(mut r, field.key, field.key_start, allowed)
+        }
+        r.error(field.span, "E0201", "Unknown field ${field.key} in ${t.nodes[i].text}. Allowed fields: $allowed$hint")
+    }
+}
+
+priv fn revised(source: str, edit: Edit) -> str {
+    let out = source[0..edit.start].clone()
+    out.push(edit.insert)
+    out.push(source[edit.end..source.len()])
+    move out
+}
+
+// Apply disjoint candidates left to right, reparsing each intermediate buffer.
+// This also lets a parser that stops at its first error repair repeated omissions.
+// Never emit a partial bundle or let an edit rewrite a previous suggestion.
+priv fn complete_fix(mut r: Review, source: str, pins: Map<str, str>) -> bool needs { std.sys.Fs } {
+    let buffer = source.clone()
+    let patches = r.patches.clone()
+    let edits = Vec.new<Edit>()
+    let owner = 0u64
+    let cursor = 0u64
+    let original = 0u64
+    for _ in 0..16 {
+        let index = 0u64
+        let first = buffer.len() + 1
+        for key in patches.keys_view() {
+            if patches.lookup(key) is .Some(e) {
+                if e.start < first {
+                    first = e.start
+                    index = key
+                }
+            }
+        }
+        if first < cursor || first > buffer.len() { return false }
+        let .Some(edit) = patches.lookup(index) else { return false }
+        if edits.is_empty() { owner = index }
+        buffer = revised(buffer, edit)
+        let start = original + (edit.start - cursor)
+        original = start + (edit.end - edit.start)
+        cursor = edit.start + edit.insert.len()
+        edits.push(Edit { start, end: original, insert: edit.insert.clone() })
+        let result = verify(buffer, pins, false)
+        if result.errors.is_empty() {
+            let ordered = Vec.new<Edit>()
+            for i in 0..edits.len() { ordered.push(edits[edits.len() - 1 - i].clone()) }
+            r.errors[owner].fix = .Some(Fix { errors_after: 0, edits: move ordered })
+            return true
+        }
+        if result.patches.is_empty() { return false }
+        patches = move result.patches
+    }
+    false
+}
+
+pub fn check_fixes(mut r: Review, source: str, pins: Map<str, str>) needs { std.sys.Fs } {
+    if r.patches.is_empty() { return }
+    // A source recheck cannot reproduce backend-specific failures.
+    for d in r.errors { if d.code == "E0801" { return } }
+    if (r.errors.len() > 1 || r.errors[0].code == "E0101") && complete_fix(mut r, source, pins) { return }
+    for index in r.patches.keys_view() {
+        let .Some(edit) = r.patches.lookup(index) else { continue }
+        let result = verify(revised(source, edit), pins, false)
+        if result.errors.len() < r.errors.len() && (result.errors.is_empty() || result.errors[0].code != "E0101") {
+            r.errors[index].fix = .Some(Fix { errors_after: result.errors.len(), edits: [move edit] })
+        }
+    }
+}

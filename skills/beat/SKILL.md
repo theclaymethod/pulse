@@ -16,9 +16,9 @@ uv sync --locked
 uv run bin/beat doctor
 ```
 
-The entry-point warning from uv is harmless with the checkout launcher. Read individual checks even on exit 1. At revision `98a81cf`, exit 0 requires the core tools plus xAI credentials or a ready offline VoxCPM2 installation. Linux checks only xAI for that speech requirement and uses proportional word timing. macOS also requires Bloodshot **for doctor to pass**, even though Chrome rendering works without Metal. Gemini and OpenAI checks only detect keys. Missing optional providers can print FAIL on exit 0.
+The entry-point warning from uv is harmless with the checkout launcher. Read individual checks even on exit 1. At revision `98a81cf`, exit 0 requires the core tools plus xAI credentials or a ready offline VoxCPM2 installation. Linux checks only xAI for that speech requirement and uses proportional word timing. macOS also requires Bloodshot and MLX Whisper **for doctor to pass**, even though silent Chrome renders need neither. Gemini and OpenAI checks only detect keys. Missing optional providers can print FAIL on exit 0.
 
-Fix missing core tools before capture. If only speech or Bloodshot is missing, proceed with this silent example. Static checking alone needs neither a browser nor a voice.
+Fix missing core tools before capture. If only speech, alignment or Bloodshot is missing, proceed with this silent example. Static checking alone needs neither a browser nor a voice.
 
 ## Render without sending text anywhere
 

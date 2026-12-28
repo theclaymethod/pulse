@@ -2,7 +2,7 @@
 
 Use only approved providers and text cleared for upload. Online services receive the script, including free services. Load credentials from the environment without printing or committing them. Confirm authorization for paid synthesis before running it.
 
-For public explainers prefer full Gemini Flash TTS. For internal drafts rotate Gemini Flash Lite, Edge and OpenAI speech (marin, cedar or coral). Aim for at least 1.5× internally. For an external take at normal speed, prepend `atempo=1.5,` to the fade filter below before measuring. Use VoxCPM2 when offline. Honor explicit voice choices.
+Use full Gemini Flash TTS for public explainers. For internal drafts rotate Gemini Flash Lite, Edge and OpenAI speech (marin, cedar or coral). Aim for at least 1.5× internally. For a normal-speed take in an internal video, prepend `atempo=1.5,` to the fade filter below before measuring. Use VoxCPM2 when offline. Honor explicit voice choices.
 
 ## Native Beat voices
 
@@ -27,7 +27,7 @@ from google import genai
 
 result = genai.Client(http_options={"api_version": "v1beta"}).interactions.create(
     model="gemini-3.8-flash-tts",
-    input="Say clearly: Catch errors early.",
+    input="Catch errors early.",
     response_format={"type": "audio", "mime_type": "audio/wav", "sample_rate": 24000},
     generation_config={"speech_config": [{"voice": "Kore"}]},
 )
@@ -40,10 +40,10 @@ PY
 
 ## Fit and mix the take
 
-Apply a 35 ms fade at each end to avoid clicks. Check the duration against the first 1.5 s slot. If it fits, the following mix voices just the opening card and pads the remaining picture with silence.
+Listen for spoken instructions or extra words before mixing. Apply a 35 ms fade at each end to avoid clicks. Check the duration against the first 1.5 s slot. If it fits, the following mix voices just the opening card and pads the remaining picture with silence.
 
 ```sh
-ffmpeg -i out/take.wav -af 'afade=t=in:d=0.035,areverse,afade=t=in:d=0.035,areverse' -ar 48000 -ac 1 -c:a pcm_s16le out/line.wav
+ffmpeg -i out/take.wav -map 0:a:0 -vn -af 'afade=t=in:d=0.035,areverse,afade=t=in:d=0.035,areverse' -ar 48000 -ac 1 -c:a pcm_s16le out/line.wav
 ffprobe -v error -show_entries format=duration -of csv=p=0 out/line.wav
 ffmpeg -i out/line.wav -af 'apad=whole_dur=6' out/padded.wav
 uv run python -c 'from pathlib import Path; from explainer_dsl.audio import normalize; normalize(Path("out/padded.wav"), Path("out/mix.wav"))'

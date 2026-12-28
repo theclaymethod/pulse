@@ -82,7 +82,17 @@ def compact(source):
         line = lines[b.span.line - 1].strip()
         if isinstance(b, s.WelchStage):
             # A studio declaration can span multiple lines. Keep the whole block.
-            output.extend(lines[b.span.line - 1:b.end_line])
+            block = "\n".join(lines[b.span.line - 1:b.end_line])
+            # Drop camera keys only when the arguments are in positional order.
+            for prop in reversed(b.props):
+                keys = {"camera_dolly": ["zoom", "yaw", "pitch"], "camera_orbit": ["yaw", "pitch"]}.get(prop.name)
+                if keys and [getattr(item, "name", None) for item in prop.items] == keys:
+                    stage = block.splitlines()
+                    for item in reversed(prop.items):
+                        i = item.span.line - b.span.line
+                        stage[i] = stage[i][:item.span.col - 1] + stage[i][item.value.span.col - 1:]
+                    block = "\n".join(stage)
+            output.extend(block.splitlines())
             continue
         if not isinstance(b, s.Beat):
             if line == "voice af_heart @ 1.65x":

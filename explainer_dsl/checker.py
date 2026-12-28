@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import documentary, syntax as s
 from .poster import MAX_COVER_SECONDS
-from .audio import DEFAULT_VOICE, INTERNAL_TEMPO, VOICE_ROTATION, RETIRED_VOICES, VOICE_MIGRATION
+from .audio import DEFAULT_VOICE, INTERNAL_TEMPO, VOICE_ROTATION, RETIRED_VOICES, VOICE_MIGRATION, is_grok_voice
 from .craft_checks import check_deck_craft
 from .demo import TITLE_CHARS, DemoError, check_action, check_stage, compile_shot, group_shots
 from .demo_capture import MANIFEST, CaptureError, load_manifest
@@ -1639,8 +1639,8 @@ class Checker:
                         if stmt.tempo.unit != "x" or not slow <= tempo <= fast:
                             self.err("E0203", f"{shown} is outside the qwen3 range", stmt.tempo.span,
                                      f"Tempo<{slow:g}x..{fast:g}x>", "try 1.9x, or let --auto-tempo pick")
-                    elif voice.lower() in NATIVE_VOICES and tempo == 1 and stmt.tempo.unit == "x":
-                        pass  # VoxCPM2 voice packs support native, unwarped narration.
+                    elif (voice.lower() in NATIVE_VOICES or is_grok_voice(voice)) and tempo == 1 and stmt.tempo.unit == "x":
+                        pass  # VoxCPM2 voice packs and grok:<voice> support native, unwarped narration.
                     else:
                         wpm = round(SPEECH_WPM_PER_TEMPO * tempo)
                         if stmt.tempo.unit != "x" or not WPM_RANGE[0] <= wpm <= WPM_RANGE[1]:
@@ -1656,7 +1656,7 @@ class Checker:
             voice, tempo = DEFAULT_VOICE, max(INTERNAL_TEMPO, tempo)
         elif measured_pacing and (voice.lower() not in NATIVE_VOICES or tempo != 1):
             self.err("E0203", 'ship requires native VoxCPM2, for example voice "studio-narrator" @ 1.00x', node.title.span)
-        self.native_voice = not self.qwen and voice.lower() in NATIVE_VOICES and (internal or tempo == 1)
+        self.native_voice = not self.qwen and (voice.lower() in NATIVE_VOICES or is_grok_voice(voice)) and (internal or tempo == 1)
         self.voice = voice
         self.swiss = has_studio or self.native_voice or style is not None or profile is not None or any(
             stmt.kind in SVG_KINDS or stmt.kind in DEMO_KINDS or any(prop.name in ("media", "clip", "motion") for prop in stmt.props)

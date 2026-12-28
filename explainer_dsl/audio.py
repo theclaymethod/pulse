@@ -7,7 +7,10 @@ import os
 import re
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 import wave
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +43,11 @@ VOICE_RANK = ("studio-narrator", "ainthony", "chatterbox", "am_michael", "af_hea
 
 CHATTERBOX_MODEL_ID = "mlx-community/chatterbox-turbo-4bit"
 VOXCPM2_MODEL_ID = "mlx-community/VoxCPM2-8bit"
+GROK_TTS_URL = "https://api.grok.com/v1/tts"
+GROK_DEFAULT_VOICE = "eve"
+GROK_DEFAULT_LANGUAGE = "en"
+GROK_VOICES = ("ara", "eve", "leo", "rex", "sal")
+_GROK_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 VOXCPM2_INFERENCE_TIMESTEPS = 16
 VOXCPM2_CFG_VALUE = 2.5
 VOXCPM2_MAX_TOKENS = 1200
@@ -167,6 +175,7 @@ VOICE_CHOICES = tuple(
         *VOICE_ROTATION,
         "studio", "voice8", "voxcpm2",
         "ainthony", "chatterbox", "kokoro", "say", "v4", "v2", "v1",
+        "grok", *(f"grok:{name}" for name in GROK_VOICES),
         "daimon", "damon", "herzog", "herzogpt", "herzog307",
         *sorted(_discover_voice_pack_aliases().keys() - RETIRED_VOICES),
     ))
@@ -180,8 +189,129 @@ _ENGINE_ALIASES = {
     "v2": "kokoro",
     "v1": "kokoro",
     "kokoro": "kokoro",
+    "grok": "grok",
     "say": "say",
 }
+
+
+def is_grok_voice(name: str | None) -> bool:
+    raw = (name or "").strip().lower()
+    return raw == "grok" or raw.startswith("grok:")
+
+
+def parse_grok_voice(name: str | None) -> str:
+    raw = (name or "").strip()
+    lower = raw.lower()
+    if not lower or lower == "grok":
+        return GROK_DEFAULT_VOICE
+    if not lower.startswith("grok:"):
+        raise ValueError(f"expected grok:<voice>, got {name!r}")
+    voice_id = raw.split(":", 1)[1].strip()
+    if not voice_id or not _GROK_VOICE_ID_RE.fullmatch(voice_id):
+        raise ValueError(
+            f"invalid grok voice {voice_id!r}; expected one of {', '.join(GROK_VOICES)} or a valid voice ID"
+        )
+    return voice_id.lower() if voice_id.lower() in GROK_VOICES else voice_id
+
+
+def grok_api_key_source(env: Mapping[str, str] | None = None) -> str | None:
+    """Return the env var name supplying an xAI/Grok key without exposing its value."""
+    source = os.environ if env is None else env
+    for key_name in ("XAI_API_KEY", "GROK_API_KEY"):
+        if (source.get(key_name) or "").strip():
+            return key_name
+    return None
+
+
+def groq_key_warning(env: Mapping[str, str] | None = None) -> str | None:
+    """Warn when GROQ_API_KEY is set without an xAI key (Groq != xAI/Grok)."""
+    source = os.environ if env is None else env
+    if grok_api_key_source(source) is None and (source.get("GROQ_API_KEY") or "").strip():
+        return (
+            "GROQ_API_KEY is set, which is for Groq (not xAI/Grok). "
+            "Set XAI_API_KEY or GROK_API_KEY for grok:<voice> TTS."
+        )
+    return None
+
+
+def _resolve_grok_api_key(env: Mapping[str, str] | None = None) -> tuple[str, str]:
+    source = os.environ if env is None else env
+    key_name = grok_api_key_source(source)
+    if key_name is None:
+        hint = groq_key_warning(source)
+        detail = f" {hint}" if hint else " Export XAI_API_KEY (or GROK_API_KEY) to use grok:<voice> speech."
+        raise ValueError(f"missing XAI_API_KEY/GROK_API_KEY for xAI speech.{detail}")
+    return key_name, source[key_name].strip()
+
+
+def build_grok_tts_request(
+    text: str,
+    voice_id: str = GROK_DEFAULT_VOICE,
+    *,
+    language: str = GROK_DEFAULT_LANGUAGE,
+) -> tuple[str, dict[str, str]]:
+    """Build the verified xAI TTS request per docs.grok.com quickstart (no guessed model field)."""
+    resolved_voice = parse_grok_voice(voice_id if is_grok_voice(voice_id) else f"grok:{voice_id}")
+    return GROK_TTS_URL, {
+        "text": text,
+        "voice_id": resolved_voice,
+        "language": language,
+    }
+
+
+def _sanitize_error_text(text: str, secret: str) -> str:
+    cleaned = text.replace(secret, "[REDACTED]") if secret else text
+    return cleaned.strip()[:300]
+
+
+def synthesize_grok_tts(
+    text: str,
+    voice_id: str,
+    out_path: Path,
+    *,
+    language: str = GROK_DEFAULT_LANGUAGE,
+    opener=None,
+    env: Mapping[str, str] | None = None,
+    timeout: float = 60.0,
+) -> Path:
+    """Synthesize binary MP3 speech via POST https://api.grok.com/v1/tts without leaking secrets."""
+    key_name, api_key = _resolve_grok_api_key(env)
+    url, payload = build_grok_tts_request(text, voice_id, language=language)
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg, application/octet-stream",
+        },
+        method="POST",
+    )
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=timeout) as resp:
+            audio = resp.read()
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            raw = exc.read()
+            body = _sanitize_error_text(raw.decode("utf-8", errors="replace"), api_key)
+        except Exception:
+            body = ""
+        suffix = f": {body}" if body else ""
+        raise RuntimeError(f"xAI TTS HTTP {exc.code} (using {key_name}){suffix}") from None
+    except urllib.error.URLError as exc:
+        reason = _sanitize_error_text(str(exc.reason), api_key)
+        raise RuntimeError(f"xAI TTS request failed (using {key_name}): {reason}") from None
+    if not audio:
+        raise RuntimeError(f"xAI TTS returned empty audio (voice={payload['voice_id']})")
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=out_path.parent, prefix=f".{out_path.stem}-", suffix=out_path.suffix, delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+        tmp.write(audio)
+    tmp_path.replace(out_path)
+    return out_path
 
 def check_voice_request(*names: str | None) -> None:
     if any((name or "").strip().lower() in RETIRED_VOICES for name in names):
@@ -247,6 +377,10 @@ def resolve_voice_profile(
     raw_engine = (engine or "").strip().lower()
     raw_voice = (voice_name or "").strip()
     raw_voice_l = raw_voice.lower()
+
+    if is_grok_voice(engine) or (not raw_engine and is_grok_voice(voice_name)):
+        selected = engine if is_grok_voice(engine) else voice_name
+        return VoiceProfile(engine="grok", voice=parse_grok_voice(selected))
 
     if raw_engine not in _ENGINE_ALIASES:
         pack_voice = pack_aliases.get(raw_engine) or pack_aliases.get(raw_voice_l)
@@ -321,6 +455,9 @@ def resolve_voice_profile(
         if not mlx_available:
             return _fallback_to_kokoro_or_say("chatterbox", kokoro_ok=kokoro_available)
         return VoiceProfile(engine="chatterbox", voice="default")
+
+    if canonical == "grok":
+        return VoiceProfile(engine="grok", voice=parse_grok_voice(raw_voice if is_grok_voice(raw_voice) else None))
 
     if canonical == "kokoro":
         if not kokoro_available:
@@ -434,6 +571,8 @@ def _voice_path(cache: Path, profile: VoiceProfile, tempo: float, text: str) -> 
         key_parts.append(profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE)
         if profile.ref_audio:
             key_parts.append(profile.ref_audio)
+    elif profile.engine == "grok":
+        key_parts.extend((GROK_TTS_URL, GROK_DEFAULT_LANGUAGE, HEAD_TAIL_TRIM_FILTER))
     key = hashlib.sha1(json.dumps(key_parts).encode()).hexdigest()
     return cache / f"{key}.wav"
 
@@ -545,7 +684,7 @@ def synth_voices(
         key = wav.stem
         card["_voice_wav"] = str(wav)
         if not wav.exists():
-            ext = "aiff" if profile.engine == "say" else "wav"
+            ext = "aiff" if profile.engine == "say" else "mp3" if profile.engine == "grok" else "wav"
             todo.setdefault(wav, (work / f"raw_{key}.{ext}", spoken_text))
     if todo:
         if profile.engine in ("chatterbox", "voxcpm2"):
@@ -555,6 +694,9 @@ def synth_voices(
                 batch_kwargs["inference_timesteps"] = profile.inference_timesteps or VOXCPM2_INFERENCE_TIMESTEPS
                 batch_kwargs["cfg_value"] = profile.cfg_value if profile.cfg_value is not None else VOXCPM2_CFG_VALUE
             _mlx_synth_batch(jobs, profile.engine, profile.voice, **batch_kwargs)
+        elif profile.engine == "grok":
+            for raw, spoken in todo.values():
+                synthesize_grok_tts(spoken, profile.voice, raw)
         elif profile.engine == "kokoro":
             jobs = [{"text": spoken, "out": str(raw), "voice": profile.voice} for raw, spoken in todo.values()]
             _run([EXPLAINER_CARDS_HOME / ".venv/bin/python", EXPLAINER_CARDS_HOME / "kokoro_tts.py"], stdin=json.dumps(jobs))

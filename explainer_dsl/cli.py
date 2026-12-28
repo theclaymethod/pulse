@@ -17,7 +17,7 @@ from .asr_gate import (
     extract_reference_script,
     run_asr_gate,
 )
-from .audio import VOICE_CHOICES
+from .audio import VOICE_CHOICES, check_voice_request, is_grok_voice, parse_grok_voice
 from .checker import check
 from .demo_capture import CaptureError, capture_all, describe, load_scripts
 from .diagnostics import BeatError, render
@@ -25,6 +25,24 @@ from .effects import HANDLERS, run
 from .eval_runner import EvalReceipt, evaluate_video
 from .ir import ALL_TARGETS, DeckIR
 from .styles import STYLES
+
+def _voice_arg(value: str) -> str:
+    try:
+        check_voice_request(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    if value in VOICE_CHOICES:
+        return value
+    if is_grok_voice(value):
+        try:
+            parse_grok_voice(value)
+            return value
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(str(exc)) from None
+    raise argparse.ArgumentTypeError(
+        f"invalid voice {value!r}; expected grok:<voice> or one of: {', '.join(VOICE_CHOICES)}"
+    )
+
 
 SUFFIX = {
     "square": ".mp4",
@@ -158,7 +176,15 @@ def build(
     if backend in ("bundle", "bloodshot"):
         from .handoff import export_bundle
         out = out or path.with_suffix(f".{backend}")
-        frames = export_bundle(deck, out, HANDLERS[target].aspect, style, bloodshot=backend == "bloodshot", internal=internal)
+        frames = export_bundle(
+            deck,
+            out,
+            HANDLERS[target].aspect,
+            style,
+            bloodshot=backend == "bloodshot",
+            internal=internal,
+            engine=engine,
+        )
         return deck, video.Built(backend, out, True, receipt={"frames": frames},
                                  log=f"ok=1 {backend}={out} frames={frames}"), warnings
     if backend == "fframes":
@@ -515,7 +541,7 @@ def _run(argv, trace) -> int:
     for cmd in ("check", "check-json"):
         commands.choices[cmd].add_argument("--json", action="store_true", help="print JSON deck diagnostics as JSON")
     commands.choices["check"].add_argument("--profile", choices=["v10", "v11"])
-    commands.choices["check"].add_argument("--voice", choices=list(VOICE_CHOICES))
+    commands.choices["check"].add_argument("--voice", type=_voice_arg, metavar="VOICE")
     for cmd_name in ("check", "build", "render"):
         commands.choices[cmd_name].add_argument(
             "--auto-tempo", dest="fit_tempo", action="store_true",
@@ -530,7 +556,7 @@ def _run(argv, trace) -> int:
         make.add_argument("-o", "--out", type=Path)
         make.add_argument("--shutter-samples", type=int, default=1, metavar="N",
                           help="Welch WebGPU shutter samples per output frame, 1..32 (default: 1)")
-        make.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
+        make.add_argument("--voice", type=_voice_arg, metavar="VOICE", help="speech backend (default: studio-narrator; also grok:<voice>, ainthony, chatterbox/v4, v2/am_michael, v1/af_heart)")
         make.add_argument("--profile", choices=["v10", "v11"], help="layout margin profile (default v11 for data-viz)")
         make.add_argument("--eval", dest="run_eval", action="store_true", help="score rendered video(s) with video-eval (automatic for JSON)")
         make.add_argument("--strict", dest="strict_eval", action="store_true", help="fail build if video-eval score < 100")
@@ -542,6 +568,7 @@ def _run(argv, trace) -> int:
     export.add_argument("-o", "--out", type=Path)
     export.add_argument("--target", choices=[k for k, v in SUFFIX.items() if v == ".mp4"])
     export.add_argument("--style", choices=tuple(STYLES))
+    export.add_argument("--voice", type=_voice_arg, metavar="VOICE", help="speech backend override (e.g. grok:eve or studio-narrator)")
 
     for cmd in ("check", "build", "render", "ship", "capture", "export"):
         commands.choices[cmd].add_argument(
@@ -589,7 +616,7 @@ def _run(argv, trace) -> int:
     pub.add_argument("--file", dest="artifact", type=Path, help="explicit artifact file to upload")
     pub.add_argument("--text", help="custom caption text for the drop")
     pub.add_argument("--build", dest="auto_build", action="store_true", help="build the target before publishing")
-    pub.add_argument("--voice", choices=list(VOICE_CHOICES), help="speech backend when building (default: studio-narrator; ranked: studio-narrator > ainthony > chatterbox/v4 > v2/am_michael > v1/af_heart)")
+    pub.add_argument("--voice", type=_voice_arg, metavar="VOICE", help="speech backend when building (default: studio-narrator; also grok:<voice>, ainthony, chatterbox/v4, v2/am_michael, v1/af_heart)")
     pub.add_argument("--execute", action="store_true", help="execute the real curl upload (default is dry-run)")
 
     for cmd in ("check", "check-json", "build", "build-json", "render", "eval", "watch", "publish"):
@@ -611,6 +638,8 @@ def _run(argv, trace) -> int:
     gpu.add_argument("--crf", type=int, default=16)
     gpu.add_argument("--font-dir", type=Path, help="directory containing regular.ttf, bold.ttf, italic.ttf, black.ttf")
 
+    doc = commands.add_parser("doctor", help="check local tools, Bloodshot compatibility and speech keys")
+    doc.add_argument("--json", action="store_true", help="print machine-readable JSON output")
     commands.add_parser("targets", help="list handlers and the effects they handle")
     # Keep FILE and DIRECTORY together for argparse's optional positional.
     if argv[:1] == ["export"] and "--to" in argv:
@@ -640,6 +669,11 @@ def _run(argv, trace) -> int:
             return 1
         print(f"Created {args.file} and {companion}")
         return 0
+    if args.command == "doctor":
+        from .doctor import format_doctor, run_doctor
+        ok, checks = run_doctor()
+        print(format_doctor(checks, as_json=args.json, overall_ok=ok))
+        return 0 if ok else 1
     if args.command == "export":
         if args.directory and args.out:
             export.error("specify the output directory once")
@@ -695,7 +729,8 @@ def _run(argv, trace) -> int:
 
         if args.command == "export":
             deck, built, warnings = build(args.file, args.target, args.directory or args.out,
-                                          style=args.style, backend=args.backend, trace=trace, internal=args.internal)
+                                          engine=args.voice, style=args.style, backend=args.backend,
+                                          trace=trace, internal=args.internal)
             if warnings:
                 print(warnings, file=sys.stderr)
             print(built.log)

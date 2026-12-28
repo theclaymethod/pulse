@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import documentary
-from .audio import VOICE_ROTATION, check_voice_request
+from .audio import VOICE_ROTATION, check_voice_request, is_grok_voice
 from .checker import spoken_seconds
 from .dataviz import render_v11_video
 from .effects import SIGNATURES, Handler, register
@@ -193,7 +193,12 @@ class Video(Handler):
         # fast-explainer prints the stars in a flow label, so those decks need the native renderer.
         uses_motion = any(card.get("motion") or card.get("transition") or card["type"] == "delta"
                           or card["type"] == "flow" and any("*" in node for node in card["nodes"]) for card in lowered["cards"])
-        native = self.resolved in ("3:4", "4:5") or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
+        native = (
+            self.resolved in ("3:4", "4:5")
+            or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
+            or is_grok_voice(lowered["voice"]["name"])
+            or is_grok_voice(self.engine)
+        )
         if self.playwright or self.engine == "voxcpm2" or not os.environ.get("BEAT_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
             result = render_v11_video(
                 dict(lowered, title=self.deck.title),

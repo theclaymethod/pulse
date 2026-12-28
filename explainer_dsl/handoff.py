@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import documentary
 from .asr_gate import detect_asr_backend, score_transcript
-from .audio import SR, master_narration, synth_voices
+from .audio import SR, is_grok_voice, master_narration, synth_voices
 from .craft_checks import PALETTE
 from .dataviz import FPS, narration_timeline
 from .demo_capture import load_manifest
@@ -64,7 +64,16 @@ def _copy_capture(source: Path, dest: Path) -> None:
     load_manifest(dest)
 
 
-def export_bundle(deck: DeckIR, out: Path, aspect: str, style: str | None, *, bloodshot: bool = False, internal: bool = False) -> int:
+def export_bundle(
+    deck: DeckIR,
+    out: Path,
+    aspect: str,
+    style: str | None,
+    *,
+    bloodshot: bool = False,
+    internal: bool = False,
+    engine: str | None = None,
+) -> int:
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"choose an empty bundle directory: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -73,8 +82,16 @@ def export_bundle(deck: DeckIR, out: Path, aspect: str, style: str | None, *, bl
         work = Path(tmp)
         job = work / "bundle"
         cards = [dict(b.card, voice=b.say or "") for b in deck.beats]
-        tempo = deck.tempo if internal else 1.0
-        voice = synth_voices(cards, "studio-narrator", tempo, "studio-narrator", work, require_voxcpm2=True)
+        if internal:
+            tempo = deck.tempo
+            voice = synth_voices(cards, "studio-narrator", tempo, "studio-narrator", work, require_voxcpm2=True)
+        elif engine or is_grok_voice(deck.voice):
+            chosen = engine or deck.voice
+            tempo = deck.tempo if (engine is None or is_grok_voice(engine) or is_grok_voice(deck.voice)) else 1.0
+            voice = synth_voices(cards, chosen, tempo, engine, work, require_voxcpm2=False)
+        else:
+            tempo = 1.0
+            voice = synth_voices(cards, "studio-narrator", tempo, "studio-narrator", work, require_voxcpm2=True)
         timeline, frames = narration_timeline(cards, style == documentary.STYLE, False)
         if deck.budget_declared:
             check_runtime(frames / FPS, deck.budget)

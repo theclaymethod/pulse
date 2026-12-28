@@ -1,0 +1,32 @@
+deck "Grok kinetic portrait template" {
+  voice "grok:eve" @ 1.00x
+  emit portrait
+  use timing = metrics("evidence/kinetic_timing.json")
+
+  hook "One line. *Full motion.*" {
+    motion: word_slam enter stagger(90ms)
+    motion: camera_dolly(1.04, 0, -10) duration=1.2s
+    say "One line starts the whole cut."
+  }
+  callout "fps portrait" {
+    surface: ink
+    transition: cut
+    stat timing.fps
+    motion: morph_num duration=0.9s
+    motion: mask_rise enter stagger(60ms)
+    say "Rendered at sixty frames per second."
+  }
+  callout "*Steady* rhythm." {
+    surface: accent
+    transition: cut
+    motion: track_expand ease=gentle duration=1.0s
+    say "Steady rhythm carries every beat."
+  }
+  flag "Ship it." {
+    transition: cut
+    choices "Bloodshot" "MP4"
+    chosen "Bloodshot"
+    motion: mask_rise enter stagger(70ms)
+    say "Validate, render, and ship."
+  }
+}

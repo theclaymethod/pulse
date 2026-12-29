@@ -120,7 +120,12 @@ priv fn mark(mut pen:bloodshot.Sketch,th:Theme,state:str,x:f64,y:f64,a:f64,done:
     else { pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:8.0},ui.canvas.StrokeStyle {ink:fg(th,a*0.42),width:2.5}) }
 }
 
-priv fn wide(text:str,t:Type)->f64 { bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64() }
+/// The width of a line. A loaded font file is drawn a little wider than it is measured, so its
+/// width is corrected here, where every layout reads it.
+priv fn wide(text:str,t:Type)->f64 {
+    let w=bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64()
+    if t.face>=SERIF {w*1.065} else {w}
+}
 /// One line with its top-left corner at x and y. A line wider than max_w is scaled down to fit.
 priv fn put(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,x:f64,y:f64,max_w:f64,t:Type) {
     if text.is_empty() || t.ink.a<0.004 { return }
@@ -902,7 +907,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let (broad,tall)=slam(mut view,mut stage,kind,marked,t,if kind=="stamp" {ink} else {hot(th,g)},EYE,if framed {800.0} else {900.0},most,p.frame,start,if kind=="hook" {2.0} else {1.5})
         if framed {
             let drawn=settle(p.frame,start+2.0,16.0)
-            pen.round_rect(box(MID-broad*0.54-56.0,EYE-tall*0.5-44.0,broad*1.08+112.0,tall+88.0),(th.radius+10.0).to_f32(),(0.0,drawn.to_f32()),
+            pen.round_rect(box(MID-broad*0.5-56.0,EYE-tall*0.5-44.0,broad+112.0,tall+88.0),(th.radius+10.0).to_f32(),(0.0,drawn.to_f32()),
                 ui.canvas.StrokeStyle {ink:if kind=="stamp" {ink} else {hot(th,g)},width:(th.stroke+4.0).to_f32()})
         }
     }

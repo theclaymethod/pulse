@@ -1,4 +1,4 @@
-The current [launch film](swarm/README.md) follows a recorded test from a working session to a failed replay. The earlier storyboard studies follow below.
+The earlier [launch film](swarm/README.md) follows a recorded test from a working session to a failed replay. The earlier storyboard studies follow below.
 
 # Pulse v1 launch storyboards
 

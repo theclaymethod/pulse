@@ -1,4 +1,6 @@
-# Test a CLI with Blood
+# Bloodwork
+
+Bloodwork is the end-to-end testing library written in Blood. It records a working CLI session as executable Blood code and replays the assertions after a change. Pulse uses it to test the compiler and rendered outputs.
 
 Run from the Pulse checkout. The [e2e package](e2e/src/suite.blood) needs only Blood 0.0.23. Set `BLOOD_BIN` to the absolute compiler path to try it without Pulse or a Bloodshot installation.
 

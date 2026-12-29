@@ -1,4 +1,6 @@
-# Bloodwork
+# Bloodwork testing demo
+
+[Bloodwork](../../tests/README.md) records the session and replays the test. [Pulse](../../README.md) renders the illustration. The [Pulse launch narration](../pulse/pulse-voice.txt) belongs to a separate film.
 
 A missing word reverses a safety warning. Pulse can still build the page. A recorded check of the rendered text catches the change.
 

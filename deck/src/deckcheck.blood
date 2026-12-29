@@ -44,7 +44,10 @@ priv fn Ck.motion(mut c: Ck, prop: Prop, mut beat: Beat) {
                 return
             }
             let value = item.kids[0].clone()
-            if name == "duration" { duration = .Some(seconds_of(value)) }
+            if name == "duration" {
+                if value.kind != "num" || !in_words("s ms", value.unit) { c.err("E0701", "duration expects a finite number in s or ms", value.span, "", ""); return }
+                duration = .Some(seconds_of(value))
+            }
             else if name == "at" {
                 if value.kind != "num" || !in_words("s ms", value.unit) { c.err("E0701", "at expects a finite number in s or ms", at, "", ""); return }
                 cue = "at"
@@ -84,6 +87,10 @@ priv fn Ck.motion(mut c: Ck, prop: Prop, mut beat: Beat) {
     }
     if duration is .Some(d) {
         if !(d > 0.0 && d <= beat.seconds + 1e-9) { c.err("E0701", "motion duration must be positive and fit the ${fmt(beat.seconds)}s pulse", at, "", ""); return }
+        if cue == "at" && start + d > beat.seconds + 1e-6 {
+            c.err("E0701", "motion window ${fmt(start)}s..${fmt(start + d)}s exceeds the ${fmt(beat.seconds)}s pulse", at, "", "")
+            return
+        }
     }
     beat.motions.push(kind)
 }

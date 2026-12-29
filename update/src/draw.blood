@@ -73,6 +73,12 @@ impl bloodshot.Painter for Story {
             for e in s.events {
                 if e.frame.to_f64()>frame {break}
                 if e.kind=="flow" {
+                    let active=true
+                    for stop in s.events {
+                        if stop.frame.to_f64()>frame {break}
+                        if stop.kind=="unflow" && stop.frame>=e.frame && stop.from==e.from && stop.to==e.to {active=false}
+                    }
+                    if !active {continue}
                     let (x,y)=position(s,e.from,frame)
                     let (a,b)=position(s,e.to,frame)
                     let u=ease(frame,e.frame,23.0)

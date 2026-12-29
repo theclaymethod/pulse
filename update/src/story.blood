@@ -38,9 +38,9 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         if w[0]=="node" && w.len()>=5 {
             for n in s.nodes { if n.key==w[1] { fail Issue { line, detail: "Duplicate node ${n.key}" } } }
             let x=coord(w[2],931,line)?
-            let y=coord(w[3],1181,line)?
+            let y=coord(w[3],701,line)?
             let label=rest(w,4)
-            if x<150 || y<370 || label.len()>16 { fail Issue { line, detail: "Node needs x 150..930, y 370..1180 and a short label" } }
+            if x<150 || y<370 || label.len()>16 { fail Issue { line, detail: "Node needs x 150..930, y 370..700 and a short label" } }
             s.nodes.push(Node { key:w[1].clone(), x:x.to_f64(), y:y.to_f64(), label:move label })
             continue
         }
@@ -71,15 +71,21 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=needle.clone()
         } else {
             let _=node_id(s,key,line)?
-            if kind=="flow" && w.len()==4 {
+            if (kind=="flow" || kind=="unflow") && w.len()==4 {
                 let _=node_id(s,w[3],line)?
                 if key==w[3] { fail Issue {line,detail:"Choose a different destination"} }
+                let linked=false
+                for old in s.events {
+                    if (old.kind=="flow" || old.kind=="unflow") && old.from==key && old.to==w[3] {linked=old.kind=="flow"}
+                }
+                if kind=="unflow" && !linked {fail Issue {line,detail:"Cannot remove an absent flow"}}
+                if kind=="flow" && linked {fail Issue {line,detail:"Flow already active"}}
                 e.to=w[3].clone()
             } else if kind=="state" && w.len()==4 && "ready running failed passed".split(" ").contains(w[3]) {
                 e.to=w[3].clone()
             } else if kind=="move" && w.len()==5 {
                 e.x=coord(w[3],931,line)?.to_f64()
-                e.y=coord(w[4],1181,line)?.to_f64()
+                e.y=coord(w[4],701,line)?.to_f64()
                 if e.x<150.0 || e.y<370.0 { fail Issue {line,detail:"Move outside safe area"} }
             } else { fail Issue {line,detail:"Use flow A B, move A X Y or state A ready|running|failed|passed"} }
         }

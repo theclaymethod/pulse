@@ -11,13 +11,14 @@ Pulse updates are plain-text scene files checked by [story.blood](src/story.bloo
 
 ## Animated diagram API
 
-Declare nodes with stable keys before referencing them. Coordinates are pixel centers inside the safe area `x: 150..930`, `y: 370..1180`.
+Declare nodes with stable keys before referencing them. Coordinates are pixel centers inside the safe area `x: 150..930`, `y: 370..700`.
 
 | Statement | Syntax | Checked rules |
 |---|---|---|
-| Node | `node KEY X Y LABEL` | Unique `KEY`; `X` in `150..930`; `Y` in `370..1180`; `LABEL` ≤ 16 bytes. |
+| Node | `node KEY X Y LABEL` | Unique `KEY`; `X` in `150..930`; `Y` in `370..700`; `LABEL` ≤ 16 bytes. |
 | Flow | `FRAME flow FROM TO` | Both keys declared; `FROM != TO`. Endpoint tracks `move`. |
-| Move | `FRAME move KEY X Y` | `KEY` declared; `X` in `150..930`; `Y` in `370..1180`. |
+| Remove flow | `FRAME unflow A B` | A flow from A to B must be active. |
+| Move | `FRAME move KEY X Y` | `KEY` declared; `X` in `150..930`; `Y` in `370..700`. |
 | State | `FRAME state KEY STATE` | `KEY` declared; `STATE` is `ready`, `running`, `failed`, or `passed`. |
 
 ## Narrative & evidence cues
@@ -39,12 +40,9 @@ update/program update/examples/wgsl-titles.update --check
 update/program update/examples/wgsl-titles.update --backend ffmpeg -o out/wgsl-titles.mp4
 ```
 
-## Interface feedback
+## Limits
 
-1. **No edge teardown on `flow`:** There is no `unflow` or flow duration, so an old dependency edge (`flow atlas shader`) remains drawn even after the retired node is moved aside during a refactor.
-2. **Proof cannot cite indented or multi-space lines:** `row.split(" ")` rejects empty tokens (`w.contains("")`), which prevents citing indented code, pretty-printed JSON, or padded tables. Preserving the remainder of a `proof` line after `RELATIVE_PATH` would fix this.
-3. **Asymmetric length bounds:** Narrative cues cap at 38 bytes and node labels at 16 bytes, while `update TITLE` and `proof` lines are uncapped and can overflow the 1080px frame without renderer wrapping.
-4. **No `move` duration or overlap check:** `move KEY X Y` cannot distinguish a snap from a timed glide, and the checker does not warn when two nodes land on identical coordinates.
+A move lasts 18 frames. Pulse reserves the lower half for evidence and comparisons. Check that two nodes never share a position. Use `code` to cite an indented line. An exact `proof` citation currently requires single spaces between words.
 
 ## Show the actual actions
 

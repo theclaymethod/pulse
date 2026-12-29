@@ -176,7 +176,7 @@ bin/pulse check storage.pulse
 bin/pulse render storage.pulse -o storage.mp4
 ```
 
-The starter compares weight storage at two bit depths. Edit the narration in `storage.pulse` and the measurements in `storage.metrics.json`. Pulse creates both files together and refuses to overwrite either. The first scene is a complete poster at time zero.
+The silent starter compares weight storage at two bit depths. Edit the timed scenes in `storage.pulse` and the measurements in `storage.metrics.json`. Pulse creates both files together and refuses to overwrite either.
 
 Use Chromium with hardware WebGPU, FFmpeg and the local VoxCPM2 science-female voice. The default portrait render is 1080×1440 at 60 fps. The native WGSL shaders and fonts ship with Pulse. The renderer works offline and shows “WebGPU required” when it cannot acquire a hardware adapter.
 

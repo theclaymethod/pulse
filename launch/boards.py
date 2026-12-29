@@ -19,8 +19,7 @@ def run(*args):
 
 
 def frames():
-    for f in [220, 440, 580]:
-        run(compiler, 'render', wheel, '--stills', out/'wheel', '--at', f'f{f}')
+    run(compiler, 'render', wheel, '--backend', 'ffmpeg', '-o', out/'wheel.mp4')
     run('python3', demo/'pack.py', out/'reflow')
     for skin in ('welch', 'xkcd'):
         run(compiler, 'render', out/f'reflow/{skin}.pulse', '--backend', 'ffmpeg',
@@ -37,38 +36,56 @@ def line(source, prefix):
 
 
 def board():
+    # Each excerpt runs at source speed. Keep the guide track out of the proposed edit.
+    clips = {
+        'dots': ('wheel', 4056, 4125),
+        'line': ('wheel', 4170, 4260),
+        'mechanism': ('wheel', 3915, 4005),
+        'type': ('reflow/xkcd', 5, 61),
+        'gold': ('reflow/welch', 198, 242),
+        'drop': ('ride/cut', 150, 190),
+        'trace': ('ride/cut', 599, 650),
+    }
+    for name,(film,start,end) in clips.items():
+        run('ffmpeg','-v','error','-y','-ss',str(start/30),'-i',out/f'{film}.mp4',
+            '-frames:v',str(end-start),'-an','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',
+            '-movflags','+faststart',out/f'{name}.mp4')
     routes = [
-        ('The impossible line', 'Let the viewer solve a puzzle, then show the two lines that directed it.', [
-            (0,'wheel/f220','“A pen on a wheel draws this.” Follow the red tip. Start with the wheel already moving.'),
-            (3,'wheel/f440','“Increase the wheel’s radius to half the ring. What will it draw?” Hold the empty circle.'),
-            (8,'wheel/f580','“A straight line.” Follow the pen left. Drop the sound for the instant it reaches the rim.'),
-            (11,'code','Pull back. The line becomes the underline beneath the question. Show the pause the author wrote.',
-             [line(wheel,'ask '),line(wheel,'think ')]),
-            (16,'code','“The compiler checks the path.” Show the real constraint that keeps the pen on the diameter.',
-             [line(wheel,'expect wheel.pen')]),
-            (21,'end','The pen stops beside the name. “Pulse. Write what you want someone to understand.”')]),
+        ('The impossible line', '“Which of these dots is moving in a circle?” Let the viewer pick one before showing the path.', [
+            (0,'dots','Open on the illusion. Give the viewer two seconds to follow the red dot.'),
+            (2,'line','“None of them.” Draw one straight track through the spinning pattern.'),
+            (5,'mechanism','“A wheel half the size of its ring does this.” Show the mechanism, then lift it away.'),
+            (8,'error','“What if I wrote the wrong size?” Change the ratio from 2 to 3. Pulse catches the pen leaving its track.'),
+            (12,'code','Restore the 2. The pen sweeps back along the diameter as the narrator says “straight”.',
+             [line(wheel,'change wheel.ratio'),line(wheel,'expect wheel.pen')]),
+            (16,'end','The red pen lands beside the name. “Pulse. A language for making explainers.”')]),
         ('One word, two drawings', 'Make the spoken word “covers” land on the same pixel in two designs.', [
-            (0,'sketch-01','A single keystroke. “When I type A, what does the screen actually get?”'),
-            (3,'sketch-05','The outline meets the pixel grid. Push in toward one square on the diagonal.'),
-            (6,'code','“Give the phrase a name.” Underline fill as the narrator reaches “covers”.',
+            (0,'type','A single keystroke. “When I type A, what does the screen actually get?”'),
+            (2,'sketch-05','“A grid of squares.” Follow one edge into one square. Keep the explanation on the single A.'),
+            (4,'code','“Give the phrase a name.” Underline fill as the narrator reaches “covers”.',
              [line(demo/'lesson.pulse','say "The rasterizer'),line(demo/'lesson.pulse','grow steps.coverage')]),
-            (11,'sketch-06','“Now change the drawing.” Hold the frame and its recording exactly still.'),
-            (14,'dark-06','Match cut to gold on black. Replay the phrase. The same edge fills on the same word.'),
-            (18,'end','Carry the gold pixel into the period. “Pulse. One script. Two designs.”')]),
+            (8,'sketch-06','“Now change the drawing.” Hold the frame and its recording exactly still.'),
+            (10,'gold','Match cut to gold on black. Replay the phrase. The same edge fills on the same word.'),
+            (14,'end','Carry the gold pixel into the period. “Pulse. One script. Two designs.”')]),
         ('The elevator edit', 'Follow one spoken cue across a Bloodshot scene, an inserted clip and a live graph.', [
-            (0,'ride-04','“Eight floors up.” Start at the top of the shaft. Let the lift drop on a mechanical click.'),
-            (3,'ride-06','“Five down. How far did you travel?” Hold on floor three long enough to make a guess.'),
-            (7,'code','“This elevator was built in Bloodshot.” Highlight the two named positions and their spoken cue.',
+            (0,'drop','“Eight floors up. Five down. How far did we go?” Open in motion.'),
+            (2,'ride-10','“Three floors higher.” The arrow measures only the gap between the start and finish.'),
+            (4,'code','“This elevator was built in Bloodshot.” Highlight the two named positions and their spoken cue.',
              [line(ride,'car = scene'),line(ride,'drive car from ground')]),
-            (11,'ride-08','Cut into the standalone tally clip. The rising line retraces the elevator’s climb.'),
-            (15,'ride-12','“Thirteen floors traveled. Three floors higher.” Return to the live graph for the sum.'),
-            (21,'end','The last point becomes the period. “Pulse. Direct a scene with a sentence.”')])
+            (8,'ride-08','Cut into the standalone tally clip. The rising line retraces the elevator’s climb.'),
+            (11,'trace','“Thirteen floors traveled. Three floors higher.” Return to the live graph for the sum.'),
+            (15,'end','The last point becomes the period. “Pulse. Direct a scene with a sentence.”')])
     ]
     sections=[]
     for i,(title,idea,shots) in enumerate(routes):
         cards=[]
         for start,asset,caption,*extra in shots:
-            if asset=='end':
+            if asset in clips:
+                data=b64encode((out/f'{asset}.mp4').read_bytes()).decode()
+                visual=f'<video aria-label="{escape(caption)}" muted loop playsinline preload="auto" src="data:video/mp4;base64,{data}"></video>'
+            elif asset=='error':
+                visual='<pre><span>change wheel.ratio\n  to <em>3</em> at swap\n  over 1s\n\n<em>Line 43 · T12</em>\nwheel.pen is outside the box at frame 698</span></pre>'
+            elif asset=='end':
                 visual='<div class="end"><strong>Pulse<span>.</span></strong><div>v1</div></div>'
             elif asset=='code':
                 text='\n\n'.join(extra[0])

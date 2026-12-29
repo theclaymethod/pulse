@@ -1,0 +1,14 @@
+# Choices: calls the agent made beyond the prompt. What it chose, over what, and why.
+update Choices beyond the prompt
+layout choices
+
+0 goal Show the calls the agent made.
+40 choice One Edge request per update | One request per line | Edge dropped 2 of 5 back-to-back calls.
+120 choice Boxes placed from the flows | Hand-typed node coordinates | A typed grid cannot mirror the system.
+200 choice A limiter to reach -14 LUFS | loudnorm on its own | It stopped at -15.6 on Edge speech.
+280 change A choice cue sets all three lines.
+320 criterion A choice with no reason is refused.
+360 proof session.log errs/choice.pulse:4 U1 Write FRAME choice CHOSEN | INSTEAD OF | WHY
+420 limit Three choices fit on one page.
+460 decision Add choice cues to every update.
+end 540

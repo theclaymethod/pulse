@@ -1,0 +1,15 @@
+# Compare: the same measure before and after. Numbers get bars on one scale.
+update Voice needs one command
+layout compare
+
+0 goal Voice an update in one command.
+40 change --voice edge:VOICE does the mix.
+80 delta Edge requests for 10 lines | 10 | 1
+140 delta Loudness of the mix | -15.6 LUFS | -14.1 LUFS
+200 delta Frames for end 677 | 678 | 677
+260 mechanism One take, cut on sentence times.
+300 criterion Audio must end on the last frame.
+340 proof session.log {"frames":1120,"fps":30,"size":[1080,1440],"audio":true,"sha256":"afc38e44bd84a02934dda9d9265c2e16e3dadbf7935c96cdef50aa71d97eda41"}
+400 limit Edge still drops some requests.
+440 decision Use --voice for internal updates.
+end 520

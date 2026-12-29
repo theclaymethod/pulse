@@ -1,0 +1,14 @@
+# Diff: a code change. The source line, what it printed and what it prints now.
+update U1 names the expected line
+layout diff
+
+0 goal Make U1 say what it wanted.
+40 code ../src/story.blood 61
+80 change Print the line and the file.
+120 before No matching evidence line in FILE
+160 after Expected line "TEXT" in FILE
+200 criterion The error must name the line.
+240 proof session.log errs/proof.pulse:5 U1 No matching evidence line. Expected line "PASS 9 fixes + 5 MCP" in errs/replay.log
+300 limit Only whole-line matches count.
+340 decision Ship the clearer error.
+end 420

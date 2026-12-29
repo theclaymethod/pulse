@@ -1,0 +1,229 @@
+namespace bloodshot.pulse
+
+pub struct Voice { name: str = "", rate: str = "+50%", film: str = "", rest: Vec<str> = [] }
+
+priv const RATE: u64 = 48000
+priv const GAP: u64 = 4800
+priv const LOUDNESS: f64 = -14.0
+priv const LIMITER: str = "alimiter=limit=0.794:level=false:attack=5:release=60"
+
+priv fn refuse(detail: str) -> Issue { Issue { line: 0, detail: detail.clone(), code: "U2" } }
+
+/// Accepts +50%, -10%, 1.5x or 2x and returns the signed percentage Edge expects.
+priv fn percent(rate: str) -> str fails { Issue } {
+    let bad=refuse("Give --rate as a percentage such as +50% or a speed such as 1.5x, got $rate")
+    if rate.ends_with("%") && (rate.starts_with("+") || rate.starts_with("-")) {
+        let n=std.num.parse_u64(rate[1..rate.len()-1]) catch { _ => fail bad }
+        if n>100 { fail bad }
+        return rate.clone()
+    }
+    if !rate.ends_with("x") { fail bad }
+    let speed=std.num.parse_f64(rate[0..rate.len()-1]) catch { _ => fail bad }
+    if speed<0.5 || speed>2.0 { fail bad }
+    let n=std.f64.round_ties_even((speed-1.0)*100.0)
+    if n<0.0 {"-${(0.0-n).to_u64()}%"} else {"+${n.to_u64()}%"}
+}
+
+/// Takes --voice and --rate out of the arguments. The rest belong to the renderer.
+pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
+    let v=Voice {}
+    let i=0u64
+    while i<args.len() {
+        let arg=args[i]
+        let pair=arg.split("=")
+        let name=pair[0]
+        if name=="--voice" || name=="--rate" {
+            let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {i+=1; args[i].clone()} else {""}
+            if value.is_empty() { fail refuse("$name needs a value") }
+            if name=="--rate" { v.rate=percent(value)? } else {
+                if !value.starts_with("edge:") || value.len()<6 || value.contains(" ") {
+                    fail refuse("Give --voice as edge:VOICE, such as edge:en-US-AndrewMultilingualNeural, got $value")
+                }
+                v.name=value[5..value.len()].clone()
+            }
+        } else {
+            if (name=="-o" || name=="--render") && pair.len()==1 && i+1<args.len() { v.film=args[i+1].clone() }
+            if name=="--render" && pair.len()>1 { v.film=arg[9..arg.len()].clone() }
+            v.rest.push(arg.clone())
+        }
+        i+=1
+    }
+    if !v.name.is_empty() && v.film.is_empty() { fail refuse("--voice needs -o FILM.mp4") }
+    move v
+}
+
+/// Edge reads a dash aloud or stalls on it, so each one becomes a comma pause.
+priv fn speakable(text: str) -> str {
+    let out=text.clone()
+    for dash in [" — "," – "," -- ","—","–"] { out=out.replace(dash,", ") }
+    out.replace("`","").replace("*","")
+}
+
+/// The say cues, or the headline statements when the story has none.
+pub fn spoken(s: Story) -> Vec<Event> {
+    let lines=Vec.new<Event>()
+    for e in s.events { if e.kind=="say" { lines.push(e.clone()) } }
+    if !lines.is_empty() { return lines }
+    for e in s.events {
+        if "goal change mechanism criterion limit decision".split(" ").contains(e.kind) { lines.push(e.clone()) }
+    }
+    lines
+}
+
+priv fn run(tool: str, args: Vec<str>, line: u64) -> std.sys.Output needs { std.sys.Process } fails { Issue } {
+    let cmd=std.sys.command(tool)
+    cmd.args=args.clone()
+    std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail Issue { line, code: "U2", detail: "$tool failed: ${output.stderr.trim()}" }
+        std.sys.IoError { .. } => fail Issue { line, code: "U2", detail: "Cannot start $tool. Install it or put it on PATH" }
+    }
+}
+
+priv fn last_row(text: str) -> str {
+    let row=""
+    for r in text.lines() { if !r.trim().is_empty() { row=r.trim().clone() } }
+    row
+}
+
+/// One request for the whole script, through PULSE_EDGE_TTS, then edge-tts, then uvx edge-tts,
+/// whichever starts first. The service drops some connections, so a refused request is sent again.
+priv fn speak(v: Voice, script: str, take: str, cues: str) needs { std.sys.Process, std.sys.Env } fails { Issue } {
+    let tools: Vec<str> = if std.sys.Env.var("PULSE_EDGE_TTS") is .Some(tool) {[tool.clone()]} else {["edge-tts","uvx edge-tts"]}
+    for tool in tools {
+        let why=""
+        for attempt in 0..4 {
+            let words=tool.split(" ")
+            let cmd=std.sys.command(words[0])
+            cmd.args=words.slice(1,words.len())
+            for arg in ["--voice",v.name.clone(),"--rate=${v.rate}","--text=$script","--write-media",take.clone(),"--write-subtitles",cues.clone()] { cmd.args.push(arg.clone()) }
+            let state=try {
+                let _=std.sys.Process.run(cmd)?
+                "spoken"
+            } catch {
+                std.sys.Nonzero { output } => last_row(output.stderr)
+                std.sys.IoError { .. } => ""
+            }
+            if state=="spoken" { return }
+            if state.is_empty() { break }
+            why=state.clone()
+        }
+        if !why.is_empty() { fail refuse("Edge TTS refused voice ${v.name} four times: $why") }
+    }
+    fail refuse("Edge TTS is not installed. Put edge-tts on PATH or set PULSE_EDGE_TTS to its command")
+}
+
+priv fn letters(text: str) -> u64 {
+    let n=0u64
+    for i in 0..text.len() {
+        let b=text.byte(i)
+        if (b>='0' && b<='9') || (b>='a' && b<='z') || (b>='A' && b<='Z') { n+=1 }
+    }
+    n
+}
+
+/// Sample offset of an SRT time such as 00:00:01,883.
+priv fn stamp(time: str) -> u64 fails { Issue } {
+    let bad=refuse("Edge TTS returned an unreadable cue time $time")
+    let parts=time.trim().replace(",",":").split(":")
+    if parts.len()!=4 { fail bad }
+    let ms=0u64
+    for i in 0..4 {
+        let n=std.num.parse_u64(parts[i]) catch { _ => fail bad }
+        ms=ms*(if i==3 {1000} else {60})+n
+    }
+    ms*RATE/1000
+}
+
+priv fn reading(report: str, name: str) -> str fails { Issue } {
+    let mark="\"$name\" : \""
+    let start=(report.find(mark) catch { _ => fail refuse("ffmpeg did not report $name for the narration") })+mark.len()
+    let end=report.find_from("\"",start) catch { _ => fail refuse("ffmpeg did not report $name for the narration") }
+    report[start..end].clone()
+}
+
+/// Speaks the script once and keeps the take in FILM.voice, so a render with the same script, voice
+/// and rate does not ask Edge again. Cuts the take where Edge marks each sentence, lays every line on its cue frame and
+/// pads the mix to the exact sample the last frame ends on. Edge speech peaks about 18 dB over its
+/// loudness, so reaching -14 LUFS takes a limiter, and the gain is corrected until the meter agrees.
+pub fn narrate(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Issue } {
+    let folder="${v.film}.voice"
+    std.sys.Fs.make_dir_all(folder) catch { _ => fail refuse("Cannot create $folder") }
+    let lines=spoken(s)
+    if lines.is_empty() { fail refuse("Nothing to say. Add FRAME say TEXT cues") }
+    let script=""
+    for e in lines {
+        let text=speakable(e.from).trim()
+        if letters(text)==0 { fail Issue { line: e.line, code: "U2", detail: "This line has nothing to say" } }
+        script.push(text)
+        if !(text.ends_with(".") || text.ends_with("!") || text.ends_with("?")) { script.push(".") }
+        script.push("\n")
+    }
+    let asked="${v.name} ${v.rate}\n$script"
+    if (std.sys.Fs.read_text("$folder/script.txt") ?? "")!=asked {
+        speak(v,script,"$folder/take.mp3","$folder/take.srt")?
+        std.sys.write_text("$folder/script.txt",asked) catch { _ => fail refuse("Cannot write $folder/script.txt") }
+    }
+    let starts=Vec.new<u64>()
+    let ends=Vec.new<u64>()
+    let sizes=Vec.new<u64>()
+    let rows=(std.sys.Fs.read_text("$folder/take.srt") catch { _ => fail refuse("Edge TTS wrote no sentence timings") }).lines()
+    for i in 0..rows.len() {
+        if !rows[i].contains(" --> ") { continue }
+        let span=rows[i].split(" --> ")
+        starts.push(stamp(span[0])?)
+        ends.push(stamp(span[1])?)
+        let said=0u64
+        let j=i+1
+        while j<rows.len() && !rows[j].trim().is_empty() { said+=letters(rows[j]); j+=1 }
+        sizes.push(said)
+    }
+    let total=s.frames*RATE/30
+    let inputs=Vec.new<str>()
+    let graph=""
+    let mix=""
+    let late=""
+    let cue=0u64
+    for i in 0..lines.len() {
+        let e=lines[i]
+        let want=letters(speakable(e.from))
+        let first=cue
+        let got=0u64
+        while cue<sizes.len() && got<want { got+=sizes[cue]; cue+=1 }
+        if got!=want { fail Issue { line: e.line, code: "U2", detail: "Edge TTS split this line differently than it was written. End it with a full stop and spell out symbols" } }
+        let dry="$folder/line$i.wav"
+        let trim="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.01"
+        let _=run("ffmpeg",["-v","error","-y","-i","$folder/take.mp3","-af","aresample=$RATE,atrim=start_sample=${starts[first]}:end_sample=${ends[cue-1]},$trim,areverse,$trim,areverse","-ac","1","-c:a","pcm_s16le",dry.clone()],e.line)?
+        let probe=run("ffprobe",["-v","error","-show_entries","stream=duration_ts","-of","csv=p=0",dry.clone()],e.line)?
+        let samples=std.num.parse_u64(probe.stdout.trim()) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Edge TTS returned no speech for this line" } }
+        let start=e.frame*RATE/30
+        let limit=if i+1<lines.len() {lines[i+1].frame*RATE/30-std.num.min(GAP,lines[i+1].frame*RATE/30)} else {total}
+        if start+samples>limit {
+            let need=(start+samples+(if i+1<lines.len() {GAP} else {0})+RATE/30-1)*30/RATE
+            let fix=if i+1<lines.len() {"move the next spoken cue from frame ${lines[i+1].frame} to $need or later"} else {"end at frame $need or later"}
+            late.push("\n  line ${e.line}: the cue at frame ${e.frame} speaks until frame ${(start+samples+RATE/30-1)*30/RATE}; $fix")
+        }
+        inputs.push("-i")
+        inputs.push(dry.clone())
+        graph.push("[$i:a]adelay=${start}S:all=1[a$i];")
+        mix.push("[a$i]")
+    }
+    if !late.is_empty() { fail Issue { line: lines[0].line, code: "U2", detail: "Narration at ${v.rate} overruns its cues:$late" } }
+    graph.push("${mix}amix=inputs=${lines.len()}:normalize=0,")
+    let gain=0.0f64
+    for pass in 0..12 {
+        let meter=inputs.clone()
+        for arg in ["-hide_banner","-nostats","-filter_complex","${graph}volume=${gain}dB,$LIMITER,loudnorm=print_format=json[out]","-map","[out]","-f","null","-"] { meter.push(arg.clone()) }
+        let heard=reading(run("ffmpeg",meter,0)?.stderr,"input_i")?
+        let level=std.num.parse_f64(heard) catch { _ => fail refuse("The narration is too quiet or too short to master") }
+        if !std.f64.is_finite(level) { fail refuse("The narration is too quiet or too short to master") }
+        let miss=LOUDNESS-level
+        if std.f64.abs(miss)<0.05 { break }
+        gain+=if pass==0 {miss} else {miss*1.6}
+    }
+    let wav="$folder/narration.wav"
+    let master=inputs.clone()
+    for arg in ["-v","error","-y","-filter_complex","${graph}volume=${gain}dB,$LIMITER,aresample=$RATE,apad,atrim=end_sample=$total[out]","-map","[out]","-ac","2","-c:a","pcm_s16le",wav.clone()] { master.push(arg.clone()) }
+    let _=run("ffmpeg",master,0)?
+    std.sys.Stdio.eprintln("Narration · ${lines.len()} ${if lines.len()==1 {"line"} else {"lines"}} · ${v.name} at ${v.rate} · -14 LUFS · $total samples")
+    wav
+}

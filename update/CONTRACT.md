@@ -1,4 +1,6 @@
-# Pulse update interface
+The checked scene is a Story in [story.blood](src/story.blood). Frames start at zero and end is exclusive at 30 fps, so `end N` renders exactly N frames. Presentation order breaks ties. One of six layouts is on screen at a time: brief, diff, compare, choices, map or trace. A body cue draws only in its own layout, and `FRAME layout NAME` cuts between them. Map nodes carry no coordinates. The checker places each node one level below the deepest node that feeds it, on a 1080 by 1440 canvas, and refuses a node with no flow. States are ready, running, failed or passed. A proof matches an entire evidence line, ignoring indentation and repeated spaces. It confirms the citation, not the validity of the experiment.
+
+With `--voice edge:VOICE` the program adds one narration track: 48 kHz stereo PCM, mastered to −14 LUFS, starting at zero and exactly `frames × 1600` samples long. Each spoken line starts on its cue frame. [AUTHORING.md](AUTHORING.md) lists the cues and when to use each layout.
 
 The checked scene is a Story in [story.blood](src/story.blood). Frames start at zero and end is exclusive at 30 fps. Presentation order breaks ties. Node keys are stable across moves, flows and state changes. Coordinates are pixel centers on a 1080 by 1440 canvas. A flow follows both endpoints until an unflow cue removes it. Node centers stay between y 370 and 700 so they clear the code and evidence. States are ready, running, failed or passed. A proof matches an entire evidence line. It confirms the citation, not the validity of the experiment.
 

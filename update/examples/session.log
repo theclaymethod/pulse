@@ -1,0 +1,6 @@
+errs/proof.pulse:5 U1 No matching evidence line in replay.log
+errs/proof.pulse:5 U1 No matching evidence line. Expected line "PASS 9 fixes + 5 MCP" in errs/replay.log
+errs/grid.pulse:6 U1 Node astra has no flow. A map shows only parts that connect. Remove the node, or use layout brief when there is no topology
+errs/choice.pulse:4 U1 Write FRAME choice CHOSEN | INSTEAD OF | WHY
+Narration · 10 lines · en-US-AndrewMultilingualNeural at +50% · -14 LUFS · 1792000 samples
+{"frames":1120,"fps":30,"size":[1080,1440],"audio":true,"sha256":"afc38e44bd84a02934dda9d9265c2e16e3dadbf7935c96cdef50aa71d97eda41"}

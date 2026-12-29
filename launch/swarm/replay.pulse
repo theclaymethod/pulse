@@ -1,28 +1,32 @@
 update Replay the change
-node session 185 576 Session
-node test 540 576 Blood test
-node page 895 576 Page
+layout map
+node session Session
+node test Blood test
+node page Page
 0 goal What’s ready to ship?
 0 state session running
 20 change Turn a session into a test.
 51 state session passed
 54 flow session test
 76 state test running
+86 layout diff
 87 code ../../tests/capture/essay.actions 3
 114 code ../../tests/capture/essay.actions 5
-123 state test passed
-126 flow test page
-148 state page running
-166 state page passed
+148 layout map
+148 state test passed
+150 flow test page
+160 state page running
+172 state page passed
 185 mechanism Did the build catch it?
 201 criterion The sentence must match.
 216 proof replay.log wrote=guide.html manifest=guide.manifest.json
-246 move test 540 438
+270 layout diff
 271 before This capture is real compiler output.
 292 after This capture shows another result.
-318 state page failed
 325 change Replay caught it at step 2.
 328 proof replay.log FAIL Recorded CLI journey step 2: expected guide.html to contain 'This capture is real compiler output.'
+340 layout map
+341 state page failed
 357 limit Only the tested path is covered.
 359 decision Ship the test. Hold the page.
 end 390

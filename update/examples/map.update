@@ -1,0 +1,35 @@
+# Map: parts that really connect. Pulse places each box from the flows.
+update How an update becomes a film
+layout map
+node file update.pulse
+node check Checker
+node paint Painter
+node voice Edge narration
+node film Bloodshot film
+node verify pulse verify
+
+0 goal Follow one update to a film.
+0 state file passed
+30 flow file check
+45 state check running
+75 state check passed
+80 change The checker feeds two branches.
+90 flow check paint
+90 flow check voice
+120 state paint running
+120 state voice running
+150 mechanism Speech lands on the cue frames.
+180 state paint passed
+180 state voice passed
+190 flow paint film
+190 flow voice film
+220 state film running
+250 state film passed
+260 flow film verify
+290 state verify running
+300 criterion Verify must pass with audio.
+330 proof session.log {"frames":1120,"fps":30,"size":[1080,1440],"audio":true,"sha256":"afc38e44bd84a02934dda9d9265c2e16e3dadbf7935c96cdef50aa71d97eda41"}
+360 state verify passed
+380 limit Edge TTS needs a network.
+420 decision Render updates with one command.
+end 500

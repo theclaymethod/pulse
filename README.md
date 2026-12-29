@@ -12,7 +12,7 @@ bin/pulse update launch/swarm/replay.pulse --check
 bin/pulse update launch/swarm/replay.pulse --backend ffmpeg -o out/replay.mp4
 ```
 
-An [update](update/AUTHORING.md) names the goal, shows the change, states a criterion, cites a line of evidence, and tells the viewer what remains uncertain and what to do. It opens as a typographic brief. Cut to `diff` for a code change, `compare` for a before and after, `choices` for calls the agent made beyond the prompt, `trace` for ordered steps, and `map` only when the parts really connect. Add `--voice edge:VOICE` to narrate it. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
+The same command makes explainers. A [script](update/AUTHORING.md) is a few plain lines with no frame numbers: a picture cue such as `hook`, `stat`, `versus`, `steps`, `quote` or `stamp`, then the line spoken over it. Each card fills the middle of the screen and clears the one before. A cue such as `flow`, `step` or `delta` cuts to a map, a trace or a comparison when the story has that shape. Add `--voice edge:VOICE` to narrate and caption it, and `--theme DESIGN.bleed#MODE` to restyle it from a Bleed design. `bin/pulse update --help` prints the whole format, and `--check` refuses a dull or jargon-filled script before anything renders. An update for work someone has to accept opens with `update TITLE` and must also state a criterion, cite a line of evidence, and say what remains uncertain and what to do. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
 
 ```pulse
 turn ride

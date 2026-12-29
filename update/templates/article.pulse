@@ -1,0 +1,17 @@
+# Template: explain an article in 2 or 3 points for someone who has never heard of it.
+# Replace every line. Keep one idea per card and one short spoken line per card.
+explain TITLE OF THE ARTICLE
+source @AUTHOR on X
+
+hook The surprising claim, with the *key words* starred.
+say The claim again, in one plain spoken sentence.
+stat NUMBER | what the number counts
+say The one figure that makes the claim real.
+versus The old way | The new way
+say Point one: what changes.
+steps First | Then | Finally
+say Point two: how it works, in order.
+quote One sentence from the author, word for word. | AUTHOR
+say Point three, or why it matters.
+stamp The takeaway in *four words.*
+say What to do about it.

@@ -1,0 +1,24 @@
+explain Why agents need tickets
+source @hwchase17 on X
+node person Person
+node ticket Ticket
+node agent Agent
+node helper Helper agents
+
+hook Tickets sound *boring.*
+say Tickets sound boring. But for AI agents, they fix the hardest problem: talking to each other.
+stat 3 | hard problems, one old tool
+say One old tool solves three hard problems.
+headline People hand work to agents
+flow person ticket
+flow ticket agent
+state agent passed
+say One. A person writes a ticket. The agent does it, and closing the ticket proves it got done.
+headline Agents ask people for help
+flow agent person
+say Two. An agent that never sleeps opens a ticket when it needs a yes from a person.
+headline Agents hand work to agents
+flow agent helper
+say Three. On a long job, agents write tickets for their helpers, so nothing gets lost.
+stamp Give agents a *ticket.*
+say The hard part of agents is communication. So give them a ticket.

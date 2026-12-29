@@ -1,0 +1,16 @@
+# Template: a report on work that someone has to accept. The proof line must exist in the file it names.
+update TITLE
+
+goal What this work is for.
+say The goal, in one plain sentence.
+versus How it was | How it is now
+say What changed, for someone who has never seen the project.
+delta What was measured | BEFORE | AFTER
+say The one measurement that matters.
+criterion What would show it works.
+proof FILE.log THE EXACT LINE FROM THE FILE
+say How we know.
+limit What it does not cover yet.
+say The caveat, plainly.
+decision What you should do now.
+say The ask.

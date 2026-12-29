@@ -1,0 +1,67 @@
+namespace bloodshot.pulse
+
+/// Everything an author needs, printed by --help, so a script can be written without opening the docs.
+pub const GUIDE: str = "A script is plain text, one cue per line. Write the picture, then the line spoken over it.
+  pulse update FILE --check       says how long the film runs, or the line to change
+  pulse update FILE --backend ffmpeg -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
+
+OPEN WITH
+  explain TITLE        an explainer. The title names the film and is not drawn. Nothing else is required.
+  update TITLE         a report on work. Needs goal, change, criterion, proof, limit and decision.
+  source @WHO · LINK   optional credit, shown small at the foot of the screen
+
+WRITE FOR SOMEONE WHO HAS NEVER SEEN THE PROJECT
+  One idea on screen at a time, in words a child would follow. No file names, paths, ticket or
+  milestone codes, or code names on screen or in speech. The check refuses them.
+
+CARDS    each fills the screen, centred, and clears the one before
+  hook TEXT            a big line of up to 48 characters. Put *stars* around the words to stress.
+  stat VALUE | LABEL   a huge number that counts up (8 characters, such as 3x or 20 years), over a label (40)
+  versus OLD | NEW     the old way is struck out and the new one lands under it (34 each)
+  steps A | B | C      2 to 4 steps that light in turn (26 each)
+  quote TEXT | WHO     someone's exact words (110)
+  stamp TEXT           the takeaway, framed on the accent color. End on one.
+  goal, change, mechanism, criterion, limit, decision TEXT   the statements of an update, one card each
+  proof FILE LINE      one whole line of FILE, which sits beside the script. It must match exactly.
+
+PAGES    a picture with structure. Writing the cue cuts to its page. Use one only when the story has that shape.
+  flow A B             a map of parts that hand work to each other. Declare node KEY LABEL lines
+                       first. Also flow A B +4 for a weighted link, unflow A B, state KEY passed.
+  step KEY TEXT        what happened, in order (2 to 6). Then state KEY running|failed|passed.
+  delta LABEL | BEFORE | AFTER    one measure, then and now. 1 to 3 rows share the page. A value
+                       may carry its unit, such as 102 s. Values that open with a number get bars.
+  choice CHOSEN | INSTEAD OF | WHY   a call someone could overrule (1 to 3)
+  code FILE N          line N of a source file, then before TEXT and after TEXT for the change
+  rig PATH [CAPTION]   a still (.png, .jpg) or clip (.mp4, .mov, .webm) from the project. Over a still:
+                       loupe X Y W H [LABEL] zooms on a box, in percent. hud CELL | CELL shows
+                       readouts, * lights one. wire LABEL X Y ties a readout to a point.
+  headline TEXT        retitle a page. A page opens under the last hook or statement.
+  layout kinetic       back to cards. Any card cue does this by itself.
+
+SOUND AND TIME
+  say TEXT             narration. It is heard, not drawn. Its pictures are the cues written above it.
+  A line with several cues spreads them across its length. The film ends after the last line.
+  A voiced film is captioned. The check times lines at --rate +50% unless you pass another rate.
+  With no say lines, the hooks, stamps and statements are spoken.
+  To set every frame by hand, open each cue with its frame at 30 fps and close with end FRAME.
+  theme MODE           switch to another mode of the --theme DESIGN.bleed design
+
+THE CHECK REFUSES A DULL FILM
+  Three cards of one kind in a row, more than 5 seconds with nothing new on screen (about 15
+  spoken words per picture is safe), and a page that draws nothing all fail --check.
+  Text longer than the sizes above is set smaller, with a note. Twice as long is refused.
+
+EXAMPLE
+  explain Why agents need tickets
+  source @hwchase17 · x.com
+  hook A chat *forgets.*
+  say A chat with an agent forgets. The work lives in one person's head.
+  versus Watch the agent work | Hand it a ticket
+  say So stop watching the agent. Hand it a ticket instead.
+  steps Person writes the task | Agent works alone | Person checks the result
+  say A person writes the task. The agent works alone. A person checks the result when it is ready.
+  stat 3 | handoffs, one ticket
+  say Three handoffs, and one ticket carries all of them.
+  stamp Give agents a *ticket.*
+  say Give every agent a ticket, not a chat.
+"

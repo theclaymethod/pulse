@@ -1,14 +1,18 @@
 namespace bloodshot.pulse
 
-priv const USAGE: str = "usage: pulse update FILE [--check | --backend ffmpeg -o FILM.mp4 [--voice edge:VOICE] [--rate +50%]]"
+priv const USAGE: str = "usage: pulse update FILE [--check | --backend ffmpeg -o FILM.mp4 [--voice edge:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions]]
+       pulse update --help      the whole format on one screen"
 
 priv struct RigSpan { path: str, start: u64, end_frame: u64 }
 
+priv fn is_still(path: str) -> bool { path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") }
+
+/// The clips to lay over the film after the render. Stills are drawn by the painter.
 priv fn rig_spans(s: Story) -> Vec<RigSpan> {
     let out=Vec.new<RigSpan>()
     for i in 0..s.events.len() {
         let e=s.events[i]
-        if e.kind!="rig" { continue }
+        if e.kind!="rig" || is_still(e.from) { continue }
         let until=s.frames
         for j in (i+1)..s.events.len() {
             let nxt=s.events[j]
@@ -27,12 +31,8 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
     let prev="0:v"
     for i in 0..spans.len() {
         let r=spans[i]
-        let is_img=r.path.ends_with(".png") || r.path.ends_with(".jpg") || r.path.ends_with(".jpeg")
-        if is_img {
-            args.push("-loop"); args.push("1")
-        } else {
-            args.push("-stream_loop"); args.push("-1")
-        }
+        args.push("-stream_loop"); args.push("-1")
+        args.push("-t"); args.push("${(r.end_frame-r.start+1)*1000/30}ms")
         args.push("-i"); args.push(r.path.clone())
         let idx=i+1
         let out_lbl="v$i"
@@ -42,7 +42,7 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
     }
     let trimmed=graph[0..graph.len()-1].clone()
     let tmp="$film.rigs.mp4"
-    for a in ["-filter_complex",trimmed,"-map","[$prev]","-map","0:a?","-c:v","libx264","-pix_fmt","yuv420p","-crf","18","-c:a","copy","-shortest",tmp.clone()] {
+    for a in ["-filter_complex",trimmed,"-map","[$prev]","-map","0:a?","-c:v","libx264","-pix_fmt","yuv420p","-crf","18","-c:a","copy",tmp.clone()] {
         args.push(a.clone())
     }
     let cmd=std.sys.command("ffmpeg")
@@ -58,28 +58,105 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
     }
 }
 
+/// Gives every still rig a texture slot and reads its size, so the painter can fit and zoom it.
+priv fn load_stills(mut s: Story) -> Vec<bloodshot.ImageSpec> needs { std.sys.Process } fails { Issue } {
+    let images=Vec.new<bloodshot.ImageSpec>()
+    for e in s.events {
+        if e.kind!="rig" || !is_still(e.from) { continue }
+        let known=false
+        for still in s.stills { if still.path==e.from { known=true } }
+        if known { continue }
+        let cmd=std.sys.command("ffprobe")
+        cmd.args=["-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0:s=x",e.from.clone()]
+        let out=std.sys.Process.run(cmd) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
+        let size=out.stdout.trim().split("x")
+        let w=std.num.parse_u64(size[0]) ?? 0
+        let h=if size.len()>1 { std.num.parse_u64(size[1].trim()) ?? 0 } else { 0 }
+        if w==0 || h==0 { fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
+        let slot=(s.stills.len()+1).to_u32()
+        s.stills.push(Still { path: e.from.clone(), slot, w: w.to_f64(), h: h.to_f64() })
+        images.push(bloodshot.ImageSpec { slot, path: e.from.clone() })
+    }
+    images
+}
+
+priv fn seconds(frames: u64) -> str {
+    let tenths=(frames*10+15)/30
+    "${tenths/10}.${tenths%10} s"
+}
+
 pub fn main() -> u8 {
     provide { bloodshot.FilmHost } {
         let args=std.os.args()
-        if args.contains("--help") || args.contains("-h") { std.sys.Stdio.write_out("$USAGE\n") ?? (); return 0 }
+        if args.contains("--help") || args.contains("-h") { std.sys.Stdio.write_out("$USAGE\n\n$GUIDE") ?? (); return 0 }
         if args.len()<1 { std.sys.Stdio.eprintln(USAGE); return 2 }
         let path=args[0]
-        let text=std.sys.Fs.read_text(path) ?? ""
+        let text=std.sys.Fs.read_text(path) catch {
+            _ => {std.sys.Stdio.eprintln("$path: U1 File not found\n$USAGE"); return 2}
+        }
         let story=try { parse_story(text,std.path.parent(path) ?? ".")? } catch {
             e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
         }
-        std.sys.Stdio.eprintln("Verified update · ${story.frames} frames")
-        if args.contains("--check") {return 0}
+        for note in story.notes { std.sys.Stdio.eprintln("$path:$note") }
         let voice=try { take_voice(args.slice(1,args.len()))? } catch {
             e => {std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}\n$USAGE"); return 2}
         }
+        let flips=Vec.new<Flip>()
+        let theme=try {
+            let base=if voice.theme.is_empty() {Theme.ember()} else {load_theme(voice.theme)?}
+            for e in story.events {
+                if e.kind!="theme" { continue }
+                if voice.theme.is_empty() { fail Issue { line: e.line, code: "U3", detail: "theme ${e.from} names a mode of a Bleed design. Render with --theme DESIGN.bleed" } }
+                flips.push(Flip { frame: 0, theme: load_theme("${voice.theme.split("#")[0]}#${e.from}")? })
+            }
+            base
+        } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 2}
+        }
+        let fonts=Vec.new<bloodshot.FontSpec>()
+        let serif=theme.head>=SERIF || theme.text>=SERIF
+        for flip in flips { if flip.theme.head>=SERIF || flip.theme.text>=SERIF { serif=true } }
+        if serif {
+            let files: Vec<str> = ["/System/Library/Fonts/Supplemental/Georgia Bold.ttf","/System/Library/Fonts/Supplemental/Georgia.ttf"]
+            for i in 0..2 {
+                if !bloodshot.register_font_file(files[i],SERIF+i.to_u8()) { std.sys.Stdio.eprintln("$path: U3 A serif theme needs ${files[i]}"); return 2 }
+                fonts.push(bloodshot.FontSpec { slot: SERIF+i.to_u8(), spec: files[i].clone() })
+            }
+        }
+        if args.contains("--check") {
+            schedule(mut story,guess(story,voice.rate))
+            try { lint(story,0)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
+            if story.untimed { std.sys.Stdio.eprintln("Verified update · about ${story.frames} frames (${seconds(story.frames)}) at ${voice.rate}, timed by its narration") }
+            else { std.sys.Stdio.eprintln("Verified update · ${story.frames} frames") }
+            return 0
+        }
+        if !voice.name.is_empty() && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --voice needs -o FILM.mp4\n$USAGE"); return 2 }
         let params=try {bloodshot.FilmParams.parse(voice.rest)?} catch {u=>return cli.report(u)}
         let audio=Vec.new<bloodshot.AudioClip>()
         if !voice.name.is_empty() {
-            let wav=try { narrate(story,voice)? } catch {
+            let wav=try {
+                let lengths=take(story,voice)?
+                let spans=in_frames(lengths)
+                schedule(mut story,spans.clone())
+                story.spans=move spans
+                mix(story,voice,lengths)?
+            } catch {
                 e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
             }
             audio.push(bloodshot.AudioClip.single(wav))
+        } else { schedule(mut story,guess(story,voice.rate)) }
+        try { lint(story,18)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
+        std.sys.Stdio.eprintln("Verified update · ${story.frames} frames (${seconds(story.frames)})${if story.untimed {", timed by its narration"} else {""}}")
+        let images=try { load_stills(mut story)? } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
+        }
+        let cuts=Vec.new<u64>()
+        let turn=0u64
+        for e in story.events {
+            if e.kind!="theme" { continue }
+            flips[turn].frame=e.frame
+            cuts.push(e.frame*1000000000u64/30u64)
+            turn+=1
         }
         let rigs=rig_spans(story)
         let film_out=voice.film.clone()
@@ -101,8 +178,8 @@ pub fn main() -> u8 {
                 width_px:bloodshot.EvenPx(1080u32),height_px:bloodshot.EvenPx(1440u32)
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
             }
-            let scene=bloodshot.Scene<Story> {title:story.title.clone(),duration_ns:duration,spec,
-                tl:seq.compile_timeline()?,rig:move story,audio:move audio}
+            let scene=bloodshot.Scene<Screen> {title:story.title.clone(),duration_ns:duration,spec,
+                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:voice.captions && !voice.name.is_empty()},audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
                 .Some(opts)=>{
                     let rc=bloodshot.run_scene_cli(scene,opts)

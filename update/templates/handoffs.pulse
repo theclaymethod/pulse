@@ -1,0 +1,18 @@
+# Template: a system whose parts hand work to each other. The map appears by itself at the first flow.
+explain TITLE
+source @AUTHOR on X
+node a First part
+node b Second part
+node c Third part
+
+hook The problem, in *five words.*
+say Why the problem matters to someone outside the project.
+headline What the first handoff does
+flow a b
+say The first handoff, in one plain sentence.
+headline What the second handoff does
+flow b c
+state c passed
+say The second handoff, and what it proves.
+stamp The takeaway in *four words.*
+say What to do about it.

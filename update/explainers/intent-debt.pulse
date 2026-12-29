@@ -1,0 +1,17 @@
+explain Intent debt
+source @loganthorneloe on X
+
+hook AI knows *what.* Not *why.*
+say An AI agent can read your code and see what it does. It cannot see why it was built that way.
+quote Locals at an unmarked intersection know who has the right of way, so everything works fine until a stranger drives through. | Logan Thorneloe
+say Picture a crossroads with no stop sign. Locals know who goes first. A stranger drives straight through.
+hook Every new AI chat is a *stranger.*
+say Every new AI session is that stranger. It arrives with none of the local knowledge.
+stat 1 day | to forget why. It used to take ten years.
+say In old code, the reason took ten years to fade. With agents, it can vanish in a single day.
+versus Keep the why in your head | Write the why down
+say The fix is simple. Stop keeping the why in your head. Write it down where agents can read it.
+steps In the ticket | In notes on each change | In comments in the code
+say Put it in the ticket, in notes on each change, and in comments in the code.
+stamp Write down the *why.*
+say When doing the work is cheap, knowing why is what matters. Write down the why.

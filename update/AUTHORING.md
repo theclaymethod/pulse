@@ -7,7 +7,7 @@ bin/pulse update FILE --check
 bin/pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 ```
 
-A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, captions are drawn for every voiced film, and the film ends after the last line.
+A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, and the film ends after the last line. A voiced film is captioned and gets a quiet tick as each card lands, with a short rise into the stamp. `--no-captions` and `--no-sfx` turn those off.
 
 ```
 explain Why agents need tickets
@@ -20,7 +20,19 @@ stamp Give agents a *ticket.*
 say So give them a ticket.
 ```
 
-Start from a template in [templates](templates): [article](templates/article.pulse) for a piece someone else wrote, [handoffs](templates/handoffs.pulse) for a system whose parts pass work along, and [report](templates/report.pulse) for work someone has to accept. Three finished explainers are in [explainers](explainers).
+Start from a template in [templates](templates).
+
+| Template | Use it for |
+| --- | --- |
+| [article](templates/article.pulse) | A short piece someone else wrote, in 2 or 3 points. |
+| [longform](templates/longform.pulse) | A one minute explainer of a long article. |
+| [benchmark](templates/benchmark.pulse) | A measured result: the test, the scores, the mistakes, the cost. |
+| [mechanism](templates/mechanism.pulse) | How something works inside: its parts, what repeats, why it was built that way. |
+| [timeline](templates/timeline.pulse) | How something unfolded: moments in order, the turn, the lesson. |
+| [handoffs](templates/handoffs.pulse) | A system whose parts pass work along. |
+| [report](templates/report.pulse) | Work someone has to accept. |
+
+Finished explainers are in [explainers](explainers).
 
 ## Write for someone who has never seen the project
 
@@ -28,7 +40,7 @@ Start from a template in [templates](templates): [article](templates/article.pul
 - Use words a child would follow. Say what a thing does, not what it is called inside the project.
 - No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
 - Two or three points. Cut the rest.
-- Keep it to about 15 to 25 seconds, with a new picture every few seconds. Use `--rate +60%` to `+75%` for internal briefings.
+- A short piece runs 15 to 25 seconds and a long article about a minute, with a new picture every few seconds. At `--rate +60%` a voice speaks about 4.7 words a second, so a minute is about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20 spoken words. The check prints the length and the word count.
 - A number goes on screen only when the story needs it. Prefer a big line, a struck-out old way, or steps.
 
 ## Choosing the picture
@@ -40,9 +52,25 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `hook TEXT` | The claim. Stars around words stress them. |
 | `stat VALUE \| LABEL` | The one number that makes the claim real. It counts up. |
 | `versus OLD \| NEW` | A change of mind. The old way is struck out. |
+| `myth MYTH \| TRUTH` | A wrong belief. It is crossed out and the truth lands under it. |
 | `steps A \| B \| C` | Two to four things that happen in order. |
+| `pipeline A \| B \| C` | Two to four stages that work passes through. |
+| `loop A \| B \| C \| x8 passes` | Something that repeats. A dot circles the stops and the laps are counted. |
+| `stack A \| B x2 \| C` | Layers, top first. A star lights one, `x2` marks one that runs twice. |
+| `fork QUESTION \| PATH \| PATH*` | A choice between two ways. The starred one is taken. |
+| `timeline WHEN WHAT \| WHEN WHAT` | Moments in order, with a marker that travels between them. |
+| `equation TERM: MEANING \| TERM: MEANING` | A formula, explained one term at a time. |
+| `bars LABEL VALUE \| LABEL VALUE` | A ranked comparison of two to five numbers. |
+| `tally N of M \| LABEL` | How many out of how many, as a grid of dots. |
+| `matrix HEAD, HEAD \| ROW: CELL, CELL` | A small grid of outcomes, such as right and wrong against yes and no. |
+| `passage TEXT \| SOURCE` | A quoted passage with its starred words highlighted. |
+| `redact TEXT \| SOURCE` | A quoted passage with everything but its starred words blacked out. |
 | `quote TEXT \| WHO` | Someone's exact words. |
 | `stamp TEXT` | The takeaway. End on one. |
+
+`surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
+
+Motion is not written. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
 
 A page is a picture with structure. Writing its cue cuts to it. Use one only when the story has that shape.
 
@@ -53,7 +81,7 @@ A page is a picture with structure. Writing its cue cuts to it. Use one only whe
 | `delta LABEL \| BEFORE \| AFTER` | compare | One measure changed. Numbers get bars. |
 | `choice CHOSEN \| INSTEAD OF \| WHY` | choices | Someone could overrule a call you made. |
 | `code FILE N`, `before`, `after` | diff | The change is a line of code. |
-| `rig PATH` | rig | A still or clip from the project shows it best. `loupe`, `hud` and `wire` point into a still. |
+| `rig PATH` | rig | A still or clip from the project shows it best. `loupe`, `hud` and `wire` point into it. A clip freezes on the frame where its first loupe or wire lands. |
 
 A page opens under the last hook or statement. `headline TEXT` retitles it.
 
@@ -64,14 +92,14 @@ A page opens under the last hook or statement. `headline TEXT` retitles it.
 - Three cards of one kind in a row.
 - More than five seconds in which nothing on screen changes. Give the line another picture, or split it.
 - A page that draws nothing.
-- Project shorthand on screen or in speech.
+- Project shorthand on screen or in speech, and words that sell instead of telling, such as "seamless".
 - For `update`: a missing goal, change, criterion, proof, limit or decision, and a proof line that is not in its file.
 
 Text longer than its place reads best at is set smaller, with a note. Twice the length is refused.
 
 ## Themes
 
-`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds two modes, Paper and Signal. A design supplies up to 13 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds four modes: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). A design supplies up to 13 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
 
 ## Setting frames by hand
 

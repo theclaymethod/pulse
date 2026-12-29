@@ -7,6 +7,16 @@ priv struct RigSpan { path: str, start: u64, end_frame: u64 }
 
 priv fn is_still(path: str) -> bool { path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") }
 
+/// The frame on which the clip of rig event `i` freezes, so a loupe or a wire can point into it: the
+/// first loupe or wire before the next cut. 0 when the clip plays through.
+priv fn freeze_of(s: Story, i: u64) -> u64 {
+    for j in (i+1)..s.events.len() {
+        let e=s.events[j]
+        if e.kind=="layout" || e.kind=="rig" { break }
+        if e.kind=="loupe" || e.kind=="wire" { return e.frame }
+    }
+    0
+}
 /// The clips to lay over the film after the render. Stills are drawn by the painter.
 priv fn rig_spans(s: Story) -> Vec<RigSpan> {
     let out=Vec.new<RigSpan>()
@@ -18,8 +28,10 @@ priv fn rig_spans(s: Story) -> Vec<RigSpan> {
             let nxt=s.events[j]
             if nxt.kind=="layout" || nxt.kind=="rig" { until=nxt.frame; break }
         }
-        let end_frame=if until>e.frame { until-1 } else { e.frame }
-        out.push(RigSpan { path: e.from.clone(), start: e.frame, end_frame })
+        let frozen=freeze_of(s,i)
+        if frozen>0 && frozen<until { until=frozen }
+        if until<=e.frame+1 { continue }
+        out.push(RigSpan { path: e.from.clone(), start: e.frame, end_frame: until-1 })
     }
     out
 }
@@ -59,10 +71,34 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
 }
 
 /// Gives every still rig a texture slot and reads its size, so the painter can fit and zoom it.
-priv fn load_stills(mut s: Story) -> Vec<bloodshot.ImageSpec> needs { std.sys.Process } fails { Issue } {
+priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs { std.sys.Process } fails { Issue } {
     let images=Vec.new<bloodshot.ImageSpec>()
-    for e in s.events {
-        if e.kind!="rig" || !is_still(e.from) { continue }
+    for i in 0..s.events.len() {
+        let e=s.events[i]
+        if e.kind!="rig" { continue }
+        if !is_still(e.from) {
+            let frozen=freeze_of(s,i)
+            if frozen==0 { continue }
+            let probe=std.sys.command("ffprobe")
+            probe.args=["-v","error","-select_streams","v:0","-show_entries","stream=width,height:format=duration","-of","csv=p=0:s=x",e.from.clone()]
+            let out=std.sys.Process.run(probe) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
+            let rows=out.stdout.trim().lines()
+            let size=rows[0].trim().split("x")
+            let w=std.num.parse_u64(size[0]) ?? 0
+            let h=if size.len()>1 { std.num.parse_u64(size[1].trim()) ?? 0 } else { 0 }
+            let length=if rows.len()>1 { std.num.parse_f64(rows[rows.len()-1].trim()) ?? 0.0 } else { 0.0 }
+            if w==0 || h==0 || length<=0.0 { fail Issue { line: e.line, code: "U2", detail: "Cannot read the size and length of ${e.from}" } }
+            let at=(frozen-e.frame).to_f64()/30.0
+            let turns=std.f64.floor(at/length)
+            let slot=(s.stills.len()+1).to_u32()
+            let frame="${if film.is_empty() {e.from.clone()} else {film.clone()}}.rig$slot.png"
+            let grab=std.sys.command("ffmpeg")
+            grab.args=["-v","error","-y","-ss","${std.f64.max(0.0,std.f64.min(at-turns*length,length-0.05))}","-i",e.from.clone(),"-frames:v","1",frame.clone()]
+            let _=std.sys.Process.run(grab) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot take the frame of ${e.from} that the loupe reads" } }
+            s.stills.push(Still { path: "${e.from}#${e.frame}", slot, w: w.to_f64(), h: h.to_f64(), since: frozen })
+            images.push(bloodshot.ImageSpec { slot, path: move frame })
+            continue
+        }
         let known=false
         for still in s.stills { if still.path==e.from { known=true } }
         if known { continue }
@@ -126,7 +162,7 @@ pub fn main() -> u8 {
         if args.contains("--check") {
             schedule(mut story,guess(story,voice.rate))
             try { lint(story,0)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
-            if story.untimed { std.sys.Stdio.eprintln("Verified update · about ${story.frames} frames (${seconds(story.frames)}) at ${voice.rate}, timed by its narration") }
+            if story.untimed { std.sys.Stdio.eprintln("Verified update · about ${story.frames} frames (${seconds(story.frames)}) at ${voice.rate}, timed by its ${words(story)} spoken words") }
             else { std.sys.Stdio.eprintln("Verified update · ${story.frames} frames") }
             return 0
         }
@@ -147,7 +183,7 @@ pub fn main() -> u8 {
         } else { schedule(mut story,guess(story,voice.rate)) }
         try { lint(story,18)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
         std.sys.Stdio.eprintln("Verified update · ${story.frames} frames (${seconds(story.frames)})${if story.untimed {", timed by its narration"} else {""}}")
-        let images=try { load_stills(mut story)? } catch {
+        let images=try { load_stills(mut story,voice.film)? } catch {
             e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
         }
         let cuts=Vec.new<u64>()

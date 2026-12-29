@@ -1,0 +1,36 @@
+explain Teach your own AI with its diary
+source @tofuadmiral on X
+
+hook Your AI helper can keep a *diary.*
+say Picture a robot helper that writes down everything it does for you.
+steps What you asked | What it did | Did it work?
+say It writes what you asked, what it did, and whether that worked.
+stat $60M | made in 3 months, reselling diaries
+say Those diaries are treasure. One company made about sixty million dollars reselling them.
+fork What can you do with your diary? | Sell it once | Teach your own AI*
+say You could sell your diary and get paid once. Or teach your own AI.
+versus Big AI does every small chore | Small AI learns that one chore
+say A big, famous AI costs a lot for a small chore. A little one can learn it.
+stat 10-30x | cheaper, for one small chore
+say For one small chore, a small trained AI is usually ten to thirty times cheaper.
+hook The chore: turn words into a *search.*
+say The writers tried it on one chore: turning your plain words into a search.
+pipeline A month of diary | Small AI studies | Takes a test
+say A small AI studied one month of the diary. Then it took a test on questions it had never seen.
+stat 1,800 | examples to learn from
+say It learned from about eighteen hundred examples. Training cost under a hundred dollars.
+bars Claude Sonnet 85.7 | Their own AI* 86.2
+say Right answers out of a hundred: Claude Sonnet got about eighty six. Their own AI did too.
+tally 84 of 100 | right, when a person checked
+say A person also checked a hundred by hand. Theirs got eighty four, and Sonnet got seventy seven.
+surface accent
+stat 1/30th | of the price for each search
+say And each search cost them about one thirtieth as much.
+myth It is now better at everything | Only at the chore it studied
+say But it is not better at everything. It only kept up at the chore it studied.
+passage Your competitors can call the same frontier models you do. *They can't train on your traces.* | @tofuadmiral
+say And others can rent the same big AI. They cannot learn from your diary, so your AI is hard to copy.
+hook You may already hold the *treasure.*
+say If your helper already keeps a diary, you may be holding the treasure right now.
+stamp Keep the diary. *Teach your own AI.*
+say So do not just keep it. Use it to teach an AI of your own.

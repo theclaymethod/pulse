@@ -1,0 +1,28 @@
+# Template: a one minute explainer of a long article, for someone who has never heard of it.
+# Replace every line. Keep 2 or 3 points. About 240 spoken words fill a minute at +60%.
+explain TITLE OF THE ARTICLE
+source @AUTHOR on X
+
+hook The surprising claim, with *key words* starred.
+say The claim in one plain spoken sentence, and who it matters to.
+steps What happens first | What happens next | Where it goes wrong
+say The everyday version of the problem, told in order, in about fifteen spoken words.
+myth What most people believe | What the article found instead
+say Point one. Say the common belief, then the finding that replaces it.
+stat NUMBER | what the number counts
+say The one figure from the article that makes point one real.
+pipeline First stage | Second stage | Third stage
+say Point two. How the new way works, one stage at a time.
+bars The old way 100 | The new way* 55
+say The measured difference, said in words a child could repeat.
+surface ink
+hook The catch, with the *hard part* starred.
+say Point three. What the new way costs, or where it stops working.
+passage One or two sentences from the article, word for word, with the *words that matter* starred. | @AUTHOR
+say Why those words matter, in one line.
+tally 7 of 10 | what was counted
+say How often it happened, out of how many tries.
+versus What to stop doing | What to do instead
+say What a reader should change tomorrow.
+stamp The takeaway in *four words.*
+say The takeaway again, as a plain instruction.

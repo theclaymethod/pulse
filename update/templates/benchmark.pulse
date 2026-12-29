@@ -1,0 +1,21 @@
+# Template: a measured result, for someone who was not there. Show the test, the scores and the limit.
+# Replace every line and every number with the ones that were measured.
+explain WHAT WAS MEASURED
+source @AUTHOR on X
+
+hook The result, with the *winner* starred.
+say What was compared, and what came out on top.
+pipeline Gather examples | Run both | Score the answers
+say How the test was run, one stage at a time.
+bars First thing 86 | Second thing* 84
+say The headline scores, said aloud with their unit.
+tally 84 of 100 | what counted as a pass
+say The same result as a count, so the size is plain.
+matrix Said yes, Said no | Truly yes: 45, 5* | Truly no: 10*, 40
+say Where it was right and where it was wrong. The lit cells are the mistakes.
+equation cost: what you pay | = uses: how often it runs | x price: what each run costs
+say What the result costs, as a sum anyone can check.
+myth The belief the result corrects | What the numbers show
+say The wrong lesson someone might draw, and the right one.
+stamp The decision in *four words.*
+say What to do with the result.

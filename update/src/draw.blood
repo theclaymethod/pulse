@@ -120,11 +120,53 @@ priv fn mark(mut pen:bloodshot.Sketch,th:Theme,state:str,x:f64,y:f64,a:f64,done:
     else { pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:8.0},ui.canvas.StrokeStyle {ink:fg(th,a*0.42),width:2.5}) }
 }
 
-/// The width of a line. A loaded font file is drawn a little wider than it is measured, so its
-/// width is corrected here, where every layout reads it.
+/// The advance of each glyph of the serif faces in thousandths of an em: the printable ASCII
+/// characters from the space on, then ’ ‘ “ ” — – … and ×.
+priv const GEORGIA_BOLD: [u16; 103] = [
+    254, 376, 510, 703, 641, 879, 799, 269, 447, 447, 482, 703, 328, 379, 328, 472, 701, 490, 626, 625,
+    649, 599, 648, 554, 676, 648, 367, 367, 703, 703, 703, 548, 967, 758, 757, 715, 834, 721, 671, 807,
+    913, 446, 595, 817, 686, 1023, 839, 820, 701, 820, 797, 649, 684, 833, 762, 1126, 809, 732, 689, 447,
+    472, 447, 703, 703, 500, 596, 646, 531, 663, 572, 393, 577, 680, 354, 346, 632, 344, 1016, 690, 636,
+    658, 648, 520, 513, 397, 677, 567, 863, 588, 562, 525, 500, 388, 500, 703, 269, 269, 519, 519, 928,
+    703, 942, 703,
+]
+priv const GEORGIA: [u16; 103] = [
+    241, 331, 412, 643, 610, 817, 710, 215, 375, 375, 472, 643, 270, 374, 270, 469, 614, 430, 559, 552,
+    565, 528, 566, 502, 596, 566, 313, 313, 643, 643, 643, 479, 929, 671, 654, 642, 749, 653, 599, 725,
+    815, 390, 518, 694, 604, 927, 767, 744, 610, 744, 702, 561, 619, 756, 667, 976, 710, 615, 602, 375,
+    469, 375, 643, 643, 500, 504, 560, 454, 574, 483, 325, 509, 582, 293, 292, 536, 286, 881, 591, 539,
+    571, 560, 410, 432, 345, 575, 497, 737, 505, 492, 444, 430, 375, 430, 643, 227, 227, 410, 410, 857,
+    643, 807, 643,
+]
+/// Where a character that is not ASCII sits in the serif tables. One the tables do not hold is as wide as an n.
+priv fn serif_slot(text:str,i:u64)->u64 {
+    let b=text.byte(i)
+    if b==195u8 && i+1<text.len() && text.byte(i+1)==151u8 { return 102 }
+    if b==226u8 && i+2<text.len() && text.byte(i+1)==128u8 {
+        let c=text.byte(i+2)
+        if c==153u8 { return 95 }
+        if c==152u8 { return 96 }
+        if c==156u8 { return 97 }
+        if c==157u8 { return 98 }
+        if c==148u8 { return 99 }
+        if c==147u8 { return 100 }
+        if c==166u8 { return 101 }
+    }
+    78
+}
+/// The width of a line. The built-in faces are measured by the engine. A serif line is the sum of
+/// its glyphs, so each word is as wide as it is drawn.
 priv fn wide(text:str,t:Type)->f64 {
-    let w=bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64()
-    if t.face>=SERIF {w*1.065} else {w}
+    if t.face<SERIF { return bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64() }
+    let em=0u64
+    let i=0u64
+    while i<text.len() {
+        let b=text.byte(i)
+        let slot=if b>=128u8 {serif_slot(text,i)} else if b>=32u8 {(b-32u8).to_u64()} else {0u64}
+        em+=(if t.face==SERIF {GEORGIA_BOLD[slot]} else {GEORGIA[slot]}).to_u64()
+        i+=if b<128u8 {1u64} else if b<224u8 {2u64} else if b<240u8 {3u64} else {4u64}
+    }
+    em.to_f64()*t.pt/1000.0
 }
 /// One line with its top-left corner at x and y. A line wider than max_w is scaled down to fit.
 priv fn put(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,x:f64,y:f64,max_w:f64,t:Type) {
@@ -586,8 +628,9 @@ priv fn trace(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.PreviewMs
     }
 }
 
-priv fn still_of(s:Story,path:str)->Option<Still> {
-    for still in s.stills { if still.path==path { return .Some(still.clone()) } }
+/// The still of a rig: the image it shows, or the frame its clip freezes on.
+priv fn still_of(s:Story,shot:Event)->Option<Still> {
+    for still in s.stills { if still.path==shot.from || still.path=="${shot.from}#${shot.frame}" { return .Some(still.clone()) } }
     .None
 }
 priv fn percent_of(words:Vec<str>,i:u64)->f64 { (std.num.parse_u64(words[i]) ?? 0).to_f64()/100.0 }
@@ -616,14 +659,14 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
         if e.kind=="hud" { before=strip.from.clone(); strip=e.clone() }
     }
     let (bx,by,bw,bh)=(60.0f64,280.0f64,960.0f64,960.0f64)
-    if still_of(s,shot.from) is .Some(still) {
+    if still_of(s,shot) is .Some(still) {
         let scale=std.f64.min(960.0/still.w,960.0/still.h)
         bw=still.w*scale
         bh=still.h*scale
         bx=540.0-bw*0.5
         by=760.0-bh*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
-        stage.image(still.slot,box(bx,by,bw,bh),(g*(1.0-0.5*unit(zoom))).to_f32())
+        if p.frame>=still.since.to_f64() { stage.image(still.slot,box(bx,by,bw,bh),(g*(1.0-0.5*unit(zoom))).to_f32()) }
         if !lens.kind.is_empty() {
             let part=lens.from.split(" ")
             let sx=bx+bw*percent_of(part,0)
@@ -636,6 +679,7 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
             let below=sy+sh*0.5<by+bh*0.5
             let ix=std.f64.max(60.0,std.f64.min(1020.0-iw,sx+sw*0.5-iw*0.5))
             let iy=if below {std.f64.max(sy+sh+48.0,by+bh-ih-28.0)} else {std.f64.min(sy-ih-48.0,by+28.0)}
+            if !strip.kind.is_empty() { iy=std.f64.min(iy,1232.0-ih) }
             let x=sx+(ix-sx)*zoom
             let y=sy+(iy-sy)*zoom
             let w=sw+(iw-sw)*zoom
@@ -708,6 +752,9 @@ priv fn cell_stays(s:Story,frame:f64,cell:str)->bool {
 
 priv const MID: f64 = 540.0
 priv const EYE: f64 = 700.0
+/// The two sizes of supporting type on a card: the label under a figure, and the small print.
+priv const LABEL: f64 = 52.0
+priv const NOTE: f64 = 38.0
 
 priv fn words_of(marked:str)->Vec<Word> {
     let out=Vec.new<Word>()
@@ -729,10 +776,13 @@ priv fn fitted(text:str,weight:u8,ink:ui.Color,sizes:Vec<f64>,max_w:f64,max_rows
     }
     t
 }
-/// Sets marked text in centred rows around cy, one word after another. Stressed words take the hot
-/// color. Returns the width and height of the block.
-priv fn slam(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,marked:str,t:Type,hot:ui.Color,
-             cy:f64,max_w:f64,max_rows:u64,frame:f64,born:f64,step:f64)->(f64,f64) {
+/// Sets marked text in centred rows around cy. Stressed words take the hot color and, when `rule`
+/// is visible, an underline that draws on once they have landed. The words arrive in one of four
+/// ways: 0 each word fades up, 1 each word rises through a mask, 2 letter after letter, 3 the
+/// letters spread out to their places, 4 the two halves slide in from opposite sides.
+/// Returns the width and height of the block.
+priv fn slam(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch,key:str,marked:str,t:Type,hot:ui.Color,
+             cy:f64,max_w:f64,max_rows:u64,frame:f64,born:f64,step:f64,style:u64,rule:ui.Color)->(f64,f64) {
     let words=words_of(marked)
     let line=""
     for w in words {
@@ -740,23 +790,59 @@ priv fn slam(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,ke
         line.push(w.text)
     }
     let rows=wrap(line,t,max_w,max_rows)
-    let space=wide("n n",t)-wide("nn",t)
-    let tall=t.lead*rows.len().to_f64()
+    let z=t
+    let space=wide("n n",z)-wide("nn",z)
+    let tall=z.lead*rows.len().to_f64()
     let broad=0.0f64
     let n=0u64
+    let landed=born+step*words.len().to_f64()+4.0
     for i in 0..rows.len() {
         let width=0.0f64-space
-        for word in rows[i].split(" ") { width+=wide(word,t)+space }
+        for word in rows[i].split(" ") { width+=wide(word,z)+space }
         broad=std.f64.max(broad,width)
         let x=MID-width*0.5
+        let y=cy-tall*0.5+z.lead*i.to_f64()
+        let from=0.0f64-1.0
         for word in rows[i].split(" ") {
             let start=born+step*n.to_f64()
-            let a=ease(frame+1.0,start,5.0)
             let stressed=n<words.len() && words[n].hot
-            let ink=if stressed {tint(hot,t.ink.a.to_f64()*a)} else {tint(t.ink,a)}
-            put(mut view,mut stage,"$key.$n",word,x,cy-tall*0.5+t.lead*i.to_f64()+30.0*(1.0-settle(frame,start,9.0)),max_w,Type {ink,..t})
-            x+=wide(word,t)+space
+            let base=if stressed {tint(hot,t.ink.a.to_f64())} else {t.ink}
+            let size=wide(word,z)
+            if style==1 {
+                bloodshot.draw_masked_rise(mut view,mut stage,"$key.$n.$word",word,bloodshot.MaskedRiseSpec {
+                    x:x.to_f32(),y:y.to_f32(),size_pt:z.pt.to_f32(),face:z.face,ink:base,progress:settle(frame,start,11.0).to_f32(),lift_pt:(z.pt*0.8).to_f32(),loose:1.0 })
+            } else if style==4 {
+                let side=if n*2<words.len() {0.0-1.0} else {1.0}
+                put(mut view,mut stage,"$key.$n",word,x+side*90.0*(1.0-settle(frame,born,14.0)),y,max_w+8.0,Type {ink:tint(base,ease(frame+1.0,born,7.0)),..z})
+            } else if style>=2 {
+                let k=0u64
+                let cut=0u64
+                while cut<word.len() {
+                    let end=cut+1
+                    while end<word.len() && !word.is_char_boundary(end) { end+=1 }
+                    let before=word[0..cut]
+                    let letter=word[cut..end]
+                    let at_x=x+wide(before,z)
+                    let spread=if style==3 {MID+(at_x-MID)*(0.84+0.16*settle(frame,born,24.0))} else {at_x}
+                    let lit=if style==3 {born} else {born+0.7*(cut+n*3).to_f64()}
+                    let a=ease(frame+1.0,lit,if style==3 {8.0} else {5.0})
+                    put(mut view,mut stage,"$key.$n.$k",letter,spread,y+(if style==3 {0.0} else {20.0*(1.0-settle(frame,lit,8.0))}),z.pt*2.0,Type {ink:tint(base,a),..z})
+                    cut=end
+                    k+=1
+                }
+            } else {
+                put(mut view,mut stage,"$key.$n",word,x,y+30.0*(1.0-settle(frame,start,9.0)),max_w+8.0,Type {ink:tint(base,ease(frame+1.0,start,5.0)),..z})
+            }
+            if stressed && from<0.0 { from=x }
+            let last=x+size
+            x+=size+space
             n+=1
+            let ends=!(n<words.len() && words[n].hot) || x>MID+width*0.5
+            if from>=0.0 && ends && rule.a>0.004 {
+                let drawn=settle(frame,landed,10.0)
+                if drawn>0.0 { stroke(mut pen,from,y+z.pt*1.12,from+(last-from)*drawn,y+z.pt*1.12,std.f64.max(5.0,z.pt*0.07),rule) }
+                from=0.0-1.0
+            } else if ends { from=0.0-1.0 }
         }
     }
     (broad,tall)
@@ -774,6 +860,15 @@ priv fn written(x:f64,places:u64)->str {
     let tail="${n%scale}"
     while tail.len()<places { tail="0$tail" }
     "${n/scale}.$tail"
+}
+/// The first number in a value, such as 30 in 30x or 1.5 in $$1.5M.
+priv fn figure(value:str)->f64 {
+    let a=0u64
+    while a<value.len() && !(value.byte(a)>='0' && value.byte(a)<='9') { a+=1 }
+    let b=a
+    while b<value.len() && ((value.byte(b)>='0' && value.byte(b)<='9') || value.byte(b)=='.') { b+=1 }
+    if b==a { return 0.0 }
+    std.num.parse_f64(value[a..b]) ?? 0.0
 }
 /// The value of a stat while it counts up to what the author wrote.
 priv fn counted(value:str,u:f64)->str {
@@ -820,7 +915,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
     let big: Vec<f64> = [168.0,146.0,126.0,108.0,94.0,82.0,72.0]
     if kind=="stat" {
         let pt=std.f64.min(380.0,380.0*860.0/std.f64.max(1.0,wide(card.from,face(380.0,th.head,th.ink))))
-        let label=fitted(card.to,th.strong,fg(th,0.8*g*ease(p.frame,born+8.0,6.0)),[66.0,56.0,48.0],860.0,2)
+        let label=fitted(card.to,th.strong,fg(th,0.8*g*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
         let rows=if card.to.is_empty() {Vec.new<str>()} else {wrap(card.to,label,860.0,2)}
         let tall=pt*1.02+(if rows.is_empty() {0.0} else {36.0+label.lead*rows.len().to_f64()})
         let top=EYE-tall*0.5
@@ -828,6 +923,367 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
             x:(MID-wide(card.from,face(pt,th.head,th.ink))*0.5).to_f32(),y:(top+24.0*(1.0-settle(p.frame,born,9.0))).to_f32(),
             size_pt:pt.to_f32(),face:th.head,loose:1.0,ink:hot(th,g*ease(p.frame+1.0,born,5.0)) })
         centred(mut view,mut stage,"stat.label",rows,label,top+pt*1.02+36.0+22.0*(1.0-settle(p.frame,born+8.0,10.0)))
+    } else if kind=="bars" {
+        let parts=card.from.split(" | ")
+        let size=if parts.len()<=3 {64.0} else if parts.len()==4 {52.0} else {44.0}
+        let pitch=size*3.9
+        let top=EYE-(pitch*parts.len().to_f64()-(pitch-size*2.5))*0.5
+        let peak=0.0001f64
+        let starred=false
+        for part in parts {
+            let w=part.split(" ")
+            peak=std.f64.max(peak,figure(w[w.len()-1]))
+            if part.contains("*") { starred=true }
+        }
+        for i in 0..parts.len() {
+            let w=parts[i].split(" ")
+            let value=w[w.len()-1]
+            let lit=if starred {parts[i].contains("*")} else {i==0}
+            let label=std.text.join(w.slice(0,w.len()-1)," ").replace("*","")
+            let start=born+5.0*i.to_f64()
+            let a=g*ease(p.frame+1.0,start,6.0)
+            let y=top+pitch*i.to_f64()
+            put(mut view,mut stage,"bars.l$i",label,LEFT,y+22.0*(1.0-settle(p.frame,start,10.0)),MEASURE,face(size,th.strong,fg(th,(if lit {1.0} else {0.78})*a)))
+            let num=face(size*1.3,th.head,if lit {hot(th,a)} else {fg(th,a)})
+            let reach=(MEASURE-wide(value,num)-28.0)*figure(value)/peak
+            let grown=std.f64.max(10.0,reach*ease(p.frame,start+3.0,18.0))
+            slab(mut view,"bars.b$i",LEFT,y+size*1.36,grown,size*0.92,bloodshot.PanelSpec {radius:std.f64.min(th.radius,size*0.46).to_f32(),fill:if lit {hot(th,a)} else {fg(th,0.34*a)}})
+            bloodshot.draw_text(mut view,mut stage,"bars.v$i",counted(value,settle(p.frame,start+3.0,16.0)),bloodshot.TextSpec {
+                x:(LEFT+grown+20.0).to_f32(),y:(y+size*1.36-size*0.3).to_f32(),size_pt:num.pt.to_f32(),face:num.face,loose:1.0,ink:num.ink })
+        }
+    } else if kind=="tally" {
+        let pair=card.from.split(" ")
+        let hit=std.num.parse_u64(pair[0]) ?? 0
+        let all=std.num.max(1u64,std.num.parse_u64(pair[1]) ?? 1)
+        let cols=if all<=5 {all} else if all<=10 {5u64} else if all<=24 {6u64} else if all<=100 {10u64} else {20u64}
+        let lines=(all+cols-1)/cols
+        let cell=std.f64.min(128.0,std.f64.min(780.0/cols.to_f64(),520.0/lines.to_f64()))
+        let label=fitted(card.to,th.strong,fg(th,0.8*g*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
+        let rows=if card.to.is_empty() {Vec.new<str>()} else {wrap(card.to,label,860.0,2)}
+        let rest=" of $all"
+        let pt=std.f64.min(170.0,170.0*860.0/std.f64.max(1.0,wide("${pair[0]}$rest",face(170.0,th.head,th.ink))))
+        let head=face(pt,th.head,fg(th,g*ease(p.frame+1.0,born,5.0)))
+        let grid=cell*lines.to_f64()
+        let under=pt*1.12+36.0
+        let tall=under+grid+(if rows.is_empty() {0.0} else {36.0+label.lead*rows.len().to_f64()})
+        let top=EYE-tall*0.5
+        let x=MID-(wide(pair[0],head)+wide(rest,head))*0.5
+        bloodshot.draw_text(mut view,mut stage,"tally.hit",counted(pair[0],settle(p.frame,born+8.0,20.0)),bloodshot.TextSpec {
+            x:x.to_f32(),y:top.to_f32(),size_pt:pt.to_f32(),face:th.head,loose:1.0,ink:hot(th,g*ease(p.frame+1.0,born,5.0)) })
+        put(mut view,mut stage,"tally.all",rest,x+wide(pair[0],head),top,700.0,head)
+        for i in 0..all {
+            let cx=MID-cell*cols.to_f64()*0.5+cell*((i%cols).to_f64()+0.5)
+            let cy=top+under+cell*((i/cols).to_f64()+0.5)
+            let shown=g*ease(p.frame+1.0,born+std.f64.min(0.3,14.0/all.to_f64())*i.to_f64(),5.0)
+            let on=if i<hit {ease(p.frame,born+8.0+20.0*i.to_f64()/std.num.max(1u64,hit).to_f64(),4.0)} else {0.0}
+            disc(mut pen,cx,cy,cell*0.3,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.22),th.accent,on.to_f32()),shown))
+        }
+        centred(mut view,mut stage,"tally.label",rows,label,top+under+grid+36.0)
+    } else if kind=="matrix" {
+        let heads=card.from.split(", ")
+        let lines=card.to.split(" | ")
+        let cols=heads.len().to_f64()
+        let side=200.0
+        let cw=(MEASURE-side-14.0*(cols-1.0))/cols
+        let ch=std.f64.min(260.0,cw*0.8)
+        let top=EYE-(96.0+(ch+14.0)*lines.len().to_f64())*0.5
+        let head=Type {lead:44.0,..face(NOTE,th.strong,fg(th,0.72*g*ease(p.frame+1.0,born,6.0)))}
+        for c in 0..heads.len() {
+            let x=LEFT+side+(cw+14.0)*c.to_f64()
+            let rows=wrap(heads[c],head,cw,2)
+            for j in 0..rows.len() { put(mut view,mut stage,"mx.h$c.$j",rows[j],x+(cw-std.f64.min(cw,wide(rows[j],head)))*0.5,top+44.0*(2-rows.len()).to_f64()+44.0*j.to_f64()-8.0,cw,head) }
+        }
+        for r in 0..lines.len() {
+            let pair=lines[r].split(": ")
+            let cells=pair[pair.len()-1].split(", ")
+            let y=top+96.0+(ch+14.0)*r.to_f64()
+            let rows=wrap(pair[0],head,side-24.0,2)
+            for j in 0..rows.len() { put(mut view,mut stage,"mx.r$r.$j",rows[j],LEFT,y+ch*0.5-22.0*rows.len().to_f64()+44.0*j.to_f64(),side-24.0,head) }
+            for c in 0..cells.len() {
+                let lit=cells[c].ends_with("*")
+                let text=if lit {cells[c][0..cells[c].len()-1].clone()} else {cells[c].clone()}
+                let start=born+4.0+2.5*(r*heads.len()+c).to_f64()
+                let a=g*ease(p.frame+1.0,start,6.0)
+                let x=LEFT+side+(cw+14.0)*c.to_f64()
+                slab(mut view,"mx.c$r.$c",x,y,cw,ch,bloodshot.PanelSpec {radius:std.f64.min(th.radius,18.0).to_f32(),
+                    fill:if lit {fg(th,0.2*a)} else {fg(th,0.07*a)},border:if lit {hot(th,a)} else {fg(th,0.16*a)},border_w:(if lit {th.stroke+2.0} else {th.stroke-1.0}).to_f32() })
+                let num=face(std.f64.min(100.0,ch*0.42),th.head,fg(th,a))
+                put(mut view,mut stage,"mx.v$r.$c",text,x+(cw-std.f64.min(cw-24.0,wide(text,num)))*0.5,y+ch*0.5-num.pt*0.6,cw-24.0,num)
+            }
+        }
+    } else if kind=="passage" || kind=="redact" {
+        let words=words_of(card.extra)
+        let marks=kind=="passage"
+        let t=fitted(card.from,th.text,fg(th,g),[76.0,68.0,60.0,52.0],840.0,7)
+        let rows=wrap(card.from,t,840.0,7)
+        let space=wide("n n",t)-wide("nn",t)
+        let tall=t.lead*rows.len().to_f64()
+        let top=EYE-(tall+(if card.to.is_empty() {0.0} else {36.0+NOTE*1.2}))*0.5
+        let n=0u64
+        let runs=0u64
+        let broad=0.0f64
+        for row in rows { broad=std.f64.max(broad,wide(row,t)) }
+        let edge=MID-std.f64.min(840.0,broad)*0.5
+        for i in 0..rows.len() {
+            let x=edge
+            let y=top+t.lead*i.to_f64()
+            let from=0.0f64-1.0
+            let shown=g*ease(p.frame+1.0,born+2.0*i.to_f64(),6.0)
+            let row=rows[i].split(" ")
+            for j in 0..row.len() {
+                let stressed=n<words.len() && words[n].hot
+                let size=wide(row[j],t)
+                let ink=if !stressed {fg(th,shown*(if marks {1.0-0.4*ease(p.frame,born+16.0,10.0)} else {1.0}))} else if marks {fg(th,shown)} else {hot(th,shown)}
+                put(mut view,mut stage,"doc.$n",row[j],x,y,840.0,Type {ink,..t})
+                if stressed==marks && from<0.0 { from=x }
+                let last=x+size
+                x+=size+space
+                n+=1
+                let goes_on=j+1<row.len() && n<words.len() && words[n].hot==marks
+                if from>=0.0 && !goes_on {
+                    let done=settle(p.frame,born+14.0+(if marks {7.0} else {4.0})*runs.to_f64(),9.0)
+                    if done>0.0 { stroke(mut pen,from-6.0,y+t.pt*0.62,from-6.0+(last-from+12.0)*done,y+t.pt*0.62,t.pt*(if marks {1.1} else {0.84}),if marks {hot(th,0.3*g)} else {fg(th,g)}) }
+                    from=0.0-1.0
+                    runs+=1
+                }
+            }
+        }
+        put(mut view,mut stage,"doc.source",card.to,edge,top+tall+36.0,840.0,face(NOTE,th.strong,fg(th,0.6*g*ease(p.frame+1.0,born+8.0,6.0))))
+    } else if kind=="equation" {
+        let terms=card.from.split(" | ")
+        let notes=card.to.split(" | ")
+        let t=fitted(std.text.join(terms," "),th.head,fg(th,g),[190.0,160.0,132.0,110.0,92.0,78.0],880.0,1)
+        let space=wide("n n",t)-wide("nn",t)
+        let width=0.0f64-space
+        for term in terms { width+=wide(term,t)+space }
+        let span=(until-born)/terms.len().to_f64()
+        let top=EYE-(t.lead+64.0+LABEL*1.2)*0.5
+        let x=MID-width*0.5
+        let rule_x=x
+        let rule_w=wide(terms[0],t)
+        for i in 0..terms.len() {
+            let lit=born+span*i.to_f64()
+            let on=ease(p.frame,lit,6.0)-(if i+1<terms.len() {ease(p.frame,lit+span,6.0)} else {0.0})
+            let start=born+3.0*i.to_f64()
+            let size=wide(terms[i],t)
+            put(mut view,mut stage,"eq.$i",terms[i],x,top+24.0*(1.0-settle(p.frame,start,10.0)),880.0,
+                Type {ink:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.5),th.accent,on.to_f32()),g*ease(p.frame+1.0,start,6.0)),..t})
+            if i>0 {
+                let moved=ease(p.frame,lit-4.0,10.0)
+                rule_x+=(x-rule_x)*moved
+                rule_w+=(size-rule_w)*moved
+            }
+            let gone=if i+1<terms.len() {ease(p.frame,lit+span-5.0,5.0)} else {0.0}
+            if p.frame>=lit-1.0 && gone<1.0 {
+                bloodshot.draw_masked_rise(mut view,mut stage,"eq.note$i",notes[i],bloodshot.MaskedRiseSpec {
+                    x:(MID-wide(notes[i],face(LABEL,th.strong,th.ink))*0.5).to_f32(),y:(top+t.lead+64.0).to_f32(),size_pt:LABEL.to_f32(),face:th.strong,
+                    ink:fg(th,g*(1.0-gone)),progress:settle(p.frame,lit,10.0).to_f32(),lift_pt:(LABEL*0.8).to_f32(),loose:1.0 })
+            }
+            x+=size+space
+        }
+        let drawn=settle(p.frame,born+6.0,10.0)
+        if drawn>0.0 { stroke(mut pen,rule_x,top+t.lead+18.0,rule_x+rule_w*drawn,top+t.lead+18.0,std.f64.max(6.0,t.pt*0.06),hot(th,g)) }
+    } else if kind=="timeline" {
+        let parts=card.from.split(" | ")
+        let n=parts.len().to_f64()
+        let span=(until-born)/n
+        let a_x=LEFT+70.0
+        let b_x=RIGHT-70.0
+        let top=EYE-330.0
+        let rail=top+590.0
+        let gone=0.0f64
+        for i in 1..parts.len() { gone+=ease(p.frame,born+span*i.to_f64()-6.0,12.0) }
+        let drawn=settle(p.frame,born,14.0)
+        let head_x=a_x+(b_x-a_x)*gone/(n-1.0)
+        stroke(mut pen,a_x,rail,a_x+(b_x-a_x)*drawn,rail,6.0,fg(th,0.25*g))
+        if head_x>a_x { stroke(mut pen,a_x,rail,head_x,rail,6.0,hot(th,g)) }
+        for i in 0..parts.len() {
+            let w=parts[i].split(" ")
+            let lit=born+span*i.to_f64()
+            let x=a_x+(b_x-a_x)*i.to_f64()/(n-1.0)
+            let reached=if i==0 {1.0} else {ease(p.frame,lit-2.0,6.0)}
+            let on=reached*ease(p.frame+1.0,born,5.0)-(if i+1<parts.len() {ease(p.frame,lit+span-5.0,5.0)} else {0.0})
+            let a=g*ease(p.frame+1.0,born+2.0*i.to_f64(),6.0)
+            disc(mut pen,x,rail,12.0,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.4),th.accent,reached.to_f32()),a))
+            let tick=face(NOTE,th.strong,fg(th,a*(0.5+0.5*on)))
+            put(mut view,mut stage,"when.t$i",w[0],x-wide(w[0],tick)*0.5,rail+34.0,220.0,tick)
+            if on<=0.004 { continue }
+            let what=std.text.join(w.slice(1,w.len())," ")
+            let date=face(170.0,th.head,hot(th,g*on))
+            put(mut view,mut stage,"when.d$i",w[0],MID-std.f64.min(880.0,wide(w[0],date))*0.5,top,880.0,date)
+            let body=fitted(what,th.head,fg(th,g*on),[96.0,84.0,72.0,62.0],880.0,3)
+            centred(mut view,mut stage,"when.e$i",wrap(what,body,880.0,3),body,top+210.0+22.0*(1.0-settle(p.frame,lit,10.0)))
+        }
+        disc(mut pen,head_x,rail,22.0,hot(th,g*drawn))
+    } else if kind=="stack" {
+        let parts=card.from.split(" | ")
+        let n=parts.len()
+        let h=if n<=3 {170.0} else if n==4 {150.0} else {128.0}
+        let pitch=34.0+(h-10.0)*ease(p.frame,born+8.0,22.0)
+        let a=g*ease(p.frame+1.0,born,6.0)
+        let starred=card.from.contains("*")
+        let looped=card.from.contains(" x")
+        let span=std.f64.max(8.0,(until-born-34.0)/n.to_f64())
+        let right=if looped {MID+290.0} else {MID+380.0}
+        let i=n
+        while i>0 {
+            i-=1
+            let words=parts[i].replace("*","").split(" ")
+            let tail=words[words.len()-1]
+            let laps=if words.len()>1 && tail.starts_with("x") {std.num.parse_u64(tail[1..tail.len()]) ?? 0} else {0}
+            let label=if laps>0 {std.text.join(words.slice(0,words.len()-1)," ")} else {std.text.join(words," ")}
+            let turn=born+34.0+span*i.to_f64()
+            let glow=if starred {if parts[i].contains("*") {ease(p.frame,born+32.0,8.0)} else {0.0}} else {ease(p.frame,turn,6.0)-(if i+1<n {ease(p.frame,turn+span,6.0)} else {0.0})}
+            let lit=glow.to_f32()
+            let y=EYE+(i.to_f64()-(n-1).to_f64()*0.5)*pitch-h*0.5
+            if laps>0 {
+                let round=settle(p.frame,born+34.0,16.0)
+                let reach=h*0.46
+                if round>0.0 {
+                    pen.arc(bloodshot.ArcSpec {center:at(right+6.0,y+h*0.5),radius:reach.to_f32(),start_rad:-1.5707963f32,end_rad:(3.1415927*round-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:hot(th,g),width:(th.stroke+3.0).to_f32()})
+                }
+                if round>=1.0 {
+                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach-16.0,th.stroke+3.0,hot(th,g))
+                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach+16.0,th.stroke+3.0,hot(th,g))
+                }
+                let times=face(LABEL*1.3,th.head,hot(th,g*ease(p.frame+1.0,born+40.0,6.0)))
+                put(mut view,mut stage,"stack.x$i","x$laps",right+reach+26.0,y+h*0.5-times.pt*0.62,150.0,times)
+            }
+            slab(mut view,"stack.$i",MID-380.0,y,right-MID+380.0,h,bloodshot.PanelSpec {radius:th.radius.to_f32(),
+                fill:tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.14),ui.Color.mix_srgb(th.page,th.ink,0.28),lit),a),
+                border:tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.4),th.accent,lit),a),border_w:th.stroke.to_f32() })
+            let t=face(LABEL,th.strong,fg(th,a*ease(p.frame,born+22.0+2.0*i.to_f64(),6.0)))
+            let room=right-MID+320.0
+            put(mut view,mut stage,"stack.l$i",label,(MID-380.0+right)*0.5-std.f64.min(room,wide(label,t))*0.5,y+h*0.5-LABEL*0.62,room,t)
+        }
+    } else if kind=="pipeline" {
+        let parts=card.from.split(" | ")
+        let n=parts.len().to_f64()
+        let gap=40.0
+        let bw=(MEASURE-gap*(n-1.0))/n
+        let bh=170.0
+        let y=EYE+70.0
+        let span=(until-born)/n
+        for i in 0..parts.len() {
+            let lit=born+span*i.to_f64()
+            let x=LEFT+(bw+gap)*i.to_f64()
+            let arrived=if i==0 {1.0} else {ease(p.frame,lit,6.0)}
+            let on=arrived-(if i+1<parts.len() {ease(p.frame,lit+span,6.0)} else {0.0})
+            let a=g*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
+            slab(mut view,"pipe.$i",x,y,bw,bh,bloodshot.PanelSpec {radius:th.radius.to_f32(),
+                fill:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.07),th.ink.with_alpha(0.2),on.to_f32()),a),
+                border:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.25),th.accent,arrived.to_f32()),a),border_w:th.stroke.to_f32() })
+            let small=Type {lead:38.0,..face(NOTE,th.strong,fg(th,a*(0.6+0.4*arrived)))}
+            let rows=wrap(parts[i],small,bw-24.0,3)
+            for j in 0..rows.len() {
+                put(mut view,mut stage,"pipe.l$i.$j",rows[j],x+(bw-std.f64.min(bw-24.0,wide(rows[j],small)))*0.5,y+bh*0.5-19.0*rows.len().to_f64()+38.0*j.to_f64(),bw-24.0,small)
+            }
+            if i>0 {
+                let run=settle(p.frame,lit-8.0,8.0)
+                if run>0.0 { stroke(mut pen,x-gap+6.0,y+bh*0.5,x-gap+6.0+(gap-12.0)*run,y+bh*0.5,th.stroke+2.0,hot(th,g)) }
+            }
+            let shown=on*ease(p.frame+1.0,born,5.0)
+            if shown<=0.004 { continue }
+            let big=fitted(parts[i],th.head,hot(th,g*shown),[140.0,120.0,100.0,84.0],880.0,2)
+            let lines=wrap(parts[i],big,880.0,2)
+            centred(mut view,mut stage,"pipe.b$i",lines,big,y-72.0-big.lead*lines.len().to_f64()+22.0*(1.0-settle(p.frame,lit,10.0)))
+        }
+    } else if kind=="myth" {
+        let turn=born+std.f64.max(14.0,std.f64.min(44.0,(until-born)*0.42))
+        let dim=1.0-0.5*ease(p.frame,turn,8.0)
+        let old=fitted(card.from,th.text,fg(th,0.85*g),[88.0,76.0,66.0,58.0],800.0,3)
+        let new=fitted(card.to,th.head,fg(th,g),[124.0,108.0,94.0,82.0,72.0],880.0,3)
+        let old_rows=wrap(card.from,old,800.0,3)
+        let old_tall=old.lead*old_rows.len().to_f64()
+        let new_tall=new.lead*wrap(card.to,new,880.0,3).len().to_f64()
+        let top=EYE-(old_tall+128.0+new_tall)*0.5
+        let broad=0.0f64
+        for i in 0..old_rows.len() {
+            let start=born+3.0*i.to_f64()
+            let size=std.f64.min(800.0,wide(old_rows[i],old))
+            broad=std.f64.max(broad,size)
+            put(mut view,mut stage,"myth.$i",old_rows[i],MID-size*0.5,top+old.lead*i.to_f64()+22.0*(1.0-settle(p.frame,start,10.0)),800.0,Type {ink:fg(th,0.85*g*dim*ease(p.frame+1.0,start,6.0)),..old})
+        }
+        let (l,r)=(MID-broad*0.5-16.0,MID+broad*0.5+16.0)
+        let first=settle(p.frame,turn-8.0,8.0)
+        let second=settle(p.frame,turn-2.0,8.0)
+        if first>0.0 { stroke(mut pen,l,top-4.0,l+(r-l)*first,top-4.0+(old_tall+8.0)*first,10.0,bad(th,g)) }
+        if second>0.0 { stroke(mut pen,r,top-4.0,r-(r-l)*second,top-4.0+(old_tall+8.0)*second,10.0,bad(th,g)) }
+        let tick=settle(p.frame,turn+4.0,10.0)
+        let half=unit(tick*2.0)
+        let rest=unit(tick*2.0-1.0)
+        if half>0.0 { stroke(mut pen,MID-30.0,top+old_tall+62.0,MID-30.0+20.0*half,top+old_tall+62.0+20.0*half,10.0,good(th,g)) }
+        if rest>0.0 { stroke(mut pen,MID-10.0,top+old_tall+82.0,MID-10.0+40.0*rest,top+old_tall+82.0-46.0*rest,10.0,good(th,g)) }
+        if p.frame>=turn+6.0 { let _=slam(mut view,mut stage,mut pen,"truth",card.to,new,hot(th,g),top+old_tall+128.0+new_tall*0.5,880.0,3,p.frame,turn+6.0,2.0,1,fg(th,0.0)) }
+    } else if kind=="loop" {
+        let parts=card.from.split(" | ")
+        let n=parts.len().to_f64()
+        let count=card.to.split(" ")
+        let goal=std.num.parse_u64(count[0]) ?? 0
+        let life=std.f64.max(20.0,until-born-14.0)
+        let laps=if goal>0 {std.f64.min(goal.to_f64(),std.f64.max(2.0,std.f64.floor(life/30.0)))} else {std.f64.max(1.0,std.f64.floor(life/45.0))}
+        let u=ease(p.frame,born+8.0,life)
+        let turned=u*laps
+        let cy=EYE+6.0
+        let r=300.0f64
+        let drawn=settle(p.frame,born,14.0)
+        pen.arc(bloodshot.ArcSpec {center:at(MID,cy),radius:r.to_f32(),start_rad:-1.5707963f32,end_rad:(6.2831853*drawn-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:fg(th,0.22*g),width:6.0})
+        for i in 0..parts.len() {
+            let angle=6.2831853*i.to_f64()/n-1.5707963
+            let (x,y)=(MID+r*std.f64.cos(angle),cy+r*std.f64.sin(angle))
+            let past=turned-i.to_f64()/n
+            let near=if past<0.0 {0.0} else if u>=1.0 {if i==0 {1.0} else {0.0}} else {1.0-unit((past-std.f64.floor(past))*n)}
+            let a=g*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
+            let t=face(LABEL,th.strong,fg(th,a))
+            let w=std.f64.min(300.0,wide(parts[i],t)+60.0)
+            slab(mut view,"loop.$i",x-w*0.5,y-48.0,w,96.0,bloodshot.PanelSpec {radius:std.f64.min(48.0,th.radius*2.0).to_f32(),
+                fill:tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.14),ui.Color.mix_srgb(th.page,th.ink,0.28),near.to_f32()),a),
+                border:tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.4),th.accent,near.to_f32()),a),border_w:th.stroke.to_f32() })
+            put(mut view,mut stage,"loop.l$i",parts[i],x-std.f64.min(w-44.0,wide(parts[i],t))*0.5,y-LABEL*0.62,w-44.0,t)
+        }
+        let angle=6.2831853*turned-1.5707963
+        disc(mut pen,MID+r*std.f64.cos(angle),cy+r*std.f64.sin(angle),17.0,hot(th,g*drawn))
+        if goal>0 {
+            let shown=if u>=1.0 {goal} else {std.num.min(goal,1+std.f64.floor(u*goal.to_f64()).to_u64())}
+            let label=if count.len()>1 {std.text.join(count.slice(1,count.len())," ")} else {""}
+            let num=face(if label.is_empty() {150.0} else {170.0},th.head,hot(th,g*ease(p.frame+1.0,born+6.0,6.0)))
+            let full=if label.is_empty() {"x$goal"} else {"$goal"}
+            bloodshot.draw_text(mut view,mut stage,"loop.count",if label.is_empty() {"x$shown"} else {"$shown"},bloodshot.TextSpec {
+                x:(MID-wide(full,num)*0.5).to_f32(),y:(cy-num.pt*(if label.is_empty() {0.6} else {0.78})).to_f32(),size_pt:num.pt.to_f32(),face:num.face,loose:1.0,ink:num.ink })
+            let note=face(NOTE,th.strong,fg(th,0.7*g*ease(p.frame+1.0,born+10.0,6.0)))
+            put(mut view,mut stage,"loop.note",label,MID-wide(label,note)*0.5,cy+78.0,300.0,note)
+        }
+    } else if kind=="fork" {
+        let parts=card.from.split(" | ")
+        let q=fitted(parts[0],th.head,fg(th,g),[100.0,88.0,76.0,66.0],880.0,2)
+        let rows=wrap(parts[0],q,880.0,2)
+        let q_tall=q.lead*rows.len().to_f64()
+        let top=EYE-(q_tall+36.0+300.0+112.0)*0.5
+        for i in 0..rows.len() {
+            let start=born+3.0*i.to_f64()
+            put(mut view,mut stage,"fork.q$i",rows[i],MID-std.f64.min(880.0,wide(rows[i],q))*0.5,top+q.lead*i.to_f64()+22.0*(1.0-settle(p.frame,start,10.0)),880.0,Type {ink:fg(th,g*ease(p.frame+1.0,start,6.0)),..q})
+        }
+        let stem=top+q_tall+36.0
+        let trunk=settle(p.frame,born+6.0,8.0)
+        if trunk>0.0 { stroke(mut pen,MID,stem,MID,stem+110.0*trunk,th.stroke+3.0,fg(th,0.5*g)) }
+        let turn=born+std.f64.max(26.0,std.f64.min(60.0,(until-born)*0.5))
+        let decided=ease(p.frame,turn,8.0)
+        for k in 0..2 {
+            let label=parts[k+1].replace("*","")
+            let taken=parts[k+1].contains("*")
+            let px=MID+(if k==0 {0.0-229.0} else {229.0})
+            let grow=settle(p.frame,born+13.0,12.0)
+            let lit=if taken {decided.to_f32()} else {0.0f32}
+            let fade=if taken {1.0} else {1.0-0.6*decided}
+            let path: Vec<ui.canvas.Pt> = [at(MID,stem+110.0),at(px,stem+110.0),at(px,stem+300.0)]
+            if grow>0.0 { pen.path(path.view_of(),bloodshot.PathTrimOptions {fillet_radius:44.0,end:grow.to_f32()},ui.canvas.StrokeStyle {ink:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.5),th.accent,lit),g*fade),width:(th.stroke+3.0).to_f32()}) }
+            let a=g*fade*ease(p.frame+1.0,born+20.0,6.0)
+            slab(mut view,"fork.$k",px-210.0,stem+300.0,420.0,112.0,bloodshot.PanelSpec {radius:th.radius.to_f32(),
+                fill:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.07),th.ink.with_alpha(0.2),lit),a),
+                border:tint(ui.Color.mix_srgb(th.ink.with_alpha(0.25),th.accent,lit),a),border_w:th.stroke.to_f32() })
+            let t=face(LABEL,th.strong,fg(th,a))
+            put(mut view,mut stage,"fork.l$k",label,px-std.f64.min(380.0,wide(label,t))*0.5,stem+356.0-LABEL*0.62,380.0,t)
+        }
     } else if kind=="versus" || kind=="before" {
         let new_text=card.to.clone()
         let turn=born+std.f64.max(12.0,std.f64.min(40.0,(until-born)*0.4))
@@ -846,14 +1302,14 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let old_tall=old.lead*old_rows.len().to_f64()
         let new_tall=new.lead*wrap(new_text,new,900.0,3).len().to_f64()
         let top=EYE-(old_tall+84.0+new_tall)*0.5
-        let _=slam(mut view,mut stage,"old",card.from,old,fg(th,g),top+old_tall*0.5,880.0,2,p.frame,born,1.5)
+        let _=slam(mut view,mut stage,mut pen,"old",card.from,old,fg(th,g),top+old_tall*0.5,880.0,2,p.frame,born,1.5,0,fg(th,0.0))
         let struck=settle(p.frame,turn-6.0,10.0)
         for i in 0..old_rows.len() {
             let width=wide(old_rows[i],old)
             let y=top+old.lead*i.to_f64()+old.pt*0.6
             if struck>0.0 { stroke(mut pen,MID-width*0.5-10.0,y,MID-width*0.5-10.0+(width+20.0)*struck,y,std.f64.max(5.0,old.pt*0.08),bad(th,g)) }
         }
-        if landed { let _=slam(mut view,mut stage,"new",new_text,new,hot(th,g),top+old_tall+84.0+new_tall*0.5,900.0,3,p.frame,turn,2.0) }
+        if landed { let _=slam(mut view,mut stage,mut pen,"new",new_text,new,hot(th,g),top+old_tall+84.0+new_tall*0.5,900.0,3,p.frame,turn,2.0,1,fg(th,0.0)) }
     } else if kind=="quote" {
         let t=fitted(card.from,th.head,fg(th,g),[98.0,86.0,74.0,64.0,56.0],860.0,7)
         let rows=wrap(card.from,t,860.0,7)
@@ -865,7 +1321,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
             put(mut view,mut stage,"quote.$i",rows[i],LEFT,top+t.lead*i.to_f64()+22.0*(1.0-settle(p.frame,start,10.0)),MEASURE,Type {ink:fg(th,g*ease(p.frame+1.0,start,6.0)),..t})
         }
         let start=born+7.0+3.0*rows.len().to_f64()
-        put(mut view,mut stage,"quote.who",card.to,LEFT,top+tall+30.0,MEASURE,face(44.0,th.strong,fg(th,0.62*g*ease(p.frame+1.0,start,6.0))))
+        put(mut view,mut stage,"quote.who",card.to,LEFT,top+tall+30.0,MEASURE,face(48.0,th.strong,fg(th,0.62*g*ease(p.frame+1.0,start,6.0))))
     } else if kind=="steps" {
         let parts=card.from.split(" | ")
         let n=parts.len().to_f64()
@@ -895,7 +1351,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         stroke(mut pen,MID-52.0,top+44.0,MID-52.0+34.0*first,top+44.0+34.0*first,14.0,good(th,g))
         if second>0.0 { stroke(mut pen,MID-18.0,top+78.0,MID-18.0+74.0*second,top+78.0-82.0*second,14.0,good(th,g)) }
         centred(mut view,mut stage,"proof",rows,t,top+150.0)
-        let name=face(26.0,th.text,fg(th,0.5*g*ease(p.frame+1.0,born+10.0,6.0)))
+        let name=face(30.0,th.text,fg(th,0.5*g*ease(p.frame+1.0,born+10.0,6.0)))
         put(mut view,mut stage,"proof.file",card.to,MID-wide(card.to,name)*0.5,top+150.0+tall+16.0,880.0,name)
     } else {
         let framed=kind=="stamp" || kind=="decision"
@@ -904,7 +1360,13 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let most=if card.from.split(" ").len()<=4 {3u64} else {4u64}
         let t=fitted(card.from,if kind=="criterion" || kind=="limit" {th.strong} else {th.head},ink,big,if framed {800.0} else {900.0},most)
         let start=if kind=="stamp" {born+7.0} else {born}
-        let (broad,tall)=slam(mut view,mut stage,kind,marked,t,if kind=="stamp" {ink} else {hot(th,g)},EYE,if framed {800.0} else {900.0},most,p.frame,start,if kind=="hook" {2.0} else {1.5})
+        let turn=0u64
+        for e in s.events {
+            if e.frame>=card.frame { break }
+            if HEADS.split(" ").contains(e.kind) { turn+=1 }
+        }
+        let style=if framed {0u64} else if kind=="criterion" || kind=="limit" {1u64} else {[0u64,2u64,1u64,3u64,4u64][turn%5]}
+        let (broad,tall)=slam(mut view,mut stage,mut pen,kind,marked,t,if kind=="stamp" {ink} else {hot(th,g)},EYE,if framed {800.0} else {900.0},most,p.frame,start,if kind=="hook" {2.0} else {1.5},style,if framed {fg(th,0.0)} else {hot(th,g)})
         if framed {
             let drawn=settle(p.frame,start+2.0,16.0)
             pen.round_rect(box(MID-broad*0.5-56.0,EYE-tall*0.5-44.0,broad+112.0,tall+88.0),(th.radius+10.0).to_f32(),(0.0,drawn.to_f32()),
@@ -956,6 +1418,23 @@ priv fn caption(s:Story,frame:f64,ink:ui.Color,weight:u8,mut view:ui.View<bloods
     }
 }
 
+/// The surface under the card that showed two frames ago, the surface under the card that shows two
+/// frames from now, and the frame the newer card opens on. They differ only while a card flips the page.
+priv fn surfaces(s:Story,frame:f64)->(str,str,f64) {
+    let was=""
+    let now=""
+    let turn=0.0f64
+    for e in s.events {
+        if e.kind=="say" || e.kind=="theme" || e.kind=="after" {continue}
+        let born=e.frame.to_f64()
+        if born>frame+2.0 {break}
+        if born<=frame-2.0 { was=e.surface.clone() }
+        now=e.surface.clone()
+        turn=born
+    }
+    (was,now,turn)
+}
+
 priv fn full(layout:str)->bool { layout=="kinetic" || layout=="rig" }
 
 impl bloodshot.Painter for Screen {
@@ -963,6 +1442,9 @@ impl bloodshot.Painter for Screen {
         let frame=sample.t_ns.to_f64()*0.00000003+0.00001
         let th=sc.theme
         for flip in sc.flips { th=th.blend(flip.theme,ease(frame,flip.frame.to_f64()-5.0,10.0)) }
+        let (was,now,turn)=surfaces(sc.story,frame)
+        let flip=if was==now {1.0} else {ease(frame,turn-2.0,4.0)}
+        th=th.on(was).blend(th.on(now),flip)
         let layout=sc.story.opening.clone()
         let prev=""
         let next=""
@@ -1008,7 +1490,20 @@ impl bloodshot.Painter for Screen {
         view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
             let pen=bloodshot.Sketch.new()
             let cur=Cursor {}
-            if layout=="kinetic" { kinetic(sc.story,p,mut view,mut stage,mut pen) }
+            if layout=="kinetic" {
+                let (card,after)=card_at(sc.story,p.since,frame)
+                let born=card.frame.to_f64()
+                let out=if after>0.0 {ease(frame,after-5.0,5.0)} else {0.0}
+                let push=if "hook stat quote".split(" ").contains(card.kind) {0.045*ease(frame,born,std.f64.max(1.0,(if after>0.0 {after} else {p.until})-born))} else {0.0}
+                let land=if card.kind=="stamp" {0.16*(1.0-settle(frame,born+5.0,8.0))} else {0.0-0.03*(1.0-settle(frame,born,9.0))}
+                let scale=(1.0+push+land+0.03*out).to_f32()
+                let ink=bloodshot.Sketch.new()
+                stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:scale,sy:scale,
+                    blur_px:(12.0*out).to_f32(),rotate_deg:if card.kind=="stamp" {-2.0f32} else {0.0f32}})
+                kinetic(sc.story,p,mut view,mut stage,mut ink)
+                view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
+                stage.layer_end(view)
+            }
             else if layout=="rig" { rig(sc.story,p,shot,mut view,mut stage,mut pen) }
             else {
                 let _=para(sc.story,p,HEADS,Type {lead:84.0,..face(76.0,th.head,fg(th,gain))},LEFT,120.0,MEASURE,2,"page",false,mut cur,mut view,mut stage)
@@ -1020,11 +1515,11 @@ impl bloodshot.Painter for Screen {
                 footer(sc.story,p,mut view,mut stage,mut pen)
             }
             if !sc.story.source.is_empty() && layout!="rig" {
-                let credit=face(28.0,th.text,tint(ui.Color.mix_srgb(th.ink,th.page,flood.to_f32()),0.5))
+                let credit=face(30.0,th.text,tint(ui.Color.mix_srgb(th.ink,th.page,flood.to_f32()),0.5))
                 put(mut view,mut stage,"source",sc.story.source,MID-std.f64.min(880.0,wide(sc.story.source,credit))*0.5,1368.0,880.0,credit)
             }
             if sc.captions {
-                let clear=1.0-4.0*flood*(1.0-flood)
+                let clear=(1.0-4.0*flood*(1.0-flood))*(1.0-4.0*flip*(1.0-flip))
                 caption(sc.story,frame,tint(if flood<0.5 {th.ink} else {th.page},clear*clear),th.strong,mut view,mut stage)
             }
             cur.draw(p,mut pen)

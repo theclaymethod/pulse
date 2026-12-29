@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-pub struct Voice { name: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, rest: Vec<str> = [] }
+pub struct Voice { name: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
 priv const GAP: u64 = 4800
@@ -43,6 +43,8 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
             }
         } else if arg=="--no-captions" {
             v.captions=false
+        } else if arg=="--no-sfx" {
+            v.sfx=false
         } else {
             if (name=="-o" || name=="--render") && pair.len()==1 && i+1<args.len() { v.film=args[i+1].clone() }
             if name=="--render" && pair.len()>1 { v.film=arg[9..arg.len()].clone() }
@@ -146,9 +148,15 @@ priv fn speed(rate: str) -> f64 {
 }
 
 /// A reading-pace guess at the length of each spoken line in frames, for a check or a silent render.
+/// How many words the film speaks.
+pub fn words(s: Story) -> u64 {
+    let n=0u64
+    for e in spoken(s) { for w in e.from.split(" ") { if !w.is_empty() { n+=1 } } }
+    n
+}
 pub fn guess(s: Story, rate: str) -> Vec<u64> {
     let out=Vec.new<u64>()
-    for e in spoken(s) { out.push((letters(speakable(e.from)).to_f64()*30.0/(11.9*speed(rate))).to_u64()+3) }
+    for e in spoken(s) { out.push((letters(speakable(e.from)).to_f64()*30.0/(13.0*speed(rate))).to_u64()+3) }
     out
 }
 
@@ -239,7 +247,27 @@ pub fn mix(s: Story, v: Voice, lengths: Vec<u64>) -> str needs { std.sys.Process
         mixed.push("[a$i]")
     }
     if !late.is_empty() { fail Issue { line: lines[0].line, code: "U2", detail: "Narration at ${v.rate} overruns its cues:$late" } }
-    graph.push("${mixed}amix=inputs=${lines.len()}:normalize=0,")
+    let hits=0u64
+    if v.sfx {
+        let heard=0u64
+        for e in s.events {
+            if e.frame==0 || e.frame==heard || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || e.kind=="layout") { continue }
+            heard=e.frame
+            let at=e.frame*RATE/30
+            if e.kind=="stamp" {
+                let lead=std.num.min(at,RATE*45/100)
+                graph.push("aevalsrc='0.5*sin(2*PI*(220+1400*t)*t)':d=0.45:s=$RATE,afade=t=in:d=0.4,afade=t=out:st=0.4:d=0.05,volume=-24dB,adelay=${at-lead}S:all=1[h$hits];")
+                mixed.push("[h$hits]")
+                hits+=1
+                graph.push("sine=f=82:d=0.22:r=$RATE,afade=t=out:d=0.22,volume=-9dB,adelay=${at}S:all=1[h$hits];")
+            } else {
+                graph.push("sine=f=1320:d=0.04:r=$RATE,afade=t=out:d=0.04,volume=-23dB,adelay=${at}S:all=1[h$hits];")
+            }
+            mixed.push("[h$hits]")
+            hits+=1
+        }
+    }
+    graph.push("${mixed}amix=inputs=${lines.len()+hits}:normalize=0,")
     let gain=0.0f64
     for pass in 0..12 {
         let meter=inputs.clone()

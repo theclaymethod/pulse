@@ -124,6 +124,22 @@ body .pulse-cover,.stage.type-poster :is(.hero,.anim-num,.choice),
 
 
 STYLES = {
+    "blood": Style(
+        _colors(paper="#10090C", ink="#FFF3E9", surface="#241015", grey="#E2BDBE",
+                rule="#72343F", signal="#FF414C", accent="#FF4C56", text="#FF6267",
+                flag="#361017", ok="#83EBC6", bar="#D04C59", warn="#FFA884"),
+        "'Pulse Display'," + SANS,
+        """
+.stage .hero,.stage h1,.stage .bigstat{font-weight:850;letter-spacing:-.06em}
+.stage .hero .hl,.stage h1 .hl{color:var(--accent)}
+.stage .hookwrap{justify-content:center}
+.stage .toprule{height:84px;background:var(--signal);clip-path:polygon(0 48%,33% 48%,38% 27%,43% 68%,49% 0,54% 92%,60% 48%,100% 48%,100% 53%,61% 53%,53.5% 100%,49% 13%,43% 79%,38% 36%,34% 53%,0 53%)}
+.stage.pulse-hook .hero{font-size:172px!important}
+.stage .hero .hl{background:linear-gradient(105deg,#ff343e,#ff8c79);background-clip:text;color:transparent}
+.stage .card{border-radius:0;border-left:6px solid var(--signal)}
+.stage .prog i{background:linear-gradient(90deg,#a50726,#ff555c)}
+""",
+        (Face("Pulse Display", "display", "400 900"),)),
     "real_engineering": Style(
         _colors(paper="#18222D", ink="#F4EBD9", surface="#233444", grey="#C2CFD4", rule="#687D88",
                 signal="#FFBD65", text="#FFBD65", flag="#203547", ok="#9AD4B7"),

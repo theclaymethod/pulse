@@ -1,0 +1,94 @@
+film "Keep up"
+  frame 1080x1440 at 30
+
+cast
+  look_blood = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "blood")
+  look_swiss = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "swiss")
+  look_braun = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "braun")
+  look_glass = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "glass")
+  look_hinoki = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "hinoki")
+  look_riso = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "riso")
+  look_codingtrain = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "codingtrain")
+  look_xkcd = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "xkcd")
+  look_vox = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "vox")
+  look_mustard = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "mustard")
+  look_kurzgesagt = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "kurzgesagt")
+  look_branch = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "branch")
+  look_wendover = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "wendover")
+  look_real_engineering = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "real_engineering")
+  look_obsidian = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "obsidian")
+  look_3b1b = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "3b1b")
+  look_welch = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "welch")
+  look_fireship = hook("Keep *up.*", aspect = "3:4", progress = 1, style = "fireship")
+
+turn show_blood
+  say "blood"
+  look at look_blood fill 100%
+
+turn show_swiss
+  say "swiss"
+  look at look_swiss fill 100%
+
+turn show_braun
+  say "braun"
+  look at look_braun fill 100%
+
+turn show_glass
+  say "glass"
+  look at look_glass fill 100%
+
+turn show_hinoki
+  say "hinoki"
+  look at look_hinoki fill 100%
+
+turn show_riso
+  say "riso"
+  look at look_riso fill 100%
+
+turn show_codingtrain
+  say "codingtrain"
+  look at look_codingtrain fill 100%
+
+turn show_xkcd
+  say "xkcd"
+  look at look_xkcd fill 100%
+
+turn show_vox
+  say "vox"
+  look at look_vox fill 100%
+
+turn show_mustard
+  say "mustard"
+  look at look_mustard fill 100%
+
+turn show_kurzgesagt
+  say "kurzgesagt"
+  look at look_kurzgesagt fill 100%
+
+turn show_branch
+  say "branch"
+  look at look_branch fill 100%
+
+turn show_wendover
+  say "wendover"
+  look at look_wendover fill 100%
+
+turn show_real_engineering
+  say "real_engineering"
+  look at look_real_engineering fill 100%
+
+turn show_obsidian
+  say "obsidian"
+  look at look_obsidian fill 100%
+
+turn show_3b1b
+  say "3b1b"
+  look at look_3b1b fill 100%
+
+turn show_welch
+  say "welch"
+  look at look_welch fill 100%
+
+turn show_fireship
+  say "fireship"
+  look at look_fireship fill 100%

@@ -89,7 +89,7 @@ def stage_sdk(src, target):
 
 
 def build(cli, out, sdk=None):
-    skins = [design(cli, s) for s in ("welch", "xkcd")]
+    skins = [design(cli, s) for s in ("welch", "xkcd", "blood")]
     column, start = rail(cli, "Column")
     row, end = rail(cli, "Row")
     diagram = (HERE / 'diagram.blood.in').read_text().replace('@COLUMN@', column).replace('@ROW@', row)
@@ -113,7 +113,7 @@ def build(cli, out, sdk=None):
     (out / 'steps.pin').write_text(json.loads(parts)['digest'] + '\n')
     shutil.copytree(PULSE / 'films/graphics/takes', out / 'takes', dirs_exist_ok=True)
     lesson = (HERE / "lesson.pulse").read_text()
-    for name in ("welch", "xkcd"):
+    for name in ("welch", "xkcd", "blood"):
         (out / f"{name}.pulse").write_text(lesson.replace('style "welch"', f'style "{name}"'))
 
 

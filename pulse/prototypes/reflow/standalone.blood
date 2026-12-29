@@ -1,10 +1,10 @@
 namespace bloodshot.pulse
 
 @derive(Copy)
-pub struct Director { sketch: bool }
+pub struct Director { sketch: bool, crimson: bool }
 impl bloodshot.Painter for Director {
     fn draw(d: Director, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
-        let paper = if d.sketch { paper_xkcd() } else { paper_welch() }
+        let paper = if d.sketch { paper_xkcd() } else if d.crimson { paper_blood() } else { paper_welch() }
         let style = view.style(ui.Style { bg: .Some(paper) })
         view.stack("page", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
             let w = stage.canvas.w.to_f64()
@@ -18,7 +18,7 @@ impl bloodshot.Painter for Director {
                 coverage: bloodshot.ramp(t,bloodshot.ms(2200),bloodshot.ms(1000)).to_f64()
                 paint: bloodshot.ramp(t,bloodshot.ms(3200),bloodshot.ms(750)).to_f64()
             }
-            diagram(mut view,mut stage,frame,cues,d.sketch)
+            diagram(mut view,mut stage,frame,cues,if d.sketch { "xkcd" } else if d.crimson { "blood" } else { "welch" })
         }
     }
 }
@@ -26,7 +26,8 @@ pub fn main() -> u8 {
     provide { bloodshot.FilmHost } {
         let args = std.os.args()
         let sketch = !args.is_empty() && args[0]=="--sketch"
-        let rest = if sketch { args.slice(1,args.len()) } else { args.clone() }
+        let crimson = !args.is_empty() && args[0]=="--blood"
+        let rest = if sketch || crimson { args.slice(1,args.len()) } else { args.clone() }
         let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
         try {
             params.apply_cli_overrides()?
@@ -41,7 +42,7 @@ pub fn main() -> u8 {
             }
             let scene = bloodshot.Scene<Director> {
                 title: "How letters become pixels", duration_ns: bloodshot.ms(4000), spec,
-                tl: seq.compile_timeline()?, rig: Director { sketch }, audio: []
+                tl: seq.compile_timeline()?, rig: Director { sketch, crimson }, audio: []
             }
             match params.finish()? {
                 .Some(opts) => bloodshot.run_scene_cli(scene, opts)

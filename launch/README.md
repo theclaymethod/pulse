@@ -4,7 +4,9 @@ The lead cut is **Keep up with your agents**. The first storyboard contains the 
 
 At 10 seconds, highlight only `transform steps.reflow after key over 1.4s`. This one-line cue uses an existing component. Token savings refer to reusing that motion instead of generating its implementation each time. No measured ratio or generation speed is claimed.
 
-At 15 seconds, cut from the [Blood compiler](../pulse/src/main.blood) to the Column and Row frames in [Bleed](../pulse/prototypes/reflow/layout.bleed). Match the same label positions in [Blood placement code](../pulse/prototypes/reflow/placement/layout.blood) and the [Bloodshot director](../pulse/prototypes/reflow/standalone.blood). The gold loop is a Pulse timing reference. Use the standalone render for the final match cut. The directors share geometry and can use different timing. Replace guide captions and record the public voiceover with full Gemini Flash TTS.
+At 15 seconds, cut from the [Blood compiler](../pulse/src/main.blood) to the Column and Row frames in [Bleed](../pulse/prototypes/reflow/layout.bleed). Match the same label positions in [Blood placement code](../pulse/prototypes/reflow/placement/layout.blood) and the [Bloodshot director](../pulse/prototypes/reflow/standalone.blood). The crimson clip is the standalone Bloodshot render with the Blood theme. The directors share geometry and can use different timing. Replace guide captions and record the public voiceover with full Gemini Flash TTS.
+
+At 24 seconds, [the theme cut](themes.pulse) holds the words “Keep up.” across all 18 looks. `launch/themes.sh` checks the film against the live theme catalog, uses Pulse’s uncaptioned graphic layers for the quick cuts, and returns to Blood before the final wordmark. The theme names in the long proof are editing guides only.
 
 Run `python3 launch/boards.py --render` from a built checkout with a fresh `out/pulse-v1` directory, a configured Bloodshot SDK, Bleed and FFmpeg. Open `out/pulse-v1/storyboards.html`. The page embeds stills and silent motion excerpts. Play motion starts the visible loops. To revise copy without rendering again, run `python3 launch/boards.py`.
 

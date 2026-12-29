@@ -82,13 +82,14 @@ priv fn letter(mut stage: bloodshot.Stage, mut pen: bloodshot.Sketch, b: Board, 
         b.line(mut pen,x0+unit*xs[i],y0+unit*ys[i],x0+unit*xs[i+1],y0+unit*ys[i+1],5.0,ink,sketch)
     }
 }
-priv fn diagram(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, b: Board, a: Steps, sketch: bool) {
+priv fn diagram(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, b: Board, a: Steps, theme: str) {
+    let sketch = theme == "xkcd"
     let pen = bloodshot.Sketch.new()
     let column = placement.Rail { @COLUMN@ }
     let row = placement.Rail { @ROW@ }
     let weights = [1.0-a.shape,a.shape-a.grid,a.grid-a.paint,a.paint]
     for i in 0..4 {
-        let m = if sketch { style_xkcd(i) } else { style_welch(i) }
+        let m = if sketch { style_xkcd(i) } else if theme == "blood" { style_blood(i) } else { style_welch(i) }
         let slot = placement.between_slots(m.key,i,column,row,a.reflow)
         let active = weights[i].to_f32()
         let color = bloodshot.mix_color(m.ink,m.accent,active)
@@ -98,10 +99,16 @@ priv fn diagram(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.St
         let y = slot.y+size*0.92
         let width = 0.5*m.span
         b.line(mut pen,x-width,y,x+width,y,m.weight*0.46,color.with_alpha(0.23+active*0.77),sketch)
+        if theme == "blood" && active > 0.0 {
+            let h = 18.0*active.to_f64()
+            b.line(mut pen,x-12.0,y,x-3.0,y-h,4.0,color,false)
+            b.line(mut pen,x-3.0,y-h,x+4.0,y+h,4.0,color,false)
+            b.line(mut pen,x+4.0,y+h,x+12.0,y,4.0,color,false)
+        }
         let radius = (m.radius*0.25*b.scale).to_f32()
         pen.arc(bloodshot.ArcSpec { center: b.xy(x,y), radius: radius*0.5 },ui.canvas.StrokeStyle { ink: color, width: radius*1.04 })
     }
-    let first = if sketch { style_xkcd(0) } else { style_welch(0) }
+    let first = if sketch { style_xkcd(0) } else if theme == "blood" { style_blood(0) } else { style_welch(0) }
     letter(mut stage,mut pen,b,a,first,sketch)
     view.canvas("${b.key}.glyph",ui.Size { w: stage.canvas.w,h: stage.canvas.h },
                 { mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })

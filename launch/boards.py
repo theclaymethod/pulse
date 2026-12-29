@@ -24,6 +24,10 @@ def frames():
     for skin in ('welch', 'xkcd'):
         run(compiler, 'render', out/f'reflow/{skin}.pulse', '--backend', 'ffmpeg',
             '-o', out/f'reflow/{skin}.mp4')
+    run('python3', demo/'pack.py', out/'crimson')
+    run(root/'pulse/build.sh', '--link', out/'crimson/native')
+    run(out/'crimson/native/program', '--blood', '--backend', 'ffmpeg', '-o', out/'crimson/direct.mp4')
+    run(root/'launch/themes.sh')
     run(compiler, 'project', ride, '-o', out/'ride', '--movie')
     (out/'frames').mkdir(exist_ok=True)
     for film, name in [('ride/cut','ride'), ('reflow/xkcd','sketch'), ('reflow/welch','dark')]:
@@ -42,7 +46,8 @@ def board():
         'line': ('wheel', 4170, 4260),
         'mechanism': ('wheel', 3915, 4005),
         'type': ('reflow/xkcd', 5, 61),
-        'row': ('reflow/welch', 4, 65),
+        'row': ('crimson/direct', 0, 120),
+        'themes': ('themes/keep-up', 0, 165),
         'gold': ('reflow/welch', 198, 242),
         'drop': ('ride/cut', 150, 190),
         'trace': ('ride/cut', 599, 650),
@@ -59,7 +64,7 @@ def board():
              [line(demo/'lesson.pulse','say "Press'),line(demo/'lesson.pulse','transform steps.reflow')]),
             (15,'bridge','“The Pulse compiler is written in Blood. Set the layouts in Bleed.”'),
             (20,'row','“Bloodshot uses the same code to move between them.” Match the Pulse shot to the standalone scene.'),
-            (24,'end','“Ship the new layout. What’s next? Pulse. Keep up with your agents.”')]),
+            (24,'themes','“Ship the new layout. What’s next?” Cut through every theme, return to Blood, then land on “Pulse. Keep up with your agents.”')]),
         ('The impossible line', '“Which of these dots is moving in a circle?” Let the viewer pick one before showing the path.', [
             (0,'dots','Open on the illusion. Give the viewer two seconds to follow the red dot.'),
             (2,'line','“None of them.” Draw one straight track through the spinning pattern.'),

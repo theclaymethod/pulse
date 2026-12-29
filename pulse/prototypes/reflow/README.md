@@ -10,13 +10,15 @@
 |---|---|---|
 | Make a different visual argument | [Pulse lesson](lesson.pulse) | Speech, order, what stays fixed, what must be true and when |
 | Move a label or change the spacing | [Bleed poses](layout.bleed) | Column and Row frames share four named slots. The compiler derives both the layout and the tracked Shape anchor from their centers. |
-| Change the treatment of a stage | [Welch](welch.bleed) or [sketch](xkcd.bleed) | Each design supplies four instances of one component. Roles stay stable when text changes. |
+| Change the treatment of a stage | [Blood](blood.bleed), [Welch](welch.bleed) or [sketch](xkcd.bleed) | Each design supplies four instances of one component. Roles stay stable when text changes. |
 | Place a part between two poses | [Blood package](placement/layout.blood) | The same key and progress always give the same point, including when seeking backward. |
 | Change what a pixel means | [Diagram](diagram.blood.in) | An original A outline and an 8 × 8 coverage sample per cell of a 12 × 12 grid |
 | Time the diagram to speech | [Adapter](adapter.blood.in) | Five bounded channels and one moving anchor. Pulse checks and schedules them. |
 | Change the camera or edit the film independently | BloodGrip or Bloodshot | The director owns the camera take and local frame numbers. Pulse can map spoken cues to named frames. |
 
 The dependency direction matters. The package has no capabilities and imports neither host. The diagram consumes it and the Bloodshot drawing API. Two thin callers supply the clock. The [importer](pack.py) reads design documents at build time. Neither player opens a Bleed file. Bloodshot's existing motion, timeline and camera libraries already handle easing, springs, keyframes and camera poses. BloodGrip's Shot and Take interfaces describe a camera performance. This 2D study uses no camera simulation.
+
+Select `style "blood"` in the lesson or pass `--blood` first to the standalone film for the crimson pulse marker.
 
 ## What was tested
 

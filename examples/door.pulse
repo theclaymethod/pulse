@@ -1,0 +1,6 @@
+deck "The locked door" {
+  use report = file("evidence/diagnostics.png")
+  hook "DO NOT ENTER" { for 1.5s }
+  proof report "Check the warning" { for 2.7s }
+  stamp "Before release" { item "Read the file" DONE; item "Build the page" DONE; item "Check the words" LIVE; for 2s }
+}

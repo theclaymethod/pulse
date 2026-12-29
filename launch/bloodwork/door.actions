@@ -1,0 +1,4 @@
+check door.pulse
+expect out beats=3
+build door.pulse --target essay -o door.html
+expect text door.html DO NOT ENTER

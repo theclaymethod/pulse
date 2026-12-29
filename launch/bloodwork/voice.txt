@@ -1,0 +1,7 @@
+The sign on this door used to say, do not enter.
+One of your agents just deleted a word.
+The page still builds. But now it says... do enter.
+The build can make a page. It can’t tell you if the warning is right.
+The recorded test does. It expects three words, finds two, and fails.
+Put the word back. Run it again. Now it passes.
+Bloodwork. Keep up with your agents.

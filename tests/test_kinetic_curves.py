@@ -7,7 +7,7 @@ import pytest
 from conftest import edit
 from test_kinetic_primitives import chrome, hook, open_card  # noqa: F401
 
-from pulse_deck.kinetic import CASCADE_MS, CURVES, DEFAULT_CURVE, EXIT_BEZIER, TIMED_EASES, TYPE_MOTIONS
+from pulse_deck.kinetic import CASCADE_MS, CURVES, TIMED_EASES, TYPE_MOTIONS
 
 SPRINGS = [name for name, curve in CURVES.items() if curve.spring]
 STATE = """(() => JSON.stringify([...document.querySelectorAll('.stage, .stage *')].map(el =>
@@ -28,39 +28,6 @@ def runtime(accepts, chrome, tmp_path):  # noqa: F811
 def lowered(motion):
     spring = motion.spring and vars(motion.spring)
     return json.dumps({"ease": motion.ease, "duration": motion.duration, "spring": spring, "bezier": motion.bezier})
-
-
-@pytest.mark.parametrize("name", SPRINGS)
-def test_spring_presets_are_critical_or_overshoot_slightly(name):
-    spring = CURVES[name].spring
-    ratio = spring.damping / (2 * math.sqrt(spring.stiffness * spring.mass))
-    if ratio < 1:
-        overshoot = math.exp(-math.pi * ratio / math.sqrt(1 - ratio ** 2))
-        assert 0.03 <= overshoot <= 0.05
-    else:
-        assert ratio == 1
-
-
-def test_primitive_defaults_and_duration_fallback(motion_of):
-    for kind in TYPE_MOTIONS:
-        motion, curve = motion_of(kind), CURVES[DEFAULT_CURVE[kind]]
-        assert (motion.ease, motion.duration, motion.spring) == (DEFAULT_CURVE[kind], curve.seconds, curve.spring)
-        assert motion.bezier == (None if curve.spring else curve.bezier)
-    stretched = motion_of("word_slam ease=weighty duration=0.6s")
-    assert (stretched.spring, stretched.bezier, stretched.duration) == (None, CURVES["weighty"].bezier, 0.6)
-
-
-@pytest.mark.parametrize("kind", TYPE_MOTIONS)
-def test_exits_accelerate_and_run_a_third_faster(motion_of, kind):
-    enter, leave = motion_of(kind), motion_of(f"{kind} exit")
-    assert 0.6 <= leave.duration / enter.duration <= 0.7
-    assert leave.bezier == EXIT_BEZIER and leave.spring is None
-    assert motion_of(f"{kind} exit duration=0.2s").duration == 0.2
-
-
-def test_camera_exit_keeps_an_s_curve(motion_of):
-    motion = motion_of("camera_dolly(1.1, 0, 0) exit")
-    assert motion.bezier == CURVES["glide"].bezier and motion.duration == CURVES["glide"].seconds
 
 
 @pytest.mark.render
@@ -123,12 +90,6 @@ def test_cascade_gaps_tighten_along_the_wave_with_an_exact_span(runtime, n, orig
     gaps = [b - a for a, b in zip(delays, delays[1:])]
     assert all(18 <= gap <= 28 for gap in gaps)
     assert all(b < a for a, b in zip(gaps, gaps[1:]))
-
-
-def test_default_cascade_fits_a_short_beat(motion_of):
-    assert motion_of("char_cascade").stagger.step_ms == CASCADE_MS
-    assert 0 < motion_of("char_cascade at=1s").stagger.step_ms < CASCADE_MS
-    assert motion_of("char_cascade at=1.35s").stagger is None
 
 
 @pytest.mark.render

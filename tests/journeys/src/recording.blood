@@ -1,0 +1,23 @@
+namespace journeys
+
+fn recording(mut suite: e2e.Suite, root: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let runner = "$root/tests/run"
+    let flow = suite.test("record a live essay build and catch a changed sentence on replay")?
+    flow.step(runner, ["record", "$root/tests/capture/essay.actions"], 0, [.Save("essay.blood")])?
+    flow.step(runner, ["replay", "essay.blood"], 0, [.Out("1 scenarios, 0 failed")])?
+    // Both builds succeed. Only the visible prose differs in the second copy.
+    flow.step("cp", ["-R", "$root/examples/evidence", "evidence"], 0, [])?
+    flow.step("cp", ["$root/examples/bad_claim.pulse", "bad_claim.pulse"], 0, [])?
+    let deck = std.sys.Fs.read_text("$root/examples/minimal.pulse")?
+    flow.write("minimal.pulse", deck.replace("This capture is real compiler output.", "This capture shows another result."))?
+    flow.step(runner, ["replay", "essay.blood", "."], 1, [.Err("step 2"), .Err("expected guide.html to contain")])?
+    suite.record(flow)?
+
+    let guard = suite.test("failed assertions and credential flags cannot produce a recording")?
+    guard.write("wrong.actions", "check minimal.pulse\nexpect out beats=42\n")?
+    guard.step(runner, ["record", "wrong.actions"], 1, [.Exact(""), .Err("expected stdout")])?
+    guard.write("private.actions", "check minimal.pulse --token example-marker\n")?
+    guard.step(runner, ["record", "private.actions"], 2, [.Exact(""), .Err("Refused input"), .NoErr("example-marker")])?
+    suite.record(guard)?
+}

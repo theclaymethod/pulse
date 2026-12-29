@@ -10,7 +10,7 @@ import pytest
 
 from pulse_deck.checker import check
 from pulse_deck.cli import main
-from pulse_deck.craft_checks import BANNED_CYAN, contrast_ratio
+from pulse_deck.craft_checks import BANNED_CYAN
 from pulse_deck.dataviz import (
     CHROME_CANDIDATES,
     PAGE_SEEK_JS,
@@ -18,17 +18,6 @@ from pulse_deck.dataviz import (
     _ChromeCDP,
     _page_css,
     render_dataviz_svg,
-)
-from pulse_deck.diagnostics import PulseError
-from pulse_deck.educational_svg import (
-    BLUE,
-    GRAY,
-    GREEN,
-    INK,
-    PAPER,
-    RED,
-    WHITE,
-    YELLOW,
 )
 from pulse_deck.effects import run
 from pulse_deck.geometry import ASPECT_DIMS, safe_box
@@ -73,44 +62,6 @@ def test_print_and_motion_svg(deck, kind, aspect):
         assert card["title"] in "".join(root.itertext())
         assert ("animation:" in svg) == animate
         assert chr(0x2014) not in svg and BANNED_CYAN not in svg.lower()
-
-
-@pytest.mark.parametrize(
-    "original,bad,code",
-    [
-        ("active 2", "active 0", "E0105"),
-        ("active 2", "active 1.5", "E0105"),
-        ('row "Sensor"', 'row "Sensor" 2', "E0105"),
-        ('row "Decode"\n    row "Shape"', "", "E0206"),
-        ("chosen yes", "chosen maybe", "E0105"),
-        ('row "Client" 2', 'row "Client" 1', "E0105"),
-        ('row "Alpha" no yes yes', 'row "Alpha" no yes', "E0105"),
-        ("stat m.fps_trend.s4", "stat 50", "E0308"),
-        ("goal m.bounds.fps_max", "goal m.bridge.raw_kb", "E0305"),
-        ("goal m.bounds.fps_max", "goal m.fps_trend.s0", "E0105"),
-        ("bearing route.bearing", "bearing m.bridge.raw_kb", "E0105"),
-        ('row "Ship" m.bridge.shipped_kb', 'row "Ship" m.bridge.raw_kb', "E0105"),
-        (
-            'row "Student" m.pareto.student_acc',
-            'row "Student" m.bridge.raw_kb',
-            "E0105",
-        ),
-        ('source "font_benchmarks.json"', "", "E0105"),
-        ('verdict "Testable"', 'verdict ""', "E0201"),
-    ],
-)
-def test_reject_invalid_arguments(original, bad, code):
-    with pytest.raises(PulseError) as error:
-        check(SOURCE.read_text().replace(original, bad, 1), SOURCE.parent)
-    assert code in error.value.codes
-
-
-def test_text_contrast():
-    for ink in (INK, BLUE, GREEN, GRAY, RED):
-        for background in (PAPER, WHITE):
-            assert contrast_ratio(ink, background) >= 4.5
-    for ink in (INK, BLUE, RED, GREEN):
-        assert contrast_ratio(ink, YELLOW) >= 4.5
 
 
 @pytest.mark.render

@@ -1,0 +1,93 @@
+namespace e2e
+
+pub enum Expect {
+    Out(str), Err(str), NoErr(str), Exact(str), Save(str), File(str), Absent(str), Text { path: str, contains: str },
+}
+
+pub struct Suite {
+    root: str, count: u64 = 0, recorded: u64 = 0, failed: u64 = 0,
+}
+
+pub struct Scenario {
+    title: str, dir: str, steps: u64 = 0, failed: bool = false, last: Option<std.sys.Output> = .None,
+}
+
+pub fn Suite.test(mut suite: Suite, title: str) -> Scenario needs { std.sys.Fs } fails { std.sys.IoError } {
+    suite.count += 1
+    let (pid, nonce) = std.sys.Fs.temp_seed("e2e")
+    let dir = "${suite.root}/$pid-$nonce-${suite.count}"
+    std.sys.Fs.make_dir_all(dir)?
+    Scenario { title: title.replace("\n", " "), dir: std.sys.Fs.resolve(dir)? }
+}
+
+pub fn Scenario.write(t: Scenario, path: str, body: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if t.failed { return }
+    std.sys.write_text("${t.dir}/$path", body)?
+}
+
+fn mismatch(want: Expect, dir: str, got: std.sys.Output) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    match want {
+        .Out(s) => if !got.stdout.contains(s) { return "expected stdout to contain '$s'" },
+        .Err(s) => if !got.stderr.contains(s) { return "expected stderr to contain '$s'" },
+        .NoErr(s) => if got.stderr.contains(s) { return "unexpected stderr containing '$s'" },
+        .Exact(s) => if got.stdout != s { return "expected stdout exactly ${std.json.encode(s)}" },
+        .Save(p) => { std.sys.write_text("$dir/$p", got.stdout)? },
+        .File(p) => {
+            if !std.sys.Fs.exists("$dir/$p")? { return "missing $p" }
+            if std.sys.Fs.stat("$dir/$p")?.kind != .File { return "expected a regular file at $p" }
+        },
+        .Absent(p) => if std.sys.Fs.exists("$dir/$p")? { return "unexpected $p" },
+        .Text { path, contains } => {
+            if !std.sys.Fs.exists("$dir/$path")? { return "missing $path" }
+            if !std.sys.Fs.read_text("$dir/$path")?.contains(contains) { return "expected $path to contain '$contains'" }
+        },
+    }
+    ""
+}
+
+pub fn Scenario.step(mut t: Scenario, program: str, args: [str], code: u8, checks: [Expect])
+    needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if t.failed { return }
+    t.steps += 1
+    let cmd = std.sys.command(program)
+    cmd.cwd = t.dir.clone()
+    cmd.args = args.to_vec()
+    cmd.timeout_ns = 180000000000
+    let got = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { kind, path } => {
+            t.failed = true
+            std.sys.Stdio.write_err_bytes("FAIL ${t.title} step ${t.steps}: $kind ($path) in ${t.dir} running $program ${cmd.args}\n")?
+            return
+        }
+    }
+    let reason = ""
+    if got.timed_out { reason = "command timed out" }
+    else if got.status != (std.sys.Exit.Code { code }) { reason = "expected exit $code, got ${got.status}" }
+    for want in checks {
+        if !reason.is_empty() { break }
+        reason = mismatch(want, t.dir, got)?
+    }
+    if !reason.is_empty() {
+        t.failed = true
+        std.sys.Stdio.write_err_bytes("FAIL ${t.title} step ${t.steps}: $reason\n  cwd: ${t.dir}\n  $program ${cmd.args}\nstdout: ${got.stdout}\nstderr: ${got.stderr}\n")?
+    }
+    t.last = .Some(move got)
+}
+
+pub fn Suite.record(mut suite: Suite, t: Scenario) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    suite.recorded += 1
+    if t.failed || t.steps == 0 {
+        suite.failed += 1
+        if t.steps == 0 { std.sys.Stdio.write_err_bytes("FAIL ${t.title}: no steps\n")? }
+    } else { std.sys.Stdio.write_out("PASS ${t.title}\n")? }
+}
+
+pub fn Suite.finish(suite: Suite) needs { std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${suite.count} scenarios, ${suite.failed} failed\n")?
+    if suite.recorded != suite.count {
+        std.sys.Stdio.write_err_bytes("Incomplete suite: recorded ${suite.recorded} of ${suite.count}\n")?
+        std.sys.Process.exit(1)
+    }
+    if suite.failed > 0 || suite.count == 0 { std.sys.Process.exit(1) }
+}

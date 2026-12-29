@@ -1,0 +1,1 @@
+Package { name: "greeter", entry: "greeter.main" }

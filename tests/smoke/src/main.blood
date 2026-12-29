@@ -1,0 +1,30 @@
+namespace smoke
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let suite = e2e.Suite { root: args[0].clone() }
+        let blood = args[1]
+        let source = std.sys.Fs.read_text("${args[2]}/src/main.blood")?
+        let package = std.sys.Fs.read_text("${args[2]}/package.blood")?
+
+        let greeting = suite.test("compile a greeter and preserve spaces in one argument")?
+        greeting.write("package.blood", package)?
+        greeting.write("main.blood", source)?
+        greeting.step(blood, ["build", "greeter.main", "-o", "hello"], 0, [.File("hello")])?
+        let name = if args.len() > 3 { "Bob" } else { "Ada Lovelace" }
+        greeting.step("./hello", [name], 0, [.Exact("Hello, Ada Lovelace!\n")])?
+        suite.record(greeting)?
+
+        let repair = suite.test("reject a mistyped program, repair it and check usage")?
+        repair.write("package.blood", package)?
+        repair.write("main.blood", "namespace greeter\npub fn main() { let count: u64 = \"five\" }")?
+        repair.step(blood, ["build", "greeter.main", "-o", "hello"], 1,
+            [.Err("main.blood:2"), .Err("expected `u64`, found `str`"), .Absent("hello")])?
+        repair.write("main.blood", source)?
+        repair.step(blood, ["build", "greeter.main", "-o", "hello"], 0, [.File("hello")])?
+        repair.step("./hello", [], 2, [.Err("usage: greeter NAME")])?
+        suite.record(repair)?
+        suite.finish()?
+    }
+}

@@ -1,0 +1,30 @@
+namespace journeys
+
+fn gpu(mut suite: e2e.Suite, pulse: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let cut = suite.test("a WebGPU cut switches from red to blue on frame six")?
+    cut.write("cut.pulse", "deck \"Cuts\" {
+        scene 0.5s \"#ff0000\" { gpu_particles(1, radius=1) }
+        scene 0.5s \"#0000ff\" { gpu_particles(1, radius=1) }
+    }")?
+    cut.step(pulse, ["check", "cut.pulse"], 0, [.Out("scenes=2 seconds=1")])?
+    cut.step(pulse, ["webgpu", "cut.pulse", "--width", "192", "--height", "256", "--fps", "12", "-o", "cut.mp4"], 0, [.File("cut.mp4")])?
+    cut.step("ffprobe", ["-v", "error", "-show_entries", "stream=width,height,r_frame_rate,nb_frames",
+        "-of", "csv=p=0", "cut.mp4"], 0, [.Exact("192,256,12/1,12\n")])?
+    // Sample a corner away from particles. Chroma tolerances allow lossy encoding.
+    for sample in ["5", "6"] {
+        let rule = if sample == "5" { "value=130:function=less" } else { "value=200:function=greater" }
+        cut.step("ffmpeg", ["-v", "error", "-xerror", "-i", "cut.mp4", "-vf",
+            "select=eq(n\\,$sample),crop=8:8:0:0,signalstats,metadata=mode=select:key=lavfi.signalstats.UAVG:$rule,metadata=print:key=lavfi.signalstats.UAVG:file=-",
+            "-f", "null", "-"], 0, [.Out("UAVG=")])?
+    }
+    suite.record(cut)?
+
+    for layer in ["gpu_particles(0)", "gpu_particles(1,field=wind)", "gpu_text_layer(42)",
+        "sdf_boolean(op=nand)", "sdf_morph(from=grid,to=cat)", "bloom(1.1)", "unknown()"] {
+        let bad = suite.test("invalid scene emits no shader: $layer")?
+        bad.write("bad.pulse", "deck \"Bad\" {\n scene 2s { $layer }\n}")?
+        bad.step(pulse, ["webgpu", "bad.pulse", "-o", "out.wgsl"], 1, [.Err("E0900"), .Err("bad.pulse:2"), .Absent("out.wgsl")])?
+        suite.record(bad)?
+    }
+}

@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+caller=$PWD
+cd "$(dirname "$0")/.."
+root=$PWD
+mode=${1:-all}
+case "$mode" in
+    all|smoke|fail|pulse|record|replay) ;;
+    *) echo 'usage: tests/run [all|smoke|fail|pulse|record [actions]|replay scenario.blood [fixtures]]' >&2; exit 2 ;;
+esac
+if [ -z "${BLOODSHOT_SDK:-}" ] && { [ -z "${BLOOD_BIN:-}" ] || [ "$mode" = all ] || [ "$mode" = pulse ]; }; then
+    BLOODSHOT_SDK=$(python3 pulse/stack.py --sdk)
+fi
+export BLOODSHOT_SDK
+blood=${BLOOD_BIN:-"$BLOODSHOT_SDK/.toolchain/blood-0.0.23-f3fc22cb0/bin/blood"}
+[ -x "$blood" ] || { echo 'Set BLOOD_BIN or BLOODSHOT_SDK (Blood 0.0.23)' >&2; exit 2; }
+mkdir -p .scratch
+run=$(mktemp -d "$root/.scratch/e2e.XXXXXXXX")
+echo "Artifacts in $run" >&2
+export TMPDIR="$run" PULSE_EVAL_LOG=off
+export PULSE_PYTHON=${PULSE_PYTHON:-"$root/.venv/bin/python"}
+case "$mode" in
+    record)
+        (cd tests && "$blood" build capture.main -o "$run/capture") >&2
+        cd "$caller"
+        if [ "$#" -gt 1 ]; then exec < "$2"; fi
+        exec "$run/capture" "$run" "$root/bin/pulse" "$root/examples"
+        ;;
+    replay)
+        [ "$#" -ge 2 ] || { echo 'usage: tests/run replay scenario.blood [fixtures]' >&2; exit 2; }
+        cp -R tests/e2e "$run/e2e"
+        mkdir "$run/replay"
+        echo 'Workspace { members: ["e2e", "replay"] }' > "$run/workspace.blood"
+        echo 'Package { name: "replay", entry: "replay.main", deps: [Dep { name: "e2e" }] }' > "$run/replay/package.blood"
+        cd "$caller"
+        cp "$2" "$run/replay/main.blood"
+        fixtures=$(cd "${3:-$root/examples}" && pwd)
+        (cd "$run" && "$blood" build replay.main -o "$run/play")
+        exec "$run/play" "$run" "$root/bin/pulse" "$fixtures"
+        ;;
+esac
+if [ "$mode" != pulse ]; then
+    (cd tests && "$blood" build smoke.main -o "$run/smoke")
+    if [ "$mode" = fail ]; then exec "$run/smoke" "$run" "$blood" "$root/tests/greeter" mismatch; fi
+    "$run/smoke" "$run" "$blood" "$root/tests/greeter"
+fi
+if [ "$mode" != smoke ]; then
+    ./pulse/build.sh
+    (cd tests && "$blood" build journeys.main -o "$run/journeys")
+    exec "$run/journeys" "$run" "$root"
+fi

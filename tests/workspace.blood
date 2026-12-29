@@ -1,0 +1,1 @@
+Workspace { members: ["e2e", "smoke", "journeys", "greeter", "capture"] }

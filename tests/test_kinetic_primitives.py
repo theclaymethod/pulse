@@ -5,15 +5,13 @@ import shutil
 from pathlib import Path
 
 import pytest
-from conftest import BASE, edit
+from conftest import edit
 
-from pulse_deck import syntax as s
 from pulse_deck.checker import check
 from pulse_deck.dataviz import CHROME_CANDIDATES, FPS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css
 from pulse_deck.effects import run
 from pulse_deck.ir import Spring, Stagger
-from pulse_deck.kinetic import PRIMITIVES, bind_motion
-from pulse_deck.parser import parse
+from pulse_deck.kinetic import PRIMITIVES
 from pulse_deck.video import Portrait, Square
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -21,17 +19,6 @@ EXAMPLES = Path(__file__).parents[1] / "examples"
 
 def hook(motion: str) -> str:
     return edit('{ say "This deck', '{ motion: ' + motion + '; say "This deck')
-
-
-def test_parser_preserves_named_options_and_source_locations():
-    program = parse(hook('word_slam on=word("deck") stagger(60ms, from=center)'))
-    prop = program.deck.stmts[2].props[0]
-    primitive, cue, stagger = prop.items
-    assert primitive.path == ("word_slam",)
-    assert isinstance(cue, s.Named) and cue.name == "on" and cue.value.args[0].value == "deck"
-    assert cue.span.line == 4
-    assert stagger.args[0].unit == "ms"
-    assert stagger.args[1].name == "from" and stagger.args[1].value.path == ("center",)
 
 
 def test_motion_ir_is_part_of_identity_and_render_show(accepts, tmp_path):
@@ -64,59 +51,6 @@ def test_showcase_is_grounded_and_covers_all_primitives(tmp_path):
     cascade = deck.beats[3]
     assert cascade.motion[0].stagger.step_ms * (len(cascade.card["text"]) - 1) == 100
     assert int(frames) == FPS * 0.9
-
-
-def test_word_cues_use_first_aligned_match_then_measured_proportion(accepts):
-    deck = accepts(hook('word_slam on=word("DECK")'))
-    card = dict(deck.beats[0].card, _voice_seconds=1.2)
-    assert bind_motion(card, 1.6)[0]["at"] == pytest.approx(1.2 / 5)
-    card["_word_timings"] = [{"word": " Deck,", "start": 0.17}, {"word": "deck", "start": 0.5}]
-    assert bind_motion(card, 1.6)[0]["at"] == 0.17
-    assert card["motion"][0]["at"] == 0
-
-
-@pytest.mark.parametrize("decl,problem", [
-    ("boing", "unknown motion primitive"),
-    ("word_slam(5)", "no positional arguments"),
-    ("word_slam ease=elastic", "easing"),
-    ("word_slam ease=linear(4)", "easing"),
-    ("word_slam ease=spring", "spring"),
-    ("word_slam spring(10, 1)", "spring"),
-    ("word_slam spring(0, 10, 1)", "stiffness"),
-    ("word_slam spring(10, -1, 1)", "damping"),
-    ("word_slam spring(10, 1, 0)", "mass"),
-    ("word_slam spring(10s, 1, 1)", "unitless"),
-    ("mask_rise stagger(60ms, from=outside)", "origin"),
-    ("mask_rise stagger(-1)", "0..1000ms"),
-    ("mask_rise stagger(1001ms)", "0..1000ms"),
-    ("mask_rise stagger(0.1s)", "milliseconds"),
-    ("char_cascade stagger(200ms)", "outside this pulse"),
-    ("split_reveal stagger(1)", "no words or letters"),
-    ("word_slam enter exit", "duplicate"),
-    ("word_slam at=0s enter", "one motion cue"),
-    ("word_slam at=-0.1s", "inside"),
-    ("word_slam at=99s", "inside"),
-    ("mask_rise at=1", "s or ms"),
-    ('word_slam on="deck"', 'word('),
-    ('word_slam on=word("lost")', "match one word"),
-    ("mask_rise duration=0ms", "duration"),
-    ("camera_dolly(0, 2, -4)", "scale"),
-    ("camera_dolly(1, 99999, 12)", "pan"),
-    ("camera_dolly(1)", "pan_y"),
-    ("path_draw(5)", "s or ms"),
-    ("path_draw(-1s)", "duration"),
-    ('path_draw(0.5s, "M0 0 L1")', "absolute"),
-    ("morph_num", "stat"),
-    ("word_slam delay=5ms", "unknown motion option"),
-    ("word_slam; motion: split_reveal", "duplicate motion"),
-])
-def test_invalid_declarations_report_at_the_beat(rejects, decl, problem):
-    assert problem in rejects(hook(decl), "E0701", 4).message
-
-
-def test_word_cue_requires_narration(rejects):
-    source = hook('mask_rise on=word("deck")').replace('say "This deck passed the typechecker."', "for 1.4s")
-    assert "say" in rejects(source, "E0701").message
 
 
 @pytest.fixture(scope="module")

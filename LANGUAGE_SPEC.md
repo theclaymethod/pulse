@@ -754,11 +754,11 @@ pulse_deck/
   pages.py        essay and sheet
   cli.py          pulse check | trace | build | targets
 examples/         pulse_ships.pulse, bad_claim.pulse, minimal.pulse, evidence/
-tests/            77 tests
+tests/            Blood CLI journeys and Python integrations
 tools/build_proof.py   regenerates evidence, all four targets and the proof sheet
 ```
 
-Standard library only, apart from pytest for the tests.
+See the [test guide](tests/README.md) for the compiler, browser and media prerequisites.
 
 ```
 bin/pulse check  examples/pulse_ships.pulse
@@ -766,7 +766,8 @@ bin/pulse trace  examples/minimal.pulse
 bin/pulse build  examples/pulse_ships.pulse --target square -o out/ships.mp4
 bin/pulse build  examples/pulse_ships.pulse --target essay
 bin/pulse targets
-.venv/bin/python -m pytest -q
+tests/run
+.venv/bin/python -m pytest -q -ra
 .venv/bin/python tools/build_proof.py
 ```
 
@@ -782,7 +783,7 @@ bin/pulse targets
 | Same file to sheet | PDF printed by Chrome |
 | `bad_claim.pulse` | rejected with exactly `E0302`, `E0201`, `E0301` at lines 8, 14, 19 |
 | Lowered JSON | accepted by `fast-explainer validate` |
-| Budget table | a test asserts it equals `render_deck.TEMPLATES` |
+| Budget table | the original suite compared it with `render_deck.TEMPLATES` |
 
 ---
 

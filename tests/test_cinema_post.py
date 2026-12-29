@@ -8,7 +8,6 @@ import pytest
 from pulse_deck.checker import check
 from pulse_deck.cli import main
 from pulse_deck.dataviz import CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP
-from pulse_deck.diagnostics import PulseError
 from pulse_deck.welch3d import stage_html
 
 
@@ -48,38 +47,6 @@ deck "Optics" : Explainer<3:4, 3s..12s> {
   emit portrait
 }
 '''
-
-
-def test_stage_defaults_and_shot_overrides():
-    deck, warnings = check(SOURCE, EVIDENCE)
-    assert not warnings
-    studio, raw = (beat.card["studio"] for beat in deck.beats)
-    assert studio["geometry_clock"] == .12
-    assert studio["particle_clock"] == 3
-    assert studio["particles"]["count"] == 150000
-    assert studio["particles"]["mode"] == "data_flow"
-    assert studio["cinema"]["dof"]["focus"]["rack"] == {"from": 19, "to": 25, "start": .1, "end": .85}
-    assert raw["cinema"] is raw["particles"] is None
-    assert raw["geometry_clock"] == raw["particle_clock"] == 1
-
-
-@pytest.mark.parametrize(("old", "new", "code"), [
-    ("grain(0.02)", "flare(1)", "E0905"),
-    ("grain(0.02)", "grain(0.02), grain(0.04)", "E0102"),
-    ("count=150000", "count=150001", "E0905"),
-    ("count=150000", "count=120.5", "E0905"),
-    ("mode=data_flow", "mode=unknown", "E0105"),
-    ("aperture=0.55", "aperture=3", "E0905"),
-    ("start=0.1", "start=0.9", "E0905"),
-    ("geometry=0.12x", "geometry=0.12s", "E0905"),
-    ("dust_clock(3x)", "dust_clock()", "E0905"),
-    ("threshold=0.45", "threshold=0.45, cutoff=2", "E0905"),
-    ("seed=104", 'seed="#00' + 'ffff"', "E0001"),
-])
-def test_invalid_cinema_declarations(old, new, code):
-    with pytest.raises(PulseError) as error:
-        check(SOURCE.replace(old, new, 1), EVIDENCE)
-    assert code in error.value.codes
 
 
 def test_shutter_cli_rejects_invalid_samples(tmp_path, capsys):

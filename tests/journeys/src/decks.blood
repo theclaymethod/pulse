@@ -1,0 +1,150 @@
+namespace journeys
+
+fn decks(mut suite: e2e.Suite, pulse: str, examples: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let deck = "$examples/minimal.pulse"
+    let print = suite.test("publish the same four beats as an essay and a printable sheet")?
+    print.step(pulse, ["trace", deck.clone()], 0, [.Out("Voice.speak(text='This deck passed the typechecker.')"), .Out("beats=4")])?
+    print.step(pulse, ["build", deck.clone(), "--target", "essay", "-o", "guide.html"], 0,
+        [.Text { path: "guide.html", contains: "This capture is real compiler output." }, .File("guide.manifest.json")])?
+    print.step("jq", ["-e", ".target == \"essay\" and [.beats[].kind] == [\"hook\",\"proof\",\"callout\",\"stamp\"]
+        and .beats[2].grounded and (.evidence.m.sha256|length) == 64", "guide.manifest.json"], 0, [])?
+    print.step(pulse, ["build", deck.clone(), "--target", "sheet", "-o", "guide.pdf"], 0, [.File("guide.pdf")])?
+    print.step("pdftotext", ["guide.pdf", "-"], 0, [.Out("Smallest honest deck"), .Out("Real compiler output"), .Out("COMPILED")])?
+    suite.record(print)?
+
+    let project = suite.test("export a timed portrait and protect edits on a second export")?
+    let kinetic = "$examples/kinetic_type_showcase.pulse"
+    project.step(pulse, ["export", kinetic.clone(), "--to", "fframes", "--target", "portrait", "-o", "edit"], 0, [.File("edit/scene_ir.json")])?
+    project.step("jq", ["-e", ".width == 1080 and .height == 1440 and .fps == 60 and (.scenes|length) == 10
+        and (([.scenes[].duration]|add) * .fps | round) == 1278", "edit/scene_ir.json"], 0, [])?
+    project.write("edit/scene_ir.json", "author changes")?
+    project.step(pulse, ["export", kinetic.clone(), "--to", "fframes", "-o", "edit"], 1,
+        [.Err("empty project directory"), .Text { path: "edit/scene_ir.json", contains: "author changes" }])?
+    suite.record(project)?
+
+    let rejected = suite.test("report independent authoring mistakes before creating output")?
+    rejected.step(pulse, ["build", "$examples/bad_claim.pulse", "--target", "essay", "-o", "bad.html"], 1,
+        [.Err("E0302"), .Err("E0201"), .Err("E0301"), .Err("3 errors"), .Absent("bad.html"), .Absent("bad.manifest.json")])?
+    suite.record(rejected)?
+
+    let cadence = suite.test("a copied plate cannot reset the six-second visual hold")?
+    cadence.step("cp", ["$examples/evidence/diagnostics.png", "original.png"], 0, [])?
+    cadence.step("cp", ["original.png", "second.png"], 0, [])?
+    let reel = "deck \"Changing pictures\" {
+        hook \"Follow along\" { for 1.5s }
+        proof \"Before\" { media: \"original.png\"; for 2s }
+        proof \"During\" { media: \"second.png\"; for 2s }
+        proof \"After\" { media: \"original.png\"; for 2s }
+        stamp \"Finish\" { item \"Read\" DONE; item \"Draw\" DONE; item \"Share\" LIVE; for 1.8s }
+    }"
+    cadence.write("show.pulse", reel)?
+    cadence.step(pulse, ["check", "show.pulse"], 0, [.NoErr("W0606")])?
+    cadence.write("show.pulse", reel.replace("for 2s", "for 2.1s"))?
+    cadence.step(pulse, ["check", "show.pulse"], 0, [.Err("W0606")])?
+    cadence.step("cp", ["$examples/evidence/compiled.png", "second.png"], 0, [])?
+    cadence.step(pulse, ["check", "show.pulse"], 0, [.NoErr("W0606")])?
+    suite.record(cadence)?
+
+    let starter = suite.test("create a portable 3D lesson and diagnose a lost companion file")?
+    starter.step(pulse, ["new", "--template", "welch3d", "my lesson.pulse"], 0, [.File("my lesson.metrics.json")])?
+    starter.step(pulse, ["check", "my lesson.pulse"], 0, [.Out("beats=4")])?
+    starter.step("mv", ["my lesson.metrics.json", "backup.json"], 0, [])?
+    starter.step(pulse, ["check", "my lesson.pulse"], 1, [.Err("E0302"), .Err("my lesson.metrics.json")])?
+    suite.record(starter)?
+
+    for pair in [("font_computers_v11", "7"), ("templates_20_showcase", "21"), ("unified_showcase", "5"),
+        ("style_switch", "6"), ("welch3d_cartridgeboy_v2_subframes", "10"), ("real_engineering", "5"), ("pacific", "4")] {
+        let example = suite.test("check and build ${pair.0}")?
+        let path = "$examples/${pair.0}.pulse"
+        example.step(pulse, ["check", path.clone()], 0, [.Out("beats=${pair.1} ")])?
+        if pair.0 == "unified_showcase" || pair.0 == "welch3d_cartridgeboy_v2_subframes" {
+            example.step(pulse, ["build", path.clone(), "--target", "essay", "-o", "lesson.html"], 1,
+                [.Err("welch3d requires a browser video target"), .Absent("lesson.html")])?
+            example.step(pulse, ["trace", path.clone()], 0, [.Out("Render.show"), .Out("Voice.speak")])?
+        } else {
+            example.step(pulse, ["build", path.clone(), "--target", "essay", "-o", "lesson.html"], 0, [.File("lesson.html")])?
+            example.step("jq", ["-e", "(.beats|length) == ${pair.1} and .seconds > 0 and .evidence_share > 0", "lesson.manifest.json"], 0, [])?
+        }
+        suite.record(example)?
+    }
+}
+
+fn evidence(mut suite: e2e.Suite, pulse: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let csv = suite.test("correct a spoken measurement using local CSV evidence")?
+    csv.write("run.csv", "name,latency\ntrial,27ms\n")?
+    let report = "{\"cards\":[{\"type\":\"hook\",\"text\":\"Latency\",\"voice\":\"We saved 28 ms.\",\"seconds\":2}],\"evidence\":[\"run.csv\"]}"
+    csv.write("talk.json", report)?
+    csv.step(pulse, ["check-json", "talk.json", "--json"], 1, [.Save("errors.json")])?
+    csv.step("jq", ["-e", ".ok == false and any(.diagnostics[]; .code == \"E0308\" and .path == \"cards[0].voice\")", "errors.json"], 0, [])?
+    csv.write("talk.json", report.replace("28 ms", "27 ms"))?
+    csv.step(pulse, ["check", "talk.json", "--json"], 0, [.Save("fixed.json")])?
+    csv.step("jq", ["-e", ".ok and .diagnostics == []", "fixed.json"], 0, [])?
+    suite.record(csv)?
+
+    let source = "deck \"A faster trip\" {
+  use m = metrics(\"trip.json\")
+  let saved = m.old - m.new
+  hook \"Where time went\" { say \"Where did our travel time go?\" }
+  callout \"Time saved\" { stat saved; say \"The trip got shorter after we took a different route.\" }
+  stamp \"Arrival\" { item \"Start\" DONE; item \"Ride\" DONE; item \"Finish\" LIVE; say \"We reached the station before the train arrived.\" }
+}"
+    let metrics = "{\"old\":{\"value\":90,\"unit\":\"ms\"},\"new\":{\"value\":34,\"unit\":\"ms\"}}"
+    let derived = suite.test("carry measured arithmetic into the essay and refuse incompatible units")?
+    derived.write("trip.json", metrics)?
+    derived.write("trip.pulse", source)?
+    derived.step(pulse, ["build", "trip.pulse", "--target", "essay", "-o", "trip.html"], 0, [.Text { path: "trip.html", contains: "56ms" }])?
+    derived.write("trip.json", metrics.replace("34,\"unit\":\"ms\"", "34,\"unit\":\"KB\""))?
+    derived.step(pulse, ["check", "trip.pulse"], 1, [.Err("E0305"), .Err("ms - KB")])?
+    suite.record(derived)?
+
+    let pin = suite.test("detect a measurement edited after an author approved the evidence")?
+    pin.write("trip.pulse", source.replace("trip.json\")", "trip.json\", sha \"fa7a0301baa1\")"))?
+    pin.write("trip.json", metrics)?
+    pin.step(pulse, ["check", "trip.pulse"], 0, [.Out("evidence=1/3")])?
+    pin.write("trip.json", metrics.replace("90", "91"))?
+    pin.step(pulse, ["check", "trip.pulse"], 1, [.Err("E0304"), .Err("trip.json")])?
+    suite.record(pin)?
+
+    let claim = suite.test("a measured speedup still needs a scope")?
+    let headline = "{\"cards\":[{\"type\":\"callout\",\"text\":\"50% faster\",\"voice\":\"Measured in this run.\"}]}"
+    claim.write("run.json", "{\"gain\":{\"value\":50,\"unit\":\"%\"}}")?
+    claim.write("story.json", headline)?
+    claim.step(pulse, ["check-json", "story.json", "--evidence", "run.json", "--json"], 1, [.Out("E0301")])?
+    claim.write("story.json", headline.replace("\"voice\":", "\"caveat\":\"One laptop\",\"voice\":"))?
+    claim.step(pulse, ["check-json", "story.json", "--json"], 1, [.Out("E0301")])?
+    claim.step(pulse, ["check-json", "story.json", "--evidence", "run.json", "--json"], 0, [.Out("true")])?
+    suite.record(claim)?
+
+    let timing = suite.test("a short hold cannot hide narration that runs over budget")?
+    timing.write("fast.json", "{\"cards\":[{\"type\":\"hook\",\"seconds\":1.4,\"voice\":\"The first thing to remember is that every journey begins with a single step.\"}]}")?
+    timing.step(pulse, ["check-json", "fast.json", "--json"], 1, [.Out("E0202"), .Out("cards[0].voice")])?
+    suite.record(timing)?
+
+    for change in [
+        ("Where time went\" {", "Where time went\" { word_slam on=word(\"missing\");", "E0701"),
+        ("Where time went\" {", "Where time went\" { mask_rise duration=0ms;", "E0701"),
+        ("hook", "emit unknown\n  hook", "E0101"),
+        ("stat saved", "stat saved; stat m.old", "E0102"),
+        ("stat saved", "stat saved; zoom 2", "E0103"),
+        ("Where did our travel time go?", "Our trip took much longer last week because of the heavy morning traffic.", "E0202"),
+        ("hook", "voice \"studio-narrator\" @ 9x\n  hook", "E0203"),
+        ("m.old - m.new", "m.old * claim(2)", "E0301"),
+        ("stamp", "//stamp", "E0403"),
+        ("hook", "hok", "E0101"), ("stat saved", "stat m.lost", "E0303"),
+        ("stat saved", "stat claim(9)", "E0301"), ("Where time went", "Here are many more words than fit", "E0201"),
+        ("trip.json\")", "trip.json\", sha \"deadbeef\")", "E0304"),
+        ("A faster trip\" {", "A faster trip\" : Explainer<4:3> {", "E0205"),
+        ("A faster trip\" {", "A faster trip\" : Explainer<1:1, 40s..50s> {", "E0204"),
+        ("let saved", "let ", "E0002"), ("hook", "callout", "E0401"),
+        ("stamp", "hook", "E0404"), ("Where time went", "Where — when", "E0001")
+    ] {
+        let draft = suite.test("refuse ${change.1} with ${change.2}")?
+        draft.write("trip.json", metrics)?
+        draft.write("trip.pulse", source.replace(change.0, change.1))?
+        draft.step(pulse, ["build", "trip.pulse", "--target", "essay", "-o", "result.html"], 1,
+            [.Err(change.2), .Err("trip.pulse:"), .Absent("result.html")])?
+        suite.record(draft)?
+    }
+}

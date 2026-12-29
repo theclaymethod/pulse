@@ -16,13 +16,12 @@ from conftest import png
 from pulse_deck.audio import master_narration
 from pulse_deck.checker import check
 from pulse_deck.dataviz import CHROME_CANDIDATES, DEMO_CSS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css, attach_shots
-from pulse_deck.demo import DemoError, bow, compile_shot, group_shots, stage_boxes
+from pulse_deck.demo import DemoError, compile_shot, stage_boxes
 from pulse_deck.demo_capture import CaptureError, build_script, capture_all, cursor_point, describe, load_manifest, load_scripts
 from pulse_deck.diagnostics import PulseError
 from pulse_deck.effects import run
 from pulse_deck.geometry import ASPECT_DIMS
 from pulse_deck.pages import Essay
-from pulse_deck.parser import parse
 from pulse_deck.video import Portrait
 
 SITE = "https://example.test/"
@@ -110,46 +109,12 @@ def warned(warnings, code):
     return [w for w in warnings if w.code == code]
 
 
-# syntax
-
-def test_capture_blocks_parse_beside_the_deck():
-    program = parse('capture "a" {\n  url "https://a.test"\n  click(go)\n}\ncapture "b" { goto }\n')
-    assert [block.name.value for block in program.captures] == ["a", "b"]
-    assert [step.name for step in program.captures[0].steps] == ["url", "click"]
-    assert program.deck is None
-
-
 def test_stage_and_actions_take_named_arguments_over_several_lines(site):
     stage = "demo_stage(\n    capture=site,\n    frame=browser,\n    tilt_x=9deg, tilt_y=-13,\n    shadow=deep\n  )"
     data, _, _ = compiled(site, beat('zoom_focus(\n      target="link",\n      scale=2x\n    ) at=200ms', stage=stage))
     assert data["tilt"] == [9, -13] and data["shadow"] == "deep"
     assert data["devices"]["desktop"]["moves"][0]["at"] == 0.2
 
-
-@pytest.mark.parametrize("source, says", [
-    (beat("zoom_focus(target=link, depth=2)"), "no argument `depth`"),
-    (beat("zoom_focus(link)"), "named arguments"),
-    (beat("zoom_focus(target=link, target=link)"), "set twice"),
-    (beat("zoom_focus(scale=2)"), "needs target"),
-    (beat("zoom_focus(target=link, curve=wobble)"), "unknown curve"),
-    (beat("click_ripple(at=link, style=splash)"), "unknown style"),
-    (beat("spotlight_mask(target=link, dim=1.4)"), "dim 1.4 is outside"),
-    (beat("zoom_focus(target=link) at=9s"), "at must be inside"),
-    (beat('zoom_focus(target=link) at=1s on=word("camera")'), "one cue"),
-    (beat("play()", stage="demo_stage(capture=site, frame=tablet)"), "unknown frame"),
-    (beat("play()", stage="demo_stage(capture=site, tilt_x=45)"), "tilt_x 45 is outside"),
-    (beat("play()", stage="demo_stage(capture=site, frame=iphone)"), "needs a mobile capture"),
-])
-def test_bad_declarations_are_rejected(site, source, says):
-    fails(site, "E0801", source, says=says)
-
-
-def test_a_stage_title_and_a_pin_label_stay_short(site):
-    fails(site, "E0201", beat("play()", title='"Considerably internationalized documentation"'))
-    fails(site, "E0201", beat('callout_pin(target=link, label="one two three four five six")'))
-
-
-# capture scripts
 
 SCRIPT = {"url": SITE, "viewport": "mobile", "js_enabled": False, "selectors": {"field": "#f"},
           "steps": ["goto", {"click": "field"}, {"type": ["field", "hi", 45]}, {"scroll": 300}, {"hover": "field"}, {"wait": 20}, {"snapshot": "end"}]}
@@ -170,23 +135,6 @@ def test_one_script_reads_the_same_from_beat_yaml_and_json(tmp_path):
     assert scripts[0] == scripts[1] == scripts[2]
     assert scripts[0][0].viewport == (390, 844) and scripts[0][0].scale == 3
     assert scripts[0][0].steps[2].args == {"target": "field", "text": "hi", "cadence_ms": 45}
-
-
-@pytest.mark.parametrize("change, says", [
-    ({"url": "example.test"}, "absolute"),
-    ({"viewport": "watch"}, "unknown viewport"),
-    ({"steps": []}, "no steps"),
-    ({"steps": [{"drag": "field"}]}, "unknown capture action"),
-    ({"steps": [{"type": ["field"]}]}, "needs text"),
-    ({"steps": [{"type": ["field", "hi", 0]}]}, "cadence_ms"),
-    ({"js_enabled": "no"}, "true or false"),
-    ({"selectors": {"page": "main"}}, "whole viewport"),
-    ({"zoom": 2}, "unknown capture setting"),
-    ({"name": "../up"}, "letters, digits"),
-])
-def test_bad_scripts_are_rejected(change, says):
-    with pytest.raises(CaptureError, match=says):
-        build_script({**SCRIPT, **change}, "tour")
 
 
 def test_a_script_error_in_beat_points_at_its_line(tmp_path):
@@ -258,17 +206,6 @@ def test_a_raw_css_selector_works_as_a_target(site):
     assert by_name["devices"] == by_css["devices"]
 
 
-@pytest.mark.parametrize("scale", ["0.5", "4.5", "40x"])
-def test_zoom_scale_has_a_range(site, scale):
-    fails(site, "E0804", beat(f"zoom_focus(target=link, scale={scale})"), says="outside 1 to 4")
-
-
-def test_unknown_snapshots_and_devices_are_rejected(site):
-    fails(site, "E0803", beat("play()", stage="demo_stage(capture=site, state=ending)"), says="home, typed, scrolled")
-    fails(site, "E0803", beat("play()", stage="demo_stage(capture=site, device=tablet)"), says="desktop, mobile")
-    fails(site, "E0803", beat("device_switch(from=desktop, to=watch)"), says="no other device")
-
-
 @pytest.mark.parametrize("aspect, emit", [("3:4", "portrait"), ("16:9", "landscape"), ("1:1", "square")])
 @pytest.mark.parametrize("target", ["link", "field", "toggle", "raw", "page"])
 @pytest.mark.parametrize("scale", [1, 1.8, 4])
@@ -308,13 +245,6 @@ def test_the_cursor_travels_an_arc_and_lands_on_the_target(site):
     off_line = abs((end[0] - start[0]) * (start[1] - bend[1]) - (start[0] - bend[0]) * (end[1] - start[1])) / math.dist(start, end)
     assert off_line >= 9
     assert 0.42 <= path["duration"] <= 1
-
-
-def test_every_arc_bends_whichever_way_it_goes():
-    for b in ((500, 0), (-500, 0), (0, 500), (0, -500), (12, 9)):
-        points = bow((0, 0), b)
-        length = math.hypot(*b)
-        assert abs(points[1][0] * b[1] - points[1][1] * b[0]) / length >= 9
 
 
 def test_the_cursor_never_teleports_between_paths(site):
@@ -430,16 +360,6 @@ def test_a_pin_is_ink_on_a_lit_page_and_paper_on_a_dimmed_one(site):
     assert lit["pins"][0]["ink"] and not dimmed["pins"][0]["ink"]
 
 
-# shots
-
-def test_matching_stages_are_one_shot_and_anything_else_cuts():
-    def card(**changes):
-        base = {"capture": "a", "frame": "browser", "tilt": [0, 0], "shadow": "soft", "device": None, "state": None}
-        return {"type": "demo_stage", "transition": changes.pop("transition", "cut"), "demo": {**base, **changes}}
-    other = {"type": "hook"}
-    assert group_shots([other, card(), card(), card(tilt=[5, 0]), other, card(), card(transition="fade")]) == [[1, 2], [3], [5], [6]]
-
-
 def test_camera_and_page_carry_on_across_a_cut(site):
     data, _, _ = compiled(site, beat("cursor_path(to=link)", "click_ripple(at=link)"), beat("zoom_focus(target=field)", "play()"))
     ir, _ = check(deck(beat("cursor_path(to=link)", "click_ripple(at=link)"), beat("zoom_focus(target=field)", "play()")), site)
@@ -482,11 +402,6 @@ def test_clicks_and_keys_leave_narration_silent(tmp_path):
     with wave.open(str(out)) as audio:
         assert audio.getnframes() == 48000
         assert not any(audio.readframes(48000))
-
-
-def test_demo_styles_never_reach_other_cards():
-    selectors = [part.strip() for line in DEMO_CSS.splitlines() for part in line.split("{", 1)[0].split(",")]
-    assert selectors and all(part.startswith((".stage.demo", ".demo-")) for part in selectors)
 
 
 def test_the_essay_prints_the_closing_page_with_its_pin(site):

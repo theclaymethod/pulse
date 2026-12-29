@@ -1,0 +1,41 @@
+namespace journeys
+
+fn films(mut suite: e2e.Suite, pulse: str, src: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let ride = "$src/films/intercut/ride.pulse"
+    let score = suite.test("link two Blood painters and time the complete insert")?
+    score.step(pulse, ["check", ride.clone(), "--native"], 0, [.Out("660 frames"), .Out("2 native painter")])?
+    score.step(pulse, ["score", ride.clone()], 0, [.Save("score.json")])?
+    score.step("jq", ["-e", ".frames == 660 and .fps == 30 and (.recordings|length) == 7 and
+        any(.placements[]; .kind == \"insert\" and .audio == \"source\" and .at == 311 and .end == 371 and .local_to == 60)", "score.json"], 0, [])?
+    suite.record(score)?
+
+    let resume = suite.test("the elevator holds its landing across a two-second cut")?
+    for frame in ["174", "310", "371"] {
+        resume.step(pulse, ["why", ride.clone(), "f$frame"], 0, [.Save("view.json")])?
+        resume.step("jq", ["-e", ".screen[0] | .placement.source == \"car\" and .local_frame == 105", "view.json"], 0, [])?
+    }
+    for frame in ["311", "370"] {
+        resume.step(pulse, ["why", ride.clone(), "f$frame"], 0, [.Save("view.json")])?
+        resume.step("jq", ["-e", ".screen[0] | .placement.source == \"legs\" and .local_frame == $frame - 311", "view.json"], 0, [])?
+    }
+    suite.record(resume)?
+
+    let preview = suite.test("preview the answer with handles and audible source sound")?
+    preview.step(pulse, ["preview", ride.clone(), "--turn", "tally", "-o", "answer.mp4"], 0, [.File("answer.mp4")])?
+    preview.step("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height,r_frame_rate,nb_read_frames", "-of", "csv=p=0", "answer.mp4"], 0, [.Exact("1080,1440,30/1,90\n")])?
+    preview.step("ffmpeg", ["-v", "error", "-xerror", "-i", "answer.mp4", "-vn", "-af",
+        "atrim=start=0.5:end=2.5,astats=metadata=1,ametadata=mode=select:key=lavfi.astats.Overall.Peak_level:value=-30:function=greater,ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-",
+        "-f", "null", "-"], 0, [.Out("Peak_level=")])?
+    suite.record(preview)?
+
+    let queue = "$src/examples/queue.pulse"
+    let edit = suite.test("diagnose a missing phrase then retime its lesson")?
+    let source = std.sys.Fs.read_text(queue)?
+    edit.write("edit.pulse", source.replace("at join over", "at vanished over"))?
+    edit.step(pulse, ["check", "edit.pulse"], 1, [.Err("No phrase called vanished"), .Err("turn join")])?
+    edit.write("edit.pulse", source.replace("think 1.2s", "think 2s"))?
+    edit.step(pulse, ["diff", queue, "edit.pulse"], 0, [.Out("(24 frames)"), .Out("serve [350,439) -> [374,463)")])?
+    suite.record(edit)?
+}

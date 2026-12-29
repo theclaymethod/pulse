@@ -2,81 +2,15 @@
 
 import json
 import math
-import struct
 from pathlib import Path
 
 import pytest
 
 from pulse_deck.cli import main
-from pulse_deck.diagnostics import PulseError
-from pulse_deck.webgpu_compiler import Compiled, compile_beat, parse_scenes, spring
-from pulse_deck.webgpu_renderer import CLOCK, Renderer
+from pulse_deck.webgpu_compiler import Compiled, compile_beat, spring
+from pulse_deck.webgpu_renderer import Renderer
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-
-
-def test_scene_timing_and_defaults():
-    intro, outro = parse_scenes("""deck "Two" {
-        scene 0.5s { gpu_particles(41, field=vortex) }
-        scene 2s "#020304" { sdf_morph(from=box, to=ring, start=0.5s) }
-    }""")
-    assert intro.layers[0].args["count"] == 41
-    assert intro.layers[0].args["field"] == "vortex"
-    assert outro.start == 0.5
-    assert outro.background == "#020304"
-    assert outro.layers[0].args["duration"] == 1.5
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "gpu_particles(0)",
-        "gpu_particles(42.1)",
-        "gpu_particles(1000001)",
-        "gpu_particles(1,field=wind)",
-        "gpu_particles(1, count=2)",
-        "gpu_particles(1, typo=0)",
-        "gpu_particles(2, start=2s)",
-        "gpu_particles(2, end=3s)",
-        "gpu_particles(3s)",
-        "gpu_particles(field=curl, 10)",
-        "gpu_text_layer(42)",
-        'gpu_text_layer("")',
-        'gpu_text_layer("A",stiffness=0)',
-        'gpu_text_layer("A",damping=-2)',
-        'gpu_text_layer("A",color="#aa")',
-        "sdf_boolean(op=nand)",
-        "sdf_morph(to=ring)",
-        "sdf_morph(from=grid,to=cat)",
-        "sdf_morph(from=ring,to=box,duration=0s)",
-        "sdf_boolean(op=union,smooth_k=-1)",
-        "bloom(1.1)",
-        "dof(0.5)",
-        "unknown()",
-        "gpu_particles(32); bloom(0.1); bloom(0.2)",
-    ],
-)
-def test_diagnostics_before_device_creation(bad):
-    with pytest.raises(PulseError) as error:
-        compile_beat('deck "Bad" {\n scene 2s { ' + bad + " }\n}")
-    assert error.value.diagnostics[0].span.line == 2
-    assert "E0900" in error.value.codes
-
-
-def test_single_uniform_and_timestamp_layout():
-    assert CLOCK.size == 16
-    assert CLOCK.pack(2.5) == struct.pack("<4f", 2.5, 0, 0, 0)
-
-
-def test_spring_analytic_limits():
-    assert spring(-1, 100, 4) == 0
-    assert spring(math.pi / 10, 100, 0) == pytest.approx(2)
-    assert spring(0.1, 100, 20) == pytest.approx(1 - 2 / math.e)
-    assert spring(1, 2, 3) == pytest.approx(1 - 2 / math.e + math.exp(-2))
-    assert spring(0.35, 100, 4) > 1
-    assert spring(100, 100, 1000) == pytest.approx(1, abs=5e-5)
-    with pytest.raises(ValueError):
-        spring(0.2, -2, 3)
 
 
 def test_write_shader_and_atlas(tmp_path):

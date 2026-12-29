@@ -1,0 +1,16 @@
+namespace journeys
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let suite = e2e.Suite { root: args[0].clone() }
+        let root = args[1]
+        let pulse = "$root/bin/pulse"
+        recording(mut suite, root)?
+        decks(mut suite, pulse, "$root/examples")?
+        evidence(mut suite, pulse)?
+        films(mut suite, pulse, "$root/pulse")?
+        gpu(mut suite, pulse)?
+        suite.finish()?
+    }
+}

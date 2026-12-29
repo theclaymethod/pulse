@@ -1,0 +1,43 @@
+namespace delivery
+
+@derive(std.Json)
+pub struct Recording { turn: str, model: str, voice: str, rate: f64, digest: str, duration: f64 }
+@derive(std.Json)
+pub struct Inputs { schema: str = "pulse.inputs/1", assets: Map<str,str>, recordings: Vec<Recording> = [] }
+@derive(std.Json)
+priv struct Permission { digest: str, permission: str, approved_recording: bool = false }
+@derive(std.Json)
+priv struct Rights { schema: str, assets: Map<str,Permission>, no_dialogue: Vec<str> = [] }
+
+pub fn clearance(raw: str, inputs: Inputs, missing: Vec<str>) fails { Issue } {
+    let doc=std.json.decode<std.json.Value>(raw) catch { e => fail Issue { detail:"Malformed rights document $e" } }
+    unique(doc)?
+    let rights=std.json.decode<Rights>(raw) catch { e => fail Issue { detail: "Expected pulse.rights/1 with an assets map. $e" } }
+    if rights.schema!="pulse.rights/1" { fail Issue { detail:"Expected pulse.rights/1" } }
+    for key in inputs.assets.keys_view() {
+        let digest=inputs.assets.get(key) ?? ""
+        let .Some(row)=rights.assets.lookup(key) else { fail Issue { detail:"Missing permission for $key at $digest" } }
+        if row.digest!=digest || row.permission.trim().is_empty() { fail Issue { detail:"Missing or outdated permission for $key at $digest" } }
+    }
+    for take in inputs.recordings {
+        if take.model=="gemini-3.8-flash-tts" { continue }
+        let .Some(row)=rights.assets.lookup("voice.${take.turn}") else { fail Issue { detail:"Missing voice permission" } }
+        if take.model!="recorded" || !row.approved_recording { fail Issue { detail:"Turn ${take.turn} needs full gemini-3.8-flash-tts or an approved recorded take" } }
+    }
+    for name in rights.no_dialogue { if name.trim().is_empty() { fail Issue { detail:"Empty no_dialogue name" } } }
+    for name in missing {
+        if !rights.no_dialogue.contains(name) { fail Issue { detail:"Insert $name needs source captions or a no_dialogue attestation" } }
+    }
+}
+
+// The typed Map decoder would otherwise keep only the last permission.
+priv fn unique(v: std.json.Value) fails { Issue } {
+    if v is std.json.Value.Object { keys, values } {
+        let seen=Set.new<str>()
+        for i in 0..keys.len() {
+            let key=keys.get(i)
+            if !seen.insert(key.clone()) { fail Issue { detail:"Duplicate rights field $key" } }
+            unique(values.get(i))?
+        }
+    }
+}

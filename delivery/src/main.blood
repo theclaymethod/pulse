@@ -1,0 +1,127 @@
+namespace delivery
+
+priv const USAGE: str = "delivery verify|finish MOVIE [--frames N] [--fps N] [--width N] [--height N] [--audio] [--public --rights FILE] [--inventory]\ndelivery deliver FILM (-o DIR | --inventory) [--public --rights FILE] [--compiler PATH] [--renderer PATH]"
+priv struct Options {
+    path: str, out: str = "", rights: str = "", public: bool = false, inventory: bool = false,
+    frames: u64 = 0, fps: u64 = 30, width: u64 = 1080, height: u64 = 1440, audio: bool = false,
+    compiler: str, renderer: str = ""
+}
+
+priv fn options(a: Vec<str>) -> Options needs { std.sys.Env } fails { Issue } {
+    if a.len()<2 || !"verify finish deliver".split(" ").contains(a[0]) { fail Issue { detail:USAGE } }
+    let film=a[0]=="deliver"
+    let o=Options { path:a[1].clone(), compiler:std.sys.Env.var("PULSE_COMPILER") ?? "pulsec", renderer:std.sys.Env.var("PULSE_RENDERER") ?? "" }
+    let i=2u64
+    while i<a.len() {
+        let key=a[i]
+        i+=1
+        if key=="--public" { o.public=true; continue }
+        if key=="--inventory" { o.inventory=true; continue }
+        if !film && (key=="--audio" || key=="--require-audio") { o.audio=true; continue }
+        if i==a.len() { fail Issue { detail:"Missing value for $key\n$USAGE" } }
+        let value=a[i]
+        i+=1
+        if key=="--rights" { o.rights=value.clone() }
+        else if film && (key=="-o" || key=="--out") { o.out=value.clone() }
+        else if film && key=="--compiler" { o.compiler=value.clone() }
+        else if film && key=="--renderer" { o.renderer=value.clone() }
+        else if !film && "--frames --fps --width --height".split(" ").contains(key) {
+            let n=number(value)?
+            if n==0 { fail Issue { detail:"$key must be positive" } }
+            if key=="--frames" { o.frames=n } else if key=="--fps" { o.fps=n } else if key=="--width" { o.width=n } else { o.height=n }
+        } else { fail Issue { detail:"Unsupported option $key\n$USAGE" } }
+    }
+    if o.renderer.is_empty() { o.renderer=o.compiler.clone() }
+    if !o.public && !o.rights.is_empty() { fail Issue { detail:"--rights requires --public" } }
+    if o.public && !o.inventory && o.rights.is_empty() { fail Issue { detail:"Public delivery needs --rights FILE. Use --inventory to list pins." } }
+    if film && !o.inventory && o.out.is_empty() { fail Issue { detail:"Choose a new delivery directory with -o DIR" } }
+    move o
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Issue } {
+    std.sys.Fs.read_text(path) catch { _ => fail Issue { detail:"Cannot read $path" } }
+}
+priv fn write(path: str, body: str) needs { std.sys.Fs } fails { Issue } {
+    std.sys.write_text(path,body) catch { _ => fail Issue { detail:"Cannot write $path" } }
+}
+@derive(std.Json)
+priv struct Receipt {
+    schema: str = "pulse.delivery/1", profile: str, master: Master,
+    source_audio_without_captions: Vec<str>, files: Map<str,str>
+}
+
+priv fn package_film(o: Options, folder: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Issue } {
+    let film=o.path
+    let original=read(film)?
+    let export_args: Vec<str> = ["export",film.clone(),"--to","bloodshot"]
+    let raw=run(o.compiler,export_args)?
+    let cut=scene(raw)?
+    let p=plan(cut,film)?
+    if o.inventory { return std.json.encode(p.inputs) }
+    let s=cut.score
+    let names: Vec<str> = ["original.pulse","inputs.json","score.json","evidence.json","captions.srt","cut.mp4"]
+    if o.public {
+        let rights=read(o.rights)?
+        clearance(rights,p.inputs,p.missing)?
+        write("$folder/rights.json",rights)?
+        names.push("rights.json")
+    }
+    write("$folder/original.pulse",original)?
+    write("$folder/inputs.json",std.json.encode(p.inputs))?
+    write("$folder/captions.srt",p.captions)?
+    write("$folder/score.json",run(o.compiler,["score",film.clone()])?)?
+    write("$folder/evidence.json",run(o.compiler,["evidence",film.clone()])?)?
+    let _=run(o.renderer,["render",film.clone(),"--backend","ffmpeg","-o","$folder/cut.mp4"])?
+    let scratch="$folder/cut.mp4.narration.wav"
+    if std.sys.Fs.exists(scratch) ?? true {
+        std.sys.Fs.remove(scratch) catch { _ => fail Issue { detail:"Cannot remove intermediate narration $scratch" } }
+    }
+    let master=verify("$folder/cut.mp4",s.frames,s.fps,s.width,s.height,p.audio)?
+    if raw!=run(o.compiler,export_args)? || original!=read(film)? { fail Issue { detail:"Film changed during delivery" } }
+    let files=Map.new<str,str>()
+    for name in names { files.insert(name.clone(),hash("$folder/$name")?) }
+    let result=Receipt { profile:if o.public { "public" } else { "internal" }, master:move master, source_audio_without_captions:p.missing.clone(), files:move files }
+    write("$folder/delivery.json",std.json.encode(result))?
+    std.json.encode(result)
+}
+
+priv fn cleanup(folder: str) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.remove_tree(folder) catch { _ => std.sys.Stdio.eprintln("Cannot clean staging directory $folder") }
+}
+
+priv fn execute(a: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Issue } {
+    if a.len()==1 && (a[0]=="--help" || a[0]=="-h") { return USAGE }
+    let o=options(a)?
+    if a[0]!="deliver" {
+        let m=verify(o.path,o.frames,o.fps,o.width,o.height,o.audio)?
+        let inputs=Inputs { assets:Map.new<str,str>() }
+        inputs.assets.insert("cast.master","sha256:${m.sha256}")
+        if o.inventory { return std.json.encode(inputs) }
+        if o.public {
+            let missing=Vec.new<str>()
+            if m.audio { missing.push("master") }
+            clearance(read(o.rights)?,inputs,missing)?
+        }
+        return std.json.encode(m)
+    }
+    if o.inventory { return package_film(o,"")? }
+    if std.sys.Fs.exists(o.out) ?? true { fail Issue { detail:"Choose a new directory. ${o.out} exists or is inaccessible." } }
+    let parent=std.path.parent(o.out) ?? "."
+    std.sys.Fs.make_dir_all(parent) catch { _ => fail Issue { detail:"Cannot create $parent" } }
+    let (pid,seed)=std.sys.Fs.temp_seed(o.out)
+    let folder=std.path.join(parent,".delivery.$pid.$seed")
+    std.sys.Fs.create_dir_mode(folder,448u32) catch { _ => fail Issue { detail:"Cannot create $folder" } }
+    errdefer cleanup(folder)
+    let result=package_film(o,folder)?
+    if std.sys.Fs.exists(o.out) ?? true { fail Issue { detail:"Destination appeared during delivery" } }
+    std.sys.Fs.rename(folder,o.out) catch { _ => fail Issue { detail:"Could not install delivery at ${o.out}" } }
+    move result
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let result=execute(std.os.args()) catch { e => { std.sys.Stdio.eprintln(e.detail); return 1 } }
+        std.sys.Stdio.write_out("$result\n") catch { _ => { std.sys.Stdio.eprintln("Cannot write delivery result"); return 1 } }
+        0
+    }
+}

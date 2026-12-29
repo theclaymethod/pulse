@@ -1,0 +1,128 @@
+namespace delivery
+
+pub struct Issue { detail: str }
+@derive(std.Json)
+pub struct Master { frames: u64, fps: u64, size: Vec<u64>, audio: bool, sha256: str }
+
+pub fn run(name: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Issue } {
+    let cmd = std.sys.command(name)
+    cmd.args = args.clone()
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail Issue { detail: "$name failed ${output.stderr.trim()} ${output.stdout.trim()}" }
+        std.sys.IoError { .. } => fail Issue { detail: "Cannot start or read $name" }
+    }
+    out.stdout.clone()
+}
+
+priv fn stream_hash(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd=std.sys.Fs.open(path,.ReadNonBlock)?
+    let h=std.crypto.Sha256.new()
+    let chunk=std.bytes.Bytes.with_capacity(1048576)
+    while true {
+        let n=std.sys.Fs.read_some(fd,mut chunk) catch { e => { std.sys.Fs.close(move fd)?; fail e } }
+        if n==0 { break }
+        std.crypto.Sha256.update(mut h,chunk.view_of())
+        chunk.clear()
+    }
+    std.sys.Fs.close(move fd)?
+    std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+}
+
+pub fn hash(path: str) -> str needs { std.sys.Fs } fails { Issue } {
+    stream_hash(path) catch { _ => fail Issue { detail:"Cannot read $path for SHA-256" } }
+}
+
+pub fn number(s: str) -> u64 fails { Issue } {
+    std.num.parse_u64(s) catch { _ => fail Issue { detail: "Expected a nonnegative integer, got '$s'" } }
+}
+
+pub fn ratio(s: str) -> f64 fails { Issue } {
+    let parts = s.split("/")
+    if parts.len()!=2 || number(parts[1])?==0 { fail Issue { detail: "Invalid media time base $s" } }
+    number(parts[0])?.to_f64()/number(parts[1])?.to_f64()
+}
+
+pub fn fields(line: str) -> Map<str,str> {
+    let m = Map.new<str,str>()
+    for field in line.split("|") {
+        let p = field.split("=")
+        if p.len()==2 { m.insert(p[0].clone(),p[1].clone()) }
+    }
+    move m
+}
+
+priv fn mix(path: str, stream: Map<str,str>, seconds: f64) needs { std.sys.Process } fails { Issue } {
+    let hz = number(stream.get("sample_rate") ?? "")?.to_f64()
+    let base = ratio(stream.get("time_base") ?? "")?
+    let ticks = number(stream.get("duration_ts") ?? "")?
+    if hz==0.0 || (stream.get("start_pts") ?? "")!="0" || std.f64.abs(ticks.to_f64()*base-seconds)*hz>1.000001 {
+        fail Issue { detail: "Expected one mix starting at zero for $seconds seconds, measured ${ticks.to_f64()*base} seconds" }
+    }
+    let packets = run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","packet=pts,duration","-of","csv=p=0","-i",path.clone()])?
+    let end = 0.0
+    for row in packets.lines() {
+        if row.is_empty() { continue }
+        let p = row.split(",")
+        if p.len()<2 { fail Issue { detail: "Missing audio packet timing" } }
+        let pts = std.num.parse_i64(p[0]) catch { _ => fail Issue { detail: "Missing audio PTS" } }
+        let next = pts.to_f64()+number(p[1])?.to_f64()
+        if next<=0.0 { continue }
+        if std.f64.abs(std.num.max(0.0,pts.to_f64())-end)*base*hz>1.000001 {
+            fail Issue { detail: "Discontinuous mix at audio timestamp $pts" }
+        }
+        end=next
+    }
+    if (seconds-end*base)*hz>1.000001 { fail Issue { detail: "Audio packets stop early" } }
+}
+
+pub fn verify(path: str, frames: u64, fps: u64, width: u64, height: u64, required: bool) -> Master needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+    let stamp = hash(path)?
+    let lines = run("ffprobe",["-v","error","-show_entries","stream=codec_type,width,height,time_base,duration_ts,start_pts,sample_rate,nb_frames,r_frame_rate,avg_frame_rate:stream_side_data=rotation","-of","compact","-i",path.clone()])?
+    let v = Map.new<str,str>()
+    let a = Map.new<str,str>()
+    for line in lines.lines() {
+        let m = fields(line)
+        if (m.get("codec_type") ?? "")=="video" {
+            if v.len()>0 { fail Issue { detail: "Multiple video tracks" } }
+            v=move m
+        } else if (m.get("codec_type") ?? "")=="audio" {
+            if a.len()>0 { fail Issue { detail: "Multiple audio tracks" } }
+            a=move m
+        }
+    }
+    if v.len()==0 { fail Issue { detail: "No video stream in $path" } }
+    let w=number(v.get("width") ?? "")?
+    let h=number(v.get("height") ?? "")?
+    let n=number(v.get("nb_frames") ?? "")?
+    let rate=ratio(v.get("avg_frame_rate") ?? "")?
+    if rate<1.0 || rate!=rate.round() || ratio(v.get("r_frame_rate") ?? "")?!=rate {
+        fail Issue { detail: "Need constant whole fps, measured $rate" }
+    }
+    if n<2 || (frames>0 && n!=frames) || (fps>0 && fps.to_f64()!=rate) || (width>0 && width!=w) || (height>0 && height!=h) || (v.get("rotation") ?? "0")!="0" {
+        let expected=if frames==0 { "at least 2" } else { "$frames" }
+        fail Issue { detail: "Measured $n frames at $rate fps, ${w}x$h. Expected $expected frames at $fps fps, ${width}x$height without rotation" }
+    }
+    let scale=ratio(v.get("time_base") ?? "")?*rate
+    let duration=number(v.get("duration_ts") ?? "")?.to_f64()*scale
+    let raw=run("ffprobe",["-v","error","-select_streams","v:0","-show_entries","packet=pts","-of","csv=p=0","-i",path.clone()])?
+    let pts=Vec.new<u64>()
+    for line in raw.lines() { if !line.is_empty() { pts.push(number(line.split(",")[0])?) } }
+    pts.sort()
+    if pts.len()!=n || pts[0]!=0 || std.f64.abs(duration-n.to_f64())>0.001 {
+        fail Issue { detail: "Expected $n pictures from zero, found ${pts.len()} packets over $duration frames" }
+    }
+    for i in 0..n {
+        if std.f64.abs(pts[i].to_f64()*scale-i.to_f64())>0.001 { fail Issue { detail: "Irregular video timestamp at frame $i" } }
+    }
+    if a.len()>0 { mix(path,a,n.to_f64()/rate)? }
+    else if required { fail Issue { detail: "Missing required audio mix" } }
+    let progress=run("ffmpeg",["-v","error","-xerror","-nostdin","-i",path.clone(),
+        "-map","0:v:0","-map","0:a?","-fps_mode","passthrough","-progress","pipe:1","-f","null","-"])?
+    let decoded=0u64
+    for line in progress.lines() {
+        if line.starts_with("frame=") { decoded=number(line[6..line.len()].trim())? }
+    }
+    if decoded!=n { fail Issue { detail:"Decoded $decoded pictures from $n packets" } }
+    if stamp!=hash(path)? { fail Issue { detail: "$path changed during verification" } }
+    Master { frames:n, fps:rate.to_u64(), size:[w,h], audio:a.len()>0, sha256:move stamp }
+}

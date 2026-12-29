@@ -1,0 +1,102 @@
+namespace delivery
+
+@derive(std.Json)
+pub struct Cue { start: u64, end: u64 = 0, text: str }
+@derive(std.Json)
+pub struct Media { digest: str, captions: Vec<Cue> }
+@derive(std.Json)
+pub struct Thing { name: str, digest: str, media: Media }
+@derive(std.Json)
+pub struct Source { name: str, media: Media }
+@derive(std.Json)
+pub struct Cell { table: str, digest: str }
+@derive(std.Json)
+pub struct Take { turn: str, model: str, voice: str, rate: f64, wav: str, digest: str, seconds: f64 }
+@derive(std.Json)
+pub struct Turn { start: u64, frames: u64, captions: Vec<Cue>, wav: str }
+@derive(std.Json)
+pub struct Placement { turn: str, source: str, kind: str, audio: str, at: u64 }
+@derive(std.Json)
+pub struct Score {
+    width: u64, height: u64, fps: u64, frames: u64,
+    turns: Vec<Turn>, placements: Vec<Placement>, recordings: Vec<Take>, cells: Vec<Cell>, sources: Vec<Source>
+}
+@derive(std.Json)
+pub struct Scene { score: Score, things: Vec<Thing> }
+
+pub fn scene(raw: str) -> Scene fails { Issue } {
+    std.json.decode<Scene>(raw) catch { e => fail Issue { detail: "Invalid checked film $e" } }
+}
+
+pub struct Plan { inputs: Inputs, captions: str = "", missing: Vec<str> = [], audio: bool = false }
+
+priv fn pad(n: u64, count: u64) -> str {
+    let s="$n"
+    while s.len()<count { s="0$s" }
+    move s
+}
+
+priv fn time(frame: u64, fps: u64) -> str {
+    let ms=(frame*1000+fps/2)/fps
+    "${pad(ms/3600000,2)}:${pad(ms/60000%60,2)}:${pad(ms/1000%60,2)},${pad(ms%1000,3)}"
+}
+
+priv fn by_start(a: Cue, b: Cue) -> Ordering {
+    if a.start<b.start { .Less } else if a.start>b.start { .Greater } else { .Equal }
+}
+
+pub fn plan(cut: Scene, film: str) -> Plan needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+    let s=cut.score
+    let p=Plan { inputs:Inputs { assets:Map.new<str,str>() } }
+    for t in cut.things {
+        let pin=if t.digest.is_empty() { t.media.digest.clone() } else { t.digest.clone() }
+        if !pin.is_empty() { p.inputs.assets.insert("cast.${t.name}",move pin) }
+    }
+    for c in s.cells { p.inputs.assets.insert("table.${c.table}",c.digest.clone()) }
+    for r in s.recordings {
+        if r.wav.is_empty() { fail Issue { detail:"Turn ${r.turn} is estimated. Record and align it before delivery." } }
+        let root=std.sys.Fs.resolve(std.path.join(std.path.parent(film) ?? ".","takes")) catch { _ => fail Issue { detail:"Missing takes directory for $film" } }
+        let path=std.sys.Fs.resolve(std.path.join(root,r.wav)) catch { _ => fail Issue { detail:"Missing take ${r.wav}" } }
+        if !path.starts_with("$root/") || !path.ends_with(".wav") { fail Issue { detail:"Keep $path inside $root" } }
+        let digest="sha256:${hash(path)?}"
+        if digest!=r.digest { fail Issue { detail:"Voice take changed for ${r.turn}" } }
+        let info=run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","stream=sample_rate,duration_ts,time_base","-of","compact","-i",path.clone()])?
+        let stream=fields(info.trim())
+        let length=number(stream.get("duration_ts") ?? "")?.to_f64()*ratio(stream.get("time_base") ?? "")?
+        if std.f64.abs(length-r.seconds)*number(stream.get("sample_rate") ?? "")?.to_f64()>1.1 {
+            fail Issue { detail:"Take ${r.turn} lasts $length seconds, expected ${r.seconds}" }
+        }
+        p.inputs.assets.insert("voice.${r.turn}",digest.clone())
+        p.inputs.recordings.push(Recording { turn:r.turn.clone(), model:r.model.clone(), voice:r.voice.clone(), rate:r.rate, digest:move digest, duration:r.seconds })
+        p.audio=true
+    }
+    let cues=Vec.new<Cue>()
+    for turn in s.turns {
+        for i in 0..turn.captions.len() {
+            let c=turn.captions[i].clone()
+            c.end=if i+1<turn.captions.len() { turn.captions[i+1].start } else { turn.start+turn.frames }
+            cues.push(move c)
+        }
+    }
+    for placement in s.placements {
+        if placement.audio!="source" { continue }
+        p.audio=true
+        let before=cues.len()
+        for source in s.sources {
+            if source.name!=placement.source { continue }
+            for c in source.media.captions {
+                cues.push(Cue { start:placement.at+c.start, end:placement.at+c.end, text:c.text.clone() })
+            }
+        }
+        if before==cues.len() { p.missing.push(placement.turn.clone()) }
+    }
+    cues.sort_by(by_start)
+    let last=0u64
+    for i in 0..cues.len() {
+        let c=cues[i]
+        if c.start<last || c.end<=c.start || c.end>s.frames || c.text.trim().is_empty() { fail Issue { detail:"Invalid or overlapping caption at ${c.start}" } }
+        p.captions.push("${i+1}\n${time(c.start,s.fps)} --> ${time(c.end,s.fps)}\n${c.text}\n\n")
+        last=c.end
+    }
+    move p
+}

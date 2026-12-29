@@ -1,0 +1,158 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1080px;height:1440px;overflow:hidden;background:#0d0d10;color:#f2efe8;font-family:-apple-system,"SF Pro Display",sans-serif}
+section{position:absolute;inset:0;padding:110px 80px;display:none;flex-direction:column;justify-content:center;gap:64px}
+h1{font:600 84px/1.08 "New York",ui-serif,Georgia,serif;letter-spacing:-1px}
+p{font-size:46px;line-height:1.35;color:#bbb7ae}
+code,pre{font-family:"SF Mono",Menlo,monospace}
+.rise{will-change:transform,opacity}
+.bad{color:#ff7a66}.good{color:#79e0a6}
+svg{align-self:center}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:24px;padding:48px 0;border-top:2px solid #34343b;font-size:52px}
+.row b{font-weight:600;white-space:nowrap}
+pre{font-size:34px;line-height:1.5;padding:40px 32px;border-radius:18px;white-space:pre-wrap;word-break:break-word}
+pre.old{background:#2a1513;color:#ffb4a8}
+pre.new{background:#10261b;color:#a8f0c6}
+.pair{display:flex;gap:40px}
+.pair>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:28px}
+.swatch{width:440px;height:440px;border-radius:12px;display:grid;place-items:center}
+.swatch i{width:150px;height:150px;display:block}
+.num{font:600 190px/1 "New York",ui-serif,Georgia,serif}
+.pair p{text-align:center}
+</style>
+
+<section>
+  <h1>Every contoured shape had a black dot in its center.</h1>
+  <svg class="rise" width="640" height="640" viewBox="-320 -320 640 640" id="shape"></svg>
+  <p>In our video renderer’s shape shader, Apple’s Metal returns <code class="bad">NaN</code> for <code>atan2(0, 0)</code>.</p>
+</section>
+
+<section>
+  <h1>What we tried</h1>
+  <div>
+    <div class="row rise"><span>Higher export quality</span><b class="bad">✕ dot stayed</b></div>
+    <div class="row rise"><span>More detail</span><b class="bad">✕ dot stayed</b></div>
+    <div class="row rise"><span>A guard on one line</span><b class="good">✓ dot gone</b></div>
+  </div>
+</section>
+
+<section>
+  <h1>One line fixed it in every video.</h1>
+  <p><code>pulse_deck/webgpu.wgsl</code>, line 68</p>
+  <pre class="old rise">- let a = atan2(p.y, p.x);</pre>
+  <pre class="new rise">+ let a = select(0.0,
+      atan2(p.y, p.x),
+      any(p != vec2f(0)));</pre>
+  <p>At the exact center, use angle 0 instead of asking Metal.</p>
+</section>
+
+<section>
+  <h1>Center pixel brightness</h1>
+  <div class="pair">
+    <div class="rise">
+      <div class="swatch" style="background:rgb(88,88,88)"><i style="background:rgb(16,16,16)"></i></div>
+      <div class="num bad">16</div>
+      <p>Before<br>surroundings: 88</p>
+    </div>
+    <div class="rise">
+      <div class="swatch" style="background:rgb(89,89,89)"><i style="background:rgb(76,76,76)"></i></div>
+      <div class="num good">76</div>
+      <p>After<br>surroundings: 89</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h1>Next: check for NaN pixels on every change.</h1>
+  <p class="rise">So the next invisible math error gets caught before it reaches a video.</p>
+</section>
+
+<script>
+const shape = document.getElementById('shape');
+shape.innerHTML = [300,252,204,156,108,60].map((r,i) =>
+  `<circle r="${r}" fill="none" stroke="hsl(${200+i*18} 75% ${52+i*4}%)" stroke-width="12"/>`).join('')
+  + '<circle r="34" fill="#e8e4ff"/><circle id="dot" r="17" fill="#000"/>';
+const sections = [...document.querySelectorAll('section')];
+const ease = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+window.seek = (scene, t, dur) => {
+  sections.forEach((s, i) => s.style.display = i === scene ? 'flex' : 'none');
+  const items = [...sections[scene].querySelectorAll('.rise')];
+  items.forEach((el, i) => {
+    const start = scene === 1 ? i * dur * 0.3 : i * 0.25;
+    const k = ease((t - start) / 0.35);
+    el.style.opacity = k;
+    el.style.transform = `translateY(${(1 - k) * 50}px)`;
+  });
+  if (scene === 0) document.getElementById('dot').setAttribute('r', 17 + 7 * Math.max(0, Math.sin(t * 7)));
+};
+</script>
+import { chromium } from 'playwright-core';
+import { execFileSync, spawn, execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
+
+process.chdir(path.dirname(fileURLToPath(import.meta.url)));
+const FPS = 30;
+const lines = [
+  'Our video renderer drew a black dot at the center of contoured shapes. Apple Metal returns NaN for atan 2 of zero, zero.',
+  'Higher export quality and more detail did not help. A one line guard did.',
+  'On line 68, skip atan 2 at the exact center. That fixed every video.',
+  'The center pixel went from 16, with 88 around it, to 76, with 89 around.',
+  'Next, we check for NaN pixels on every change.',
+];
+
+let peakTreeKb = 0;
+const sample = () => execFile('ps', ['-axo', 'pid=,ppid=,rss='], (err, out) => {
+  if (err) return;
+  const rows = out.trim().split('\n').map(l => l.trim().split(/\s+/).map(Number));
+  const tree = new Set([process.pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [pid, ppid] of rows) if (tree.has(ppid) && !tree.has(pid)) { tree.add(pid); grew = true; }
+  }
+  peakTreeKb = Math.max(peakTreeKb, rows.reduce((s, [pid, , rss]) => s + (tree.has(pid) ? rss : 0), 0));
+});
+const sampler = setInterval(sample, 250);
+
+const scenes = lines.map((text, i) => {
+  for (let attempt = 1; ; attempt++) {
+    try { execFileSync('uvx', ['edge-tts', '--voice', 'en-US-AndrewMultilingualNeural', '--rate=+65%', '--text', text, '--write-media', `vo${i}.mp3`], { stdio: 'pipe' }); break; }
+    catch (err) {
+      if (attempt === 3) throw err;
+      console.error(`edge-tts retry for scene ${i}`);
+    }
+  }
+  const trim = 'silenceremove=start_periods=1:start_threshold=-45dB,areverse';
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', `vo${i}.mp3`, '-af', `${trim},${trim}`, '-ar', '48000', '-ac', '1', `vo${i}.wav`]);
+  const audio = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', `vo${i}.wav`]));
+  const frames = Math.ceil((audio + 0.3) * FPS);
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', `vo${i}.wav`, '-af', 'apad', '-t', String(frames / FPS), `pad${i}.wav`]);
+  return { audio, frames };
+});
+writeFileSync('audio.txt', scenes.map((_, i) => `file 'pad${i}.wav'`).join('\n'));
+
+const browser = await chromium.launch({ channel: 'chrome' });
+const page = await browser.newPage({ viewport: { width: 1080, height: 1440 } });
+await page.goto(pathToFileURL(path.resolve('template.html')).href);
+const enc = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
+  '-f', 'concat', '-i', 'audio.txt', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+  '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', 'out.mp4'], { stdio: ['pipe', 'inherit', 'inherit'] });
+const done = once(enc, 'close');
+
+for (const [i, { frames }] of scenes.entries()) {
+  for (let f = 0; f < frames; f++) {
+    await page.evaluate(([i, t, d]) => window.seek(i, t, d), [i, f / FPS, frames / FPS]);
+    if (!enc.stdin.write(await page.screenshot({ type: 'jpeg', quality: 95 }))) await once(enc.stdin, 'drain');
+  }
+}
+enc.stdin.end();
+const [code] = await done;
+await browser.close();
+clearInterval(sampler);
+if (code !== 0) throw new Error(`ffmpeg exited ${code}`);
+const total = scenes.reduce((s, x) => s + x.frames, 0);
+console.log(JSON.stringify({ frames: total, seconds: total / FPS, sceneFrames: scenes.map(s => s.frames), peakTreeRssMB: Math.round(peakTreeKb / 1024) }));

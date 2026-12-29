@@ -1,6 +1,6 @@
 namespace pulsegpu
 
-const USAGE: str = "usage: pulsegpu INPUT.pulse|INPUT.wgsl -o OUT.mp4|OUT.wgsl [--width N] [--height N] [--fps N] [--crf N] [--font-dir DIR] [--seconds S]"
+const USAGE: str = "usage: pulsegpu INPUT.pulse|INPUT.wgsl -o OUT.mp4|OUT.wgsl [--width N] [--height N] [--fps N] [--crf N] [--font-dir DIR] [--seconds S]\n       pulsegpu --check INPUT.pulse"
 
 /// The sidecar beside an emitted shader, used by the Metal host.
 @derive(std.Json)
@@ -31,7 +31,10 @@ fn options(args: Vec<str>) -> Options fails { Usage } {
             i += 1
             continue
         }
-        if i + 1 >= args.len() { fail Usage { message: "$a needs a value" } }
+        if !"-o --out --font-dir --width --height --fps --crf --seconds".split(" ").contains(a) {
+            fail Usage { message: "unknown option $a" }
+        }
+        if i + 1 >= args.len() || args[i+1].trim().is_empty() || args[i+1].starts_with("--") || args[i+1]=="-o" { fail Usage { message: "$a needs a value" } }
         let v = args[i + 1].clone()
         i += 2
         try {
@@ -42,7 +45,7 @@ fn options(args: Vec<str>) -> Options fails { Usage } {
                 "--height" => { o.height = std.num.parse_u64(v)? },
                 "--fps" => { o.fps = std.num.parse_u64(v)? },
                 "--crf" => { o.crf = std.num.parse_u64(v)? },
-                "--seconds" => { o.seconds = std.num.parse_f64(v)? },
+                "--seconds" => { o.seconds = std.num.parse_f64(v)?; if !(o.seconds > 0.0) { fail Usage { message: "--seconds must be positive" } } },
                 _ => { fail Usage { message: "unknown option $a" } },
             }
         } catch {
@@ -51,6 +54,9 @@ fn options(args: Vec<str>) -> Options fails { Usage } {
         }
     }
     if o.input.is_empty() || o.out.is_empty() { fail Usage { message: "supply an input file and -o" } }
+    if o.input == o.out { fail Usage { message: "input and output must be different files" } }
+    if o.crf > 51 { fail Usage { message: "--crf must be in 0..51" } }
+    if o.fps == 0 { fail Usage { message: "--fps must be positive" } }
     if !(o.out.ends_with(".mp4") || o.out.ends_with(".wgsl")) { fail Usage { message: "expected .wgsl or .mp4 output" } }
     if o.input.ends_with(".wgsl") && !o.out.ends_with(".mp4") { fail Usage { message: "a compiled shader needs .mp4 output" } }
     o
@@ -181,6 +187,10 @@ fn run(o: Options) needs { Native, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 pub fn main() -> u8 {
     provide { std.sys.Host, Native } {
         let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") {
+            std.sys.Stdio.write_out("$USAGE\n") catch { _ => { return 1 } }
+            return 0
+        }
         try {
             let o = options(args)?
             try { run(o)?; 0u8 } catch {

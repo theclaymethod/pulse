@@ -14,6 +14,7 @@ priv fn dispatch(args: Vec<str>)
     let out = ""
     let target = ""
     let shutter: u64 = 1
+    let has_shutter = false
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
@@ -21,8 +22,10 @@ priv fn dispatch(args: Vec<str>)
         if a == "-o" || a == "--out" || a == "--target" || a == "--shutter-samples" {
             if i + 1 >= args.len() { fail fault("error: $a needs a value\n$USAGE") }
             let value = args[i + 1].clone()
+            if value.trim().is_empty() || value.starts_with("--") || value == "-o" { fail fault("error: $a needs a value") }
             if a == "--target" { target = value }
             else if a == "--shutter-samples" {
+                has_shutter = true
                 shutter = std.num.parse_u64(value) catch {
                     std.Malformed { at } => fail fault("error: --shutter-samples must be in 1..32"),
                     std.Overflow => fail fault("error: --shutter-samples must be in 1..32"),
@@ -34,6 +37,13 @@ priv fn dispatch(args: Vec<str>)
         if a.starts_with("-") { fail fault("error: unsupported option $a\n$USAGE") }
         positional.push(a)
         i += 1
+    }
+    if positional.is_empty() { fail fault(USAGE) }
+    let command = positional[0]
+    if has_shutter && command != "render" { fail fault("error: --shutter-samples requires render") }
+    if !target.is_empty() && command != "build" && command != "render" { fail fault("error: --target requires build or render") }
+    if !out.is_empty() && (command == "check" || (command == "demo" && positional.len() > 1 && positional[1] == "inspect")) {
+        fail fault("error: this command does not write output, remove -o")
     }
     if positional.len() == 3 && positional[0] == "demo" && positional[1] == "capture" {
         capture_demo(positional[2], out)?

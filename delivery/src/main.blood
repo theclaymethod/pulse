@@ -1,6 +1,6 @@
 namespace delivery
 
-priv const USAGE: str = "delivery verify|finish MOVIE [--frames N] [--fps N] [--width N] [--height N] [--audio] [--public --rights FILE] [--inventory]\ndelivery deliver FILM (-o DIR | --inventory) [--public --rights FILE] [--compiler PATH] [--renderer PATH]"
+priv const USAGE: str = "pulse verify|finish MOVIE [--frames N] [--fps N] [--width N] [--height N] [--audio|--require-audio] [--public --rights FILE] [--inventory]\npulse deliver FILM (-o DIR | --inventory) [--public --rights FILE] [--compiler PATH] [--renderer PATH]"
 priv struct Options {
     path: str, out: str = "", rights: str = "", public: bool = false, inventory: bool = false,
     frames: u64 = 0, fps: u64 = 30, width: u64 = 1080, height: u64 = 1440, audio: bool = false,
@@ -10,6 +10,7 @@ priv struct Options {
 priv fn options(a: Vec<str>) -> Options needs { std.sys.Env } fails { Issue } {
     if a.len()<2 || !"verify finish deliver".split(" ").contains(a[0]) { fail Issue { detail:USAGE } }
     let film=a[0]=="deliver"
+    if a[1].trim().is_empty() || a[1].starts_with("-") { fail Issue { detail:"Expected an input path before options. Use ./ for names starting with -\n$USAGE" } }
     let o=Options { path:a[1].clone(), compiler:std.sys.Env.var("PULSE_COMPILER") ?? "pulsec", renderer:std.sys.Env.var("PULSE_RENDERER") ?? "" }
     let i=2u64
     while i<a.len() {
@@ -18,7 +19,9 @@ priv fn options(a: Vec<str>) -> Options needs { std.sys.Env } fails { Issue } {
         if key=="--public" { o.public=true; continue }
         if key=="--inventory" { o.inventory=true; continue }
         if !film && (key=="--audio" || key=="--require-audio") { o.audio=true; continue }
-        if i==a.len() { fail Issue { detail:"Missing value for $key\n$USAGE" } }
+        let allowed=if film { "-o --out --compiler --renderer" } else { "--frames --fps --width --height" }
+        if key!="--rights" && !allowed.split(" ").contains(key) { fail Issue { detail:"Unsupported option $key\n$USAGE" } }
+        if i==a.len() || a[i].trim().is_empty() || a[i].starts_with("--") || a[i]=="-o" { fail Issue { detail:"Missing value for $key\n$USAGE" } }
         let value=a[i]
         i+=1
         if key=="--rights" { o.rights=value.clone() }
@@ -26,7 +29,7 @@ priv fn options(a: Vec<str>) -> Options needs { std.sys.Env } fails { Issue } {
         else if film && key=="--compiler" { o.compiler=value.clone() }
         else if film && key=="--renderer" { o.renderer=value.clone() }
         else if !film && "--frames --fps --width --height".split(" ").contains(key) {
-            let n=number(value)?
+            let n=number(value) catch { _ => fail Issue { detail:"$key expects a positive integer, got '$value'" } }
             if n==0 { fail Issue { detail:"$key must be positive" } }
             if key=="--frames" { o.frames=n } else if key=="--fps" { o.fps=n } else if key=="--width" { o.width=n } else { o.height=n }
         } else { fail Issue { detail:"Unsupported option $key\n$USAGE" } }
@@ -90,7 +93,7 @@ priv fn cleanup(folder: str) needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 priv fn execute(a: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Issue } {
-    if a.len()==1 && (a[0]=="--help" || a[0]=="-h") { return USAGE }
+    if a.contains("--help") || a.contains("-h") { return USAGE }
     let o=options(a)?
     if a[0]!="deliver" {
         let m=verify(o.path,o.frames,o.fps,o.width,o.height,o.audio)?

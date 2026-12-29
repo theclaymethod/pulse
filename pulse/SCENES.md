@@ -5,7 +5,7 @@ In [the elevator lesson](films/intercut/ride.pulse) the car climbs, the camera c
 Use **`insert`** to play something and leave the cast alone. Use **`drive`** to leave a subject in a new state. Use **`return to`** to recover a camera view. The [walkthrough](films/intercut/README.md) has the complete shots, measured takes, source files and a one-line edit to try.
 
 ```sh
-# Run at the repository root with a configured Bloodshot SDK and CLI, Python 3.10+,
+# Run at the repository root with a configured Bloodshot SDK and CLI,
 # ffmpeg and ffprobe. Only build trusted native modules.
 ./pulse/build.sh
 B=./pulse/pulse
@@ -171,10 +171,9 @@ $B preview "$F" --chapter answer --handles 500ms --revise ride -o ending.mp4
 ```
 
 - `expand` shows the ordinary script behind the templates. `--map` retains each call site and definition. `script` can list the lines to record before rough timing fits. `record` alone is an offline checklist.
-- Give `record` an aligned directory with `--import DIR`, or explicitly use `--edge` with the approved internal voices and the `edge-tts` package. Only missing lines are recorded. `--turn ride --retake` with either input replaces the selected recording while preserving the previous WAV and alignment in `takes/index.json` history. Identical requests share a take. Include all matching turns when replacing one.
+- Give `record` an aligned directory with `--import DIR`, which holds your own measured takes. Only missing lines are recorded. `--turn ride --retake` with it replaces the selected recording while preserving the previous WAV and alignment in `takes/index.json` history. Identical requests share a take. Include all matching turns when replacing one.
 - The take key covers text, pronunciation, delivery direction, voice, model version and rate. Specify `voice en-US-AvaMultilingualNeural at 1.5x model "edge-tts/7.4.2"` to select a particular model. Older unversioned films can use a unique match. Re-align every new recording. A measured group of words supplies only the outer edges. An interior cue requires finer alignment.
 - `score` gives the intervals and samples behind the film. `why` connects the current frame to its camera, source, key, cue, line and active label points. Each chapter records entry and exit framing, questions, held keys and controls. Preview includes an attached approach and landing plus the requested handles. A preview can reuse a verified native layer or render just the necessary pictures for a narrated passage.
-- `review` plans an optional reading offline. `--patterns` selects a versioned [rule pack](review-patterns.json). Only `--gemini` requests model review. Its observations are advisory. A successful render establishes neither learner understanding nor preference.
 
 ## Keep an artist’s edits
 

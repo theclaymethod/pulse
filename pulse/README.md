@@ -53,7 +53,6 @@ See [the language](SPEC.md), [the camera edit](examples/bearing.orbit.pulse) and
 F=pulse/films/orbits/straight.pulse
 ./pulse/pulse check "$F"
 ./pulse/pulse plan "$F" > lesson.json
-./pulse/review "$F" --story
 ./pulse/pulse render "$F" --lint
 ./pulse/pulse render "$F" --shutter-samples 4 --shutter-deg 110 -o wheel.mp4
 ./pulse/export "$F" my-wheel
@@ -74,20 +73,19 @@ F=pulse/films/squares/double.pulse
 
 The six recorded takes use Ryan at 1.5× for internal review. Check that you trust a native module before rendering. Other Bloodshot films can use [the inspector and rehearsal](inspector/README.md) without a Pulse script.
 
-## Get a second reading
-
-Use [Gemini Decision 2](SPEC.md#review-a-lesson) to flag issues in the script before spending time on a render. Then review the entire movie, including the sound and the transitions. For a detail that might flash by, check a specific frame.
-
-```sh
-./pulse/review "$F" --story --gemini
-./pulse/review "$F" --movie wheel.mp4 --whole --gemini
-./pulse/review "$F" --movie wheel.mp4 --only bet.spoiler --gemini
-```
-
-The review and packaging commands require Python 3.10+. Movie review uses ffprobe and ffmpeg. Only `--gemini` sends material to Google, with `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Omit it to inspect the plan offline. Use `--json` for the complete report. Story and whole-film warnings identify a line and frame range. A frame review checks the exact image at the cue. Warnings never prevent rendering.
-
 ## Edit in Bloodshot
 
 Use `./pulse/pulse project "$F" -o edit --movie` for an [editable parent](native/PARENT.md) with the source package and movie. Use `--revise edit -o next` to carry artist edits into a new cut. `./pulse/pulse patch` proposes the managed tracks on a director’s existing project.
 
-For a native-only film, `./pulse/export "$F" my-film` produces an independent [Blood player](native/README.md) with an editable score and local media. From that directory, run `./build.sh`, then `./film -o custom.mp4`. Films with live projects or linked movies need the parent timeline, so the same command packages it automatically. `./pulse/pulse export "$F" --to bloodshot` writes only the lowered scene JSON. Use `--to project -o DIR` for a Bloodshot project.
+For a native-only film, `./pulse/pulse export "$F" --to project my-film` produces an independent [Blood player](native/README.md) with an editable score and local media. From that directory, run `./build.sh`, then `./film -o custom.mp4`. Films with live projects or linked movies need the parent timeline, so the same command packages it automatically. `./pulse/pulse export "$F" --to bloodshot` writes only the lowered scene JSON. Use `./pulse/pulse project "$F" -o DIR` to force an editable Bloodshot parent.
+
+## The film host
+
+`./pulse/build.sh` compiles the film compiler and then [its host](host/src/main.blood), a Blood program installed as `pulse/pulse`. No Python is involved.
+
+These commands aren't ported to Blood yet and fail with a message:
+
+- `bleed` (Bleed frame import). Checked-in generated painters still build and render.
+- `review` (advisory script and movie review).
+- `record --edge` (speech synthesis). `record` and `record --import` work.
+- Imported and inline deck graphics, including `graphics` and the graphic entries in `catalog`. Set `PULSE_DECK_GRAPHICS` to an executable that accepts `--resolve JSON STYLE`, `--bake JSON`, `--collect SOURCE TARGET STYLE` and the `graphics` arguments. Films that only name a `style` for Blood painters don't need it.

@@ -1,0 +1,199 @@
+/// Make a reproducible .pulse edit alongside the independent player and Bloodshot project.
+namespace host
+
+/// Expansion changes source locations and packaging rebases child references.
+priv fn strip(value: J) -> J {
+    match value {
+        .List(items) => {
+            let out = Vec.new<J>()
+            for v in items { out.push(strip(v)) }
+            J.List(move out)
+        },
+        .Obj(rows) => {
+            let out = Vec.new<Member>()
+            for r in rows {
+                if r.k == "line" || r.k == "view_line" || r.k == "source_line" || r.k == "table_line" || r.k == "writer" || r.k == "digest" { continue }
+                out.push(Member { k: r.k.clone(), v: strip(r.v) })
+            }
+            J.Obj(move out)
+        },
+        _ => value.clone(),
+    }
+}
+priv fn semantic_cut(score: J) -> J fails { Fault } {
+    let out = jobj()
+    let fields: Vec<str> = ["fps", "width", "height", "frames", "turns", "moves", "shots", "drives", "poses",
+        "actions", "placements", "signals", "cells", "quantities", "chapters", "recordings", "leaders"]
+    for k in fields { out.set(k, strip(score.need(k)?)) }
+    move out
+}
+
+priv fn blank(b: u8) -> bool { b == 32u8 || b == 9u8 }
+
+/// The quoted text of the operand introduced by `(` or by `name =`, as byte bounds.
+priv fn operand(row: str, head: str) -> Option<(u64, u64)> {
+    let data = std.bytes.of_str(row)
+    let from: u64 = 0
+    while true {
+        let at = row.find_from(head, from) catch { _ => return .None }
+        from = at + 1
+        if head != "(" && at > 0 && (alnum(data[at - 1]) || data[at - 1] == 95u8) { continue }
+        let i = at + head.len()
+        while i < data.len() && blank(data[i]) { i += 1 }
+        if head != "(" {
+            if i >= data.len() || data[i] != 61u8 { continue }
+            i += 1
+            while i < data.len() && blank(data[i]) { i += 1 }
+        }
+        if i >= data.len() || data[i] != 34u8 { continue }
+        let j = i + 1
+        while j < data.len() && data[j] != 34u8 { j += 1 }
+        if j >= data.len() { continue }
+        return .Some((i + 1, j))
+    }
+    .None
+}
+priv fn replace_operand(row: str, head: str, value: str) -> str fails { Fault } {
+    let .Some(bounds) = operand(row, head) else { fail Fault { message: "Cannot locate $head in $row" } }
+    let a: str = row[0..bounds.0].clone()
+    let b: str = row[bounds.1..row.len()].clone()
+    "$a$value$b"
+}
+
+/// Keep exactly the dependencies verified by the original .pulse checker.
+priv fn copy_artwork(host: Host, source: str, target: str, style: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let tool = std.sys.Env.var("PULSE_DECK_GRAPHICS") ?? ""
+    if tool.is_empty() {
+        fail Fault { message: "Packaging an imported deck graphic needs PULSE_DECK_GRAPHICS. The deck checker isn't ported to Blood yet." }
+    }
+    if run_inherit(host, tool, ["--collect", existing(source)?, target.clone(), style.clone()])? != 0u8 {
+        fail Fault { message: "Could not collect the dependencies of $source" }
+    }
+}
+
+priv fn copy_input(script: str, film: str, path: str, folder: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let original = if path.starts_with("/") { path.clone() } else { join(folder_of(film), path) }
+    let name = base_name(original)
+    if name.contains("\"") || name.contains("\n") { fail Fault { message: "Cannot put '$name' in a Pulse string" } }
+    let relative = "inputs/${label(folder)}/$name"
+    make_dirs(folder_of("$script/$relative"))?
+    copy_file(original, "$script/$relative")?
+    move relative
+}
+
+/// `table NAME = "PATH"`
+priv fn table_row(line: str) -> Option<(str, str)> {
+    let parts = line.split("\"")
+    if parts.len() != 3 || !parts[2].is_empty() || !parts[0].starts_with("table ") || !parts[0].ends_with(" = ") { return .None }
+    let name: str = parts[0][6..parts[0].len()-3].clone()
+    if !word(name, true, "") || parts[1].is_empty() { return .None }
+    .Some((move name, parts[1].clone()))
+}
+
+/// Rebase only typed file arguments in compiler-expanded rows. Leave spoken strings intact.
+pub fn copy_script(host: Host, film: str, scene: J, dest: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let script = "$dest/pulse"
+    make_dirs(script)?
+    let generated = document("$dest/generated.json")?
+    let things = Map.new<str, J>()
+    for t in scene.need("things")?.items() { things.insert(t.str_at("name"), t.clone()) }
+    let compiler = "${host.root}/.build/pulsec"
+    let expanded = parse_json(output(host, compiler, ["expand", film.clone(), "--map"])?, "expanded film")?
+    let pins = jobj()
+    let rewritten = Vec.new<str>()
+    let section = ""
+    for item in expanded.need("rows")?.items() {
+        let line = item.str_at("text")
+        if !line.starts_with(" ") { section = line.split(" ")[0].clone() }
+        if section == "table" {
+            let .Some(decl) = table_row(line) else { fail Fault { message: "Cannot package the table on line ${item.u_at("line")}" } }
+            let name = decl.0.clone()
+            let asset = copy_input(script, film, decl.1, "table_$name")?
+            line = "table $name = \"$asset\""
+            copy_file("${folder_of(film)}/$name.pin", "$script/$name.pin")?
+        } else if section == "cast" && line.starts_with(" ") {
+            let name = line.trim().split(" ")[0].clone()
+            let t = things.lookup(name) ?? J.Null
+            if t.is_null() { fail Fault { message: "Unknown cast member $name in the expanded film" } }
+            let pin = t.str_at("digest")
+            let kind = t.str_at("kind")
+            if kind == "clip" || kind == "scene" {
+                let bundle = generated.need("links")?.need(name)?
+                let source = probe(host, under(dest, bundle, "path"), kind, under(dest, bundle, "cues"), under(dest, bundle, "mix"))?
+                pin = source.str_at("digest")
+                let entry = jobj()
+                entry.set("original", t.need("digest")?)
+                entry.set("packaged", jstr(pin))
+                entry.set("path", bundle.need("path")?)
+                pins.set(name, entry)
+                line = replace_operand(line, "(", "../${bundle.str_at("path")}")?
+                let extras: Vec<str> = ["cues", "mix"]
+                for field in extras {
+                    if bundle.has(field) { line = replace_operand(line, field, "../${bundle.str_at(field)}")? }
+                }
+            } else if kind == "source" || kind == "blood" || kind == "recording" {
+                line = replace_operand(line, "(", copy_input(script, film, t.str_at("path"), name)?)?
+            } else if kind == "graphic" && t.get("art").get("source").truthy() {
+                let path = t.get("art").str_at("source")
+                if !path.starts_with("/") { path = join(folder_of(film), t.get("art").str_at("source")) }
+                let picture = copy_input(script, film, path, name)?
+                copy_artwork(host, path, "$script/$picture", t.get("art").str_at("style"))?
+                line = replace_operand(line, "from", picture)?
+            }
+            if !pin.is_empty() {
+                if name.contains("/") || name == ".." || name == "." { fail Fault { message: "Use simple names for pinned cast members" } }
+                write_text("$script/$name.pin", "$pin\n")?
+            }
+        }
+        rewritten.push(move line)
+    }
+    write_text("$script/film.pulse", "${std.text.join(rewritten, "\n")}\n")?
+    let rows = Vec.new<J>()
+    for item in expanded.need("rows")?.items() {
+        let row = item.clone()
+        row.drop("text")
+        rows.push(move row)
+    }
+    let locations = jobj()
+    locations.set("schema", jstr("pulse.locations/1"))
+    locations.set("film", jstr(base_name(film)))
+    locations.set("pins", pins)
+    locations.set("rows", J.List(move rows))
+    write_json("$script/locations.json", locations)?
+    let score = scene.need("score")?
+    let required = Map.new<str, str>()
+    let order = Vec.new<str>()
+    for t in score.list_at("recordings") {
+        if !t.get("wav").truthy() { continue }
+        let wav = t.str_at("wav")
+        if required.lookup(wav).is_none() { order.push(wav.clone()) }
+        required.insert(wav, t.str_at("digest"))
+    }
+    if !order.is_empty() {
+        let takes = document("${folder_of(film)}/takes/index.json")?.need("takes")?.items()
+        let selected = Vec.new<J>()
+        for t in takes {
+            if required.lookup(t.str_at("wav")) is .Some(stamp) {
+                let next = t.clone()
+                next.set("digest", jstr(stamp))
+                selected.push(move next)
+            }
+        }
+        for name in order {
+            let stamp = required.lookup(name) ?? ""
+            let target = "$script/takes/$name"
+            make_dirs(folder_of(target))?
+            copy_file("$dest/native/takes/$name", target)?
+            if "sha256:${sha(target)?}" != stamp || "sha256:${sha("${folder_of(film)}/takes/$name")?}" != stamp {
+                fail Fault { message: "Narration changed while packing $name" }
+            }
+        }
+        let index = jobj()
+        index.set("takes", J.List(move selected))
+        write_json("$script/takes/index.json", index)?
+    }
+    let result = parse_json(output(host, compiler, ["score", "$script/film.pulse"])?, "portable score")?
+    if !same(semantic_cut(result)?, semantic_cut(score)?) {
+        fail Fault { message: "The portable Pulse script changed the checked cut. Keep the originals and inspect the source references." }
+    }
+}

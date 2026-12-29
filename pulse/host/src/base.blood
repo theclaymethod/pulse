@@ -1,0 +1,282 @@
+/// Paths, files, child processes and digests shared by every film command.
+namespace host
+
+pub struct Fault { message: str }
+/// A command-line mistake. The process exits 2.
+pub struct Usage { message: str }
+
+/// `env` holds NAME=VALUE pairs given to every child.
+pub struct Host { root: str, cwd: str, sdk: str, env: Vec<str> }
+
+pub fn base_name(path: str) -> str {
+    let parts = path.split("/")
+    for i in 0..parts.len() {
+        let k = parts.len() - 1 - i
+        if !parts[k].is_empty() { return parts[k].clone() }
+    }
+    ""
+}
+pub fn parent_dir(path: str) -> str { std.path.parent(path) ?? "." }
+pub fn folder_of(path: str) -> str {
+    let p = parent_dir(path)
+    if p.is_empty() { "." } else { move p }
+}
+/// The extension with its dot, or nothing.
+pub fn suffix(path: str) -> str {
+    let name = base_name(path)
+    let parts = name.split(".")
+    if parts.len() < 2 || (parts.len() == 2 && parts[0].is_empty()) { return "" }
+    ".${parts[parts.len()-1]}"
+}
+pub fn with_suffix(path: str, ext: str) -> str {
+    let old = suffix(path)
+    let stem: str = path[0..path.len()-old.len()].clone()
+    "$stem$ext"
+}
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(s) { out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }) }
+    out.to_str() catch { _ => s.clone() }
+}
+pub fn join(folder: str, leaf: str) -> str {
+    if leaf.starts_with("/") || folder.is_empty() || folder == "." { return leaf.clone() }
+    if folder.ends_with("/") { "$folder$leaf" } else { "$folder/$leaf" }
+}
+/// The part of `path` below `root`, when it lies inside.
+pub fn below(path: str, root: str) -> Option<str> {
+    let head = "$root/"
+    if !path.starts_with(head) { return .None }
+    .Some(path[head.len()..path.len()].clone())
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+pub fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { _ => return .None }
+    .Some(s.kind)
+}
+pub fn is_link(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.Symlink) }
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { _ => return false }
+    kind_of(real) is .Some(.Dir)
+}
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { _ => return false }
+    kind_of(real) is .Some(.File)
+}
+/// The absolute, link-free form of a path that need not exist yet.
+pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.resolve(path) catch { _ => fail Fault { message: "Cannot resolve $path" } }
+}
+/// The absolute, link-free form of a path that must exist.
+pub fn existing(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let real = absolute(path)?
+    if !exists(real) { fail Fault { message: "No such file or directory: $path" } }
+    move real
+}
+pub fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.read(path) catch { _ => fail Fault { message: "Cannot read $path" } }
+}
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let data = read_bytes(path)?
+    std.text.from_utf8(data) catch { _ => fail Fault { message: "Use UTF-8 text for $path" } }
+}
+pub fn write_bytes(path: str, data: Vec<u8>) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.write(path, data.clone()) catch { _ => fail Fault { message: "Cannot write $path" } }
+}
+pub fn write_text(path: str, text: str) needs { std.sys.Fs } fails { Fault } {
+    write_bytes(path, std.bytes.of_str(text))?
+}
+pub fn make_dirs(path: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.make_dir_all(path) catch { _ => fail Fault { message: "Cannot create $path" } }
+}
+pub fn rename(src: str, to: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.rename(src, to) catch { _ => fail Fault { message: "Cannot move $src to $to" } }
+}
+pub fn remove_tree(path: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(path) ?? () }
+pub fn copy_file(src: str, to: str) needs { std.sys.Fs } fails { Fault } {
+    let data = read_bytes(src)?
+    write_bytes(to, data)?
+}
+pub fn make_executable(path: str) needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let cmd = std.sys.command("chmod")
+    cmd.args = ["755", path.clone()]
+    let _ = std.sys.Process.run(cmd) catch { _ => fail Fault { message: "Cannot mark $path executable" } }
+}
+/// A fresh private directory inside `folder`. The caller removes it.
+pub fn scratch(folder: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let (pid, nonce) = std.sys.Fs.temp_seed("pulse")
+    let dir = join(folder, ".pulse-$pid-$nonce")
+    make_dirs(dir)?
+    absolute(dir)?
+}
+/// Relative paths of the regular files below `root`, sorted.
+pub fn tree(root: str) -> Vec<str> needs { std.sys.Fs } fails { Fault } {
+    let out = Vec.new<str>()
+    let pending: Vec<str> = [""]
+    while !pending.is_empty() {
+        let here = pending.pop() catch { _ => break }
+        let at = if here.is_empty() { root.clone() } else { "$root/$here" }
+        let entries = std.sys.Fs.list(at) catch { _ => fail Fault { message: "Cannot list $at" } }
+        for e in entries {
+            let rel = if here.is_empty() { e.name.clone() } else { "$here/${e.name}" }
+            if e.kind == .Dir { pending.push(move rel) }
+            else if e.kind == .File || (e.kind == .Symlink && is_file("$root/$rel")) { out.push(move rel) }
+        }
+    }
+    out.sort()
+    move out
+}
+
+pub fn sha_bytes(data: [u8]) -> str {
+    let out = ""
+    std.enc.push_hex(mut out, std.crypto.sha256(data), 32)
+    move out
+}
+pub fn sha_text(text: str) -> str { sha_bytes(std.bytes.of_str(text)) }
+pub fn sha(path: str) -> str needs { std.sys.Fs } fails { Fault } { sha_bytes(read_bytes(path)?) }
+
+pub struct Child { code: u8, stdout: str, stderr: str }
+
+priv fn spawn(host: Host, program: str, args: Vec<str>, stdout: std.sys.Stream, stderr: std.sys.Stream) -> Child
+    needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let cmd = std.sys.command("env")
+    let argv = host.env.clone()
+    argv.push(program.clone())
+    for a in args { argv.push(a.clone()) }
+    cmd.args = move argv
+    cmd.stdout = stdout.clone()
+    cmd.stderr = stderr.clone()
+    let got = std.sys.Process.run_status(cmd) catch { _ => fail Fault { message: "Cannot start $program" } }
+    let code = match got.status { .Code { code } => code, _ => 1u8 }
+    if code == 127u8 { fail Fault { message: "Cannot find $program on PATH" } }
+    Child { code, stdout: got.stdout.clone(), stderr: got.stderr.clone() }
+}
+/// Capture both streams and report the exit code.
+pub fn run_capture(host: Host, program: str, args: Vec<str>) -> Child needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    spawn(host, program, args, .Capture, .Capture)?
+}
+/// Capture stdout while diagnostics stream to the terminal.
+pub fn run_out(host: Host, program: str, args: Vec<str>) -> Child needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    spawn(host, program, args, .Capture, .Inherit)?
+}
+pub fn run_inherit(host: Host, program: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    spawn(host, program, args, .Inherit, .Inherit)?.code
+}
+/// Long builds and renders report on stderr, leaving stdout for the receipt.
+pub fn run_quiet(host: Host, program: str, args: Vec<str>) needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let code = spawn(host, program, args, .File { path: "/dev/stderr", append: true }, .Inherit)?.code
+    if code != 0u8 { fail Fault { message: "${base_name(program)} failed with exit status $code" } }
+}
+/// Require success and return stdout.
+pub fn output(host: Host, program: str, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let got = run_out(host, program, args)?
+    if got.code != 0u8 { fail Fault { message: "${base_name(program)} failed with exit status ${got.code}" } }
+    got.stdout.clone()
+}
+pub fn out(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+pub fn say(text: str) needs { std.sys.Stdio } { out("$text\n") }
+pub fn warn(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// Exact nonnegative-denominator rationals for rates and timestamps.
+@derive(Copy)
+pub struct Q { n: i64, d: i64 }
+priv fn gcd(a: i64, b: i64) -> i64 {
+    let x = if a < 0 { -a } else { a }
+    let y = b
+    while y != 0 { let r = x % y; x = y; y = r }
+    if x == 0 { 1 } else { x }
+}
+pub fn ratio(n: i64, d: i64) -> Q {
+    let sign: i64 = if d < 0 { -1 } else { 1 }
+    let g = gcd(n, sign * d)
+    Q { n: sign * n / g, d: sign * d / g }
+}
+priv fn digits(text: str) -> i64 fails { Fault } {
+    std.num.parse_i64(text) catch { _ => fail Fault { message: "Expected a number, found '$text'" } }
+}
+/// Read "30", "30000/1001" or "0.000000".
+pub fn parse_q(text: str) -> Q fails { Fault } {
+    let halves = text.split("/")
+    if halves.len() == 2 {
+        let d = digits(halves[1])?
+        if d == 0 { fail Fault { message: "Invalid rate '$text'" } }
+        return ratio(digits(halves[0])?, d)
+    }
+    let point = text.split(".")
+    if point.len() == 2 {
+        let scale: i64 = 1
+        for _ in 0..point[1].len() { scale = scale * 10 }
+        let whole = digits(point[0])?
+        let part = if point[1].is_empty() { 0i64 } else { digits(point[1])? }
+        let n = if point[0].starts_with("-") { whole * scale - part } else { whole * scale + part }
+        return ratio(n, scale)
+    }
+    ratio(digits(text)?, 1)
+}
+pub fn q_text(q: Q) -> str { if q.d == 1 { "${q.n}" } else { "${q.n}/${q.d}" } }
+pub fn q_equals(q: Q, n: u64) -> bool { q.d == 1 && q.n == n.to_i64() }
+pub fn abs64(n: i64) -> i64 { if n < 0 { -n } else { n } }
+
+pub fn all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for b in std.bytes.of_str(s) { if b < 48u8 || b > 57u8 { return false } }
+    true
+}
+pub fn alnum(b: u8) -> bool { (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+/// A first byte from `first` followed by letters, digits, underscore or `extra`.
+pub fn word(s: str, digit_first: bool, extra: str) -> bool {
+    if s.is_empty() { return false }
+    let data = std.bytes.of_str(s)
+    for i in 0..data.len() {
+        let b = data[i]
+        if i == 0 && !digit_first && b >= 48u8 && b <= 57u8 { return false }
+        let ok = alnum(b) || b == 95u8 || (i > 0 && std.bytes.of_str(extra).contains(b))
+        if !ok { return false }
+    }
+    true
+}
+
+/// Positionals and named options in the order written.
+pub struct Args { rest: Vec<str> = [], names: Vec<str> = [], values: Vec<str> = [] }
+pub fn parse_args(args: Vec<str>, valued: Vec<str>, switches: Vec<str>) -> Args fails { Usage } {
+    let got = Args {}
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if !a.starts_with("-") || a == "-" { got.rest.push(move a); continue }
+        let pair = a.split("=")
+        let name = pair[0].clone()
+        if valued.contains(name) {
+            let value = ""
+            if pair.len() > 1 { value = a[name.len()+1..a.len()].clone() }
+            else {
+                if i >= args.len() { fail Usage { message: "$name needs a value" } }
+                value = args[i].clone()
+                i += 1
+            }
+            got.names.push(move name)
+            got.values.push(move value)
+        } else if switches.contains(name) {
+            got.names.push(move name)
+            got.values.push("")
+        } else { fail Usage { message: "Unknown option $a" } }
+    }
+    move got
+}
+pub fn Args.has(a: Args, name: str) -> bool { a.names.contains(name) }
+/// The last value written for an option, or nothing.
+pub fn Args.opt(a: Args, name: str) -> str {
+    let found = ""
+    for i in 0..a.names.len() { if a.names[i] == name { found = a.values[i].clone() } }
+    move found
+}
+pub fn Args.all(a: Args, name: str) -> Vec<str> {
+    let found = Vec.new<str>()
+    for i in 0..a.names.len() { if a.names[i] == name { found.push(a.values[i].clone()) } }
+    move found
+}
+pub fn Args.one(a: Args, what: str) -> str fails { Usage } {
+    if a.rest.len() != 1 { fail Usage { message: what.clone() } }
+    a.rest[0].clone()
+}

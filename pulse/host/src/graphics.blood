@@ -1,0 +1,129 @@
+/// Imported deck artwork. Palettes are answered here. Drawing a deck graphic needs an
+/// external adapter named by PULSE_DECK_GRAPHICS. There is no built-in deck renderer.
+namespace host
+
+priv struct Palette { name: str, paper: str, ink: str }
+
+priv fn palettes() -> Vec<Palette> {
+    [
+        Palette { name: "blood", paper: "10090C", ink: "FFF3E9" },
+        Palette { name: "real_engineering", paper: "18222D", ink: "F4EBD9" },
+        Palette { name: "swiss", paper: "F5F1E8", ink: "141413" },
+        Palette { name: "obsidian", paper: "111214", ink: "F3EFE6" },
+        Palette { name: "hinoki", paper: "EFE6D8", ink: "261C15" },
+        Palette { name: "braun", paper: "EAEAE6", ink: "242422" },
+        Palette { name: "glass", paper: "E6DFD6", ink: "272524" },
+        Palette { name: "riso", paper: "F4EFE4", ink: "1D3B8B" },
+        Palette { name: "vox", paper: "FBF7ED", ink: "202224" },
+        Palette { name: "wendover", paper: "0C1929", ink: "F2F6F7" },
+        Palette { name: "branch", paper: "111E30", ink: "F5F8FD" },
+        Palette { name: "codingtrain", paper: "FFF9EE", ink: "302044" },
+        Palette { name: "xkcd", paper: "FEFEFC", ink: "141414" },
+        Palette { name: "3b1b", paper: "111111", ink: "FFFFFF" },
+        Palette { name: "welch", paper: "111010", ink: "F4ECDC" },
+        Palette { name: "kurzgesagt", paper: "1A1040", ink: "FFF8EC" },
+        Palette { name: "mustard", paper: "F0B840", ink: "16262F" },
+        Palette { name: "fireship", paper: "0D0E12", ink: "F7F8FA" },
+    ]
+}
+
+priv fn nibble(c: u8) -> u64 {
+    if c >= 97u8 { (c - 87u8).to_u64() } else if c >= 65u8 { (c - 55u8).to_u64() } else { (c - 48u8).to_u64() }
+}
+priv fn hex_byte(a: u8, b: u8) -> u64 { nibble(a) * 16 + nibble(b) }
+priv fn rgb(hex: str) -> J {
+    let out = Vec.new<J>()
+    let i = 0u64
+    while i + 1 < hex.len() { out.push(jnum(hex_byte(hex.byte(i), hex.byte(i + 1)))); i += 2 }
+    J.List(move out)
+}
+
+priv fn palette(name: str) -> Option<Palette> {
+    for p in palettes() { if p.name == name { return .Some(p.clone()) } }
+    .None
+}
+
+priv fn adapter() -> str needs { std.sys.Env } fails { Fault } {
+    let tool = std.sys.Env.var("PULSE_DECK_GRAPHICS") ?? ""
+    if tool.is_empty() {
+        fail Fault { message: "Deck graphics (imported or inline) aren't ported to Blood yet. Set PULSE_DECK_GRAPHICS to a deck graphics adapter, or use a Blood painter." }
+    }
+    move tool
+}
+
+/// The compiler's static check. On failure stdout names the offending request.
+pub fn resolve_graphics(host: Host, text: str, fallback: str) -> u8
+    needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let requests = parse_json(text, "graphic requests")?.items()
+    let palette_only = true
+    for r in requests { if !r.str_at("kind").is_empty() { palette_only = false } }
+    if !fallback.is_empty() && palette(fallback).is_none() {
+        say("${requests.len()}")
+        warn("Unknown style '$fallback'. See pulse graphics")
+        return 1
+    }
+    if !palette_only {
+        let tool = adapter() catch {
+            fault => {
+                for i in 0..requests.len() {
+                    if !requests[i].str_at("kind").is_empty() {
+                        say("$i")
+                        warn("Inline graphic (${requests[i].str_at("kind")}) ${fault.message}")
+                        break
+                    }
+                }
+                return 1
+            }
+        }
+        return run_inherit(host, tool, ["--resolve", text.clone(), fallback.clone()])?
+    }
+    let layers = Vec.new<J>()
+    for i in 0..requests.len() {
+        let name = requests[i].str_at("style")
+        let .Some(colors) = palette(name) else {
+            say("$i")
+            warn("Inline graphic () Unknown style '$name'. See pulse graphics")
+            return 1
+        }
+        let layer = jobj()
+        layer.set("key", jstr(""))
+        layer.set("path", jstr(""))
+        layer.set("width", jnum(0))
+        layer.set("height", jnum(0))
+        layer.set("frames", jnum(0))
+        layer.set("fps", jnum(0))
+        layer.set("title", jstr(""))
+        layer.set("style", jstr(name))
+        layer.set("paper", rgb(colors.paper))
+        layer.set("ink", rgb(colors.ink))
+        layers.push(move layer)
+    }
+    say(compact(J.List(move layers)))
+    0
+}
+
+/// Build the artwork of a checked scene and point each graphic at its layer.
+pub fn materialize(host: Host, mut scene: J) needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let things = scene.list_at("things")
+    let requests = Vec.new<J>()
+    for t in things { if t.str_at("kind") == "graphic" { requests.push(t.get("art")) } }
+    if requests.is_empty() { return }
+    let built = parse_json(output(host, adapter()?, ["--bake", compact(J.List(move requests))])?, "graphics adapter reply")?.items()
+    let next = 0u64
+    let changed = Vec.new<J>()
+    for t in things {
+        let item = t.clone()
+        if item.str_at("kind") == "graphic" {
+            if next >= built.len() { fail Fault { message: "Incomplete graphics adapter response" } }
+            item.set("path", built[next].need("path")?)
+            next += 1
+        }
+        changed.push(move item)
+    }
+    scene.set("things", J.List(move changed))
+}
+
+/// `pulse graphics` lists the deck catalog, which belongs to the adapter.
+pub fn graphics_command(host: Host, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    run_inherit(host, adapter()?, args.clone())?
+}

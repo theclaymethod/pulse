@@ -1,10 +1,17 @@
 #!/bin/sh
+# Bootstrap: compile the film compiler and its host, or (with --link DIR) one player.
 set -eu
 cd "$(dirname "$0")"
-if [ -z "${BLOODSHOT_SDK:-}" ] && [ -f stack.py ]; then
-  BLOODSHOT_SDK=$(python3 stack.py --sdk)
+sdk=${BLOODSHOT_SDK:-}
+if [ -z "$sdk" ] && [ -f stack.lock.json ]; then
+  # A pinned checkout lives at .build/stack/<bloodshot>-<bleed>.
+  set -- "$@" $(sed -n 's/^ *"revision": *"\([0-9a-f]\{7\}\).*/\1/p' stack.lock.json)
+  if [ "$#" -ge 3 ]; then
+    eval "bleed=\${$#}; shot=\${$(($# - 2))}"
+    if [ -d ".build/stack/$shot-$bleed/sdk" ]; then sdk="$PWD/.build/stack/$shot-$bleed/sdk"; fi
+  fi
 fi
-sdk=${BLOODSHOT_SDK:-"$HOME/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk"}
+sdk=${sdk:-"$HOME/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk"}
 [ -x "$sdk/scripts/bloodshot" ] || { echo 'Set BLOODSHOT_SDK to a configured Bloodshot SDK' >&2; exit 1; }
 mkdir -p .build
 export BLOOD_CACHE_DIR="${PULSE_BUILD_CACHE:-$PWD/.build/cache}"
@@ -31,6 +38,11 @@ cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 (cd "$tmp" && scripts/bloodshot build pulse)
 mv -f "$tmp/target/pulse" "$output"
 if [ "$output" = .build/pulsec ]; then
-  install -m 755 linker.py "$tmp/pulse"
-  mv -f "$tmp/pulse" ./pulse
+  blood=${BLOOD_BIN:-"$tmp/.toolchain/blood-0.0.23-$(cut -c1-9 "$tmp/scripts/BLOOD_SHA")/bin/blood"}
+  [ -x "$blood" ] || { echo 'Set BLOOD_BIN to Blood 0.0.23' >&2; exit 1; }
+  mkdir "$tmp/host"
+  cp -R host/package.blood host/src "$tmp/host/"
+  rm "$tmp/workspace.blood"
+  (cd "$tmp/host" && "$blood" build host.main -o "$tmp/host.bin")
+  mv -f "$tmp/host.bin" ./pulse
 fi

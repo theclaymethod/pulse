@@ -1,0 +1,286 @@
+/// Read local source capabilities. No rendering, code loading, or timing decisions here.
+namespace host
+
+pub fn project(host: Host, args: Vec<str>) -> J needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let argv: Vec<str> = ["project"]
+    for a in args { argv.push(a.clone()) }
+    let got = run_capture(host, "bloodshot", argv)?
+    if got.code != 0u8 {
+        let text = if got.stdout.trim().is_empty() { got.stderr.trim().clone() } else { got.stdout.trim().clone() }
+        fail Fault { message: if text.is_empty() { "Bloodshot ${args[0]} failed" } else { move text } }
+    }
+    parse_json(got.stdout, "Bloodshot ${args[0]} reply")?
+}
+
+/// Rebase authored file links without treating built-in or installed faces as paths.
+pub fn relocate_media(source: J, prefix: str, base: str) -> J needs { std.sys.Fs } fails { Fault } {
+    if source.is_str() { return jstr(relocated(source.s(), prefix, base)?) }
+    if source.is_obj() {
+        let next = source.clone()
+        if source.get("path").is_str() {
+            next.set("path", jstr(relocated(source.str_at("path"), prefix, base)?))
+        } else {
+            let face = source.str_at("font")
+            let name = lower(face)
+            if source.str_at("type") == "text" && source.get("font").is_str() && (name.ends_with(".ttf") || name.ends_with(".otf")) {
+                next.set("font", jstr(relocated(face, prefix, base)?))
+            }
+        }
+        return move next
+    }
+    source.clone()
+}
+/// With a base the link becomes absolute. Otherwise it gains the prefix.
+priv fn relocated(path: str, prefix: str, base: str) -> str needs { std.sys.Fs } fails { Fault } {
+    if base.is_empty() { "$prefix$path" } else { absolute(join(base, path))? }
+}
+
+pub struct Dependency { name: str, path: str }
+
+/// Collect the file references of a single-level, portable child composition.
+pub fn dependencies(path: str, doc: J) -> Vec<Dependency> needs { std.sys.Fs } fails { Fault } {
+    if !doc.get("media").is_obj() || !doc.has("clips") {
+        fail Fault { message: "${base_name(path)} must be a Bloodshot project with media and clips. A Pulse scene.json is a player document." }
+    }
+    let folder = folder_of(path)
+    let found = Vec.new<Dependency>()
+    let names = doc.get("media").keys()
+    names.sort()
+    for name in names {
+        let source = doc.get("media").get(name)
+        if source.is_str() {
+            if lower(source.s()).ends_with(".json") {
+                fail Fault { message: "$name nests another project. Bloodshot supports one level. Render that layer explicitly first." }
+            }
+            found.push(Dependency { name: name.clone(), path: existing(join(folder, source.s()))? })
+        } else if source.is_obj() {
+            let kind = source.str_at("type")
+            if kind == "comp" { fail Fault { message: "$name nests another project. Bloodshot supports one level. Render that layer explicitly first." } }
+            if kind == "take" || kind == "live_take" || kind == "exr_sequence" || kind == "stream_plate" {
+                fail Fault { message: "Freeze or render $name before using it as a child project." }
+            }
+            if source.get("path").is_str() {
+                found.push(Dependency { name: name.clone(), path: existing(join(folder, source.str_at("path")))? })
+            }
+        }
+    }
+    for clip in doc.list_at("clips") {
+        let pin = clip.get("pin")
+        if clip.is_obj() && pin.is_obj() && pin.get("path").truthy() {
+            found.push(Dependency { name: "pin/${clip.str_at("id")}", path: existing(join(folder, pin.str_at("path")))? })
+        }
+    }
+    move found
+}
+
+priv fn ffprobe(host: Host, path: str, stream: str, entries: str) -> J needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let reply = output(host, "ffprobe", ["-v", "error", "-select_streams", stream.clone(), "-show_entries", entries.clone(), "-of", "json", path.clone()])?
+    parse_json(reply, "ffprobe reply")?
+}
+
+priv fn integer(j: J) -> i64 fails { Fault } {
+    std.num.parse_i64(j.s()) catch { _ => fail Fault { message: "Missing or invalid stream timing" } }
+}
+
+/// A stream flag cannot tell whether a mix begins late or stops halfway through.
+priv fn full_mix(host: Host, path: str, fps: Q, frames: i64) -> bool needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let info = ffprobe(host, path, "a", "stream=start_time,duration_ts,time_base,sample_rate:format=format_name")?
+    let streams = info.list_at("streams")
+    if streams.len() != 1 { return false }
+    let audio = streams[0].clone()
+    // An ordinary WAV contains samples from zero and has no timestamp field.
+    if info.get("format").str_at("format_name") == "wav" && !audio.has("start_time") { audio.set("start_time", jstr("0")) }
+    if !audio.has("start_time") || !audio.has("duration_ts") || !audio.has("time_base") || !audio.has("sample_rate") { return false }
+    let base = parse_q(audio.str_at("time_base"))?
+    let samples = integer(audio.get("duration_ts"))?
+    let rate = integer(audio.get("sample_rate"))?
+    // |length - frames/fps| * sample_rate <= 1, cross-multiplied.
+    let delta = abs64(samples * base.n * fps.n - frames * fps.d * base.d)
+    parse_q(audio.str_at("start_time"))?.n == 0 && delta * rate <= base.d * fps.n
+}
+
+priv struct Movie { fps: u64, frames: u64, width: u64, height: u64, audio: bool }
+
+priv fn movie(host: Host, path: str) -> Movie needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    // An average rate alone cannot prove a 1:1 relationship with encoded pictures.
+    let sources = project(host, ["probe", path.clone()])?.list_at("sources")
+    if sources.is_empty() { fail Fault { message: "Bloodshot could not probe $path" } }
+    let data = sources[0].clone()
+    let count = data.u_at("frames")
+    if !data.get("video").truthy() || count < 2 {
+        fail Fault { message: "Use a movie with a known frame count. Show a still inside a timed Bloodshot project." }
+    }
+    let fps = parse_q(data.str_at("rate"))?
+    let nominal = parse_q(data.str_at("nominal_rate"))?
+    if fps.n <= 0 || fps.d != 1 || fps.n != nominal.n || fps.d != nominal.d {
+        fail Fault { message: "Clip rate ${q_text(fps)} must be constant and a whole number. Conform the source explicitly." }
+    }
+    let info = ffprobe(host, path, "v:0", "stream=time_base,start_time,duration_ts:packet=pts")?
+    let streams = info.list_at("streams")
+    if streams.is_empty() { fail Fault { message: "No video stream in $path" } }
+    let base = parse_q(streams[0].str_at("time_base"))?
+    let pts = Vec.new<i64>()
+    for p in info.list_at("packets") { pts.push(integer(p.get("pts"))?) }
+    pts.sort()
+    let exact = pts.len() == count && pts[0] == 0i64
+    if exact {
+        for i in 0..pts.len() {
+            if abs64(pts[i] * base.n * fps.n - i.to_i64() * base.d) * 1000i64 > base.d { exact = false; break }
+        }
+        let duration = integer(streams[0].get("duration_ts"))?
+        if abs64(duration * base.n * fps.n - pts.len().to_i64() * base.d) * 1000i64 > base.d { exact = false }
+    }
+    if !exact { fail Fault { message: "Clip must begin at zero with one picture per frame. Conform variable-rate footage before linking." } }
+    let size = data.list_at("display_size")
+    let audio = data.get("audio").truthy() && full_mix(host, path, fps, pts.len().to_i64())?
+    Movie { fps: fps.n.to_u64(), frames: pts.len(), width: size[0].u(), height: size[1].u(), audio }
+}
+
+pub fn probe(host: Host, source: str, kind: str, cues: str, mix: str) -> J
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let path = existing(source)?
+    let kind_name = if !kind.is_empty() { kind.clone() } else if lower(suffix(path)) == ".json" { "scene" } else { "clip" }
+    let markers = jobj()
+    let captions = Vec.new<J>()
+    let stamps = jobj()
+    let fps: u64 = 0
+    let frames: u64 = 0
+    let width: u64 = 0
+    let height: u64 = 0
+    let audio = false
+    if kind_name == "scene" {
+        let doc = document(path)?
+        for d in dependencies(path, doc)? { stamps.set("media/${d.name}", jstr(sha(d.path)?)) }
+        let meta = project(host, ["validate", path.clone(), "--preflight"])?
+        if meta.need("preflight")?.get("custom_fonts").truthy() {
+            // Inspect resolves both PostScript names and exact files. The authored
+            // JSON contains only the name, so it cannot pin the actual glyphs.
+            let resolved = project(host, ["inspect", path.clone()])?
+            if resolved.str_at("revision") != meta.str_at("revision") {
+                fail Fault { message: "${base_name(path)} changed while resolving its fonts. Probe again." }
+            }
+            for entry in resolved.need("sources")?.rows() {
+                let face = entry.v.get("font")
+                if face.truthy() {
+                    if face.get("collection").truthy() {
+                        fail Fault { message: "${entry.k} uses a font collection. Package a standalone .ttf or .otf face." }
+                    }
+                    stamps.set("font/${entry.k}", face.need("sha256")?)
+                }
+            }
+        }
+        let rate = parse_q(meta.str_at("rate"))?
+        frames = meta.u_at("frames")
+        let size = meta.list_at("size")
+        width = size[0].u()
+        height = size[1].u()
+        if rate.d != 1 { fail Fault { message: "Child rate ${q_text(rate)} must be a whole number. Conform explicitly before nesting." } }
+        fps = rate.n.to_u64()
+        if width * height > 3840 * 2160 { fail Fault { message: "${base_name(path)} exceeds the 3840 × 2160 nested canvas budget" } }
+        markers = meta.need("markers")?
+        // Child audio is deliberately excluded by Bloodshot.
+    } else {
+        let m = movie(host, path)?
+        fps = m.fps
+        frames = m.frames
+        width = m.width
+        height = m.height
+        audio = m.audio
+    }
+    if !cues.is_empty() {
+        let sheet = existing(cues)?
+        let doc = document(sheet)?
+        let name = base_name(sheet)
+        if doc.str_at("schema") != "pulse.cues/1" || doc.u_at("fps") != fps || doc.u_at("frames") != frames || !doc.get("markers").is_obj() {
+            fail Fault { message: "$name needs schema pulse.cues/1, fps $fps, frames $frames and markers" }
+        }
+        if kind_name == "scene" {
+            if doc.get("markers").truthy() { fail Fault { message: "Name markers in the Bloodshot project. Use an empty markers map for its mix captions." } }
+            if mix.is_empty() { fail Fault { message: "Provide the separate mix with the child captions, or omit cues." } }
+        } else { markers = doc.get("markers") }
+        let last: u64 = 0
+        for caption in doc.list_at("captions") {
+            let start = caption.get("start")
+            let end = caption.get("end")
+            if !caption.is_obj() || !start.is_int() || !end.is_int() || start.s().starts_with("-") || last > start.u() ||
+                start.u() >= end.u() || end.u() > frames || !caption.get("text").is_str() || caption.str_at("text").trim().is_empty() {
+                fail Fault { message: "$name needs ordered, non-overlapping captions inside the clip" }
+            }
+            let row = jobj()
+            row.set("start", start)
+            row.set("end", end.clone())
+            row.set("text", caption.get("text"))
+            captions.push(move row)
+            last = end.u()
+        }
+        stamps.set("cues", jstr(sha(sheet)?))
+    }
+    if !mix.is_empty() {
+        let sound = existing(mix)?
+        let sources = project(host, ["probe", sound.clone()])?.list_at("sources")
+        if sources.is_empty() || !sources[0].get("audio").truthy() || sources[0].get("video").truthy() ||
+            !full_mix(host, sound, ratio(fps.to_i64(), 1), frames.to_i64())? {
+            fail Fault { message: "Provide one audio-only mix starting at zero and lasting exactly $frames frames at $fps fps." }
+        }
+        stamps.set("mix", jstr(sha(sound)?))
+        audio = true
+    }
+    let keys = Vec.new<J>()
+    for entry in markers.rows() {
+        if !word(entry.k, false, "-") || !entry.v.is_int() || entry.v.s().starts_with("-") || entry.v.u() >= frames {
+            fail Fault { message: "Marker '${entry.k}' needs a simple name and a frame in 0..${frames - 1}" }
+        }
+        let row = jobj()
+        row.set("name", jstr(entry.k))
+        row.set("frame", entry.v.clone())
+        keys.push(move row)
+    }
+    let digest = sha(path)?
+    if stamps.truthy() {
+        // Include both the selected files and their roles. Moving a bundle preserves the pin.
+        digest = sha_text(canonical(J.List([jstr(digest), stamps.clone()])))
+    }
+    let info = jobj()
+    info.set("engine", jstr(if kind_name == "scene" { "bloodshot" } else { "movie" }))
+    info.set("frames", jnum(frames))
+    info.set("fps", jnum(fps))
+    info.set("width", jnum(width))
+    info.set("height", jnum(height))
+    info.set("audio", jbool(audio))
+    info.set("keys", J.List(move keys))
+    info.set("captions", J.List(move captions))
+    info.set("start", jstr(""))
+    info.set("digest", jstr("sha256:$digest"))
+    move info
+}
+
+/// `pulse parts PROJECT.json|MOVIE`, also the compiler's `--resolve` bridge.
+pub fn parts(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["--kind", "--cues", "--mix"], ["--resolve"])?
+    let source = a.one("pulse parts PROJECT.json|MOVIE [--mix AUDIO] [--cues JSON]")?
+    let kind = a.opt("--kind")
+    if !kind.is_empty() && kind != "scene" && kind != "clip" { fail Usage { message: "--kind takes scene or clip" } }
+    let info = probe(host, source, kind, a.opt("--cues"), a.opt("--mix")) catch {
+        fault => { warn("$source: cannot link media. ${fault.message}"); return 1 }
+    }
+    if a.has("--resolve") {
+        // Use the same project identity as the packager even for aliased paths.
+        let reply = jobj()
+        reply.set("path", jstr(absolute(source)?))
+        reply.set("media", info)
+        say(line_json(reply))
+        return 0
+    }
+    let frames = Set.new<u64>()
+    for key in info.list_at("keys") { let _ = frames.insert(key.u_at("frame")) }
+    info.set("schema", jstr("pulse.media/1"))
+    info.set("insert", jbool(true))
+    info.set("hold", jbool(frames.len() > 0))
+    info.set("drive", jbool(frames.len() > 1))
+    info.set("editable", jbool(info.str_at("engine") == "bloodshot"))
+    if info.str_at("engine") == "movie" && !info.get("audio").truthy() {
+        info.set("audio_help", jstr("No single full-length mix at zero. Omit audio source or link a separate mix."))
+    }
+    say(line_json(info))
+    0
+}

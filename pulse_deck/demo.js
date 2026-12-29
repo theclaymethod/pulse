@@ -1,4 +1,4 @@
-// Product demo playback. Python resolves every cue, target and pose, so this only samples them at time t.
+// Product demo playback. Pulse resolves every cue, target and pose, so this only samples them at time t.
 const SPOT_PAD = 12;
 const SPOT_LEAD = 34;
 const OUT_SECONDS = 0.24;
@@ -177,7 +177,7 @@ function setupDemo() {
   if (!region) return () => [];
   const data = JSON.parse(region.dataset.pulseDemo), {offset} = data;
   const area = data.region, focus = {...data.focus, y: data.focus.y - area.y};
-  // Python works in stage coordinates. The region clips the scene, so its own top is zero here.
+  // Pulse works in stage coordinates. The region clips the scene, so its own top is zero here.
   const local = ([k, x, y]) => [k, x, y - area.y];
   const order = Object.entries(data.devices);
   const devices = new Map(order.map(([name, d]) => {

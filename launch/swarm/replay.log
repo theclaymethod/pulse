@@ -1,2 +1,2 @@
 FAIL Recorded CLI journey step 2: expected guide.html to contain 'This capture is real compiler output.'
-ok=1 essay=guide.html
+wrote=guide.html manifest=guide.manifest.json

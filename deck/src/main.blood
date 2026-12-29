@@ -1,0 +1,359 @@
+namespace deck
+
+priv const USAGE: str = "usage: pulsedeck <command> [options]\n\n  check FILE [--json] [--evidence FILE] [--style NAME]\n  check-json FILE [--json] [--evidence FILE]\n  trace FILE [--style NAME]\n  build FILE [--target essay|sheet] [-o OUT] [--style NAME]\n  watch FILE --once [-o OUT] [--style NAME]\n  publish FILE --drop-url URL [--target NAME] [--file ARTIFACT] [--text TEXT] [--build]"
+
+priv const TARGETS: str = "essay sheet square reel feed portrait landscape wide"
+
+struct Args {
+    file: str = "", json: bool = false, once: bool = false, build: bool = false,
+    evidence: Vec<str> = [], style: str = "", target: str = "", out: str = "", drop_url: str = "",
+    artifact: str = "", text: str = "", video: str = "", pulse: str = "", scores: str = "",
+    note: str = "", commit: str = "", voice: str = "", backend: str = "",
+}
+
+priv fn err(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+priv fn say(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$text\n").view_of())?
+}
+
+priv fn unsupported(mut run: Run, what: str) -> u64 needs { std.sys.Stdio } {
+    let message = "deck/pulsedeck does not support $what yet"
+    run.fail("UNSUPPORTED", message)
+    err("error: $message")
+    1
+}
+
+priv fn usage(mut run: Run, message: str) -> u64 needs { std.sys.Stdio } {
+    run.fail("CLI_USAGE", message)
+    err("error: $message\n$USAGE")
+    2
+}
+
+/// Which options each command accepts. Unlisted flags are refused without echoing their values.
+priv fn allowed(command: str) -> str {
+    if command == "check" { "--json --evidence --style" }
+    else if command == "check-json" { "--json --evidence" }
+    else if command == "trace" { "--style" }
+    else if command == "build" { "--target -o --out --style --backend" }
+    else if command == "watch" { "--once -o --out --style" }
+    else if command == "publish" { "--drop-url --target --file --text --build --style" }
+    else if command == "eval score" { "--json --video --pulse --scores --note --commit --voice --backend" }
+    else { "--json" }
+}
+
+priv fn parse_args(command: str, argv: Vec<str>, from: u64, mut a: Args) -> str {
+    let i = from
+    while i < argv.len() {
+        let word = argv[i].clone()
+        i += 1
+        if !word.starts_with("-") {
+            if !a.file.is_empty() || command.starts_with("eval ") { return "unexpected extra argument" }
+            a.file = word
+            continue
+        }
+        let flag = word.clone()
+        let value = ""
+        let inline = false
+        if word.starts_with("--") {
+            let parts = word.split("=")
+            if parts.len() > 1 {
+                flag = parts[0].clone()
+                value = word[flag.len() + 1..word.len()].clone()
+                inline = true
+            }
+        }
+        if !in_words(allowed(command), flag) { return "unsupported option for $command" }
+        if in_words("--json --once --build", flag) {
+            if inline { return "$flag takes no value" }
+            if flag == "--json" { a.json = true } else if flag == "--once" { a.once = true } else { a.build = true }
+            continue
+        }
+        if !inline {
+            if i >= argv.len() { return "$flag needs a value" }
+            value = argv[i].clone()
+            i += 1
+        }
+        if flag == "--evidence" { a.evidence.push(value) }
+        else if flag == "--style" { a.style = value }
+        else if flag == "--target" { a.target = value }
+        else if flag == "-o" || flag == "--out" { a.out = value }
+        else if flag == "--drop-url" { a.drop_url = value }
+        else if flag == "--file" { a.artifact = value }
+        else if flag == "--text" { a.text = value }
+        else if flag == "--video" { a.video = value }
+        else if flag == "--pulse" { a.pulse = value }
+        else if flag == "--scores" { a.scores = value }
+        else if flag == "--note" { a.note = value }
+        else if flag == "--commit" { a.commit = value }
+        else if flag == "--voice" { a.voice = value }
+        else { a.backend = value }
+    }
+    ""
+}
+
+priv struct Loaded { status: u64, deck: Option<Checked> }
+
+priv fn describe_source(mut run: Run, program: Program) {
+    let .Some(deck) = program.deck else { return }
+    for stmt in deck.stmts {
+        if stmt.kind != "beat" { continue() }
+        run.scenes += 1
+        add_unique(mut run.primitives, stmt.name)
+    }
+}
+
+/// The beat kinds whose source lines hold an error.
+priv fn note_sites(mut run: Run, program: Program, diags: Vec<Diag>) {
+    let .Some(deck) = program.deck else { return }
+    for d in diags {
+        if d.warning { continue() }
+        let kind = ""
+        for stmt in deck.stmts { if stmt.kind == "beat" && stmt.span.line <= d.span.line { kind = stmt.name.clone() } }
+        if !kind.is_empty() { add_unique(mut run.sites, kind) }
+    }
+}
+
+priv fn note_diags(mut run: Run, diags: Vec<Diag>) {
+    for d in diags {
+        if d.warning { run.warnings.push("${d.code} ${d.message}") } else { run.fail(d.code, d.message) }
+    }
+}
+
+priv fn load(mut run: Run, path: str, style: str) -> Loaded
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists(path)? {
+        run.fail("CLI_FAILURE", "file not found")
+        err("error: file not found: $path")
+        return Loaded { status: 1, deck: .None }
+    }
+    let source = std.sys.Fs.read_text(path)?
+    run.source = source.clone()
+    run.has_source = true
+    let program = parse(source)
+    describe_source(mut run, program)
+    let broken = false
+    for d in program.problems { if !d.warning { broken = true } }
+    if broken {
+        note_diags(mut run, program.problems)
+        note_sites(mut run, program, program.problems)
+        err(render_diags(program.problems, source, path))
+        return Loaded { status: 1, deck: .None }
+    }
+    let .Some(node) = program.deck else {
+        return Loaded { status: unsupported(mut run, "capture-only or effect-only files"), deck: .None }
+    }
+    let base = std.path.parent(std.sys.Fs.resolve(path)?) ?? "."
+    let c = Ck { base }
+    for d in program.problems { c.diags.push(d.clone()) }
+    let checked = c.check_deck(node, style, "")?
+    if !c.unsupported.is_empty() {
+        return Loaded { status: unsupported(mut run, c.unsupported), deck: .None }
+    }
+    note_diags(mut run, c.diags)
+    let errors = false
+    for d in c.diags { if !d.warning { errors = true } }
+    if errors {
+        note_sites(mut run, program, c.diags)
+        err(render_diags(c.diags, source, path))
+        return Loaded { status: 1, deck: .None }
+    }
+    if !c.diags.is_empty() { err(render_diags(c.diags, source, path)) }
+    run.scenes = checked.beats.len()
+    run.primitives.clear()
+    for beat in checked.beats {
+        add_unique(mut run.primitives, beat.kind)
+        for motion in beat.motions { add_unique(mut run.primitives, motion) }
+    }
+    Loaded { status: 0, deck: .Some(move checked) }
+}
+
+priv fn check_json_file(mut run: Run, a: Args) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists(a.file)? {
+        run.fail("CLI_FAILURE", "file not found")
+        err("error: file not found: ${a.file}")
+        return 1
+    }
+    let result = check_json(a.file, a.evidence)?
+    if !result.unsupported.is_empty() { return unsupported(mut run, result.unsupported) }
+    for e in result.errors { run.fail(e.code, e.message) }
+    if a.json {
+        let list = Vec.new<str>()
+        for e in result.errors { list.push(e.encode()) }
+        say("{\"ok\": ${result.errors.is_empty()}, \"diagnostics\": [${std.text.join(list, ", ")}]}")?
+    } else if result.errors.is_empty() {
+        say("ok=1 file=${a.file}")?
+    } else {
+        for e in result.errors { err("error[${e.code}]: ${a.file} ${e.path}: ${e.message}\n  help: ${e.help}") }
+    }
+    if result.errors.is_empty() { 0 } else { 1 }
+}
+
+priv fn default_target(deck: Checked) -> str {
+    if !deck.emits.is_empty() { return deck.emits[0].clone() }
+    if deck.aspect == "4:5" { "feed" } else if deck.aspect == "3:4" { "portrait" } else if deck.aspect == "9:16" { "reel" }
+    else if deck.aspect == "16:9" { "landscape" } else { "square" }
+}
+
+priv fn stem(path: str) -> str {
+    let slash = path.split("/")
+    let name = file_name(path)
+    let parts = name.split(".")
+    let cut = if parts.len() > 1 && parts[0].len() > 0 { name.len() - parts[parts.len() - 1].len() - 1 } else { name.len() }
+    path[0..path.len() - name.len() + cut].clone()
+}
+
+priv fn default_out(path: str, target: str) -> str {
+    let suffix = if target == "essay" { ".html" } else if target == "sheet" { ".pdf" } else { ".mp4" }
+    "${stem(path)}.$target$suffix"
+}
+
+priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    try { std.sys.Fs.resolve(a)? == std.sys.Fs.resolve(b)? } catch { _ => false }
+}
+
+priv fn emit(deck: Checked, target: str, out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.parent(out) ?? "."
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    if target == "essay" { std.sys.Fs.write_atomic(out, std.bytes.of_str(essay(deck)?).view_of())? }
+    else { std.sys.Fs.write_atomic(out, sheet(deck).view_of())? }
+}
+
+priv fn build_file(mut run: Run, a: Args, wanted: str) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let loaded = load(mut run, a.file, a.style)?
+    let .Some(deck) = loaded.deck else { return loaded.status }
+    let target = if wanted.is_empty() { default_target(deck) } else { wanted.clone() }
+    if !in_words(TARGETS, target) { return usage(mut run, "unknown target") }
+    if target != "essay" && target != "sheet" { return unsupported(mut run, "rendering the $target video target") }
+    let out = if a.out.is_empty() { default_out(a.file, target) } else { a.out.clone() }
+    let record_at = "${stem(out)}.manifest.json"
+    if same_file(out, a.file) || same_file(record_at, a.file) { return usage(mut run, "output would overwrite the deck") }
+    run.backend = target.clone()
+    emit(deck, target, out)?
+    let files = "{${std.json.encode(target)}: ${std.json.encode(out)}}"
+    std.sys.Fs.write_atomic(record_at, std.bytes.of_str(manifest(deck, target, "{}", files)).view_of())?
+    say("${summary(deck)}\nwrote=$out manifest=$record_at")?
+    0
+}
+
+priv fn has_cp(set: str, c: u32) -> bool {
+    for other in codepoints(set) { if other == c { return true } }
+    false
+}
+
+priv fn shell_quote(word: str) -> str {
+    let safe = !word.is_empty()
+    for c in codepoints(word) {
+        if !(is_word_char(c) && c < 128 || has_cp("@%+=:,./-", c)) { safe = false }
+    }
+    if safe { word.clone() } else { "'${word.replace("'", "'\"'\"'")}'" }
+}
+
+priv fn publish_file(mut run: Run, a: Args) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if a.drop_url.is_empty() { return usage(mut run, "publish needs --drop-url") }
+    let loaded = load(mut run, a.file, a.style)?
+    let .Some(deck) = loaded.deck else { return loaded.status }
+    let target = if a.target.is_empty() { default_target(deck) } else { a.target.clone() }
+    if !in_words(TARGETS, target) { return usage(mut run, "unknown target") }
+    let artifact = if a.artifact.is_empty() { default_out(a.file, target) } else { a.artifact.clone() }
+    if a.artifact.is_empty() && a.build {
+        if target != "essay" && target != "sheet" { return unsupported(mut run, "rendering the $target video target") }
+        if same_file(artifact, a.file) { return usage(mut run, "output would overwrite the deck") }
+        emit(deck, target, artifact)?
+    }
+    let cards = deck.publish.clone()
+    if cards.is_empty() { cards.push(deck.title.clone()) }
+    let drops = Vec.new<str>()
+    let lines = Vec.new<str>()
+    for card in cards {
+        let caption = if a.text.is_empty() { "${deck.title} ($card) [deck ${deck.hash}]" } else { a.text.clone() }
+        let command = Vec.new<str>()
+        for word in ["curl", "-fsS", "-F"] { command.push(word.clone()) }
+        command.push("text=$caption")
+        command.push("-F")
+        command.push("file=@$artifact")
+        command.push(a.drop_url.clone())
+        let quoted = Vec.new<str>()
+        let encoded = Vec.new<str>()
+        for word in command {
+            quoted.push(shell_quote(word))
+            encoded.push(std.json.encode(word))
+        }
+        drops.push("{\"card_id\":${std.json.encode(card)},\"mode\":\"dry-run\",\"drop_url\":${std.json.encode(a.drop_url)},\"artifact\":${std.json.encode(artifact)},\"text\":${std.json.encode(caption)},\"command\":[${std.text.join(encoded, ",")}],\"ok\":true}")
+        lines.push("ok=1 dry_run=1 card_id=$card artifact=$artifact")
+        lines.push("cmd=${std.text.join(quoted, " ")}")
+        lines.push("hint: nothing was uploaded; this binary only performs dry runs")
+    }
+    let receipt = "{\"ok\":\"1\",\"mode\":\"dry-run\",\"drop_url\":${std.json.encode(a.drop_url)},\"drops\":[${std.text.join(drops, ",")}]}"
+    let files = "{\"artifact\": ${std.json.encode(artifact)}}"
+    std.sys.Fs.write_atomic("${stem(a.file)}.publish.manifest.json", std.bytes.of_str(manifest(deck, "publish", receipt, files)).view_of())?
+    say("${summary(deck)}\n${std.text.join(lines, "\n")}")?
+    0
+}
+
+priv fn dispatch(mut run: Run, argv: Vec<str>) -> u64
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if argv.is_empty() { return usage(mut run, "no command given") }
+    let command = argv[0].clone()
+    if command == "--help" || command == "-h" { say(USAGE)?; return 0 }
+    if command == "--version" { say("Pulse v1.0.0")?; return 0 }
+    if command == "targets" { say(TARGETS.replace(" ", "\n"))?; return 0 }
+    if !in_words("check check-json trace build watch publish", command) {
+        if in_words("render export webgpu build-json new studio critique ship asr doctor demo capture record replay dump", command) {
+            run.command = command.clone()
+            return unsupported(mut run, "the `$command` command")
+        }
+        return usage(mut run, "unknown command")
+    }
+    run.command = command.clone()
+    let a = Args {}
+    let problem = parse_args(command, argv, 1, mut a)
+    if !problem.is_empty() { return usage(mut run, problem) }
+    if a.file.is_empty() { return usage(mut run, "$command needs a file") }
+    run.path = a.file.clone()
+    if command == "check-json" || command == "check" && lower(a.file).ends_with(".json") {
+        if !a.style.is_empty() { return usage(mut run, "--style does not apply to JSON decks") }
+        return check_json_file(mut run, a)?
+    }
+    if command == "check" || command == "trace" {
+        if a.json || !a.evidence.is_empty() { return usage(mut run, "--json and --evidence apply to JSON decks") }
+        let loaded = load(mut run, a.file, a.style)?
+        let .Some(deck) = loaded.deck else { return loaded.status }
+        if command == "trace" { std.sys.Stdio.write_out(std.bytes.of_str(trace(deck)).view_of())? }
+        say(summary(deck))?
+        return 0
+    }
+    if command == "build" {
+        if !a.backend.is_empty() { return unsupported(mut run, "video backends") }
+        return build_file(mut run, a, a.target)?
+    }
+    if command == "watch" {
+        if !a.once { return unsupported(mut run, "watching without --once") }
+        return build_file(mut run, a, "essay")?
+    }
+    publish_file(mut run, a)?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let run = Run {}
+        let status = 1u64
+        try {
+            status = dispatch(mut run, std.os.args())?
+        } catch {
+            std.sys.IoError { .. } => {
+                run.fail("CLI_FAILURE", "file operation failed")
+                err("error: a file operation failed")
+            }
+            std.Malformed { .. } => {
+                run.fail("CLI_FAILURE", "input is not valid UTF-8 text")
+                err("error: input is not valid UTF-8 text")
+            }
+        }
+        std.sys.Process.exit(status.to_u8())
+    }
+}

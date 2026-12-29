@@ -20,7 +20,6 @@ mkdir -p .scratch
 run=$(mktemp -d "$root/.scratch/e2e.XXXXXXXX")
 echo "Artifacts in $run" >&2
 export TMPDIR="$run" PULSE_EVAL_LOG=off
-export PATH="$root/.venv/bin:$PATH"
 case "$mode" in
     record)
         (cd tests && "$blood" build capture.main -o "$run/capture") >&2

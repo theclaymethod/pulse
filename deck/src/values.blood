@@ -1,0 +1,604 @@
+namespace deck
+
+/// prov: 0 literal, 1 measured, 2 unverified claim.
+pub struct Num { value: f64, unit: str = "", prov: u64 = 0, claims: Vec<str> = [], sources: Vec<str> = [], paths: Vec<str> = [] }
+
+pub fn Num.shown(n: Num) -> str { "${fmt(n.value)}${n.unit}" }
+pub fn Num.type_name(n: Num) -> str {
+    if n.prov == 1 { "Number<Verified>" } else if n.prov == 2 { "Claim<Unverified>" } else { "Number<Literal>" }
+}
+
+/// kind: none, num, file or metrics.
+pub struct Binding {
+    name: str, kind: str = "none", num: Num, path: str = "", sha: str = "", media: str = "",
+    data: std.json.Value = .Null, span: Span, declared: bool = false,
+}
+
+pub struct Item { label: str, value: str }
+
+pub struct Card { f: Map<str, str>, rows: Vec<Item>, proves: Vec<str> = [] }
+
+pub fn Card.get(c: Card, key: str) -> str { c.f.lookup(key.clone()) ?? "" }
+pub fn Card.has(c: Card, key: str) -> bool { c.f.contains(key.clone()) }
+pub fn Card.set(mut c: Card, key: str, value: str) { c.f.insert(key.clone(), value.clone()) }
+
+pub struct Beat {
+    index: u64, kind: str, card: Card, say: str = "", voiced: bool = false, seconds: f64 = 0.0, start: f64 = 0.0,
+    span: Span, evidence: Vec<str> = [], claims: Vec<str> = [], grounded: bool = false,
+    figures: Vec<str> = [], figure_paths: Vec<str> = [], repeats: bool = false, motions: Vec<str> = [],
+    ops: Vec<str> = [], id: str = "",
+}
+
+pub struct Claim { name: str, value: str, caveated_by: Option<u64> = .None, span: Span }
+
+pub struct Pending { claim: str, span: Span, slot: str }
+
+pub struct Checked {
+    title: str, aspect: str, voice: str, tempo: f64, wpm: u64, beats: Vec<Beat>, evidence: Vec<Binding>,
+    claims: Vec<Claim>, publish: Vec<str>, emits: Vec<str>, seconds: f64, style: str, hash: str,
+}
+
+pub struct Ck {
+    base: str, diags: Vec<Diag> = [], env: Vec<Binding> = [], used: Vec<str> = [], claims: Vec<Claim> = [],
+    pending: Vec<Pending> = [], caveats: Vec<str> = [], cur_claims: Vec<str> = [], cur_evidence: Vec<str> = [], cur_figures: Vec<str> = [], cur_paths: Vec<str> = [], cur_index: u64 = 0, asserted: Vec<Node> = [], asserted_places: Vec<str> = [],
+    stated: Vec<Num> = [], said: Vec<Num> = [], onscreen: Vec<Num> = [], derived: Vec<Num> = [],
+    seen: Vec<str> = [], unsupported: str = "",
+}
+
+pub fn Ck.err(mut c: Ck, code: str, message: str, span: Span, label: str, help: str) {
+    c.diags.push(diag(code, message, span, label, help))
+}
+
+pub fn Ck.warn(mut c: Ck, code: str, message: str, span: Span, label: str, help: str) {
+    let d = diag(code, message, span, label, help)
+    d.warning = true
+    c.diags.push(move d)
+}
+
+pub fn Ck.refuse(mut c: Ck, what: str) {
+    if c.unsupported.is_empty() { c.unsupported = what.clone() }
+}
+
+pub fn Ck.lookup_name(c: Ck, name: str) -> Option<u64> {
+    for i in 0..c.env.len() { if c.env[i].name == name { return .Some(i) } }
+    .None
+}
+
+pub fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
+}
+
+pub fn Ck.lookup(mut c: Ck, node: Node) -> Option<Num> {
+    let path = node.text.split(".")
+    let name = path[0].clone()
+    let .Some(at) = c.lookup_name(name) else {
+        let names = Vec.new<str>()
+        for b in c.env { names.push(b.name.clone()) }
+        let hint = suggest(name, names, "")
+        c.err("E0101", "unknown name `$name`", node.span, "not declared in this deck",
+            if hint.is_empty() { "declare it with `use` or `let` above this line" } else { hint.clone() })
+        return .None
+    }
+    add_unique(mut c.used, name)
+    let kind = c.env[at].kind.clone()
+    if kind == "none" { return .None }
+    if kind == "metrics" {
+        let data = c.env[at].data.clone()
+        let file = file_name(c.env[at].path)
+        for depth in 1..path.len() {
+            let key = path[depth].clone()
+            let next: Option<std.json.Value> = .None
+            if data.get_view(key) is .Some(v) { next = .Some(v.to_owned()) }
+            let .Some(found) = next else {
+                let keys = Vec.new<str>()
+                let object = false
+                if data is .Object { keys: names, values } {
+                    object = true
+                    for k in 0..names.len() { keys.push(names[k].clone()) }
+                }
+                let hint = if object { suggest(key, keys, "") } else { "" }
+                keys.sort()
+                let shown = if object { std.text.join(keys.slice(0, std.num.min(keys.len(), 6)), ", ") } else { "a leaf value" }
+                let upto = std.text.join(path.slice(0, depth + 1), ".")
+                c.err("E0303", "metric `$upto` is not in $file", node.span, "Proof<Verified> needs a measured value",
+                    "$hint keys here: $shown".trim())
+                return .None
+            }
+            data = found.clone()
+        }
+        let unit = ""
+        if data.get_view("value") is .Some(v) {
+            if v.as_f64().is_some() {
+                if data.get_view("unit") is .Some(u) { unit = u.as_str() ?? "" }
+                let inner = v.to_owned()
+                data = move inner
+            }
+        }
+        let .Some(value) = data.as_f64() else {
+            c.err("E0303", "metric `${node.text}` is not a number", node.span, "expected a measured number",
+                "point at a numeric leaf of the JSON file")
+            return .None
+        }
+        let sources = Vec.new<str>()
+        sources.push(name.clone())
+        let paths = Vec.new<str>()
+        paths.push(node.text.clone())
+        return .Some(Num { value, unit, prov: 1, sources, paths })
+    }
+    if path.len() > 1 {
+        c.err("E0105", "`$name` has no fields", node.span, "only metrics evidence has fields", "")
+        return .None
+    }
+    if kind == "num" { return .Some(c.env[at].num.clone()) }
+    c.err("E0105", "expected a number here", node.span, "this is media evidence, not a number", "")
+    .None
+}
+
+priv fn merged(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let out = a.clone()
+    for x in b { add_unique(mut out, x) }
+    out
+}
+
+priv fn join_prov(a: u64, b: u64) -> u64 { std.num.max(a, b) }
+
+priv fn combined(a: Num, b: Num, value: f64, unit: str) -> Num {
+    Num { value, unit: unit.clone(), prov: join_prov(a.prov, b.prov), claims: merged(a.claims, b.claims),
+        sources: merged(a.sources, b.sources), paths: merged(a.paths, b.paths) }
+}
+
+pub fn Ck.number(mut c: Ck, node: Node) -> Option<Num> {
+    if node.kind == "num" { return .Some(Num { value: node.num, unit: node.unit.clone() }) }
+    if node.kind == "ref" { return c.lookup(node) }
+    if node.kind == "bin" { return c.arithmetic(node) }
+    if node.kind == "call" { return c.call(node) }
+    c.err("E0105", "expected a number here", node.span, "this is not a number", "")
+    .None
+}
+
+priv fn Ck.arithmetic(mut c: Ck, node: Node) -> Option<Num> {
+    let a = c.number(node.kids[0])
+    let b = c.number(node.kids[1])
+    let .Some(x) = a else { return .None }
+    let .Some(y) = b else { return .None }
+    let op = node.text.clone()
+    let unit = if x.unit.is_empty() { y.unit.clone() } else { x.unit.clone() }
+    let both = !x.unit.is_empty() && !y.unit.is_empty()
+    if op == "+" || op == "-" {
+        if both && x.unit != y.unit {
+            c.err("E0305", "unit mismatch: ${x.unit} $op ${y.unit}", node.span, "Number<${x.unit}> $op Number<${y.unit}>",
+                "convert one side so both carry the same unit")
+            return .None
+        }
+        return .Some(combined(x, y, if op == "+" { x.value + y.value } else { x.value - y.value }, unit))
+    }
+    if op == "*" {
+        if both {
+            c.err("E0305", "unit mismatch: ${x.unit} * ${y.unit}", node.span, "v0 has no compound units", "multiply by a plain number")
+            return .None
+        }
+        return .Some(combined(x, y, x.value * y.value, unit))
+    }
+    if y.value == 0.0 {
+        c.err("E0105", "division by zero", node.kids[1].span, "this is zero", "")
+        return .None
+    }
+    if both && x.unit != y.unit {
+        c.err("E0305", "unit mismatch: ${x.unit} / ${y.unit}", node.span, "v0 has no compound units", "")
+        return .None
+    }
+    let kept = if x.unit == y.unit { "" } else { x.unit.clone() }
+    .Some(combined(x, y, x.value / y.value, kept))
+}
+
+priv fn Ck.call(mut c: Ck, node: Node) -> Option<Num> {
+    let name = node.text.clone()
+    let n = node.kids.len()
+    if name == "claim" && n == 1 {
+        let .Some(inner) = c.number(node.kids[0]) else { return .None }
+        inner.prov = 2
+        if inner.claims.is_empty() { inner.claims.push("<anonymous>") }
+        return .Some(move inner)
+    }
+    if name == "round" && n > 0 {
+        let inner = c.number(node.kids[0])
+        let places = if n > 1 { c.number(node.kids[1]) } else { Option.Some(Num { value: 0.0 }) }
+        let .Some(x) = inner else { return .None }
+        let .Some(p) = places else { return .None }
+        x.value = round_to(x.value, std.num.clamp(p.value, 0.0, 9.0).to_u64())
+        return .Some(move x)
+    }
+    if name == "abs" && n == 1 {
+        let .Some(x) = c.number(node.kids[0]) else { return .None }
+        x.value = std.f64.abs(x.value)
+        return .Some(move x)
+    }
+    if (name == "min" || name == "max") && n >= 2 {
+        let values = Vec.new<Num>()
+        for arg in node.kids { if c.number(arg) is .Some(v) { values.push(v.clone()) } }
+        if values.len() != n { return .None }
+        let units = Vec.new<str>()
+        for v in values { if !v.unit.is_empty() { add_unique(mut units, v.unit) } }
+        if units.len() > 1 {
+            units.sort()
+            c.err("E0305", "unit mismatch in `$name`: ${std.text.join(units.clone(), ", ")}", node.span, "", "")
+            return .None
+        }
+        let chosen = values[0].clone()
+        for v in values {
+            let better = if name == "min" { v.value < chosen.value } else { v.value > chosen.value }
+            let value = if better { v.value } else { chosen.value }
+            chosen = combined(chosen, v, value, if units.is_empty() { "" } else { units[0].clone() })
+        }
+        return .Some(move chosen)
+    }
+    if name == "pct" && n == 2 {
+        let a = c.number(node.kids[0])
+        let b = c.number(node.kids[1])
+        let .Some(x) = a else { return .None }
+        let .Some(y) = b else { return .None }
+        if x.value == 0.0 {
+            c.err("E0105", "division by zero in `pct`", node.kids[0].span, "baseline is zero", "")
+            return .None
+        }
+        if !x.unit.is_empty() && !y.unit.is_empty() && x.unit != y.unit {
+            c.err("E0305", "unit mismatch in `pct`: ${x.unit} vs ${y.unit}", node.span, "", "")
+            return .None
+        }
+        return .Some(combined(x, y, round_to((y.value - x.value) / std.f64.abs(x.value) * 100.0, 1), "%"))
+    }
+    if name == "file" || name == "metrics" || name == "table" || name == "capture" {
+        c.err("E0105", "`$name(...)` only binds evidence in a `use` statement", node.span, "", "")
+    } else {
+        c.err("E0101", "unknown function `$name`", node.span, "", "functions: claim, round, abs, min, max, pct")
+    }
+    .None
+}
+
+/// An evidence slot takes a measured number, or a claim that a flag caveats.
+pub fn Ck.ground(mut c: Ck, node: Node, value: Option<Num>, slot: str, ratio: str) -> Option<Num> {
+    let .Some(v) = value else { return .None }
+    if v.prov == 0 {
+        let held = c.binding_for(v.value, v.unit, .None)
+        c.err("E0301", "ungrounded number in $slot", node.span, "${v.type_name()}, expected Number<Verified>",
+            if held.is_empty() { "read it from metrics(\"file.json\"), or mark it `let x = claim(...)` and caveat it in a flag" } else { held.clone() })
+    } else { c.show(node, v, slot, ratio) }
+    .Some(v.clone())
+}
+
+/// Record a bound number: a claim owes a caveat, a measurement is evidence.
+priv fn Ck.show(mut c: Ck, node: Node, value: Num, slot: str, ratio: str) {
+    if value.prov == 2 {
+        let claims = value.claims.clone()
+        claims.sort()
+        for claim in claims {
+            c.pending.push(Pending { claim: claim.clone(), span: node.span, slot: slot.clone() })
+            c.cur_claims.push(claim.clone())
+        }
+    } else {
+        let sources = value.sources.clone()
+        sources.sort()
+        for source in sources { c.cur_evidence.push(source.clone()) }
+    }
+    if slot == "say" {
+        c.said.push(value.clone())
+        return
+    }
+    let shown = value.clone()
+    if shown.unit.is_empty() { shown.unit = ratio.clone() }
+    // A card may speak the gap, ratio or change between two numbers it shows side by side.
+    let extra = Vec.new<Num>()
+    for other in c.onscreen {
+        if shown.value != 0.0 && other.value != 0.0 && shown.unit == other.unit {
+            let a = std.f64.abs(shown.value)
+            let b = std.f64.abs(other.value)
+            let big = std.f64.max(a, b)
+            let small = std.f64.min(a, b)
+            let prov = join_prov(shown.prov, other.prov)
+            let claims = merged(shown.claims, other.claims)
+            extra.push(Num { value: std.f64.abs(shown.value - other.value), unit: shown.unit.clone(), prov, claims: claims.clone() })
+            extra.push(Num { value: big / small, unit: "x", prov, claims: claims.clone() })
+            extra.push(Num { value: (big / small - 1.0) * 100.0, unit: "%", prov, claims: claims.clone() })
+            extra.push(Num { value: (1.0 - small / big) * 100.0, unit: "%", prov, claims })
+        }
+    }
+    for n in extra { c.derived.push(n.clone()) }
+    c.onscreen.push(shown.clone())
+    {
+        let paths = shown.paths.clone()
+        paths.sort()
+        let joined = std.text.join(paths.clone(), ",")
+        add_unique(mut c.cur_figures, "$joined|${shown.value}")
+        for path in paths { add_unique(mut c.cur_paths, path) }
+    }
+    c.stated.push(move shown)
+}
+
+priv fn walk_numbers(path: str, data: std.json.Value, mut names: Vec<str>, mut values: Vec<Num>) {
+    match data {
+        .Object { keys, values: inner } => {
+            if data.get_view("value") is .Some(v) {
+                if v.as_f64() is .Some(n) {
+                    let unit = ""
+                    if data.get_view("unit") is .Some(u) { unit = u.as_str() ?? "" }
+                    names.push(path.clone())
+                    values.push(Num { value: n, unit })
+                    return
+                }
+            }
+            for i in 0..keys.len() { walk_numbers("$path.${keys[i]}", inner[i], mut names, mut values) }
+        }
+        .Number { .. } => {
+            if data.as_f64() is .Some(n) {
+                names.push(path.clone())
+                values.push(Num { value: n })
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every number in the declared metrics files, by the path a deck would write.
+pub fn Ck.measured_numbers(c: Ck, mut names: Vec<str>, mut values: Vec<Num>) {
+    for b in c.env { if b.kind == "metrics" { walk_numbers(b.name, b.data, mut names, mut values) } }
+}
+
+/// The exact replacement for a typed or spoken number that a metrics file already holds.
+pub fn Ck.binding_for(c: Ck, value: f64, unit: str, said: Option<Figure>) -> str {
+    let names = Vec.new<str>()
+    let values = Vec.new<Num>()
+    c.measured_numbers(mut names, mut values)
+    let same = Vec.new<u64>()
+    let loose = Vec.new<u64>()
+    for i in 0..names.len() {
+        let held = values[i]
+        let fits = unit.is_empty() || unit == held.unit
+        if !fits && held.unit.is_empty() && (unit == "x" || unit == "%") {
+            let clash = false
+            for v in c.stated {
+                if has(v.paths, names[i]) && (v.unit == "x" || v.unit == "%") && v.unit != unit { clash = true }
+            }
+            let whole = held.value == std.f64.trunc(held.value)
+            fits = !clash && !(whole && said.is_some())
+        }
+        if !fits { continue() }
+        if fmt(held.value) == fmt(value) { same.push(i) }
+        if said is .Some(f) { if f.matches(held.value, if held.unit.is_empty() { unit.clone() } else { held.unit.clone() }) { loose.push(i) } }
+    }
+    let chosen = if same.is_empty() { move loose } else { move same }
+    if chosen.is_empty() { return "" }
+    let spelled = Vec.new<str>()
+    for k in 0..std.num.min(chosen.len(), 3) {
+        let i = chosen[k]
+        let suffix = if values[i].unit.is_empty() { unit.clone() } else { "" }
+        spelled.push("`{${names[i]}}$suffix`")
+    }
+    "that number is in your metrics, so write ${std.text.join(spelled, " or ")}"
+}
+
+priv fn inside(node: Node, start: u64, end: u64) -> Span {
+    Span { line: node.span.line, col: node.span.col + 1 + start, end: node.span.col + 1 + end }
+}
+
+struct Interpolation { start: u64, end: u64, prefix: u64, suffix: u64, path: str }
+
+/// The next `{m.path}` with whatever currency or unit is glued to it.
+priv fn interpolation(cps: Vec<u32>, from: u64) -> Option<Interpolation> {
+    let n = cps.len()
+    let i = from
+    while i < n {
+        if cps[i] == '{' && i + 1 < n && (is_alpha(cps[i + 1]) || cps[i + 1] == '_') {
+            let j = i + 1
+            while j < n && (is_word_char(cps[j]) || cps[j] == '.') { j += 1 }
+            if j < n && cps[j] == '}' {
+                let start = i
+                if i > from && (cps[i - 1] == '$' || cps[i - 1] == 0x20AC || cps[i - 1] == 0xA3 || cps[i - 1] == '~') { start = i - 1 }
+                let end = j + 1
+                while end < n && (cps[end] == '%' || cps[end] == 0xB0 || cps[end] == 0xB5 || cps[end] == 0xB2 || cps[end] == 0xD7 || (cps[end] >= 'a' && cps[end] <= 'z') || is_upper(cps[end])) { end += 1 }
+                return .Some(Interpolation { start, end, prefix: i - start, suffix: j + 1, path: sub(cps, i + 1, j) })
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn has_interpolation(text: str) -> bool { interpolation(codepoints(text), 0).is_some() }
+
+priv fn Ck.unverified_numerals(mut c: Ck, node: Node, field: str) {
+    let cps = codepoints(node.text)
+    for bare in find_bare_numerals(node.text) {
+        let token = sub(cps, bare.start, bare.end)
+        let figures = stated_figures(token)
+        let held = if figures.is_empty() { "" } else { c.binding_for(figures[0].value, figures[0].unit, .None) }
+        c.err("E0308", "unverified numeral `$token` in $field string", inside(node, bare.start, bare.end),
+            "Text<NoBareNumerals>, expected {verified} or {claim}",
+            if held.is_empty() { "bind it from metrics(...) as {{m.field}}, or declare `let n = claim($token)` and use `{{n}}` with `flag \"...\" {{ caveat n }}`".replace("{{", "{").replace("}}", "}") } else { held.clone() })
+    }
+}
+
+pub struct TextRule { cap: u64 = 0, grounded: bool = true, numerals: bool = true, emphasize: bool = false, then: str = "" }
+
+/// Expand and check a string. A cap of 0 means no word limit.
+pub fn Ck.text(mut c: Ck, node: Node, field: str, rule: TextRule) -> str {
+    if node.kind != "str" {
+        c.err("E0105", "$field must be a string", node.span, "expected Text", "")
+        return ""
+    }
+    if rule.numerals { c.unverified_numerals(node, field) }
+    let star = rule.emphasize && !node.text.contains("*")
+    let cps = codepoints(node.text)
+    let context = codepoints("${node.text} ${rule.then}")
+    let out = std.bytes.Bytes.new()
+    let at = 0u64
+    while true {
+        let .Some(m) = interpolation(cps, at) else { break }
+        out.push_str(sub(cps, at, m.start))
+        at = m.end
+        let reference = Node { kind: "ref", text: m.path.clone(), span: inside(node, m.start + m.prefix, m.suffix) }
+        let value = c.number(reference)
+        if rule.grounded {
+            let ratio = ratio_after(context, m.suffix)
+            value = c.ground(reference, value, field, ratio.unit)
+        }
+        let .Some(v) = value else {
+            out.push_str(sub(cps, m.start, m.end))
+            continue()
+        }
+        let shown = v.shown()
+        if !v.unit.is_empty() {
+            let after = sub(cps, m.suffix, cps.len())
+            let glued = after.starts_with(v.unit) || (after.starts_with(" ") && after.trim().starts_with(v.unit))
+            if glued && shown.ends_with(v.unit) { shown = shown[0..shown.len() - v.unit.len()].trim().clone() }
+        }
+        shown = "${sub(cps, m.start, m.start + m.prefix)}$shown${sub(cps, m.suffix, m.end)}"
+        if star {
+            star = false
+            shown = "*$shown*"
+        }
+        out.push_str(shown)
+    }
+    out.push_str(sub(cps, at, cps.len()))
+    let shown = out.to_str() ?? ""
+    let have = count_words(shown)
+    if rule.cap > 0 && have > rule.cap {
+        c.err("E0201", "$field has $have words, cap is ${rule.cap}", node.span, "Text<Words <= ${rule.cap}>",
+            "on-card text is a label; move the sentence into `say`")
+    }
+    shown
+}
+
+/// A hero number: a bound expression, or text that spells its unit.
+pub fn Ck.stat(mut c: Ck, node: Node, then: str) -> str {
+    if node.kind == "str" {
+        let shown = c.text(node, "stat", .{ cap: 3, then: then.clone() })
+        if !has_interpolation(node.text) && find_bare_numerals(node.text).is_empty() {
+            c.err("E0105", "a stat is a number", node.span, "expected a bound number", "write stat m.path, or stat \"{m.path}x\" to add a unit")
+        }
+        return shown
+    }
+    let value = c.number(node)
+    let ratio = ratio_after(codepoints(then), 0)
+    let held = c.ground(node, value, "stat", ratio.unit)
+    let .Some(v) = held else { return "" }
+    v.shown()
+}
+
+pub fn Ck.check_figure(mut c: Ck, node: Node, f: Figure, place: str) {
+    let same = Vec.new<Num>()
+    for v in c.stated { if f.matches(v.value, v.unit) { same.push(v.clone()) } }
+    for v in c.said { if f.matches(v.value, v.unit) { same.push(v.clone()) } }
+    for v in c.derived { if f.matches(v.value, v.unit) { same.push(v.clone()) } }
+    let span = inside(node, f.start, f.end)
+    if same.is_empty() {
+        let shown = Vec.new<str>()
+        for v in c.stated { add_unique(mut shown, v.shown()) }
+        let held = c.binding_for(f.value, f.unit, .Some(figure_copy(f)))
+        let prefix = if shown.is_empty() { "" } else { "this deck shows ${std.text.join(shown, ", ")}. " }
+        let help = if held.is_empty() { "${prefix}Cut the figure, or declare `let n = claim(${fmt(f.value)}${f.unit})`, show {n} and caveat it in a flag" } else { held.clone() }
+        c.err("E0308", "`${f.text}` in $place is not a number this deck shows", span, "Speech<Figures in Evidence>", help)
+        return
+    }
+    for v in same { if v.prov != 2 { return } }
+    for p in c.pending { if has(same[0].claims, p.claim) { return } }
+    let claims = same[0].claims.clone()
+    claims.sort()
+    if !claims.is_empty() { c.pending.push(Pending { claim: claims[0].clone(), span, slot: place.clone() }) }
+}
+
+priv fn figure_copy(f: Figure) -> Figure {
+    Figure { text: f.text.clone(), value: f.value, places: f.places, unit: f.unit.clone(), start: f.start, end: f.end }
+}
+
+pub fn hex(digest: [u8; 32]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..32u64 {
+        let b = digest[i].to_u64()
+        out.push_byte(digits.byte(b / 16))
+        out.push_byte(digits.byte(b % 16))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn Ck.declare(mut c: Ck, name: str, span: Span) -> Option<u64> {
+    if c.lookup_name(name).is_some() {
+        c.err("E0102", "`$name` is already declared", span, "second declaration", "")
+        return .None
+    }
+    c.env.push(Binding { name: name.clone(), num: Num { value: 0.0 }, span })
+    .Some(c.env.len() - 1)
+}
+
+pub fn Ck.bind_use(mut c: Ck, name: str, source: Node, span: Span) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let .Some(at) = c.declare(name, span) else { return }
+    if !(source.kind == "call" && in_words("file metrics table capture", source.text) && !source.kids.is_empty() && source.kids[0].kind == "str") {
+        c.err("E0105", "`use` binds evidence", source.span,
+            "expected file(\"path\"), metrics(\"path.json\"), table(\"path.csv\") or capture(\"folder\")", "")
+        return
+    }
+    if source.text == "capture" {
+        c.refuse("demo captures")
+        return
+    }
+    let target = source.kids[0].clone()
+    let path = if target.text.starts_with("/") { target.text.clone() } else { std.path.join(c.base, target.text) }
+    let regular = false
+    if !target.text.is_empty() && std.sys.Fs.exists(path)? { regular = std.sys.Fs.stat(path)?.kind == .File }
+    if !regular {
+        c.err("E0302", "evidence file not found: ${target.text}", target.span, "Evidence<Verified> must exist on disk",
+            "render or capture the real artifact first; a proof cannot point at nothing")
+        return
+    }
+    let bytes = std.sys.Fs.read(path)?
+    let digest = hex(std.crypto.sha256(bytes.view_of()))
+    if source.kids.len() > 1 && source.kids[1].kind == "str" && !digest.starts_with(lower(source.kids[1].text)) {
+        c.err("E0304", "evidence changed since it was pinned: ${target.text}", source.kids[1].span,
+            "file is now sha256 ${digest[0..12]}", "review the new artifact, then update the pin")
+        return
+    }
+    let low = lower(path)
+    let parts = file_name(low).split(".")
+    let suffix = if parts.len() > 1 { ".${parts[parts.len() - 1]}" } else { "" }
+    c.env[at].path = path.clone()
+    c.env[at].sha = digest.clone()
+    if source.text == "metrics" || source.text == "table" {
+        if suffix == ".csv" {
+            c.refuse("CSV tables in .pulse decks")
+            return
+        }
+        try {
+            let data = std.json.Value.parse_bytes(bytes.view_of())?
+            c.env[at].data = move data
+            c.env[at].kind = "metrics"
+            c.env[at].media = "metrics"
+        } catch {
+            std.json.Bad { .. } => c.err("E0303", "metrics file is not valid JSON: ${target.text}", target.span, "", "")
+        }
+    } else if in_words(".png .jpg .jpeg .webp", suffix) || in_words(".mp4 .mov .webm", suffix) {
+        c.env[at].kind = "file"
+        c.env[at].media = if in_words(".png .jpg .jpeg .webp", suffix) { "image" } else { "video" }
+    } else {
+        let shown = if suffix.is_empty() { "with no extension" } else { suffix.clone() }
+        c.err("E0302", "unsupported evidence type $shown", target.span, "expected an image or a clip",
+            "use one of .png .jpg .jpeg .webp .mp4 .mov .webm")
+        return
+    }
+    c.env[at].declared = c.env[at].kind != "none"
+}
+
+pub fn Ck.bind_let(mut c: Ck, name: str, expr: Node, span: Span) {
+    let .Some(at) = c.declare(name, span) else { return }
+    let .Some(value) = c.number(expr) else { return }
+    if has(value.claims, "<anonymous>") {
+        let claims = Vec.new<str>()
+        for x in value.claims { if x != "<anonymous>" { claims.push(x.clone()) } }
+        add_unique(mut claims, name)
+        value.claims = move claims
+        c.claims.push(Claim { name: name.clone(), value: value.shown(), span })
+    }
+    c.env[at].kind = "num"
+    c.env[at].num = move value
+    c.env[at].declared = true
+}

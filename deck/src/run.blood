@@ -1,0 +1,14 @@
+namespace deck
+
+/// One command's outcome, appended to the authoring ledger. Deck text is never stored.
+pub struct Run {
+    command: str = "", path: str = "", source: str = "", has_source: bool = false,
+    codes: Vec<str> = [], messages: Vec<str> = [], warnings: Vec<str> = [],
+    primitives: Vec<str> = [], sites: Vec<str> = [], scenes: u64 = 0, backend: str = "",
+}
+
+pub fn Run.fail(mut run: Run, code: str, message: str) {
+    run.codes.push(code.clone())
+    let cps = codepoints(message)
+    run.messages.push(sub(cps, 0, std.num.min(cps.len(), 240)))
+}

@@ -1,0 +1,242 @@
+namespace deck
+
+@derive(Copy)
+pub struct Span { line: u64, col: u64, end: u64 }
+
+pub fn Span.to(a: Span, b: Span) -> Span {
+    if a.line != b.line { return a }
+    Span { line: a.line, col: std.num.min(a.col, b.col), end: std.num.max(a.end, b.end) }
+}
+
+pub struct Diag {
+    code: str, message: str, span: Span, label: str, help: str, warning: bool,
+}
+
+pub fn diag(code: str, message: str, span: Span, label: str, help: str) -> Diag {
+    Diag { code: code.clone(), message: message.clone(), span, label: label.clone(), help: help.clone(), warning: false }
+}
+
+pub fn codepoints(s: str) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i).to_u32()
+        let (c, n) = if b < 0x80 { (b, 1u64) }
+            else if b < 0xE0 { (b % 32, 2u64) }
+            else if b < 0xF0 { (b % 16, 3u64) }
+            else { (b % 8, 4u64) }
+        for k in 1..n { c = c * 64 + s.byte(i + k).to_u32() % 64 }
+        out.push(c)
+        i += n
+    }
+    out
+}
+
+pub fn encode_cp(c: u32, mut out: std.bytes.Bytes) {
+    if c < 0x80 { out.push_byte(c.to_u8()) }
+    else if c < 0x800 {
+        out.push_byte((0xC0 + c / 64).to_u8())
+        out.push_byte((0x80 + c % 64).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 + c / 4096).to_u8())
+        out.push_byte((0x80 + c / 64 % 64).to_u8())
+        out.push_byte((0x80 + c % 64).to_u8())
+    } else {
+        out.push_byte((0xF0 + c / 262144).to_u8())
+        out.push_byte((0x80 + c / 4096 % 64).to_u8())
+        out.push_byte((0x80 + c / 64 % 64).to_u8())
+        out.push_byte((0x80 + c % 64).to_u8())
+    }
+}
+
+pub fn from_cps(cps: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in cps { encode_cp(c, mut out) }
+    out.to_str() ?? ""
+}
+
+pub fn sub(cps: Vec<u32>, a: u64, b: u64) -> str {
+    let end = std.num.min(b, cps.len())
+    if a >= end { return "" }
+    from_cps(cps.view_of()[a..end])
+}
+
+pub fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+pub fn is_upper(c: u32) -> bool { c >= 'A' && c <= 'Z' }
+pub fn is_alpha(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || is_upper(c) || (c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x2000 || c > 0x2BFF))
+}
+pub fn is_word_char(c: u32) -> bool { is_alpha(c) || is_digit(c) || c == '_' }
+pub fn lower_cp(c: u32) -> u32 { if is_upper(c) { c + 32 } else { c } }
+
+pub fn lower(s: str) -> str { std.text.lower(s) }
+
+/// The word count that card caps use: a word starts with an ASCII letter or digit.
+pub fn count_words(s: str) -> u64 {
+    let cps = codepoints(s)
+    let i = 0u64
+    let n = 0u64
+    while i < cps.len() {
+        let c = cps[i]
+        if (c >= 'a' && c <= 'z') || is_upper(c) || is_digit(c) {
+            i += 1
+            while i < cps.len() {
+                let d = cps[i]
+                if is_word_char(d) || d == '.' || d == '\'' || d == 0xB2 || d == '%' || d == '+' || d == '/' || d == '-' { i += 1 }
+                else { break }
+            }
+            n += 1
+        } else { i += 1 }
+    }
+    n
+}
+
+pub fn round_to(value: f64, places: u64) -> f64 {
+    let scale = std.f64.pow(10.0, places.to_f64())
+    std.f64.round_ties_even(value * scale) / scale
+}
+
+/// Two decimals at most, trailing zeros trimmed, no point for whole numbers.
+pub fn fmt(value: f64) -> str {
+    let negative = value < 0.0
+    let cents = std.f64.round_ties_even(std.f64.abs(value) * 100.0).to_u64()
+    let whole = cents / 100
+    let rest = cents % 100
+    let sign = if negative && cents > 0 { "-" } else { "" }
+    if rest == 0 { "$sign$whole" }
+    else if rest % 10 == 0 { "$sign$whole.${rest / 10}" }
+    else if rest < 10 { "$sign$whole.0$rest" }
+    else { "$sign$whole.$rest" }
+}
+
+pub fn one_decimal(value: f64) -> str {
+    let tenths = std.f64.round_ties_even(std.f64.abs(value) * 10.0).to_u64()
+    let sign = if value < 0.0 && tenths > 0 { "-" } else { "" }
+    "$sign${tenths / 10}.${tenths % 10}"
+}
+
+priv fn distance(a: str, b: str) -> u64 {
+    let row = Vec.new<u64>()
+    for j in 0..=b.len() { row.push(j) }
+    for i in 0..a.len() {
+        let previous = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let keep = previous + if a.byte(i) == b.byte(j) { 0u64 } else { 1u64 }
+            previous = row[j + 1]
+            row[j + 1] = std.num.min(std.num.min(previous + 1, row[j] + 1), keep)
+        }
+    }
+    row[b.len()]
+}
+
+pub fn gap(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// Recommend a legal spelling without accepting the typo. `aliases` holds "typed=meant" pairs.
+pub fn suggest(name: str, choices: Vec<str>, aliases: str) -> str {
+    let options = choices.clone()
+    options.sort()
+    if options.is_empty() { return "" }
+    let key = lower(name).replace("-", "_")
+    for pair in aliases.split(" ") {
+        let parts = pair.split("=")
+        if parts.len() == 2 && parts[0] == key {
+            for option in options { if option == parts[1] { return "Did you mean `$option`?" } }
+        }
+    }
+    let best = ""
+    let score = std.u64.MAX
+    let spread = std.u64.MAX
+    for option in options {
+        let d = distance(key, lower(option))
+        let g = gap(option.len(), key.len())
+        if d < score || (d == score && g < spread) {
+            best = option.clone()
+            score = d
+            spread = g
+        }
+    }
+    "Did you mean `$best`?"
+}
+
+pub fn words_of(list: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for w in list.split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    out
+}
+
+pub fn has(list: Vec<str>, item: str) -> bool {
+    for x in list { if x == item { return true } }
+    false
+}
+
+pub fn in_words(list: str, item: str) -> bool { has(words_of(list), item) }
+
+pub fn add_unique(mut list: Vec<str>, item: str) {
+    if !has(list, item) { list.push(item.clone()) }
+}
+
+pub fn repeat_char(c: str, n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..n { out.push_str(c) }
+    out.to_str() ?? ""
+}
+
+pub fn render_diags(diags: Vec<Diag>, source: str, path: str) -> str {
+    let lines = source.split("\n")
+    let order = Vec.new<u64>()
+    for i in 0..diags.len() {
+        // Insertion sort by line, column and code.
+        let at = order.len()
+        order.push(i)
+        while at > 0 {
+            let p = diags[order[at - 1]].span
+            let q = diags[i].span
+            let later = p.line > q.line || (p.line == q.line && (p.col > q.col ||
+                (p.col == q.col && diags[order[at - 1]].code.cmp(diags[i].code) == std.Ordering.Greater)))
+            if !later { break }
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    let blocks = Vec.new<str>()
+    let errors = 0u64
+    for k in order {
+        let code = diags[k].code.clone()
+        let span = diags[k].span
+        let severity = if diags[k].warning { "warning" } else { "error" }
+        if !diags[k].warning { errors += 1 }
+        let gutter = repeat_char(" ", "${span.line}".len())
+        let text = if span.line > 0 && span.line <= lines.len() { lines[span.line - 1].replace("\r", "") } else { "" }
+        let cps = codepoints(text)
+        let col = span.col
+        if cps.len() > 84 {
+            let back = if col > 15 { col - 15 } else { 0 }
+            let start = std.num.min(back, cps.len() - 84)
+            let head = if start > 0 { "... " } else { "" }
+            let tail = if start + 84 < cps.len() { " ..." } else { "" }
+            text = "$head${sub(cps, start, start + 84)}$tail"
+            col = col - start + if start > 0 { 4u64 } else { 0u64 }
+        }
+        let width = if span.end > span.col { span.end - span.col } else { 1 }
+        let carets = repeat_char("^", std.num.min(std.num.max(width, 1), 84))
+        let pad = repeat_char(" ", if col > 0 { col - 1 } else { 0 })
+        let marker = "$gutter | $pad$carets ${diags[k].label}".trim()
+        let block = "$severity[$code]: ${diags[k].message}\n$gutter--> $path:${span.line}:${span.col}\n$gutter |\n${span.line} | $text\n$gutter | $pad$carets ${diags[k].label}"
+        while block.ends_with(" ") { block = block[0..block.len() - 1].clone() }
+        if !diags[k].help.is_empty() { block = "$block\n$gutter = help: ${diags[k].help}" }
+        blocks.push(move block)
+    }
+    let warnings = diags.len() - errors
+    if errors > 0 {
+        let es = if errors != 1 { "s" } else { "" }
+        let tail = "error: $path does not typecheck ($errors error$es"
+        if warnings > 0 {
+            let ws = if warnings != 1 { "s" } else { "" }
+            tail = "$tail, $warnings warning$ws)"
+        } else { tail = "$tail)" }
+        blocks.push(move tail)
+    }
+    std.text.join(blocks, "\n\n")
+}

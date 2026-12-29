@@ -2,7 +2,7 @@ namespace pulsegpu
 
 const USAGE: str = "usage: pulsegpu INPUT.pulse|INPUT.wgsl -o OUT.mp4|OUT.wgsl [--width N] [--height N] [--fps N] [--crf N] [--font-dir DIR] [--seconds S]"
 
-/// The sidecar beside an emitted shader, shared with the Python host.
+/// The sidecar beside an emitted shader, used by the Metal host.
 @derive(std.Json)
 struct Manifest {
     width: u64, height: u64, seconds: f64, atlas_size: Vec<u64>, particles: u64, text_layers: u64, post: bool,

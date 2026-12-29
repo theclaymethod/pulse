@@ -3,8 +3,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 d=out/pulse-v1/swarm
 mkdir -p "$d"
-cli/pulse webgpu launch/shaders/titles.wgsl --fps 30 -o "$d/titles.mp4"
-cli/pulse update launch/swarm/replay.pulse --backend ffmpeg -o "$d/replay.mp4"
+bin/pulse webgpu launch/shaders/titles.wgsl --fps 30 -o "$d/titles.mp4"
+bin/pulse update launch/swarm/replay.pulse --backend ffmpeg -o "$d/replay.mp4"
 cd "$d"
 ffmpeg -y -v error -i titles.mp4 -i open.mp4 -i tour.mp4 -i register.mp4 -i ../row.mp4 -i ../themes/keep-up.mp4 \
  -i 0.wav -i 1.wav -i 2.wav -i 3.wav -i 4.wav -i ../shaders/music.wav -i replay.mp4 \

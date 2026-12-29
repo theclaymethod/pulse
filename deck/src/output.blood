@@ -1,0 +1,252 @@
+namespace deck
+
+priv fn esc(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#x27;") }
+
+priv fn rich(s: str) -> str {
+    let parts = esc(s).split("*")
+    if parts.len() < 3 { return esc(s) }
+    let out = ""
+    for i in 0..parts.len() {
+        if i % 2 == 1 && i + 1 < parts.len() { out.push("<mark>${parts[i]}</mark>") }
+        else if i % 2 == 1 { out.push("*${parts[i]}") }
+        else { out.push(parts[i]) }
+    }
+    out
+}
+
+priv const STYLE_PALETTES: str = "swiss=#f2f0ea,#1d1d1b,#e5431f vox=#fbf4e4,#14120f,#f6c700 wendover=#eef2f4,#1b2630,#c2452d xkcd=#ffffff,#111111,#2f6db5 3b1b=#10141c,#eef2f8,#58a6d6 obsidian=#111113,#f4f4f2,#d9a441"
+
+priv fn palette(style: str) -> str {
+    for entry in STYLE_PALETTES.split(" ") {
+        let parts = entry.split("=")
+        if parts[0] == style {
+            let c = parts[1].split(",")
+            return ":root{--paper:${c[0]};--ink:${c[1]};--accent:${c[2]}}"
+        }
+    }
+    ":root{--paper:#f2f0ea;--ink:#1d1d1b;--accent:#e5431f}"
+}
+
+priv fn mime(path: str) -> str {
+    let low = lower(path)
+    if low.ends_with(".png") { "image/png" } else if low.ends_with(".webp") { "image/webp" } else { "image/jpeg" }
+}
+
+priv fn image(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let low = lower(path)
+    if !(low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".webp")) {
+        return "<p class=\"clip\">Video evidence: ${esc(file_name(path))}</p>"
+    }
+    let data = std.enc.base64_str(std.sys.Fs.read(path)?.view_of(), .Standard)
+    "<img alt=\"\" src=\"data:${mime(path)};base64,$data\">"
+}
+
+priv fn section(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let card = beat.card.clone()
+    let kind = beat.kind.clone()
+    let out = "<section class=\"$kind\">\n"
+    let heading = ""
+    for key in words_of("title text headline sub") { if heading.is_empty() { heading = card.get(key) } }
+    if card.has("kicker") { out.push("<p>${esc(card.get("kicker"))}</p>\n") }
+    if kind == "hook" { out.push("<h1>${rich(heading)}</h1>\n") } else if !heading.is_empty() { out.push("<h2>${rich(heading)}</h2>\n") }
+    if card.has("description") { out.push("<p>${esc(card.get("description"))}</p>\n") }
+    if card.has("stat") { out.push("<p class=\"stat\">${rich(card.get("stat"))}</p>\n") }
+    if card.has("before") {
+        let unit = card.get("unit")
+        out.push("<p class=\"stat\">${esc(card.get("before"))}${esc(unit)} → ${esc(card.get("after"))}${esc(unit)}</p>\n")
+    }
+    if card.has("media") { out.push("${image(card.get("media"))?}\n") }
+    if kind == "split" {
+        for row in card.rows {
+            out.push("<figure><figcaption>${rich(row.label)}</figcaption>")
+            if !row.value.is_empty() { out.push(image(row.value)?) }
+            out.push("</figure>\n")
+        }
+    } else if !card.rows.is_empty() {
+        if kind == "code" {
+            out.push("<pre>")
+            for row in card.rows { out.push("${esc(row.label)}\n") }
+            out.push("</pre>\n")
+        } else {
+            let tag = if kind == "flow" || kind == "timeline" { "ol" } else { "ul" }
+            out.push("<$tag>\n")
+            for row in card.rows {
+                let value = if row.value.is_empty() { "" } else { " <b>${esc(row.value)}</b>" }
+                out.push("<li>${rich(row.label)}$value</li>\n")
+            }
+            out.push("</$tag>\n")
+        }
+    }
+    for key in words_of("badge chip label source") { if card.has(key) { out.push("<p><small>${esc(card.get(key))}</small></p>\n") } }
+    if !beat.say.is_empty() { out.push("<p class=\"say\">${esc(beat.say)}</p>\n") }
+    out.push("</section>\n")
+    out
+}
+
+pub fn essay(deck: Checked) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let body = ""
+    for beat in deck.beats { body.push(section(beat)?) }
+    let css = "body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif}section{margin:0 0 3rem}h1{font-size:2.6rem;line-height:1.05}h2{font-size:1.7rem;line-height:1.15}mark{background:none;color:var(--accent)}img{display:block;width:100%;height:auto}figure{margin:1rem 0}.stat{font-size:2.4rem;font-weight:700;margin:.4rem 0}pre{overflow-x:auto}"
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${esc(deck.title)}</title>\n<style>${palette(deck.style)}$css</style>\n</head>\n<body>\n<main>\n$body</main>\n</body>\n</html>\n"
+}
+
+/// WinAnsi bytes for a PDF string. Characters outside it print as a question mark.
+priv fn pdf_string(s: str, mut out: std.bytes.Bytes) {
+    out.push_byte('(')
+    for c in codepoints(s.replace("*", "")) {
+        if c == '(' || c == ')' || c == '\\' { out.push_byte('\\'); out.push_byte(c.to_u8()) }
+        else if c >= 32 && c < 127 || c >= 160 && c < 256 { out.push_byte(c.to_u8()) }
+        else if c == 0x2019 || c == 0x2018 { out.push_byte('\'') }
+        else if c == 0x201C || c == 0x201D { out.push_byte('"') }
+        else if c == 0x2192 { out.push_str("->") }
+        else { out.push_byte('?') }
+    }
+    out.push_byte(')')
+}
+
+struct Line { size: u64, text: str }
+
+priv fn wrap(mut lines: Vec<Line>, size: u64, text: str) {
+    let room = 900 / size
+    let line = ""
+    for word in text.split(" ") {
+        if word.is_empty() { continue() }
+        if !line.is_empty() && codepoints(line).len() + codepoints(word).len() + 1 > room {
+            lines.push(Line { size, text: line.clone() })
+            line = ""
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    if !line.is_empty() { lines.push(Line { size, text: line.clone() }) }
+}
+
+/// A printable A4 text sheet: headings, card entries and narration. Pictures are not embedded.
+pub fn sheet(deck: Checked) -> Vec<u8> {
+    let lines = Vec.new<Line>()
+    wrap(mut lines, 20, deck.title)
+    for beat in deck.beats {
+        lines.push(Line { size: 10, text: "" })
+        let heading = ""
+        for key in words_of("title text headline sub") { if heading.is_empty() { heading = beat.card.get(key) } }
+        if beat.kind == "stamp" { heading = std.text.upper(heading) }
+        wrap(mut lines, 15, heading)
+        if beat.card.has("stat") { wrap(mut lines, 18, beat.card.get("stat")) }
+        if beat.card.has("before") { wrap(mut lines, 18, "${beat.card.get("before")} -> ${beat.card.get("after")} ${beat.card.get("unit")}") }
+        for row in beat.card.rows { wrap(mut lines, 11, "- ${row.label} ${if beat.kind == "split" { "" } else { row.value.clone() }}") }
+        for key in words_of("badge chip label source") { if beat.card.has(key) { wrap(mut lines, 10, beat.card.get(key)) } }
+        wrap(mut lines, 11, beat.say)
+    }
+    let out = std.bytes.Bytes.new()
+    let offsets = Vec.new<u64>()
+    out.push_str("%PDF-1.4\n")
+    let contents = Vec.new<Vec<u8>>()
+    let current = std.bytes.Bytes.new()
+    let y = 790u64
+    for line in lines {
+        let step = line.size + 6
+        if y < 50 + step {
+            contents.push(current.view_of().to_vec())
+            current = std.bytes.Bytes.new()
+            y = 790
+        }
+        y -= step
+        if line.text.is_empty() { continue() }
+        current.push_str("BT /F1 ${line.size} Tf 56 $y Td ")
+        pdf_string(line.text, mut current)
+        current.push_str(" Tj ET\n")
+    }
+    contents.push(current.view_of().to_vec())
+    let n = contents.len()
+    let kids = Vec.new<str>()
+    for i in 0..n { kids.push("${4 + 2 * i} 0 R") }
+    offsets.push(out.len())
+    out.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    offsets.push(out.len())
+    out.push_str("2 0 obj\n<< /Type /Pages /Count $n /Kids [${std.text.join(kids, " ")}] >>\nendobj\n")
+    offsets.push(out.len())
+    out.push_str("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
+    for i in 0..n {
+        offsets.push(out.len())
+        out.push_str("${4 + 2 * i} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>\nendobj\n")
+        offsets.push(out.len())
+        out.push_str("${5 + 2 * i} 0 obj\n<< /Length ${contents[i].len()} >>\nstream\n")
+        out.push_bytes(contents[i].view_of())
+        out.push_str("endstream\nendobj\n")
+    }
+    let xref = out.len()
+    out.push_str("xref\n0 ${offsets.len() + 1}\n0000000000 65535 f \n")
+    for offset in offsets {
+        let digits = "$offset"
+        out.push_str("${repeat_char("0", 10 - digits.len())}$digits 00000 n \n")
+    }
+    out.push_str("trailer\n<< /Size ${offsets.len() + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+    out.view_of().to_vec()
+}
+
+priv fn strings(list: Vec<str>) -> str {
+    let out = Vec.new<str>()
+    for x in list { out.push(std.json.encode(x)) }
+    "[${std.text.join(out, ",")}]"
+}
+
+pub fn manifest(deck: Checked, target: str, receipt: str, files: str) -> str {
+    let beats = Vec.new<str>()
+    for b in deck.beats {
+        beats.push("{\"id\":${std.json.encode(b.id)},\"kind\":${std.json.encode(b.kind)},\"start\":${fmt(b.start)},\"seconds\":${fmt(b.seconds)},\"grounded\":${b.grounded},\"evidence\":${strings(b.evidence)},\"claims\":${strings(b.claims)}}")
+    }
+    let evidence = Vec.new<str>()
+    for e in deck.evidence {
+        let kind = if e.kind == "metrics" { "metrics" } else { e.media.clone() }
+        evidence.push("${std.json.encode(e.name)}:{\"kind\":${std.json.encode(kind)},\"path\":${std.json.encode(e.path)},\"sha256\":${std.json.encode(e.sha)}}")
+    }
+    let claims = Vec.new<str>()
+    for c in deck.claims {
+        let by = "null"
+        if c.caveated_by is .Some(i) { by = "$i" }
+        claims.push("${std.json.encode(c.name)}:{\"value\":${std.json.encode(c.value)},\"caveated_by\":$by}")
+    }
+    let shown = 0u64
+    let total = 0u64
+    for b in deck.beats {
+        if b.kind == "flag" { continue() }
+        total += 1
+        if b.grounded && !b.repeats { shown += 1 }
+    }
+    let share = if total > 0 { round_to(shown.to_f64() / total.to_f64(), 3) } else { 0.0 }
+    "{\n \"deck\": ${std.json.encode(deck.hash)},\n \"title\": ${std.json.encode(deck.title)},\n \"seconds\": ${fmt(deck.seconds)},\n \"wpm\": ${deck.wpm},\n \"tempo\": ${deck.tempo},\n \"evidence_share\": $share,\n \"beats\": [${std.text.join(beats, ",")}],\n \"evidence\": {${std.text.join(evidence, ",")}},\n \"claims\": {${std.text.join(claims, ",")}},\n \"publish\": ${strings(deck.publish)},\n \"target\": ${std.json.encode(target)},\n \"receipt\": $receipt,\n \"files\": $files\n}\n"
+}
+
+pub fn summary(deck: Checked) -> str {
+    let grounded = 0u64
+    let could = 0u64
+    for b in deck.beats {
+        if b.kind == "flag" { continue() }
+        could += 1
+        if b.grounded && !b.repeats { grounded += 1 }
+    }
+    let effects = words_of("Camera Render")
+    for b in deck.beats { if !b.say.is_empty() { add_unique(mut effects, "Voice") } }
+    if !deck.publish.is_empty() { effects.push("Publish") }
+    effects.sort()
+    let caveated = deck.claims.len()
+    "ok=1 deck=${deck.hash} beats=${deck.beats.len()} est_seconds=${one_decimal(deck.seconds)} wpm=${deck.wpm} tempo=${fmt(deck.tempo)}x evidence=$grounded/$could claims_caveated=$caveated effects=${std.text.join(effects, ",")}"
+}
+
+priv fn trace_line(clock: f64, op: str) -> str {
+    let shown = one_decimal(clock)
+    let pad = if shown.len() < 5 { repeat_char(" ", 5 - shown.len()) } else { "" }
+    "$pad${shown}s  $op\n"
+}
+
+pub fn trace(deck: Checked) -> str {
+    let out = ""
+    out.push(trace_line(0.0, "Render.target(aspect=${repr(deck.aspect)})"))
+    let clock = 0.0
+    for beat in deck.beats {
+        clock = beat.start
+        for op in beat.ops { out.push(trace_line(clock, op)) }
+    }
+    for card in deck.publish { out.push(trace_line(clock, "Publish.drop(card_id=${repr(card)})")) }
+    out
+}

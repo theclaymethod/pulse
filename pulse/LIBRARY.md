@@ -85,7 +85,7 @@ The launcher resolves `std:` against its own installation. Standard painters use
 
 ## Design a counter diagram in Bleed
 
-The optional [Bleed adapter](bleed.py) takes a snapshot of a saved design. [The example](films/odd/squares.bleed) has a square frame called `Squares`. Four circles named `base` stay visible. Five named `rim` and seven named `edge` appear on separate cues in [the lesson](films/odd/borders.pulse).
+The optional Bleed adapter takes a snapshot of a saved design. [The example](films/odd/squares.bleed) has a square frame called `Squares`. Four circles named `base` stay visible. Five named `rim` and seven named `edge` appear on separate cues in [the lesson](films/odd/borders.pulse).
 
 ```sh
 B=./pulse/pulse

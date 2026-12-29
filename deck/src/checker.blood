@@ -1,0 +1,733 @@
+namespace deck
+
+struct Kind { low: f64, high: f64 }
+
+priv const KINDS: str = "hook delta proof split rank flow code timeline callout matrix flag stamp"
+priv const UNPORTED: str = "bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap route_map map demo_stage tensor_cube exploded_stack pipeline_flow bar_risers active_evidence doc_redaction equation_morph split_before_after timeline_scrubber mechanism_explode step_pipeline myth_vs_reality quote_evidence stat_odometer code_spotlight decision_tree funnel_flow spectrum_gauge layer_stack node_network versus_matrix map_callout citation_strip takeaway_stamp exploded_layers spec_sheet"
+
+priv fn budget_of(kind: str) -> Kind {
+    let pair: (f64, f64) = match kind {
+        "hook" => (1.2, 1.6), "delta" => (1.6, 2.2), "proof" => (2.0, 2.8), "split" => (2.0, 2.8),
+        "rank" => (1.8, 2.4), "flow" => (1.8, 2.2), "code" => (1.8, 2.6), "timeline" => (1.8, 2.4),
+        "callout" => (1.4, 2.2), "matrix" => (1.8, 2.4), "flag" => (1.4, 2.0), _ => (1.5, 2.0),
+    }
+    Kind { low: pair.0, high: pair.1 }
+}
+
+fn cap(kind: str, field: str) -> u64 {
+    match "$kind.$field" {
+        "hook.text" => 6, "hook.kicker" => 3, "delta.sub" => 3, "delta.chip" => 3, "proof.headline" => 5,
+        "proof.badge" => 2, "rank.title" => 4, "flow.title" => 3, "code.title" => 3, "timeline.title" => 3,
+        "callout.text" => 8, "callout.source" => 3, "matrix.title" => 4, "flag.text" => 10, "flag.label" => 1,
+        "stamp.title" => 3, _ => 0,
+    }
+}
+
+priv fn own_props(kind: str) -> str {
+    match kind {
+        "hook" => "kicker description request proves", "delta" => "unit chip",
+        "proof" => "stat badge crop pan start speed loupe box", "split" => "winner layout crop_a pan_a crop_b pan_b",
+        "rank" => "bar winner", "flow" => "title", "code" => "line highlight title", "timeline" => "active title",
+        "callout" => "stat source surface", "matrix" => "cols row", "flag" => "label caveat choices chosen", _ => "item",
+    }
+}
+
+priv struct Props { kept: Vec<Prop> }
+
+priv fn Props.find(p: Props, name: str) -> Option<u64> {
+    for i in 0..p.kept.len() { if p.kept[i].name == name { return .Some(i) } }
+    .None
+}
+priv fn Props.has(p: Props, name: str) -> bool { p.find(name).is_some() }
+priv fn Props.all(p: Props, name: str) -> Vec<Prop> {
+    let out = Vec.new<Prop>()
+    for x in p.kept { if x.name == name { out.push(x.clone()) } }
+    out
+}
+
+/// The property, when it carries exactly `count` values (0 accepts any).
+priv fn Ck.one(mut c: Ck, props: Props, name: str, count: u64) -> Option<Prop> {
+    let .Some(i) = props.find(name) else { return .None }
+    let p = props.kept[i].clone()
+    if count > 0 && p.items.len() != count {
+        let s = if count != 1 { "s" } else { "" }
+        c.err("E0105", "`$name` takes $count value$s", p.span, "", "")
+        return .None
+    }
+    if p.items.is_empty() {
+        c.err("E0105", "`$name` needs a value", p.span, "", "")
+        return .None
+    }
+    .Some(move p)
+}
+
+priv fn Ck.label(mut c: Ck, mut card: Card, props: Props, kind: str, name: str, numerals: bool) {
+    if c.one(props, name, 1) is .Some(p) {
+        let shown = c.text(p.items[0], name, .{ cap: cap(kind, name), numerals: numerals })
+        card.set(name, shown)
+    }
+}
+
+/// `got` spells the arguments: s for a string, > for an arrow, e for anything else.
+priv fn shape(node: Stmt) -> str {
+    let got = ""
+    for item in node.items { got.push(if item.kind == "arrow" { ">" } else if item.kind == "str" { "s" } else { "e" }) }
+    got
+}
+
+priv fn Ck.head(mut c: Ck, node: Stmt, shapes: str, usage: str) -> bool {
+    let got = shape(node)
+    for want in shapes.split("|") { if got == want { return true } }
+    c.err("E0104", "`${node.name}` is written: $usage", node.span, "wrong arguments", "")
+    false
+}
+
+priv fn Ck.coords(mut c: Ck, node: Node, count: u64, what: str) -> Option<Vec<f64>> {
+    let values = Vec.new<f64>()
+    let items = if node.kind == "tup" { node.kids.len() } else { 0 }
+    for i in 0..items { if c.number(node.kids[i]) is .Some(v) { values.push(v.value) } }
+    if items != count || values.len() != count {
+        let shape = std.text.join(repeat_char("n ", count).trim().split(" "), ", ")
+        c.err("E0105", "$what takes ($shape)", node.span, "expected $count numbers", "")
+        return .None
+    }
+    .Some(move values)
+}
+
+priv fn Ck.choice(mut c: Ck, node: Node, choices: str, what: str) -> Option<str> {
+    let options = words_of(choices)
+    if node.kind == "ref" && has(options, node.text) { return .Some(node.text.clone()) }
+    let hint = if node.kind == "ref" { suggest(node.text, options, "") } else { "" }
+    let shown = std.text.join(options.clone(), " | ")
+    c.err("E0105", "$what must be one of $shown", node.span, "expected $shown", hint)
+    .None
+}
+
+priv fn Ck.labels(mut c: Ck, items: Vec<Node>, low: u64, high: u64, words: u64, field: str, owner: Span, arrows: bool) -> Vec<str> {
+    let nodes = Vec.new<Node>()
+    for item in items { if item.kind != "arrow" { nodes.push(item.clone()) } }
+    let joined = if nodes.len() > 0 { 2 * nodes.len() - 1 } else { 1 }
+    if arrows && items.len() != joined { c.err("E0002", "$field are joined with ->", owner, "", "\"A\" -> \"B\" -> \"C\"") }
+    if nodes.len() < low || nodes.len() > high {
+        c.err("E0206", "$field needs $low to $high entries, found ${nodes.len()}", owner, "List<$low..$high>", "")
+    }
+    let out = Vec.new<str>()
+    for node in nodes { out.push(c.text(node, "$field entry", .{ cap: words })) }
+    out
+}
+
+priv fn Ck.media_of(mut c: Ck, node: Node, what: str) -> Option<str> {
+    if node.kind == "str" {
+        c.err("E0301", "$what must be declared evidence, not a path", node.span, "Text, expected Evidence<Verified>",
+            "bind it first: use shot = file(\"${node.text}\")")
+        return .None
+    }
+    if node.kind == "ref" {
+        let name = node.text.split(".")[0].clone()
+        if c.lookup_name(name) is .Some(at) {
+            if c.env[at].kind == "file" {
+                add_unique(mut c.used, name)
+                c.cur_evidence.push(name.clone())
+                return .Some(c.env[at].path.clone())
+            }
+        }
+        if c.lookup(node).is_none() { return .None }
+    }
+    c.err("E0301", "$what needs media evidence", node.span, "expected Evidence<Image | Video>",
+        "bind a real artifact: use shot = file(\"shots/site.png\")")
+    .None
+}
+
+priv fn pyfloat(v: f64) -> str {
+    let s = "$v"
+    if s.contains(".") || s.contains("e") { s } else { "$s.0" }
+}
+
+priv fn pytuple(values: Vec<f64>) -> str {
+    let parts = Vec.new<str>()
+    for v in values { parts.push(pyfloat(v)) }
+    "[${std.text.join(parts, ", ")}]"
+}
+
+/// Quoted string representation used in the trace.
+pub fn repr(s: str) -> str {
+    let quote = if s.contains("'") && !s.contains("\"") { "\"" } else { "'" }
+    let body = s.replace("\\", "\\\\")
+    if quote == "'" { body = body.replace("'", "\\'") }
+    "$quote$body$quote"
+}
+
+priv fn Ck.loupe(mut c: Ck, prop: Prop) -> Option<str> {
+    let items = prop.items.clone()
+    if items.len() < 3 || items[1].kind != "arrow" {
+        c.err("E0105", "a loupe is written: loupe (x, y) -> (x, y) zoom 2 size 0.3", prop.span, "", "")
+        return .None
+    }
+    let origin = c.coords(items[0], 2, "loupe")
+    let at = c.coords(items[2], 2, "loupe")
+    let zoom = 2.0
+    let size = 0.34
+    let i = 3u64
+    while i + 1 < items.len() {
+        let name = c.choice(items[i], "zoom size", "loupe option")
+        let number = c.number(items[i + 1])
+        if name is .Some(n) { if number is .Some(v) { if n == "zoom" { zoom = v.value } else { size = v.value } } }
+        i += 2
+    }
+    let .Some(o) = origin else { return .None }
+    let .Some(a) = at else { return .None }
+    for v in o { if v < 0.0 || v > 1.0 { c.err("E0105", "loupe points are fractions of the media, 0 to 1", prop.span, "", ""); return .None } }
+    for v in a { if v < 0.0 || v > 1.0 { c.err("E0105", "loupe points are fractions of the media, 0 to 1", prop.span, "", ""); return .None } }
+    .Some("Camera.loupe(origin=${pytuple(o)}, at=${pytuple(a)}, zoom=${pyfloat(zoom)}, size=${pyfloat(size)})")
+}
+
+/// Check `crop: [x, y, w, h]` and `loupe: [x, y, zoom]` on a plate.
+priv fn Ck.frame_plate(mut c: Ck, mut card: Card, props: Props) {
+    let x = 0.0
+    let y = 0.0
+    let w = 1.0
+    let h = 1.0
+    if c.one(props, "crop", 0) is .Some(p) {
+        if c.coords(p.items[0], 4, "crop") is .Some(r) {
+            x = r[0]; y = r[1]; w = r[2]; h = r[3]
+            if x < 0.0 || y < 0.0 || w < 0.05 || h < 0.05 || std.f64.max(x + w, y + h) > 1.000000001 {
+                c.err("E0105", "crop is [x, y, w, h] in fractions of the media", p.span, "each edge must stay within 0 to 1",
+                    "for example crop: [0.25, 0.5, 0.5, 0.4]")
+                return
+            }
+            card.set("crop", "${x},${y},${w},${h}")
+        }
+    }
+    if c.one(props, "loupe", 0) is .Some(p) {
+        if c.coords(p.items[0], 3, "loupe") is .Some(lens) {
+            let at_x = lens[0]
+            let at_y = lens[1]
+            let zoom = lens[2]
+            if !(x <= at_x && at_x <= x + w && y <= at_y && at_y <= y + h) {
+                c.err("E0105", "loupe [x, y, zoom] must point inside the visible media", p.span,
+                    "visible x ${fmt(x)} to ${fmt(x + w)}, y ${fmt(y)} to ${fmt(y + h)}", "")
+            } else if zoom < 1.2 || zoom > 6.0 {
+                c.err("E0105", "loupe zoom ${fmt(zoom)} is outside 1.2 to 6", p.span, "", "")
+            }
+        }
+    }
+}
+
+struct Lead { quantity: Node, path: str, caption: Node }
+
+/// Split `"{m.speedup}x faster than before"` into its leading quantity and the caption.
+priv fn split_lead(node: Node) -> Option<Lead> {
+    let cps = codepoints(node.text)
+    let i = 0u64
+    let open = !cps.is_empty() && cps[0] == '*'
+    if open { i = 1 }
+    if i < cps.len() && (cps[i] == '$' || cps[i] == 0x20AC || cps[i] == 0xA3 || cps[i] == '~') { i += 1 }
+    if i >= cps.len() || cps[i] != '{' { return .None }
+    let j = i + 1
+    if j >= cps.len() || !(is_alpha(cps[j]) || cps[j] == '_') { return .None }
+    while j < cps.len() && (is_word_char(cps[j]) || cps[j] == '.') { j += 1 }
+    if j >= cps.len() || cps[j] != '}' { return .None }
+    let path = sub(cps, i + 1, j)
+    j += 1
+    while j < cps.len() && (cps[j] == '%' || cps[j] == 0xB0 || cps[j] == 0xB5 || cps[j] == 0xB2 || cps[j] == 0xD7 || (cps[j] >= 'a' && cps[j] <= 'z') || is_upper(cps[j])) { j += 1 }
+    let quantity_start = if open { 1u64 } else { 0u64 }
+    let quantity_end = j
+    let close = j < cps.len() && cps[j] == '*'
+    if close { j += 1 }
+    let k = j
+    while k < cps.len() && cps[k] == ' ' { k += 1 }
+    if k == j || k >= cps.len() { return .None }
+    let reopen = if open && !close { 1u64 } else { 0u64 }
+    let at = node.span.col + k - reopen
+    let star = if reopen == 1 { "*" } else { "" }
+    let caption = Node { kind: "str", text: "$star${sub(cps, k, cps.len())}", span: Span { line: node.span.line, col: at, end: node.span.end } }
+    let quantity = Node { kind: "str", text: sub(cps, quantity_start, quantity_end),
+        span: Span { line: node.span.line, col: node.span.col + quantity_start, end: node.span.end } }
+    .Some(Lead { quantity, path, caption })
+}
+
+priv fn is_measure(text: str) -> bool {
+    let cps = codepoints(text)
+    let i = 0u64
+    if i < cps.len() && cps[i] == '*' { i = 1 }
+    if i >= cps.len() { return false }
+    if cps[i] == '%' || cps[i] == 0xD7 { return true }
+    let j = i
+    while j < cps.len() && is_word_char(cps[j]) { j += 1 }
+    let word = lower(sub(cps, i, j))
+    if in_words("x times fold per percent percentage pct point points hundred thousand million billion trillion ns us ms s µs second seconds sec secs min mins minute minutes h hour hours day days week weeks month months year years fps frame frames hz khz mhz ghz kb mb gb tb kib mib gib tib byte bytes kilobyte kilobytes megabyte megabytes gigabyte gigabytes terabyte terabytes bit bits px pixel pixels db lufs wpm rpm nanosecond nanoseconds microsecond microseconds millisecond milliseconds", word) { return true }
+    false
+}
+
+/// Give a card one dominant number and never print it twice.
+priv fn Ck.headline(mut c: Ck, mut card: Card, node: Node, stat: Option<Node>, words: u64, hero: bool) {
+    let lead: Option<Lead> = .None
+    if hero && node.kind == "str" { lead = split_lead(node) }
+    if lead is .Some(l) {
+        let repeated = false
+        if stat is .Some(st) {
+            repeated = st.kind == "ref" && st.text == l.path || st.kind == "str" && st.text.contains("{${l.path}}") && !st.text.replace("{${l.path}}", "").contains("{")
+        }
+        if repeated || stat.is_none() && !has_interpolation(l.caption.text) && !is_measure(l.caption.text) {
+            let shown = c.text(l.quantity, "stat", .{ cap: 3, then: l.caption.text.clone() })
+            let text = c.text(l.caption, "text", .{ cap: words })
+            if !shown.is_empty() { card.set("stat", shown) }
+            card.set("text", text)
+            return
+        }
+    }
+    let shown = ""
+    if stat is .Some(st) { shown = c.stat(st, if node.kind == "str" { node.text.clone() } else { "" }) }
+    if stat is .Some(st) {
+        if st.kind == "ref" && node.kind == "str" && node.text.contains("{${st.text}}") {
+            c.warn("W0311", "the caption repeats the stat", node.span, "one number, printed twice", "caption the stat with what it means")
+        }
+    }
+    let text = c.text(node, "text", .{ cap: words, emphasize: shown.is_empty() })
+    if !shown.is_empty() { card.set("stat", shown) }
+    card.set("text", text)
+}
+
+priv fn Ck.delta_value(mut c: Ck, node: Node, slot: str) -> Option<Num> {
+    let value = c.number(node)
+    c.ground(node, value, slot, "")
+}
+
+priv fn Ck.flag_text(mut c: Ck, node: Stmt, props: Props, mut card: Card, mut asserted: Vec<Node>, mut places: Vec<str>) {
+    let opening = Vec.new<Node>()
+    for i in 0..node.items.len() - 1 { opening.push(node.items[i].clone()) }
+    let body = node.items[node.items.len() - 1].clone()
+    let labels = Vec.new<Node>()
+    for p in props.all("label") { if !p.items.is_empty() && p.items[0].kind == "str" { labels.push(p.items[0].clone()) } }
+    let say: Option<Node> = .None
+    for p in props.all("say") { if say.is_none() && !p.items.is_empty() && p.items[0].kind == "str" { say = .Some(p.items[0].clone()) } }
+    let body_is_say = false
+    if opening.is_empty() && labels.is_empty() && !props.has("choices") {
+        if say is .Some(line) {
+            if count_words(body.text) == 1 && count_words(line.text) > 1 {
+                opening.push(body.clone())
+                body = line.clone()
+                body_is_say = true
+            }
+        }
+    }
+    for label in labels { asserted.push(label.clone()); places.push("flag label") }
+    if !body_is_say { asserted.push(body.clone()); places.push("flag text") }
+    let lead = ""
+    let starred = body.text.contains("*")
+    for item in opening { if item.text.contains("*") { starred = true } }
+    if !opening.is_empty() && count_words(opening[0].text) <= 1 {
+        if !labels.is_empty() { c.err("E0102", "this flag has two labels", labels[0].span, "second label", "") }
+        card.set("label", c.text(opening[0], "label", .{ cap: 1, numerals: false }))
+        asserted.push(opening[0].clone()); places.push("flag label")
+    } else if !opening.is_empty() {
+        lead = c.text(opening[0], "text", .{ numerals: false, emphasize: !starred })
+        while lead.ends_with(" ") || lead.ends_with(".") || lead.ends_with(":") { lead = lead[0..lead.len() - 1].clone() }
+        lead.push(": ")
+        asserted.push(opening[0].clone()); places.push("flag text")
+    }
+    let main = c.text(body, "text", .{ cap: if lead.is_empty() { 10u64 } else { 0u64 }, numerals: false, emphasize: !starred && !lead.contains("*") })
+    let text = "$lead$main"
+    if !lead.is_empty() && count_words(text) > 10 {
+        c.err("E0201", "text has ${count_words(text)} words, cap is 10", opening[0].span.to(body.span), "Text<Words <= 10>",
+            "both phrases share the card, so shorten one or move it into the spoken line")
+    }
+    card.set("text", text)
+}
+
+priv fn Ck.discharge(mut c: Ck, item: Node) {
+    let name = if item.kind == "ref" { item.text.clone() } else { "" }
+    let found: Option<u64> = .None
+    for i in 0..c.claims.len() { if c.claims[i].name == name { found = .Some(i) } }
+    let .Some(at) = found else {
+        c.err("E0307", "`caveat` names a claim", item.span, "this is not a declared claim", "declare one with `let x = claim(...)`")
+        return
+    }
+    if has(c.caveats, name) {
+        c.err("E0307", "claim `$name` is already caveated", item.span, "a claim is discharged exactly once", "")
+        return
+    }
+    c.caveats.push(name.clone())
+    c.claims[at].caveated_by = .Some(c.cur_index)
+    add_unique(mut c.used, name)
+}
+
+priv fn Ck.lower_kind(mut c: Ck, node: Stmt, props: Props, mut card: Card, mut camera: Vec<str>, mut asserted: Vec<Node>,
+    mut places: Vec<str>, plate: bool) {
+    let kind = node.name.clone()
+    let items = node.items.clone()
+    if kind == "hook" {
+        if c.head(node, "s", "hook \"Thesis\"") { card.set("text", c.text(items[0], "text", .{ cap: 6, emphasize: true })) }
+        c.label(mut card, props, kind, "kicker", true)
+        c.label(mut card, props, kind, "description", true)
+        c.label(mut card, props, kind, "request", false)
+        if card.has("request") || props.has("proves") {
+            for p in props.all("proves") { if p.items.len() == 1 { card.proves.push(c.text(p.items[0], "proof claim", .{ cap: 12, numerals: false })) } }
+            let n = card.proves.len()
+            if card.get("request").trim().is_empty() || n != props.all("proves").len() || n < 3 || n > 5 {
+                c.err("E0610", "a proof cover needs one request and three to five proves lines", node.span, "", "")
+            }
+        }
+        for key in words_of("text description") {
+            if card.has(key) && card.get(key).replace("*", "").trim().is_empty() {
+                c.err("E0610", "opening $key cannot be empty", node.span, "", "")
+            }
+        }
+        if card.get("description").len() > 64 {
+            c.err("E0610", "the poster description needs to fit one line", node.span, "keep it under 65 characters", "")
+        }
+    } else if kind == "delta" {
+        if c.head(node, "e>es", "delta before -> after \"what moved\"") {
+            let before = c.delta_value(items[0], "before")
+            let after = c.delta_value(items[2], "after")
+            card.set("sub", c.text(items[3], "sub", .{ cap: 3 }))
+            if before is .Some(b) {
+                if after is .Some(a) {
+                    if b.unit != a.unit && !b.unit.is_empty() && !a.unit.is_empty() {
+                        c.err("E0305", "unit mismatch: ${b.unit} -> ${a.unit}", items[0].span.to(items[2].span), "a delta compares like with like", "")
+                    }
+                    card.set("before", fmt(b.value))
+                    card.set("after", fmt(a.value))
+                    if !b.unit.is_empty() || !a.unit.is_empty() { card.set("unit", if a.unit.is_empty() { b.unit.clone() } else { a.unit.clone() }) }
+                }
+            }
+        }
+        c.label(mut card, props, kind, "unit", false)
+        c.label(mut card, props, kind, "chip", true)
+    } else if kind == "proof" {
+        let title: Option<Node> = .None
+        if plate {
+            if c.head(node, "s", "proof \"Headline\" { media: \"path.png\" }") { title = .Some(items[0].clone()) }
+        } else if c.head(node, "es|ss", "proof evidence \"Headline\"") {
+            title = .Some(items[1].clone())
+            if c.media_of(items[0], "proof") is .Some(path) { card.set("media", path) }
+        }
+        let stat = ""
+        if c.one(props, "stat", 1) is .Some(p) { stat = c.stat(p.items[0], if title is .Some(t) { t.text.clone() } else { "" }) }
+        if title is .Some(t) {
+            let used = count_words(stat)
+            let text = c.text(t, "headline", .{ cap: if used < 5 { 5 - used } else { 1 }, emphasize: stat.is_empty() })
+            card.set("headline", if stat.is_empty() { text.clone() } else { "*$stat* $text" })
+        }
+        c.label(mut card, props, kind, "badge", true)
+        if !plate {
+            if c.one(props, "crop", 1) is .Some(p) {
+                if c.coords(p.items[0], 3, "crop") is .Some(at) { card.set("crop", "${at[0]},${at[1]},${at[2]}") }
+            }
+        }
+        for name in words_of("start speed") {
+            if c.one(props, name, 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set(name, fmt(v.value)) } }
+        }
+        if c.one(props, "pan", 1) is .Some(p) {
+            if c.coords(p.items[0], 2, "pan") is .Some(at) { camera.push("Camera.pan(to=${pytuple(at)}, side='')") }
+        }
+        if !plate { if c.one(props, "loupe", 0) is .Some(p) { if c.loupe(p) is .Some(line) { camera.push(line.clone()) } } }
+        if c.one(props, "box", 2) is .Some(p) {
+            if c.coords(p.items[0], 4, "box") is .Some(rect) {
+                let label = c.text(p.items[1], "box label", .{ cap: 3 })
+                camera.push("Camera.box(rect=${pytuple(rect)}, label=${repr(label)})")
+            }
+        }
+    } else if kind == "split" {
+        if c.head(node, "esses|esees|sssss|essss|ssses|eeeee|ssees|esses", "split left \"Label\" vs right \"Label\"") {
+            if !(items[2].kind == "ref" && items[2].text == "vs") { c.err("E0104", "`split` joins its two sides with `vs`", items[2].span, "", "") }
+            for side in words_of("a b") {
+                let at = if side == "a" { 0u64 } else { 3u64 }
+                let found = c.media_of(items[at], "split side $side")
+                card.rows.push(Item { label: c.text(items[at + 1], "$side label", .{ cap: 2 }), value: found ?? "" })
+                if c.one(props, "crop_$side", 1) is .Some(p) { let _ = c.coords(p.items[0], 3, "crop") }
+                if c.one(props, "pan_$side", 1) is .Some(p) {
+                    if c.coords(p.items[0], 2, "pan") is .Some(to) { camera.push("Camera.pan(to=${pytuple(to)}, side=${repr(side)})") }
+                }
+            }
+        }
+        if c.one(props, "winner", 1) is .Some(p) { if c.choice(p.items[0], "a b", "winner") is .Some(w) { card.set("winner", w) } }
+        if c.one(props, "layout", 1) is .Some(p) { if c.choice(p.items[0], "rows cols", "layout") is .Some(w) { card.set("layout", w) } }
+    } else if kind == "rank" {
+        if c.head(node, "s", "rank \"Title\" { bar \"Label\" value ... }") { card.set("title", c.text(items[0], "title", .{ cap: 4 })) }
+        let bars = props.all("bar")
+        if bars.len() < 3 || bars.len() > 4 { c.err("E0206", "rank needs 3 to 4 bars, found ${bars.len()}", node.span, "List<3..4>", "") }
+        for bar in bars {
+            if bar.items.len() != 2 { c.err("E0105", "a bar is written: bar \"Label\" value", bar.span, "", ""); continue() }
+            let value = c.delta_value(bar.items[1], "bar value")
+            let shown = "0"
+            if value is .Some(v) { shown = fmt(v.value) }
+            card.rows.push(Item { label: c.text(bar.items[0], "bar label", .{ cap: 2 }), value: shown })
+        }
+        if c.one(props, "winner", 1) is .Some(p) { if c.choice(p.items[0], "max min", "winner") is .Some(w) { card.set("winner", w) } }
+    } else if kind == "flow" {
+        for n in c.labels(items, 2, 3, 2, "nodes", node.span, true) { card.rows.push(Item { label: n.clone(), value: "" }) }
+        c.label(mut card, props, kind, "title", true)
+    } else if kind == "timeline" {
+        for n in c.labels(items, 3, 4, 3, "steps", node.span, true) { card.rows.push(Item { label: n.clone(), value: "" }) }
+        c.label(mut card, props, kind, "title", true)
+        if c.one(props, "active", 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set("active", fmt(v.value)) } }
+        else if !props.has("active") { c.err("E0104", "timeline needs `active n`", node.span, "which step is lit?", "") }
+    } else if kind == "code" {
+        let _ = c.head(node, "", "code { line \"...\" }")
+        let lines = props.all("line")
+        if lines.len() < 2 || lines.len() > 4 { c.err("E0206", "code needs 2 to 4 lines, found ${lines.len()}", node.span, "List<2..4>", "") }
+        for line in lines {
+            let shown = ""
+            if line.items.len() == 1 { shown = c.text(line.items[0], "line", .{ numerals: false }) }
+            let width = codepoints(shown).len()
+            if width > 30 { c.err("E0201", "line has $width characters, cap is 30", line.items[0].span, "Text<Chars <= 30>", "") }
+            card.rows.push(Item { label: shown.clone(), value: "" })
+        }
+        c.label(mut card, props, kind, "title", true)
+        if c.one(props, "highlight", 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set("highlight", fmt(v.value)) } }
+    } else if kind == "callout" {
+        let stat: Option<Node> = .None
+        if c.one(props, "stat", 1) is .Some(p) { stat = .Some(p.items[0].clone()) }
+        if c.head(node, "s", "callout \"{m.path}x what it means\": \"Spoken line.\"") {
+            c.headline(mut card, items[0], stat, 8, !plate)
+        }
+        if c.one(props, "surface", 1) is .Some(p) {
+            if c.choice(p.items[0], "ink accent", "surface") is .Some(surface) {
+                if plate { c.err("E0105", "`surface` colors a callout without media", p.span, "the plate already fills this card", "") }
+                card.set("surface", surface)
+            }
+        }
+        c.label(mut card, props, kind, "source", true)
+    } else if kind == "matrix" {
+        if c.head(node, "s|", "matrix \"Title\" { cols \"A\" \"B\"; row \"Label\" ok bad }") && !items.is_empty() {
+            card.set("title", c.text(items[0], "title", .{ cap: 4 }))
+        }
+        let columns = 0u64
+        if c.one(props, "cols", 0) is .Some(p) {
+            let cols = c.labels(p.items, 2, 3, 2, "cols", p.span, false)
+            columns = cols.len()
+            card.set("cols", std.text.join(cols.clone(), "|"))
+        } else { c.err("E0104", "matrix needs `cols`", node.span, "", "") }
+        let rows = props.all("row")
+        if rows.len() < 2 || rows.len() > 3 { c.err("E0206", "matrix needs 2 to 3 rows, found ${rows.len()}", node.span, "List<2..3>", "") }
+        for row in rows {
+            let cells = Vec.new<str>()
+            for i in 1..row.items.len() { cells.push(c.choice(row.items[i], "ok warn bad off", "cell") ?? "") }
+            if cells.len() != columns { c.err("E0206", "row has ${cells.len()} cells for $columns columns", row.span, "", "") }
+            let name = ""
+            if !row.items.is_empty() { name = c.text(row.items[0], "row label", .{ cap: 2 }) }
+            card.rows.push(Item { label: name.clone(), value: std.text.join(cells.clone(), " ") })
+        }
+    } else if kind == "flag" {
+        if c.head(node, "s|ss", "flag \"What limits the claim\": \"Spoken line.\"") { c.flag_text(node, props, mut card, mut asserted, mut places) }
+        c.label(mut card, props, kind, "label", false)
+        if c.one(props, "caveat", 0) is .Some(p) { for item in p.items { c.discharge(item) } }
+        if c.one(props, "choices", 0) is .Some(p) {
+            for item in p.items {
+                card.rows.push(Item { label: c.text(item, "choice", .{ cap: 3, numerals: false }), value: "" })
+                if item.kind == "str" { asserted.push(item.clone()); places.push("flag choice") }
+            }
+        }
+        if c.one(props, "chosen", 1) is .Some(p) {
+            let chosen = c.text(p.items[0], "chosen", .{ cap: 3, numerals: false })
+            card.set("chosen", chosen)
+            let found = false
+            for row in card.rows { if row.label == chosen { found = true } }
+            if !found { c.err("E0105", "`chosen` must be one of `choices`", p.items[0].span, "", "") }
+        }
+    } else {
+        if c.head(node, "s|", "stamp \"Title\" { item \"Thing\" DONE }") && !items.is_empty() {
+            card.set("title", c.text(items[0], "title", .{ cap: 3 }))
+        }
+        let entries = props.all("item")
+        if entries.len() < 3 || entries.len() > 5 {
+            c.err("E0206", "stamp needs 3 to 5 items, found ${entries.len()}", node.span, "List<3..5>",
+                "list them together: stamp \"Title\": \"Spoken line.\", done \"First\" \"Second\", live \"Third\"")
+        }
+        for entry in entries {
+            if entry.items.len() != 2 { c.err("E0105", "an item is written: item \"Thing\" DONE", entry.span, "", ""); continue() }
+            let state = c.choice(entry.items[1], "LIVE DONE", "state") ?? ""
+            card.rows.push(Item { label: c.text(entry.items[0], "item", .{ cap: 3 }), value: state })
+        }
+    }
+}
+
+priv fn Ck.transition_name(mut c: Ck, node: Node) -> Option<str> {
+    let names = "cut wipe wipeleft wiperight slideup slidedown slideleft slideright smoothleft smoothright fade fadeblack circleopen"
+    let shown = std.text.join(words_of(names), " | ")
+    if node.kind != "str" && !(node.kind == "ref" && !node.text.contains(".")) {
+        c.err("E0105", "transition must be one of $shown", node.span, "expected $shown", "")
+        return .None
+    }
+    let key = lower(node.text).trim()
+    if key == "none" { return .Some("cut") }
+    if key == "wipe" { return .Some("wipeleft") }
+    if in_words(names, key) { return .Some(key) }
+    c.err("E0105", "transition must be one of $shown", node.span, "expected $shown", suggest(node.text, words_of(names), ""))
+    .None
+}
+
+priv fn speaker(name: str) -> str {
+    for pair in "studio-narrator=studio-narrator studio=studio-narrator voice8=studio-narrator voxcpm2=studio-narrator voxcpm2-8bit=studio-narrator british-editorial=british-editorial british=british-editorial editorial=british-editorial science-female=science-female science=science-female cinematic-trailer=cinematic-trailer cinematic=cinematic-trailer trailer=cinematic-trailer founder-engineer=founder-engineer founder=founder-engineer engineer=founder-engineer warm-female-host=warm-female-host warm-host=warm-female-host female-host=warm-female-host kinetic-creator=kinetic-creator kinetic=kinetic-creator creator=kinetic-creator".split(" ") {
+        let parts = pair.split("=")
+        if parts[0] == lower(name).trim() { return parts[1].clone() }
+    }
+    ""
+}
+
+fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let kind = node.name.clone()
+    if in_words(UNPORTED, kind) {
+        c.refuse("`$kind` scenes")
+        return .None
+    }
+    if !in_words(KINDS, kind) {
+        let aliases = "intro=hook title=hook teaser=hook outro=stamp end=stamp cta=stamp chart=bar_compare bar_chart=bar_compare comparison=split stat=callout quote=quote_evidence screenshot=proof"
+        let choices = words_of(KINDS)
+        for k in words_of(UNPORTED) { choices.push(k.clone()) }
+        c.err("E0101", "unknown beat kind `$kind`", node.span, "not a card template", suggest(kind, choices, aliases))
+        return .None
+    }
+    let card = Card { f: Map.new<str, str>(), rows: Vec.new<Item>() }
+    c.cur_claims.clear()
+    c.cur_evidence.clear()
+    c.cur_figures.clear()
+    c.cur_paths.clear()
+    c.cur_index = index
+    c.onscreen.clear()
+    let allowed = words_of(own_props(kind))
+    for p in words_of("say for enter transition host speaker motion motif") { allowed.push(p.clone()) }
+    if in_words("proof hook callout", kind) { for p in words_of("media clip crop loupe") { add_unique(mut allowed, p) } }
+    if kind == "proof" { allowed.push("cutaway") }
+    let props = Props { kept: Vec.new<Prop>() }
+    for p in node.props {
+        if !has(allowed, p.name) {
+            if p.name == "unit" && has(allowed, "stat") {
+                c.err("E0103", "`$kind` has no property `unit`", p.span, "unknown property", "write the unit with the number: stat \"{m.path}x\"")
+                continue()
+            }
+            let choices = allowed.clone()
+            if has(allowed, "line") { choices.push("lines") }
+            if has(allowed, "row") { choices.push("rows") }
+            if kind == "stamp" { choices.push("done"); choices.push("live") }
+            choices.push("from")
+            for m in words_of("word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw") { choices.push(m.clone()) }
+            let hint = suggest(p.name, choices, "voiceover=say narration=say duration=for hold=for animation=motion image=media video=clip zoom=loupe slam=word_slam rise=mask_rise cascade=char_cascade tracking=track_expand reveal=split_reveal counter=morph_num number_morph=morph_num dolly=camera_dolly draw=path_draw")
+            c.err("E0103", "`$kind` has no property `${p.name}`", p.span, "unknown property", "$hint allowed: ${std.text.join(allowed.clone(), " ")}")
+        } else if props.has(p.name) && !in_words("line row item bar motion proves", p.name) {
+            c.err("E0102", "`${p.name}` is set twice", p.span, "second value", "")
+        } else {
+            let named = false
+            for x in p.items { if x.kind == "named" { named = true } }
+            if named && p.name != "motion" && p.name != "motif" {
+                c.err("E0002", "unexpected named option in `${p.name}`", p.span, "", "this property takes positional values")
+                continue()
+            }
+            props.kept.push(p.clone())
+        }
+    }
+    if props.has("motif") { c.refuse("`motif` staging") }
+    if props.has("cutaway") { c.refuse("cutaway graphics") }
+    let camera = Vec.new<str>()
+    let asserted = Vec.new<Node>()
+    let places = Vec.new<str>()
+    let plate = c.one(props, "media", 0)
+    if plate.is_none() { plate = c.one(props, "clip", 0) }
+    if props.has("media") && props.has("clip") { c.err("E0102", "choose either media or clip", node.span, "", "") }
+    let plated = plate.is_some()
+    if plate is .Some(p) {
+        let target = p.items[0].clone()
+        if target.kind != "str" { c.err("E0105", "plate requires a quoted file path", p.span, "", "") }
+        else {
+            let name = "@plate$index"
+            let call = Node { kind: "call", text: "file", kids: std.Vec.filled(1, target.clone()), span: target.span }
+            c.bind_use(name, call, target.span)?
+            let reference = Node { kind: "ref", text: name.clone(), span: target.span }
+            if c.media_of(reference, p.name) is .Some(path) {
+                let expected = if p.name == "media" { "image" } else { "video" }
+                if c.lookup_name(name) is .Some(at) {
+                    if c.env[at].media != expected { c.err("E0302", "expected $expected evidence for ${p.name}", target.span, "", "") }
+                }
+                card.set("media", path)
+                card.set("plate", p.name)
+            }
+        }
+        c.frame_plate(mut card, props)
+    } else if kind != "proof" {
+        for name in words_of("crop loupe") {
+            if props.find(name) is .Some(i) { c.err("E0104", "`$name` on `$kind` needs `media:` or `clip:`", props.kept[i].span, "", "") }
+        }
+    }
+    c.lower_kind(node, props, mut card, mut camera, mut asserted, mut places, plated)
+    for i in 0..asserted.len() { c.asserted.push(asserted[i].clone()); c.asserted_places.push(places[i].clone()) }
+
+    let wipe = false
+    if c.one(props, "enter", 0) is .Some(p) {
+        let choice = c.choice(p.items[0], "wipe cut", "enter")
+        if choice is .Some(v) { if v == "wipe" { wipe = true } else { card.set("enter", "cut") } }
+    }
+    if c.one(props, "transition", 0) is .Some(p) {
+        if c.transition_name(p.items[0]) is .Some(name) {
+            card.set("transition", name)
+            if name == "wipeleft" { wipe = true }
+        }
+    }
+    let host = c.one(props, "host", 0)
+    if host.is_none() { host = c.one(props, "speaker", 0) }
+    if host is .Some(p) {
+        let raw = p.items[0].clone()
+        if raw.kind == "str" || raw.kind == "ref" && !raw.text.contains(".") {
+            let name = speaker(raw.text)
+            if name.is_empty() { c.err("E0105", "Unsupported dialogue speaker ${repr(raw.text)}", raw.span, "", "") }
+            else { card.set("host", name) }
+        } else { c.err("E0105", "host/speaker must be a VoxCPM2 voice name (e.g. \"british-editorial\")", raw.span, "", "") }
+    }
+    // Evidence is what a viewer can see. Numbers bound only in speech earn no credit.
+    let figures = c.cur_figures.clone()
+    let visible = c.cur_evidence.clone()
+    let beat = Beat { index, kind: kind.clone(), card, span: node.span }
+    let limits = budget_of(kind)
+    let say = c.one(props, "say", 0)
+    let held = c.one(props, "for", 0)
+    if !beat.card.proves.is_empty() {
+        if held.is_some() { c.err("E0610", "proof covers automatically hold for three seconds", node.span, "", "") }
+        beat.seconds = 3.0
+        if say is .Some(p) { beat.say = c.text(p.items[0], "say", .{ numerals: false }) }
+    } else if say.is_some() && held.is_some() {
+        if held is .Some(h) { c.err("E0102", "`say` already sets the length of this pulse", h.span, "remove `for`", "") }
+    } else if say is .Some(p) {
+        beat.say = c.text(p.items[0], "say", .{ numerals: false })
+        beat.voiced = true
+    } else if held is .Some(h) {
+        let value = c.number(h.items[0])
+        beat.seconds = limits.low
+        if value is .Some(v) {
+            if v.unit != "s" || v.value < limits.low || v.value > limits.high {
+                c.err("E0202", "${v.shown()} is outside the $kind budget", h.items[0].span,
+                    "Pulse<Sec in ${pyfloat(limits.low)}..${pyfloat(limits.high)}>", "write seconds, for example `for 1.8s`")
+            }
+            beat.seconds = v.value
+        }
+    } else {
+        c.err("E0104", "`$kind` needs `say \"...\"` or `for 1.8s`", node.span, "a beat has a length", "")
+        beat.seconds = limits.low
+    }
+    beat.ops.push(if wipe { "Camera.wipe()" } else { "Camera.cut()" })
+    beat.ops.push("Render.show(card='<card>')")
+    for line in camera { beat.ops.push(line.clone()) }
+    if !beat.say.is_empty() { beat.ops.push("Voice.speak(text=${repr(beat.say)})") }
+    let evidence = c.cur_evidence.clone()
+    let claims = c.cur_claims.clone()
+    let all_evidence = Vec.new<str>()
+    for e in evidence { add_unique(mut all_evidence, e) }
+    for e in visible { add_unique(mut all_evidence, e) }
+    all_evidence.sort()
+    let all_claims = Vec.new<str>()
+    for x in claims { add_unique(mut all_claims, x) }
+    all_claims.sort()
+    beat.grounded = !visible.is_empty() && all_claims.is_empty()
+    beat.evidence = move all_evidence
+    beat.claims = move all_claims
+    beat.figure_paths = c.cur_paths.clone()
+    let measured = Vec.new<str>()
+    for path in beat.figure_paths { add_unique(mut measured, path.split(".")[0]) }
+    let only_measured = true
+    for e in visible { if !has(measured, e) { only_measured = false } }
+    // A lone number shown alone twice proves nothing new.
+    if only_measured && figures.len() == 1 {
+        beat.repeats = has(c.seen, figures[0])
+        add_unique(mut c.seen, figures[0])
+    }
+    .Some(move beat)
+}

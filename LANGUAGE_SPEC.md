@@ -743,19 +743,13 @@ See [the evidence and measurement rules](docs/AGENT_USABILITY_EVAL.md) for sampl
 ## 6. The prototype
 
 ```
-pulse_deck/
-  lexer.py        tokens, banned tokens
-  parser.py       recursive descent, syntax tree in syntax.py
-  checker.py      the three type families, lowering to effect operations
-  ir.py           budgets per kind, PulseIR, DeckIR
-  effects.py      prelude signatures, handler protocol, multimethod, dry handler
-  prelude.pulse    the four effects, in Pulse
-  video.py        square, reel, wide: lower to fast-explainer v2 JSON, render
-  pages.py        essay and sheet
-  cli.py          pulse check | trace | build | targets
-examples/         pulse_ships.pulse, bad_claim.pulse, minimal.pulse, evidence/
+cli/src/          command router and review ledger
+deck/src/         deck parsing, checking, essays and sheets
+pulse/src/        film compiler and Bloodshot scene
+update/src/       checked project updates and animated diagrams
+gpu/src/          shader compilation and WebGPU commands
+capture/src/      browser capture
 tests/            Blood end-to-end scenarios and CLI recorder
-tools/build_proof.py   regenerates evidence, all four targets and the proof sheet
 ```
 
 See the [test guide](tests/README.md) for the compiler, browser and media prerequisites.
@@ -767,7 +761,6 @@ bin/pulse build  examples/pulse_ships.pulse --target square -o out/ships.mp4
 bin/pulse build  examples/pulse_ships.pulse --target essay
 bin/pulse targets
 tests/run
-.venv/bin/python tools/build_proof.py
 ```
 
 ### Verified results, Dec 24
@@ -796,7 +789,7 @@ Following Blood's example, a status table instead of a pitch.
 | Budget types | Working | All seven |
 | Provenance types | Working | Three-point lattice, units, pins, linear claims |
 | Narrative typestate | Working | Fixed shape. The share is 1/3 and not yet configurable |
-| Effects | Partial | Declared in the prelude and checked. One-shot, no resume into deck code, because decks have no control flow yet. Users cannot declare new effects or handlers in Pulse; handlers are Python classes |
+| Effects | Partial | Declared in the prelude and checked. One-shot effects only. |
 | Multiple dispatch | Partial | Used for card drawing in the page handlers only |
 | Content addressing | Partial | Ids and manifest exist. Nothing caches on them yet; the renderer's own voice cache is keyed by text |
 | Compute language | Small | Arithmetic, units, `round`, interpolation. No functions, loops or conditionals |
@@ -834,4 +827,3 @@ In rough order of value:
 - HyperFrames: https://github.com/heygen-com/hyperframes and https://www.heygen.com/docs/hyperframes-overview
 - Blood: https://github.com/jkindrix/blood
 - Bookmarks cited in 1.1, from the local snapshot
-- `fast-explainer` v2: `~/dev/explainer-cards/README.md`, `render_deck.py`

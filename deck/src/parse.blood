@@ -1,0 +1,621 @@
+namespace deck
+
+pub struct Token { kind: str, text: str, span: Span, value: f64 = 0.0, unit: str = "" }
+
+/// kind is str, num, ref, bin, call, tup, arrow or named. `text` holds the string,
+/// the dotted path, the operator, or the call or option name.
+pub struct Node { kind: str, text: str = "", num: f64 = 0.0, unit: str = "", kids: Vec<Node> = [], span: Span }
+
+pub struct Prop { name: str, items: Vec<Node>, span: Span }
+
+/// kind is use, let, voice, style, theme, emit, publish, beat or welch_stage.
+pub struct Stmt { kind: str, name: str, items: Vec<Node> = [], props: Vec<Prop> = [], span: Span }
+
+pub struct Deck {
+    title: Node, aspect: str = "", aspect_span: Span, budget: Vec<Node> = [], stmts: Vec<Stmt> = [],
+}
+
+pub struct Program { deck: Option<Deck> = .None, others: u64 = 0, problems: Vec<Diag> = [], eof: Span }
+
+struct Stop { at: u64 }
+
+priv fn punct(rest: view str) -> str {
+    for mark in ["->", "..", "{", "}", "(", ")", "[", "]", "<", ">", ",", ";", ":", "=", "@", ".", "+", "-", "*", "/"] {
+        if rest.starts_with(mark) { return mark.clone() }
+    }
+    ""
+}
+
+priv fn lex(source: str, mut problems: Vec<Diag>) -> Vec<Token> {
+    let tokens = Vec.new<Token>()
+    let lines = source.split("\n")
+    let number = 0u64
+    for line in lines {
+        number += 1
+        let cps = codepoints(line)
+        let n = cps.len()
+        for i in 0..n {
+            if cps[i] == 0x2014 {
+                problems.push(diag("E0001", "banned token: em dash", Span { line: number, col: i + 1, end: i + 2 },
+                    "not allowed anywhere in a deck", "use a comma, a colon or two sentences"))
+            }
+        }
+        let cyan = "#00"
+        cyan.push("ffff")
+        if lower(line).contains(cyan) {
+            problems.push(diag("E0001", "banned token: color $cyan", Span { line: number, col: 1, end: 8 },
+                "not allowed anywhere in a deck", "use a palette color from the handler theme"))
+        }
+        let i = 0u64
+        while i < n {
+            let c = cps[i]
+            if c == ' ' || c == '\t' || c == '\r' { i += 1 }
+            else if c == '/' && i + 1 < n && cps[i + 1] == '/' { break }
+            else if c == '"' {
+                let j = i + 1
+                let out = std.bytes.Bytes.new()
+                while j < n && cps[j] != '"' {
+                    if cps[j] == '\\' && j + 1 < n { j += 1 }
+                    encode_cp(cps[j], mut out)
+                    j += 1
+                }
+                if j >= n {
+                    problems.push(diag("E0002", "unterminated string", Span { line: number, col: i + 1, end: n + 1 },
+                        "string starts here", "close it with \" on the same line"))
+                    break
+                }
+                tokens.push(Token { kind: "str", text: out.to_str() ?? "", span: Span { line: number, col: i + 1, end: j + 2 } })
+                i = j + 1
+            } else if is_digit(c) {
+                let j = i
+                while j < n && is_digit(cps[j]) { j += 1 }
+                if j + 1 < n && cps[j] == '.' && is_digit(cps[j + 1]) {
+                    j += 1
+                    while j < n && is_digit(cps[j]) { j += 1 }
+                }
+                let value = std.num.parse_f64(sub(cps, i, j)) ?? 0.0
+                let k = j
+                while k < n && (is_alpha(cps[k]) || cps[k] == '%') { k += 1 }
+                tokens.push(Token { kind: "num", text: sub(cps, i, k), span: Span { line: number, col: i + 1, end: k + 1 },
+                    value, unit: sub(cps, j, k) })
+                i = k
+            } else if is_alpha(c) || c == '_' {
+                let j = i
+                while j < n && is_word_char(cps[j]) { j += 1 }
+                tokens.push(Token { kind: "id", text: sub(cps, i, j), span: Span { line: number, col: i + 1, end: j + 1 } })
+                i = j
+            } else {
+                let mark = punct(sub(cps, i, i + 2))
+                if !mark.is_empty() {
+                    tokens.push(Token { kind: mark.clone(), text: mark.clone(), span: Span { line: number, col: i + 1, end: i + 1 + mark.len() } })
+                    i += mark.len()
+                } else {
+                    if c != 0x2014 {
+                        let help = if c == '\'' || c == 0x2018 || c == 0x2019 || c == 0x201C || c == 0x201D {
+                            "use straight double quotes, as in \"Title\""
+                        } else { "" }
+                        problems.push(diag("E0002", "unexpected character '${sub(cps, i, i + 1)}'",
+                            Span { line: number, col: i + 1, end: i + 2 }, "", help))
+                    }
+                    i += 1
+                }
+            }
+        }
+        tokens.push(Token { kind: "nl", text: "\n", span: Span { line: number, col: n + 1, end: n + 2 } })
+    }
+    tokens.push(Token { kind: "eof", text: "", span: Span { line: std.num.max(1, lines.len()), col: 1, end: 2 } })
+    tokens
+}
+
+struct Parser {
+    tokens: Vec<Token>, at: u64 = 0, problems: Vec<Diag>,
+    hold: Vec<Prop> = [], transition: Vec<Prop> = [], motif: Vec<Prop> = [], prefix: str = "",
+}
+
+priv fn Parser.kind(p: Parser) -> str { p.tokens[p.at].kind.clone() }
+priv fn Parser.text(p: Parser) -> str { p.tokens[p.at].text.clone() }
+priv fn Parser.span(p: Parser) -> Span { p.tokens[p.at].span }
+priv fn Parser.peek(p: Parser) -> str {
+    if p.at + 1 < p.tokens.len() { p.tokens[p.at + 1].kind.clone() } else { "eof" }
+}
+priv fn Parser.is(p: Parser, kind: str) -> bool { p.tokens[p.at].kind == kind }
+priv fn Parser.word(p: Parser, text: str) -> bool { p.tokens[p.at].kind == "id" && p.tokens[p.at].text == text }
+priv fn Parser.next(mut p: Parser) -> Span {
+    let span = p.span()
+    if !p.is("eof") { p.at += 1 }
+    span
+}
+
+priv fn Parser.error(mut p: Parser, message: str, span: Span, help: str) fails { Stop } {
+    p.problems.push(diag("E0002", message, span, "", help))
+    fail Stop { at: p.at }
+}
+
+priv fn Parser.expect(mut p: Parser, kind: str, what: str) -> Span fails { Stop } {
+    if !p.is(kind) {
+        let shown = if p.is("nl") { "end of line" } else if p.is("eof") { "end of file" } else { "'${p.text()}'" }
+        let wanted = if what.is_empty() { "'$kind'" } else { what.clone() }
+        p.error("expected $wanted, found $shown", p.span(), "")?
+    }
+    p.next()
+}
+
+/// Consume a token of `kind` and return its text.
+priv fn Parser.take(mut p: Parser, kind: str, what: str) -> str fails { Stop } {
+    let text = p.text()
+    let _ = p.expect(kind, what)?
+    text
+}
+
+priv fn Parser.skip_breaks(mut p: Parser) {
+    while p.is("nl") || p.is(";") { let _ = p.next() }
+}
+
+priv fn Parser.number(mut p: Parser, what: str) -> Node fails { Stop } {
+    let value = p.tokens[p.at].value
+    let unit = p.tokens[p.at].unit.clone()
+    let span = p.expect("num", what)?
+    Node { kind: "num", num: value, unit, span }
+}
+
+priv fn Parser.string(mut p: Parser, what: str) -> Node fails { Stop } {
+    let text = p.text()
+    let span = p.expect("str", what)?
+    Node { kind: "str", text, span }
+}
+
+priv fn Parser.budget(mut p: Parser) -> Vec<Node> fails { Stop } {
+    let low = p.number("a duration such as 10s")?
+    let _ = p.expect("..", "")?
+    let high = p.number("a duration such as 30s")?
+    let out = Vec.new<Node>()
+    out.push(move low)
+    out.push(move high)
+    out
+}
+
+priv fn Parser.primary(mut p: Parser) -> Node fails { Stop } {
+    let span = p.span()
+    if p.is(".") {
+        if p.prefix.is_empty() { p.error("relative field without a source", span, "add `from m.results` earlier in this scene")? }
+        return p.reference(p.prefix.clone(), span, true)?
+    }
+    if p.is("str") { return p.string("")? }
+    if p.is("num") { return p.number("")? }
+    if p.is("-") {
+        let _ = p.next()
+        if p.is("num") {
+            let number = p.number("")?
+            number.num = 0.0 - number.num
+            number.span = span.to(number.span)
+            return move number
+        }
+        let operand = p.primary()?
+        let whole = span.to(operand.span)
+        let kids = Vec.new<Node>()
+        kids.push(Node { kind: "num", num: 0.0, span })
+        kids.push(move operand)
+        return Node { kind: "bin", text: "-", kids, span: whole }
+    }
+    if p.is("(") || p.is("[") {
+        let closing = if p.is("(") { ")" } else { "]" }
+        let _ = p.next()
+        let parts = Vec.new<Node>()
+        parts.push(p.expr()?)
+        while p.is(",") {
+            let _ = p.next()
+            parts.push(p.expr()?)
+        }
+        let close = p.expect(closing, "")?
+        if closing == ")" && parts.len() == 1 { return parts[0].clone() }
+        return Node { kind: "tup", kids: parts, span: span.to(close) }
+    }
+    if p.is("id") {
+        let name = p.text()
+        let _ = p.next()
+        if p.is("(") && p.span().line == span.line && p.span().col == span.end {
+            let call = p.arguments(name, span)?
+            return move call
+        }
+        return p.reference(name, span, false)?
+    }
+    p.error("expected a value, found '${p.text()}'", span, "")?
+    Node { kind: "str", span }
+}
+
+priv fn Parser.reference(mut p: Parser, path: str, start: Span, relative: bool) -> Node fails { Stop } {
+    let span = start
+    let skip = relative
+    let dotted = path.clone()
+    while p.is(".") && (skip || p.span().col == span.end) {
+        skip = false
+        let _ = p.next()
+        let part_span = p.span()
+        let part = p.take("id", "a field name")?
+        dotted = "$dotted.$part"
+        span = span.to(part_span)
+    }
+    Node { kind: "ref", text: dotted, span }
+}
+
+priv fn Parser.term(mut p: Parser) -> Node fails { Stop } {
+    let left = p.primary()?
+    while p.is("*") || p.is("/") {
+        let op = p.text()
+        let _ = p.next()
+        let right = p.primary()?
+        left = binary(op, move left, move right)
+    }
+    move left
+}
+
+priv fn binary(op: str, move left: Node, move right: Node) -> Node {
+    let span = left.span.to(right.span)
+    let kids = Vec.new<Node>()
+    kids.push(move left)
+    kids.push(move right)
+    Node { kind: "bin", text: op.clone(), kids, span }
+}
+
+priv fn Parser.expr(mut p: Parser) -> Node fails { Stop } {
+    let left = p.term()?
+    while left.kind != "str" && (p.is("+") || p.is("-")) {
+        let op = p.text()
+        let _ = p.next()
+        let right = p.term()?
+        left = binary(op, move left, move right)
+    }
+    move left
+}
+
+priv fn named_call(name: str) -> bool {
+    in_words("stagger demo_stage zoom_focus cursor_path click_ripple play spotlight_mask callout_pin device_switch memory_banks glyph_tiles code_trace matrix_mul camera_dolly camera_orbit slice_plane cinema_post motion_blur dof rack_focus bloom grain particle_field", name)
+}
+
+priv fn Parser.argument(mut p: Parser, named: bool) -> Node fails { Stop } {
+    if named && p.is("id") && p.peek() == "=" {
+        let key = p.text()
+        let span = p.next()
+        let _ = p.next()
+        let kids = Vec.new<Node>()
+        kids.push(p.expr()?)
+        return Node { kind: "named", text: key, kids, span }
+    }
+    p.expr()?
+}
+
+priv fn Parser.arguments(mut p: Parser, name: str, start: Span) -> Node fails { Stop } {
+    let _ = p.expect("(", "")?
+    let args = Vec.new<Node>()
+    let named = named_call(name)
+    if named { p.skip_breaks() }
+    while !p.is(")") {
+        if p.word("sha") && !args.is_empty() { let _ = p.next() }
+        args.push(p.argument(named)?)
+        if named { p.skip_breaks() }
+        if p.is(",") {
+            let _ = p.next()
+            if named { p.skip_breaks() }
+        } else if !p.is(")") { p.error("expected , or ) in call to $name", p.span(), "")? }
+    }
+    let close = p.next()
+    Node { kind: "call", text: name.clone(), kids: args, span: start.to(close) }
+}
+
+priv fn Parser.items(mut p: Parser, named: bool) -> Vec<Node> fails { Stop } {
+    let found = Vec.new<Node>()
+    while true {
+        if p.is("->") {
+            let span = p.next()
+            found.push(Node { kind: "arrow", span })
+        } else if p.is("str") || p.is("num") || p.is("id") || p.is("(") || p.is("[") || p.is("-") || p.is(".") {
+            found.push(p.argument(named)?)
+        } else { break }
+    }
+    found
+}
+
+priv fn prop(name: str, move items: Vec<Node>, span: Span) -> Prop { Prop { name: name.clone(), items, span } }
+
+priv fn one(move node: Node) -> Vec<Node> {
+    let out = Vec.new<Node>()
+    out.push(move node)
+    out
+}
+
+priv fn Parser.properties(mut p: Parser, kind: str, mut out: Vec<Prop>) fails { Stop } {
+    let name = p.text()
+    let span = p.span()
+    let is_id = p.is("id")
+    if is_id && in_words("word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw", name) {
+        out.push(prop("motion", p.items(true)?, span))
+        return
+    }
+    let _ = p.expect("id", "a property name")?
+    if p.is(":") { let _ = p.next() }
+    if name == "from" {
+        let prefix = p.primary()?
+        if prefix.kind != "ref" { p.error("expected an evidence path after `from`", span, "try `from m.results`")? }
+        p.prefix = prefix.text.clone()
+        return
+    }
+    if p.is("(") && in_words("zoom_focus cursor_path click_ripple play spotlight_mask callout_pin device_switch", name) {
+        let call = p.arguments(name, span)?
+        let all = one(move call)
+        for item in p.items(true)? { all.push(item.clone()) }
+        out.push(prop(name, move all, span))
+        return
+    }
+    let values = p.items(true)?
+    if (name == "rows" || name == "lines") && !values.is_empty() {
+        for value in values { out.push(prop(name[0..name.len() - 1].clone(), one(value.clone()), value.span)) }
+        return
+    }
+    if (kind == "stamp" || kind == "spec_sheet") && (name == "done" || name == "live") && !values.is_empty() {
+        let state = std.text.upper(name)
+        for value in values {
+            let items = one(value.clone())
+            items.push(Node { kind: "ref", text: state.clone(), span })
+            out.push(prop("item", move items, value.span))
+        }
+        return
+    }
+    out.push(prop(name, move values, span))
+}
+
+priv fn has_prop(props: Vec<Prop>, a: str, b: str) -> bool {
+    for p in props { if p.name == a || p.name == b { return true } }
+    false
+}
+
+priv fn Parser.statement(mut p: Parser) -> Option<Stmt> fails { Stop } {
+    p.prefix = ""
+    let head_span = p.span()
+    let head = p.take("id", "a statement")?
+    if head == "style" || head == "theme" {
+        let name_span = p.span()
+        let name = p.take("str", "a quoted style such as \"3b1b\"")?
+        let kind = if head == "theme" && name == "welch3d" { "theme" } else { "style" }
+        return .Some(Stmt { kind: kind.clone(), name, span: head_span.to(name_span) })
+    }
+    if head == "voice" {
+        let name_span = p.span()
+        let name = if p.is("str") { p.take("str", "")? } else { p.take("id", "a voice name")? }
+        let tempo = Vec.new<Node>()
+        if p.is("@") {
+            let _ = p.next()
+            tempo.push(p.number("a tempo such as 1.65x")?)
+        }
+        return .Some(Stmt { kind: "voice", name, items: tempo, span: head_span.to(name_span) })
+    }
+    if head == "use" || head == "let" {
+        let span = p.span()
+        let name = p.take("id", "a name")?
+        if head == "use" && p.is("str") {
+            let path = p.primary()?
+            let low = lower(path.text)
+            let kind = if low.ends_with(".json") || low.ends_with(".csv") { "metrics" } else { "file" }
+            let at = path.span
+            let call = Node { kind: "call", text: kind.clone(), kids: one(move path), span: at }
+            return .Some(Stmt { kind: "use", name, items: one(move call), span })
+        }
+        let _ = p.expect("=", "")?
+        let value = p.expr()?
+        return .Some(Stmt { kind: head.clone(), name, items: one(move value), span })
+    }
+    if head == "emit" {
+        let targets = Vec.new<Node>()
+        let span = p.span()
+        let first = p.take("id", "a target name")?
+        if first == "all" {
+            for t in words_of("square reel landscape essay sheet") { targets.push(Node { kind: "ref", text: t.clone(), span }) }
+        } else {
+            targets.push(Node { kind: "ref", text: first, span })
+            while p.is(",") {
+                let _ = p.next()
+                let at = p.span()
+                let name = p.take("id", "a target name")?
+                targets.push(Node { kind: "ref", text: name, span: at })
+            }
+        }
+        return .Some(Stmt { kind: "emit", name: "", items: targets, span: head_span })
+    }
+    if head == "publish" {
+        let card = p.take("str", "a card id string")?
+        return .Some(Stmt { kind: "publish", name: card, span: head_span })
+    }
+    let items = if head == "demo_stage" && p.is("(") {
+        let call = p.arguments(head, head_span)?
+        let all = one(move call)
+        for item in p.items(false)? { all.push(item.clone()) }
+        all
+    } else { p.items(false)? }
+    if head == "welch_stage" && (!items.is_empty() || !p.is("{")) {
+        p.error("welch_stage takes a block of studio defaults", head_span, "")?
+    }
+    let props = Vec.new<Prop>()
+    if p.is(":") {
+        let _ = p.next()
+        if p.is("str") || p.is("num") {
+            let value = p.primary()?
+            // Only the last value is timing. Strings before it stay on screen.
+            while value.kind == "str" && p.is(":") && (p.peek() == "str" || p.peek() == "num") {
+                items.push(value.clone())
+                let _ = p.next()
+                value = p.primary()?
+            }
+            let name = if value.kind == "str" { "say" } else { "for" }
+            let at = value.span
+            props.push(prop(name, one(move value), at))
+        }
+        if props.is_empty() || p.is(",") {
+            if !props.is_empty() { let _ = p.next() }
+            while true {
+                p.properties(head, mut props)?
+                if !p.is(",") { break }
+                let _ = p.next()
+            }
+        }
+    }
+    let welch = false
+    if p.is("{") {
+        let _ = p.next()
+        p.skip_breaks()
+        while !p.is("}") {
+            if p.is("eof") { p.error("$head is missing its closing }", p.span(), "close the scene with `}`")? }
+            if head == "proof" && p.word("cutaway") || head == "scene" || p.word("cinema_post") || p.word("particle_field") || p.word("camera_orbit") || p.word("slice_plane") {
+                // Three-dimensional layers are not ported; keep the name so the checker can refuse it.
+                props.push(prop(p.text(), Vec.new<Node>(), p.span()))
+                let depth = 0u64
+                let _ = p.next()
+                while !p.is("eof") && !(depth == 0 && (p.is("nl") || p.is(";") || p.is("}"))) {
+                    if p.is("(") || p.is("{") { depth += 1 }
+                    if (p.is(")") || p.is("}")) && depth > 0 { depth -= 1 }
+                    let _ = p.next()
+                }
+            } else {
+                p.properties(head, mut props)?
+            }
+            if !(p.is("nl") || p.is(";") || p.is("}")) {
+                p.error("unexpected '${p.text()}' in $head", p.span(), "separate properties with ; or a newline")?
+            }
+            p.skip_breaks()
+        }
+        let _ = p.next()
+        if head == "welch_stage" { welch = true }
+    }
+    if welch { return .Some(Stmt { kind: "welch_stage", name: head, props, span: head_span }) }
+    if !p.hold.is_empty() && !has_prop(props, "say", "for") { props.push(p.hold[0].clone()) }
+    if !p.transition.is_empty() && !has_prop(props, "transition", "enter") { props.push(p.transition[0].clone()) }
+    if !p.motif.is_empty() && !has_prop(props, "motif", "motif") { props.push(p.motif[0].clone()) }
+    .Some(Stmt { kind: "beat", name: head, items, props, span: head_span })
+}
+
+priv fn Parser.defaults_or_statement(mut p: Parser, mut deck: Deck) fails { Stop } {
+    if p.word("hold") {
+        let span = p.next()
+        let at = p.span()
+        let duration = p.number("a hold in seconds, such as 2.5s")?
+        if duration.unit != "s" || duration.num <= 0.0 { p.error("hold needs positive seconds", at, "try `hold 2.5s`")? }
+        p.hold.clear()
+        p.hold.push(prop("for", one(move duration), span))
+    } else if p.word("transition") {
+        let span = p.next()
+        let value = p.primary()?
+        p.transition.clear()
+        p.transition.push(prop("transition", one(move value), span))
+    } else if p.word("motif") {
+        let span = p.next()
+        p.motif.clear()
+        p.motif.push(prop("motif", p.items(true)?, span))
+    } else {
+        if p.statement()? is .Some(stmt) { deck.stmts.push(stmt.clone()) }
+    }
+    if !(p.is("nl") || p.is(";") || p.is("}") || p.is("eof")) {
+        p.error("unexpected '${p.text()}'", p.span(), "one statement per line, or separate with ;")?
+    }
+}
+
+priv fn Parser.deck(mut p: Parser) -> Deck fails { Stop } {
+    let _ = p.next()
+    let title = p.string("a deck title string")?
+    let title_span = title.span
+    let deck = Deck { title, aspect_span: title_span }
+    if p.is("num") {
+        deck.budget = p.budget()?
+    } else if p.is(":") {
+        let _ = p.next()
+        let _ = p.expect("id", "`Explainer`")?
+        let _ = p.expect("<", "")?
+        let first_text = p.text()
+        let first = p.expect("num", "an aspect such as 1:1")?
+        let _ = p.expect(":", "")?
+        let second_text = p.text()
+        let second = p.expect("num", "an aspect such as 1:1")?
+        deck.aspect = "$first_text:$second_text"
+        deck.aspect_span = first.to(second)
+        if p.is(",") {
+            let _ = p.next()
+            deck.budget = p.budget()?
+        }
+        let _ = p.expect(">", "")?
+    }
+    let _ = p.expect("{", "")?
+    p.skip_breaks()
+    while !p.is("}") && !p.is("eof") {
+        try {
+            p.defaults_or_statement(mut deck)?
+        } catch {
+            Stop { .. } => {
+                let depth = 0i64
+                while !p.is("eof") && !(p.is("nl") && depth <= 0) {
+                    if p.is("{") { depth += 1 }
+                    if p.is("}") { depth -= 1 }
+                    let _ = p.next()
+                }
+            }
+        }
+        p.skip_breaks()
+    }
+    if p.is("eof") { p.error("deck is missing its closing }", p.span(), "add `}` after the last scene")? }
+    else { let _ = p.next() }
+    move deck
+}
+
+/// capture and effect blocks are accepted and skipped: nothing here performs them.
+priv fn Parser.block(mut p: Parser) fails { Stop } {
+    let _ = p.next()
+    let _ = p.next()
+    let _ = p.expect("{", "")?
+    let depth = 1u64
+    while depth > 0 && !p.is("eof") {
+        if p.is("{") { depth += 1 }
+        if p.is("}") { depth -= 1 }
+        let _ = p.next()
+    }
+}
+
+priv fn Parser.top(mut p: Parser, mut program: Program) fails { Stop } {
+    if p.word("deck") {
+        if program.deck.is_some() { p.error("a file holds one deck", p.span(), "")? }
+        program.deck = .Some(p.deck()?)
+    } else if p.word("effect") || p.word("capture") {
+        p.block()?
+        program.others += 1
+    } else {
+        let options = words_of("deck effect capture")
+        p.error("expected `deck`, `capture` or `effect`, found '${p.text()}'", p.span(), suggest(p.text(), options, ""))?
+    }
+}
+
+pub fn parse(source: str) -> Program {
+    let problems = Vec.new<Diag>()
+    let tokens = lex(source, mut problems)
+    let eof = tokens[tokens.len() - 1].span
+    let p = Parser { tokens, problems }
+    let program = Program { eof }
+    p.skip_breaks()
+    while !p.is("eof") {
+        try {
+            p.top(mut program)?
+        } catch {
+            Stop { .. } => {
+                while !p.is("nl") && !p.is("eof") { let _ = p.next() }
+            }
+        }
+        p.skip_breaks()
+    }
+    // Report every lexical problem but only the first syntax error.
+    let syntax = Vec.new<Diag>()
+    let problems = Vec.new<Diag>()
+    for d in p.problems {
+        if d.code != "E0002" { problems.push(d.clone()) }
+        else if syntax.is_empty() { syntax.push(d.clone()) }
+    }
+    for d in syntax { problems.push(d.clone()) }
+    if problems.is_empty() && program.deck.is_none() && program.others == 0 {
+        problems.push(diag("E0002", "file has no deck", eof, "", "start with: deck \"Title\" { ... }"))
+    }
+    program.problems = move problems
+    move program
+}

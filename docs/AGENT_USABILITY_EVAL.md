@@ -16,31 +16,6 @@ On 26 December 2026 at 07:51 Pacific, the checker at `15ddb91` replayed each loc
 
 For a local replay with the same archive layout, run this from the Pulse checkout. It skips the CLI ledger and uses the local voice cache when present.
 
-```sh
-python3 - <<'PY'
-from collections import Counter
-from pathlib import Path
-from pulse_deck.cli import PulseError, check
-from pulse_deck.parser import parse
-from pulse_deck.syntax import Pulse
-root = Path.home() / "dev/exports"
-totals, per_deck, counts = Counter(), Counter(), Counter()
-for path in sorted(root.rglob("*.pulse")):
-    if path.is_symlink():
-        continue
-    source = path.read_text()
-    counts["decks"] += 1
-    try:
-        counts["scenes"] += sum(isinstance(b, Pulse) for b in parse(source).deck.stmts)
-        _, findings = check(source, path.parent)
-        counts["passed"] += 1
-    except PulseError as error:
-        findings = error.diagnostics
-    totals.update(d.code for d in findings)
-    per_deck.update({d.code for d in findings})
-print(counts, totals, per_deck)
-PY
-```
 
 ### Failure modes reproduced with controlled edits
 
@@ -77,20 +52,6 @@ Use the score command only for a real review. The example numbers illustrate the
 - **Retries.** A failure keeps the same command and resolved path open across source edits. Build and render share one history. Success closes it. A new path starts at one. Ordering is ledger append order under a file lock. Parallel writers to the same path are one stream. A new task that reuses an unresolved path can look like a retry. CLI usage errors without a path count as standalone failures. The ledger cannot distinguish an agent from a human.
 - **Report.** First-try rate divides successful first attempts by all first attempts, including unresolved ones. Mean retries averages `attempt_index - 1` over successful attempts, including zeros. Empty denominators return null. Rules count once per failing invocation. Failing constructs refer to scenes at diagnostic locations. The matrix counts pass/fail co-occurrence once per invocation for each of 37 scene kinds and eight motions. An unparseable deck has no reliable vocabulary.
 - **Meta.** Retry counts charge each distinct rule and message on a failed attempt only when another attempt follows. Multiple diagnostics can precede one retry. Each review joins the successful trace for its exact source hash once, regardless of how often that source was checked. A video hash can recover the source, backend and voice from a logged render after a rename. An explicit `--pulse` identifies the revision to score, even for a video reference that is offline. Otherwise unmatched reviews stay unlinked. Compare 5/5 visuals and pacing at or below 3 against the number of linked reviews containing that primitive. Low hook, motion and voice scores suggest separate experiments. Co-occurrence alone cannot isolate the effect of one primitive.
-
-## Reproduce the ergonomics benchmark
-
-Run `python3 evals/agent_ergonomics_bench.py`. Use `--show examples/minimal.pulse` to inspect an abbreviated script. The rewrite is a benchmark for these examples, not a general formatter. It keeps wide lines only when the original used them. It checks manifests, output targets and warning codes, or the full rejected diagnostic codes and messages. The intentional negative example remains negative.
-
-| Measure across six examples | Original | Compact | Reduction |
-|---|---:|---:|---:|
-| Pulse tokens excluding strings and numbers | 1,612 | 1,119 | 30.58% |
-| All Pulse tokens | 2,044 | 1,521 | 25.59% |
-| Lines containing code | 368 | 257 | 30.16% |
-
-The lexer counts identifiers and punctuation in the first row. Both token counts omit newlines, EOF, whitespace and comments. They measure Pulse grammar, not a model's tokenizer. Totals are weighted by script size. The already compact minimal deck stays at eight code lines. The educational example drops from 152 to 71.
-
-Each of 40 synthetic mutations must report the expected replacement, underline exactly the bad spelling and recover the clean manifest when that span alone is replaced. All 40 recovered. This is deterministic repair coverage, not an observed agent success rate.
 
 ## Explaining a model to a new viewer
 

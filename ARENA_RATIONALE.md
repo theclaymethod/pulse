@@ -43,7 +43,7 @@ No keyword was added and no existing form was removed.
 - **Declared budgets (`E0204`).** For the `say` voice, the check uses a rate fitted to 115 measured lines, ±5%. For every voice, a finished video outside its declared budget now fails the build.
 - **Errors give the line to paste.** A typed number that exists in the metrics file returns its `{path}`. Two `rank` bars return the `delta` line. A long flag label returns the corrected flag. `E0402` names the beats to cut and an unused metric.
 
-The number rules live in one new module, `pulse_deck/figures.py`, with the numeral patterns moved out of `checker.py`.
+The number rules live in one new module, `deck/src/figures.blood`, with the numeral patterns moved out of `checker.blood`.
 
 ## Alternatives rejected
 

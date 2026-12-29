@@ -11,16 +11,14 @@ The first scenario compiles and runs a [greeter](greeter/src/main.blood) with a 
 
 ## Run Pulse end to end
 
-On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq, Poppler (pdftotext) and uv. Set `BLOODSHOT_SDK` to the absolute SDK directory to override the pinned checkout under `pulse/.build/stack` or its fallback `$HOME/dev/bloodshot`. The build and linker need the SDK even when `BLOOD_BIN` is set.
+On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq and Poppler (pdftotext). Set `BLOODSHOT_SDK` to the absolute SDK directory to override the pinned checkout under `pulse/.build/stack` or its fallback `$HOME/dev/bloodshot`. The build and linker need the SDK even when `BLOOD_BIN` is set.
 
 ```sh
-uv sync --all-extras
-.venv/bin/playwright install chromium
 tests/run          # independent smoke and all Pulse journeys
 tests/run pulse    # Pulse journeys only
 ```
 
-The tests run in Blood. The runner rebuilds Pulse and disables the owner ledger. The public Pulse CLI still uses its own Python runtime and dependencies from `.venv` unless `PULSE_PYTHON` is set. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
+The tests run in Blood. The runner rebuilds Pulse and disables the owner ledger. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
 
 The [film scenarios](journeys/src/films.blood) link native painters, sample the exact boundaries of an insert, render the answer using checked-in takes and measure decoded video and sound. The [deck scenarios](journeys/src/decks.blood) check edits, evidence, timing, diagnostics, HTML, PDF and timed export. The [GPU scenarios](journeys/src/gpu.blood) decode both sides of a cut and verify invalid scenes leave no shader. The suite requires working backends. It makes no synthesis or paid API calls.
 
@@ -85,6 +83,5 @@ The input decks under [journeys/inputs](journeys/inputs) are ordinary author fil
 
 ## Migration inventory
 
-At `77be34f` the remaining 18 Python modules had 179 test functions, with 480 parameterized cases collected. They covered 51 product demo functions, 30 compiler functions, 29 evaluation and authoring functions, 21 kinetic functions, 16 GPU and cinema functions, 18 chart, style and education functions, and 14 audio, ASR, effects, geometry and plate functions. Those modules and their shared helpers have been removed. The earlier migration had already retired 308 functions.
 
 This suite checks complete public workflows. It does not reproduce every old parameter combination, private seek and layout probe, service double, installed-wheel check, watch daemon event, dialogue mixing and ASR case, model-dependent narration, live upload or external video-eval score. It checks the native film's existing audio and runs the other video projects silently. The ledger checks exercise the public reporting commands with disposable data.

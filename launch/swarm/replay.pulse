@@ -16,7 +16,7 @@ node page 895 576 Page
 166 state page passed
 185 mechanism Did the build catch it?
 201 criterion The sentence must match.
-216 proof replay.log ok=1 essay=guide.html
+216 proof replay.log wrote=guide.html manifest=guide.manifest.json
 246 move test 540 438
 271 before This capture is real compiler output.
 292 after This capture shows another result.

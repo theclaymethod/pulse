@@ -5,7 +5,7 @@ In [the elevator lesson](films/intercut/ride.pulse) the car climbs, the camera c
 Use **`insert`** to play something and leave the cast alone. Use **`drive`** to leave a subject in a new state. Use **`return to`** to recover a camera view. The [walkthrough](films/intercut/README.md) has the complete shots, measured takes, source files and a one-line edit to try.
 
 ```sh
-# Run at the repository root with a configured Bloodshot SDK and CLI, Python 3.10+,
+# Run at the repository root with a configured Bloodshot SDK and CLI,
 # ffmpeg and ffprobe. Only build trusted native modules.
 ./pulse/build.sh
 B=./pulse/pulse

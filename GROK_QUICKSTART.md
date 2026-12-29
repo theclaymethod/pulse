@@ -5,11 +5,10 @@
 From the checkout with uv, ffmpeg and Chrome or Chromium installed, run:
 
 ```bash
-uv sync --extra demo
 export XAI_API_KEY='<your-xai-key>'
-uv run bin/pulse doctor
-uv run bin/pulse render examples/grok_kinetic_template.pulse --target portrait --style swiss --voice grok:eve -o grok.mp4
-uv run bin/pulse eval grok.mp4 --aspect 3:4 --strict
+bin/pulse doctor
+bin/pulse render examples/grok_kinetic_template.pulse --target portrait --style swiss --voice grok:eve -o grok.mp4
+bin/pulse eval grok.mp4 --aspect 3:4 --strict
 ```
 
 Use a secret manager for the key in automation. Rendering calls Grok and incurs speech charges. The native renderer supports the 44 kinetic templates and 17 styles at 1080×1440, 60 fps with WebGL disabled. Leave the backend unset. Word cues use each recorded take’s duration, excluding the pause after it. These timings are estimates. Linux needs neither Metal nor MLX. Skip the Apple setup and Bloodshot export below.
@@ -19,11 +18,8 @@ Use a secret manager for the key in automation. Rendering calls Grok and incurs 
 Start in the supplied Pulse checkout on Apple Silicon with Homebrew and Xcode command line tools. Run these blocks in one shell. Skip the Bloodshot build if a compatible CLI and Metal helper are installed.
 
 ```bash
-brew install uv ffmpeg
+brew install jq ffmpeg
 brew install --cask google-chrome
-uv venv --python 3.12
-source .venv/bin/activate
-uv pip install -e '.[demo]' mlx-whisper huggingface_hub
 hf download mlx-community/whisper-small-mlx
 
 export PULSE_BLOODSHOT_SDK="$HOME/dev/bloodshot-c069a6e"
@@ -90,7 +86,7 @@ bloodshot project validate out/grok/bloodshot.json
 bloodshot project render out/grok/bloodshot.json --engine metal -o out/grok.mp4
 bin/pulse eval out/grok.mp4 --aspect 3:4 --strict
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate out/grok.mp4
-python -c 'import json; assert json.load(open("out/grok/motion-receipt.json"))["webgl_contexts"] == 0'
+jq -e ".webgl_contexts == 0" out/grok/motion-receipt.json
 ```
 
 Expect 1080×1440 at 60 fps, loudness near −14.0 LUFS, zero black or undecodable frames and zero WebGL contexts.

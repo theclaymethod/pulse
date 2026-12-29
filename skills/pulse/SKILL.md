@@ -9,14 +9,12 @@ Run commands from the pulse checkout containing `bin/pulse` and `examples/`. A c
 
 ## Check the workstation
 
-Install uv, Python 3.11+, FFmpeg with ffprobe, and Chrome or Chromium. On Linux put `google-chrome` or `chromium` on PATH. The native renderer uses Chrome and FFmpeg on Linux and macOS. Omit `--backend` to select it.
+Install the pinned Bloodshot SDK, Blood, jq, FFmpeg with ffprobe, and Chrome or Chromium.
 
 ```sh
-uv sync --locked
-uv run bin/pulse doctor
+bin/pulse doctor
 ```
 
-The entry-point warning from uv is harmless with the checkout launcher. Read individual checks even on exit 1. For this deck workflow, exit 0 requires the core tools plus xAI credentials or a ready offline VoxCPM2 installation. Linux checks only xAI for that speech requirement and uses proportional word timing. macOS also requires Bloodshot and MLX Whisper **for doctor to pass**, even though silent Chrome renders need neither. Gemini and OpenAI checks only detect keys. Missing optional providers can print FAIL on exit 0.
 
 Fix missing core tools before capture. If only speech, alignment or Bloodshot is missing, proceed with this silent example. Static checking alone needs neither a browser nor a voice.
 
@@ -33,22 +31,22 @@ deck "Check before capture" : Explainer<3:4, 5s..12s> {
   stamp "Fix the source": 2s, done "Read the error" "Edit the deck", live "Check again"
 }
 DECK
-uv run bin/pulse check out/pickup.pulse &&
-  uv run bin/pulse render out/pickup.pulse --target portrait -o out/pickup.mp4
+bin/pulse check out/pickup.pulse &&
+  bin/pulse render out/pickup.pulse --target portrait -o out/pickup.mp4
 ```
 
 ## Adapt the deck
 
-- Pair `Explainer<3:4>` with `--target portrait` (1080×1440), `16:9` with `landscape` (1920×1080), or `1:1` with `square` (1080×1080). Keep an explicit style for ordinary 3:4 cards or the checker can reject the aspect. Try `swiss`, `obsidian` or `hinoki`. See `uv run bin/pulse render --help` for styles.
+- Pair `Explainer<3:4>` with `--target portrait` (1080×1440), `16:9` with `landscape` (1920×1080), or `1:1` with `square` (1080×1080). Keep an explicit style for ordinary 3:4 cards or the checker can reject the aspect. Try `swiss`, `obsidian` or `hinoki`. See `bin/pulse render --help` for styles.
 - Open with a `hook`. Show a capture with `proof`, a change with `delta`, alternatives with `split`, a process with `flow` or `timeline`, and measured values with `callout`, `rank` or `bar_compare`. Use `flag` for limits and `stamp` for the outcome. See `examples/minimal.pulse` for file and metric bindings. Resolve evidence relative to the deck and use real source values.
-- The header range budgets the whole deck. `hold` sets the default for subsequent silent cards. A local `: 1.5s` or `for 1.5s` overrides it. Each kind has its own limits in `pulse_deck/ir.py`. For native narration replace the hook duration with `{ say "Catch errors early." }`. Check again. Speech timing is estimated until synthesis, so inspect the measured timeline and shorten lines that overrun.
+- The header range budgets the whole deck. `hold` sets the default for subsequent silent cards. A local `: 1.5s` or `for 1.5s` overrides it. Each kind has its own limits in `deck/src/checker.blood`. For native narration replace the hook duration with `{ say "Catch errors early." }`. Check again. Speech timing is estimated until synthesis, so inspect the measured timeline and shorten lines that overrun.
 - For speech, follow [voice setup and external audio](references/voices.md) before rendering. For silence omit all speech, keep explicit timing and use `render`. `ship` needs narration.
 - Keep WebGL contexts at zero. For GPU scenes use WebGPU only. If unavailable, report `WebGPU required` and stop that render.
 
 On macOS with Bloodshot and its Metal project renderer installed, optionally run the following. Export creates an editable bundle. The second command renders it.
 
 ```sh
-uv run bin/pulse export out/pickup.pulse --to bloodshot out/metal
+bin/pulse export out/pickup.pulse --to bloodshot out/metal
 bloodshot project render out/metal/bloodshot.json --engine metal -o out/metal.mp4
 ```
 

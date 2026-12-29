@@ -39,6 +39,16 @@ fn plan(args: Vec<str>, root: str) -> Option<Route>
     let gpu = "$root/gpu/pulsegpu"
     let video = "$root/capture/pulsecapture"
     let deck = "$root/deck/pulsedeck"
+    if command == "check" || command == "build" {
+        let path = input_file(args) ?? ""
+        if path.ends_with(".pulse") {
+            for token in lex(read_source(path)?) {
+                if token.word && (token.text == "demo_stage" || token.text == "welch_stage" || token.text == "tensor_cube" || token.text == "pipeline_flow") {
+                    return .Some(Route { program: video, args: args.clone(), logged })
+                }
+            }
+        }
+    }
     if command == "webgpu" {
         return .Some(Route { program: gpu, args: args.slice(1, args.len()), logged })
     }

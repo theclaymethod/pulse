@@ -1,0 +1,676 @@
+namespace deck
+
+pub struct Figure { text: str, value: f64, places: i64, unit: str, start: u64, end: u64 }
+
+/// A quantity heard in prose, with its unit normalised.
+pub struct Mention { start: u64, end: u64, value: f64, places: u64, unit: str, spelled: bool, approximate: bool }
+
+pub struct Metric { value: f64, unit: str }
+
+pub fn canonical_unit(unit: str) -> str {
+    let u = lower(unit).trim()
+    let table = "millisecond=ms milliseconds=ms microsecond=us microseconds=us nanosecond=ns nanoseconds=ns second=s seconds=s sec=s secs=s minute=min minutes=min mins=min hour=hr hours=hr hrs=hr kilobyte=kb kilobytes=kb megabyte=mb megabytes=mb gigabyte=gb gigabytes=gb terabyte=tb terabytes=tb kibibyte=kib kibibytes=kib mebibyte=mib mebibytes=mib gibibyte=gib gibibytes=gib decibel=db decibels=db hertz=hz kilohertz=khz megahertz=mhz gigahertz=ghz millimeter=mm millimeters=mm centimeter=cm centimeters=cm kilometer=km kilometers=km pixel=px pixels=px token=tok tokens=tok percent=% times=x µs=us μs=us ×=x"
+    for pair in table.split(" ") {
+        let parts = pair.split("=")
+        if parts.len() == 2 && parts[0] == u { return parts[1].clone() }
+    }
+    u
+}
+
+priv fn unit_names() -> Vec<str> {
+    words_of("frames_per_second frame_per_second words_per_minute beats_per_minute percentage_points times_a_second per_cent milliseconds millisecond microseconds microsecond nanoseconds nanosecond kilobytes kilobyte megabytes megabyte gigabytes gigabyte terabytes terabyte seconds second minutes minute percent hours hour hertz kilohertz megahertz decibels decibel pixels pixel tokens token times secs sec mins min hrs hr kib mib gib kb mb gb tb ms us µs ns fps dbtp dbfs db lufs wpm bpm khz mhz ghz hz mm cm km px tok x s")
+}
+
+priv fn starts_at(cps: Vec<u32>, at: u64, word: str) -> bool {
+    let w = codepoints(word)
+    if at + w.len() > cps.len() { return false }
+    for k in 0..w.len() { if lower_cp(cps[at + k]) != w[k] { return false } }
+    true
+}
+
+priv fn boundary(cps: Vec<u32>, at: u64) -> bool { at >= cps.len() || !is_word_char(cps[at]) }
+priv fn space(c: u32) -> bool { c == ' ' || c == '\t' || c == '\n' }
+priv fn skip_space(cps: Vec<u32>, at: u64) -> u64 {
+    let i = at
+    while i < cps.len() && space(cps[i]) { i += 1 }
+    i
+}
+
+/// The word starting at `at`, lowercased, or "".
+priv fn word_at(cps: Vec<u32>, at: u64) -> str {
+    let i = at
+    while i < cps.len() && is_alpha(cps[i]) { i += 1 }
+    lower(sub(cps, at, i))
+}
+
+priv fn digits_end(cps: Vec<u32>, at: u64) -> u64 {
+    let i = at
+    while i < cps.len() && is_digit(cps[i]) { i += 1 }
+    i
+}
+
+const MONTHS: str = "jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december"
+
+priv fn blank(mut cps: Vec<u32>, a: u64, b: u64) {
+    for k in a..std.num.min(b, cps.len()) { cps[k] = ' ' }
+}
+
+/// Length of an identifier starting at `at` that carries digits but measures nothing, or 0.
+priv fn identifier(cps: Vec<u32>, at: u64) -> u64 {
+    let n = cps.len()
+    let c = cps[at]
+    if c == '{' {
+        let i = at + 1
+        if i < n && (is_alpha(cps[i]) || cps[i] == '_') {
+            while i < n && (is_word_char(cps[i]) || cps[i] == '.') { i += 1 }
+            if i < n && cps[i] == '}' { return i + 1 - at }
+        }
+        return 0
+    }
+    let before_ok = at == 0 || !is_word_char(cps[at - 1])
+    if !before_ok { return 0 }
+    let word = word_at(cps, at)
+    if in_words(MONTHS, word) {
+        let i = at + word.len()
+        if i < n && cps[i] == '.' { i += 1 }
+        let j = skip_space(cps, i)
+        let d = digits_end(cps, j)
+        if j > i && d > j && (d - j <= 2 || d - j == 4) {
+            let end = d
+            let suffix = word_at(cps, end)
+            if suffix == "st" || suffix == "nd" || suffix == "rd" || suffix == "th" { end += 2 }
+            let k = end
+            if k < n && cps[k] == ',' { k += 1 }
+            let y = skip_space(cps, k)
+            if y > k && digits_end(cps, y) == y + 4 { end = y + 4 }
+            if boundary(cps, end) { return end - at }
+        }
+        return 0
+    }
+    if is_digit(c) {
+        let d = digits_end(cps, at)
+        let len = d - at
+        if len == 4 && d < n && (cps[d] == '-' || cps[d] == '/') {
+            let m = digits_end(cps, d + 1)
+            if m > d + 1 && m <= d + 3 && m < n && (cps[m] == '-' || cps[m] == '/') {
+                let e = digits_end(cps, m + 1)
+                if e > m + 1 && boundary(cps, e) { return e - at }
+            }
+        }
+        if len <= 2 {
+            let end = d
+            let suffix = word_at(cps, end)
+            if suffix == "st" || suffix == "nd" || suffix == "rd" || suffix == "th" { end += 2 }
+            let j = skip_space(cps, end)
+            let month = word_at(cps, j)
+            if j > end && in_words(MONTHS, month) {
+                let k = j + month.len()
+                if k < n && cps[k] == '.' { k += 1 }
+                let y = skip_space(cps, k)
+                if y > k && digits_end(cps, y) == y + 4 { k = y + 4 }
+                return k - at
+            }
+        }
+        if starts_at(cps, at, "3d") && boundary(cps, at + 2) || starts_at(cps, at, "2d") && boundary(cps, at + 2) { return 2 }
+        if len == 1 && c >= '1' && c <= '5' && starts_at(cps, at + 1, "xx") && boundary(cps, at + 3) { return 3 }
+        if d < n && cps[d] == '-' {
+            for kind in words_of("key bit pin note tone digit way") {
+                if starts_at(cps, d + 1, kind) && boundary(cps, d + 1 + kind.len()) { return d + 1 + kind.len() - at }
+            }
+        }
+        for ratio in words_of("1:1 9:16 16:9 4:3 3:2 3:4 4:5") {
+            let end = at + ratio.len()
+            if starts_at(cps, at, ratio) && boundary(cps, end) && !(at > 1 && (cps[at - 1] == '.' || cps[at - 1] == ':') && is_digit(cps[at - 2])) {
+                if !(end + 1 < n && (cps[end] == '.' || cps[end] == ':') && is_digit(cps[end + 1])) && !(end < n && (cps[end] == '%' || cps[end] == 0xD7)) {
+                    return ratio.len()
+                }
+            }
+        }
+        return 0
+    }
+    // Month and year, quarters, versions, ticket ids, diagnostic codes and format names.
+    if (c == 'Q') && at + 1 < n && cps[at + 1] >= '1' && cps[at + 1] <= '4' && boundary(cps, at + 2) {
+        let y = skip_space(cps, at + 2)
+        if y > at + 2 && digits_end(cps, y) == y + 4 { return y + 4 - at }
+        return 2
+    }
+    if (c == 'v' || c == 'V') && at + 1 < n && is_digit(cps[at + 1]) {
+        let e = digits_end(cps, at + 1)
+        while e + 1 < n && cps[e] == '.' && is_digit(cps[e + 1]) { e = digits_end(cps, e + 1) }
+        if e < n && cps[e] == '-' {
+            let k = e + 1
+            while k < n && (is_word_char(cps[k]) || cps[k] == '.' || cps[k] == '-') { k += 1 }
+            if k > e + 1 { e = k }
+        }
+        if boundary(cps, e) { return e - at }
+    }
+    if (c == 'E' || c == 'W') && digits_end(cps, at + 1) == at + 5 && boundary(cps, at + 5) { return 5 }
+    for name in words_of("h.264 h.265 h264 h265 http/2 http/1.1 mp3 mp4 av1 vp9 base64 es6 webgl2 css3 html5") {
+        if starts_at(cps, at, name) && boundary(cps, at + name.len()) { return name.len() }
+    }
+    if is_upper(c) {
+        let i = at
+        while i < n && is_upper(cps[i]) { i += 1 }
+        if i - at >= 2 {
+            let e = i
+            while e + 1 < n && cps[e] == '-' && (is_upper(cps[e + 1]) || is_digit(cps[e + 1])) {
+                e += 1
+                while e < n && (is_upper(cps[e]) || is_digit(cps[e])) { e += 1 }
+            }
+            if e > i && is_digit(cps[e - 1]) && boundary(cps, e) {
+                let k = e - 1
+                while is_digit(cps[k]) { k -= 1 }
+                if cps[k] == '-' { return e - at }
+            }
+            let j = i
+            let count = 0u64
+            while j + 1 < n && cps[j] == ' ' && is_digit(cps[j + 1]) && digits_end(cps, j + 1) <= j + 4 {
+                j = digits_end(cps, j + 1)
+                count += 1
+            }
+            if count >= 2 && boundary(cps, j) { return j - at }
+        }
+    }
+    let after = at + word.len()
+    if in_words(MONTHS, word) && after < n { return 0 }
+    0
+}
+
+pub fn mask_identifiers(cps: Vec<u32>) -> Vec<u32> {
+    let out = cps.clone()
+    let i = 0u64
+    while i < out.len() {
+        let len = identifier(cps, i)
+        if len > 0 {
+            blank(mut out, i, i + len)
+            i += len
+        } else { i += 1 }
+    }
+    out
+}
+
+struct Bare { start: u64, end: u64 }
+
+priv fn ascii_alnum_(c: u32) -> bool { is_digit(c) || (c >= 'a' && c <= 'z') || is_upper(c) || c == '_' }
+
+priv fn bare_numerals_in(masked: Vec<u32>) -> Vec<Bare> {
+    let out = Vec.new<Bare>()
+    let n = masked.len()
+    let i = 0u64
+    while i < n {
+        if i > 0 && ascii_alnum_(masked[i - 1]) { i += 1; continue() }
+        let j = i
+        let c = masked[j]
+        if c == '$' || c == 0x20AC || c == 0xA3 || c == '~' || c == '+' || (c == '-' && (i == 0 || !is_word_char(masked[i - 1]))) { j += 1 }
+        if j >= n || !is_digit(masked[j]) { i += 1; continue() }
+        while j < n && (is_digit(masked[j]) || masked[j] == ',') { j += 1 }
+        if j + 1 < n && masked[j] == '.' && is_digit(masked[j + 1]) { j = digits_end(masked, j + 1) }
+        if j < n && masked[j] == '%' { j += 1 }
+        else { while j < n && ((masked[j] >= 'a' && masked[j] <= 'z') || is_upper(masked[j])) { j += 1 } }
+        out.push(Bare { start: i, end: j })
+        i = j
+    }
+    out
+}
+
+pub fn find_bare_numerals(raw: str) -> Vec<Bare> { bare_numerals_in(mask_identifiers(codepoints(raw))) }
+
+priv const ONES: str = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+priv const TENS: str = "twenty thirty forty fifty sixty seventy eighty ninety"
+
+priv fn index_in(list: str, word: str) -> Option<u64> {
+    let items = words_of(list)
+    for i in 0..items.len() { if items[i] == word { return .Some(i) } }
+    .None
+}
+
+priv fn scale_of(word: str) -> f64 {
+    if word == "hundred" { 100.0 } else if word == "thousand" { 1000.0 } else if word == "million" { 1000000.0 }
+    else if word == "billion" { 1000000000.0 } else if word == "trillion" { 1000000000000.0 } else { 0.0 }
+}
+
+priv fn number_word(word: str) -> bool {
+    index_in(ONES, word).is_some() || index_in(TENS, word).is_some() || scale_of(word) > 0.0 || word == "point"
+}
+
+pub fn spelled_number(words: Vec<str>) -> Option<f64> {
+    let total: f64 = 0.0
+    let group: f64 = 0.0
+    let digits: f64 = 0.0
+    let place: f64 = 0.0
+    for word in words {
+        if place > 0.0 {
+            if word == "point" { return .None }
+            let .Some(d) = index_in(ONES, word) else { return .None }
+            if d > 9 { return .None }
+            digits += d.to_f64() * (if place == 1.0 { 0.1 } else { std.f64.pow(10.0, 0.0 - place) })
+            place += 1.0
+        } else if word == "point" { place = 1.0 }
+        else if word == "and" {}
+        else if index_in(ONES, word) is .Some(v) { group += v.to_f64() }
+        else if index_in(TENS, word) is .Some(v) { group += (20 + 10 * v).to_f64() }
+        else {
+            let size = scale_of(word)
+            if size == 0.0 { return .None }
+            if size == 100.0 { group = std.f64.max(1.0, group) * 100.0 }
+            else {
+                total += std.f64.max(1.0, group) * size
+                group = 0.0
+            }
+        }
+    }
+    .Some(total + group + digits)
+}
+
+/// True when `times` at `at` compares something, rather than counting repetitions.
+priv fn compared(cps: Vec<u32>, at: u64) -> bool {
+    if !starts_at(cps, at, "times") { return false }
+    let i = at + 5
+    let j = i
+    while j < cps.len() && (space(cps[j]) || cps[j] == '-') { j += 1 }
+    if j == i { return false }
+    let word = word_at(cps, j)
+    if word.starts_with("speed") || word.starts_with("improvement") || word.starts_with("gain") || word.starts_with("increase") || word.starts_with("reduction") { return true }
+    if in_words("as more less fewer the over", word) { return true }
+    word.ends_with("er") && word.len() > 2 && !in_words("per after later under other together ever never whenever", word)
+}
+
+/// Where a `per cent` phrase ends, or 0.
+priv fn percent_end(cps: Vec<u32>, at: u64) -> u64 {
+    if !starts_at(cps, at, "per") { return 0 }
+    let i = at + 3
+    if i < cps.len() && cps[i] == ' ' { i += 1 }
+    if !starts_at(cps, i, "cent") { return 0 }
+    i += 4
+    let j = skip_space(cps, i)
+    if j > i && starts_at(cps, j, "age") {
+        let k = skip_space(cps, j + 3)
+        if starts_at(cps, k, "points") { i = k + 6 } else if starts_at(cps, k, "point") { i = k + 5 }
+    }
+    if boundary(cps, i) { i } else { 0 }
+}
+
+struct Ratio { unit: str, end: u64 }
+
+/// The multiple or percentage written after a number.
+pub fn ratio_after(cps: Vec<u32>, at: u64) -> Ratio {
+    let i = at
+    while i < cps.len() && (space(cps[i]) || cps[i] == '*' || cps[i] == '-') { i += 1 }
+    if i < cps.len() {
+        if lower_cp(cps[i]) == 'x' && boundary(cps, i + 1) {
+            let j = skip_space(cps, i + 1)
+            if !(j < cps.len() && (is_digit(cps[j]) || cps[j] == '{')) { return Ratio { unit: "x", end: i + 1 } }
+        }
+        if cps[i] == 0xD7 { return Ratio { unit: "x", end: i + 1 } }
+        if starts_at(cps, i, "fold") && boundary(cps, i + 4) { return Ratio { unit: "x", end: i + 4 } }
+        if compared(cps, i) { return Ratio { unit: "x", end: i + 5 } }
+        if cps[i] == '%' { return Ratio { unit: "%", end: i + 1 } }
+        let p = percent_end(cps, i)
+        if p > 0 { return Ratio { unit: "%", end: p } }
+    }
+    Ratio { unit: "", end: at }
+}
+
+priv fn figure(cps: Vec<u32>, start: u64, end: u64, value: f64, places: i64, unit: str) -> Figure {
+    let ratio = ratio_after(cps, end)
+    let shown = if ratio.unit.is_empty() { unit.clone() } else { ratio.unit.clone() }
+    Figure { text: sub(cps, start, ratio.end), value, places, unit: shown, start, end: ratio.end }
+}
+
+struct Word { text: str, start: u64, end: u64 }
+
+/// Letter runs as whole words; any other visible character is its own token.
+priv fn tokens_of(cps: Vec<u32>) -> Vec<Word> {
+    let out = Vec.new<Word>()
+    let i = 0u64
+    let n = cps.len()
+    while i < n {
+        let c = cps[i]
+        if is_alpha(c) {
+            let j = i
+            while j < n && is_word_char(cps[j]) { j += 1 }
+            out.push(Word { text: lower(sub(cps, i, j)), start: i, end: j })
+            i = j
+        } else if space(c) || c == '-' { i += 1 }
+        else {
+            out.push(Word { text: sub(cps, i, i + 1), start: i, end: i + 1 })
+            i += 1
+        }
+    }
+    out
+}
+
+/// Every digit in a line, plus spelled-out multipliers and percentages.
+pub fn stated_figures(raw: str) -> Vec<Figure> {
+    let cps = codepoints(raw)
+    let out = Vec.new<Figure>()
+    for bare in find_bare_numerals(raw) {
+        let end = bare.end
+        while end > bare.start && cps[end - 1] == ',' { end -= 1 }
+        let i = bare.start
+        if !is_digit(cps[i]) && !(cps[i] == '-' && i + 1 < end && is_digit(cps[i + 1])) { i += 1 }
+        let number = std.bytes.Bytes.new()
+        let places = 0i64
+        let dot = false
+        if cps[i] == '-' { number.push_byte('-'); i += 1 }
+        while i < end && (is_digit(cps[i]) || cps[i] == ',' || (cps[i] == '.' && i + 1 < end && is_digit(cps[i + 1]) && !dot)) {
+            if cps[i] == '.' { dot = true; number.push_byte('.') }
+            else if cps[i] != ',' {
+                number.push_byte(cps[i].to_u8())
+                if dot { places += 1 }
+            }
+            i += 1
+        }
+        while i < end && cps[i] == ',' { i += 1 }
+        let unit = sub(cps, i, end)
+        let value = std.num.parse_f64(number.to_str() ?? "0") ?? 0.0
+        if (unit == "x" || unit == "X") {
+            let j = skip_space(cps, end)
+            if j < cps.len() && is_digit(cps[j]) { unit = "" }
+        }
+        let j = skip_space(cps, end)
+        if j > end {
+            let word = word_at(cps, j)
+            if scale_of(word) > 100.0 && boundary(cps, j + word.len()) {
+                let size = scale_of(word)
+                value *= size
+                places -= "${size.to_u64()}".len().to_i64() - 1
+                end = j + word.len()
+            }
+        }
+        out.push(figure(cps, bare.start, end, value, places, unit))
+    }
+    let tokens = tokens_of(cps)
+    let i = 0u64
+    while i < tokens.len() {
+        if !number_word(tokens[i].text) { i += 1; continue() }
+        let words = Vec.new<str>()
+        let j = i
+        while j < tokens.len() && (number_word(tokens[j].text) || (tokens[j].text == "and" && !words.is_empty() && j + 1 < tokens.len() && number_word(tokens[j + 1].text))) {
+            words.push(tokens[j].text.clone())
+            j += 1
+        }
+        let end = tokens[j - 1].end
+        let k = end
+        while k < cps.len() && (space(cps[k]) || cps[k] == '-') { k += 1 }
+        let measured = (k < cps.len() && lower_cp(cps[k]) == 'x' && boundary(cps, k + 1)) || (starts_at(cps, k, "fold") && boundary(cps, k + 4)) || percent_end(cps, k) > 0 || compared(cps, k)
+        if measured {
+            if spelled_number(words) is .Some(value) {
+                let places = 0i64
+                let after = false
+                for word in words {
+                    if after { places += 1 }
+                    if word == "point" { after = true }
+                }
+                out.push(figure(cps, tokens[i].start, end, value, places, ""))
+            }
+        }
+        i = j
+    }
+    out
+}
+
+priv fn ratio_name(unit: str) -> str {
+    let u = lower(unit)
+    if u == "x" || u == "×" || u == "times" { "x" } else if u == "%" || u == "percent" || u == "pct" { "%" } else { u }
+}
+
+/// Whether this is `value` as a person would say it: cut short or rounded at the precision given.
+pub fn Figure.matches(f: Figure, value: f64, unit: str) -> bool {
+    let said_unit = ratio_name(f.unit)
+    let shown = ratio_name(unit)
+    if said_unit != shown && (said_unit == "x" || said_unit == "%" || (!said_unit.is_empty() && !shown.is_empty())) { return false }
+    let said = std.f64.abs(f.value)
+    let v = if f.value >= 0.0 { std.f64.abs(value) } else { 0.0 - value }
+    let step = std.f64.pow(10.0, 0.0 - f.places.to_f64())
+    let scale = if unit == "k" || unit == "K" { 1000.0 } else if unit == "M" { 1000000.0 } else if unit == "B" { 1000000000.0 } else if unit == "T" { 1000000000000.0 } else { 1.0 }
+    for size in [v, v * scale] {
+        let d = size - said
+        if d >= -0.5 * step - 1e-9 && d < step - 1e-9 { return true }
+    }
+    false
+}
+
+priv fn ordinal(word: str) -> Option<u64> {
+    if index_in("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth", word) is .Some(i) { return .Some(i + 1) }
+    if index_in("twentieth thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth", word) is .Some(i) { return .Some(20 + 10 * i) }
+    .None
+}
+
+struct Span_ { value: f64, places: u64, stop: u64, ordinal: bool }
+
+priv fn word_span(names: Vec<str>, start: u64) -> Option<Span_> {
+    let total: f64 = 0.0
+    let current: f64 = 0.0
+    let used = false
+    let nth = false
+    let i = start
+    while i < names.len() {
+        let t = names[i]
+        let ones = if t == "oh" { Option.Some(0u64) } else { index_in(ONES, t) }
+        if ones is .Some(v) {
+            if used && current == 0.0 && total == 0.0 { break }
+            if used && current > 0.0 && current < 20.0 { break }
+            current += v.to_f64()
+        } else if index_in(TENS, t) is .Some(v) {
+            if used && current > 0.0 && current < 100.0 { break }
+            current += (20 + 10 * v).to_f64()
+        } else if t == "hundred" {
+            if !used { current = 1.0 }
+            current *= 100.0
+        } else if scale_of(t) > 0.0 {
+            if !used { current = 1.0 }
+            total += current * scale_of(t)
+            current = 0.0
+        } else if ordinal(t) is .Some(v) {
+            if used && current > 0.0 && current < 20.0 { break }
+            current += v.to_f64()
+            used = true
+            nth = true
+            i += 1
+            break
+        } else { break }
+        used = true
+        i += 1
+    }
+    if !used { return .None }
+    let value = total + current
+    let places = 0u64
+    if !nth && i + 1 < names.len() && names[i] == "point" && index_in(ONES, names[i + 1]).is_some() {
+        i += 1
+        while i < names.len() {
+            let .Some(d) = index_in(ONES, names[i]) else { break }
+            if d > 9 { break }
+            places += 1
+            value += d.to_f64() * std.f64.pow(10.0, 0.0 - places.to_f64())
+            i += 1
+        }
+    }
+    .Some(Span_ { value, places, stop: i, ordinal: nth })
+}
+
+struct Found { start: u64, end: u64, value: f64, places: u64, spelled: bool }
+
+priv fn numbers(cps: Vec<u32>) -> Vec<Found> {
+    let out = Vec.new<Found>()
+    let n = cps.len()
+    let i = 0u64
+    while i < n {
+        if i > 0 && is_word_char(cps[i - 1]) { i += 1; continue() }
+        let j = i
+        let c = cps[j]
+        if c == '$' || c == 0x20AC || c == 0xA3 || c == '~' { j += 1 }
+        let negative = false
+        if j < n && (cps[j] == '+' || cps[j] == '-') { negative = cps[j] == '-'; j += 1 }
+        if j >= n || !is_digit(cps[j]) { i += 1; continue() }
+        let number = std.bytes.Bytes.new()
+        if negative { number.push_byte('-') }
+        while j < n && (is_digit(cps[j]) || (cps[j] == ',' && digits_end(cps, j + 1) == j + 4)) {
+            if cps[j] != ',' { number.push_byte(cps[j].to_u8()) }
+            j += 1
+        }
+        let places = 0u64
+        if j + 1 < n && cps[j] == '.' && is_digit(cps[j + 1]) {
+            number.push_byte('.')
+            j += 1
+            while j < n && is_digit(cps[j]) {
+                number.push_byte(cps[j].to_u8())
+                places += 1
+                j += 1
+            }
+        }
+        out.push(Found { start: i, end: j, value: std.num.parse_f64(number.to_str() ?? "0") ?? 0.0, places, spelled: false })
+        i = j
+    }
+    let tokens = tokens_of(cps)
+    let names = Vec.new<str>()
+    let kept = Vec.new<Word>()
+    let k = 0u64
+    while k < tokens.len() {
+        // "one hundred and five" reads as one number.
+        if tokens[k].text == "and" && k > 0 && (tokens[k - 1].text == "hundred" || tokens[k - 1].text == "thousand" || tokens[k - 1].text == "million") {
+            k += 1
+            continue()
+        }
+        names.push(if tokens[k].text == "second" { "" } else { tokens[k].text.clone() })
+        kept.push(Word { text: tokens[k].text.clone(), start: tokens[k].start, end: tokens[k].end })
+        k += 1
+    }
+    let t = 0u64
+    while t < names.len() {
+        if names[t] == "twice" {
+            out.push(Found { start: kept[t].start, end: kept[t].end, value: 2.0, places: 0, spelled: true })
+            t += 1
+            continue()
+        }
+        let .Some(span) = word_span(names, t) else {
+            t += 1
+            continue()
+        }
+        let last = names[span.stop - 1].clone()
+        if !(last.ends_with("th") || last.ends_with("first") || last.ends_with("third")) {
+            out.push(Found { start: kept[t].start, end: kept[span.stop - 1].end, value: span.value, places: span.places, spelled: true })
+        }
+        t = span.stop
+    }
+    out
+}
+
+priv fn next_word(cps: Vec<u32>, at: u64) -> str {
+    let j = skip_space(cps, at)
+    if j == at { return "" }
+    word_at(cps, j)
+}
+
+/// Quantities asserted in prose.
+pub fn mentions(raw: str) -> Vec<Mention> {
+    let masked = mask_identifiers(codepoints(raw))
+    for i in 0..masked.len() { if masked[i] == '*' { masked[i] = ' ' } }
+    let out = Vec.new<Mention>()
+    let whole = from_cps(masked.view_of()).trim()
+    if lower(whole).starts_with("how ") && whole.ends_with("?") && lower(whole).contains(" is one ") { return out }
+    for found in numbers(masked) {
+        let end = found.end
+        let unit = ""
+        let head = lower(sub(masked, 0, found.start))
+        let word = next_word(masked, end)
+        if lower(sub(masked, found.start, end)) == "twice" {
+            if !in_words("as the faster more", word) { continue() }
+            unit = "x"
+        } else {
+            let j = skip_space(masked, end)
+            let suffix = ""
+            let stop = j
+            if j < masked.len() && (masked[j] == '%' || masked[j] == 0xD7) {
+                suffix = sub(masked, j, j + 1)
+                stop = j + 1
+            } else {
+                for name in unit_names() {
+                    let spaced = name.replace("_", " ")
+                    let len = codepoints(spaced).len()
+                    if starts_at(masked, j, spaced) && boundary(masked, j + len) {
+                        suffix = spaced
+                        stop = j + len
+                        break
+                    }
+                }
+            }
+            if !suffix.is_empty() {
+                unit = if suffix == "percentage points" { "pp" } else if suffix == "times a second" || suffix.starts_with("frames per") { "fps" } else { canonical_unit(suffix) }
+                let k = skip_space(masked, stop)
+                if !(unit == "x" && k < masked.len() && is_digit(masked[k])) { end = stop }
+                else { unit = "" }
+            } else {
+                let result = false
+                for lead in words_of("scored caught passed rejected measured reached score_is accuracy_is latency_is score_was accuracy_was latency_was") {
+                    if head.trim().ends_with(lead.replace("_", " ")) && head.ends_with(" ") { result = true }
+                }
+                let counted = in_words("test tests request requests token tokens transaction transactions error errors failure failures sample samples user users download downloads frame frames queries case cases run runs job jobs point points benchmark benchmarks record records row rows file files dish dishes night nights bank banks result results state states operation operations passing bad", word)
+                if found.value == 1.0 && !result && (found.spelled || in_words("test machine laptop run benchmark exam", word)) { continue() }
+                if in_words("idea ideas step steps part parts way ways chapter chapters example examples section sections", word) { continue() }
+                if found.spelled && !(counted || result) { continue() }
+            }
+        }
+        let approximate = false
+        for lead in words_of("about around nearly over past roughly more_than") {
+            let want = lead.replace("_", " ")
+            if head.ends_with("$want ") { approximate = true }
+        }
+        out.push(Mention { start: found.start, end, value: found.value, places: found.places, unit: canonical_unit(unit),
+            spelled: found.spelled, approximate })
+    }
+    out
+}
+
+pub fn Mention.supported(m: Mention, facts: Vec<Metric>, chart: bool) -> bool {
+    for fact in facts {
+        if !m.unit.is_empty() && (!fact.unit.is_empty() || m.unit == "x") && fact.unit != m.unit { continue() }
+        if std.f64.abs(fact.value - m.value) < 1e-9 { return true }
+        if !m.spelled || !(chart || m.approximate) || m.places > 0 { continue() }
+        if m.value == std.f64.trunc(fact.value) || m.value == std.f64.round_ties_even(fact.value) { return true }
+    }
+    false
+}
+
+/// A measured leaf in a metrics file: a number, or `{"value": n, "unit": "ms"}`.
+pub fn measurements(data: std.json.Value, key: str, mut out: Vec<Metric>) {
+    match data {
+        .Object { keys, values } => {
+            let typed = data.get_view("value").is_some() && data.get_view("unit").is_some()
+            if typed {
+                if data.get_view("value") is .Some(v) {
+                    if v.as_f64() is .Some(n) {
+                        let unit = ""
+                        if data.get_view("unit") is .Some(u) { unit = u.as_str() ?? "" }
+                        out.push(Metric { value: n, unit: canonical_unit(unit) })
+                    }
+                }
+            }
+            for i in 0..keys.len() {
+                if !(typed && keys[i] == "value") { measurements(values[i], keys[i], mut out) }
+            }
+        }
+        .List { items } => { for i in 0..items.len() { measurements(items[i], key, mut out) } }
+        .Str { value } => {
+            let found = numbers(codepoints(value.trim()))
+            if !found.is_empty() && found[0].start == 0 && !found[0].spelled {
+                let cps = codepoints(value.trim())
+                let unit = canonical_unit(sub(cps, found[0].end, cps.len()).trim())
+                if unit.is_empty() || in_words("ms us ns s min hr kb mb gb tb fps db hz khz mm cm km px tok x %", unit) {
+                    out.push(Metric { value: found[0].value, unit })
+                }
+            }
+        }
+        .Number { .. } => {
+            if data.as_f64() is .Some(n) {
+                let parts = lower(key).split("_")
+                let suffix = if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
+                let unit = if suffix == "pct" { "%" } else if suffix == "speedup" || suffix == "ratio" || suffix == "multiplier" || suffix == "speedupx" { "x" }
+                    else if in_words("ms us ns s min hr kb mb gb tb fps db hz khz mm cm km px tok", suffix) { suffix.clone() }
+                    else if suffix == "sec" || suffix == "seconds" { "s" } else { "" }
+                out.push(Metric { value: n, unit: unit.clone() })
+            }
+        }
+        _ => {}
+    }
+}

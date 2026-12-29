@@ -84,7 +84,7 @@ Use [Gemini Decision 2](SPEC.md#review-a-lesson) to flag issues in the script be
 ./pulse/review "$F" --movie wheel.mp4 --only bet.spoiler --gemini
 ```
 
-The review and packaging commands require Python 3.10+. Movie review uses ffprobe and ffmpeg. Only `--gemini` sends material to Google, with `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Omit it to inspect the plan offline. Use `--json` for the complete report. Story and whole-film warnings identify a line and frame range. A frame review checks the exact image at the cue. Warnings never prevent rendering.
+Movie review uses ffprobe and ffmpeg. Only `--gemini` sends material to Google, with `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Omit it to inspect the plan offline. Use `--json` for the complete report. Story and whole-film warnings identify a line and frame range. A frame review checks the exact image at the cue. Warnings never prevent rendering.
 
 ## Edit in Bloodshot
 

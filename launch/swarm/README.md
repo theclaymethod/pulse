@@ -2,15 +2,15 @@
 
 A meeting ends. Three agents have finished. One has recorded a working session as a test. Both versions of the page build, but only one contains the expected sentence. Replay catches the change at step two. Keep the test and hold the page.
 
-The [Pulse script](replay.pulse) reads two commands from the [recording](../../tests/capture/essay.actions). The [Blood journey](../../tests/journeys/src/recording.blood) changes the sentence. The [evidence](replay.log) is an excerpt from a prior run with the local working directory removed. The checker matches complete lines. Re-run the journey to establish current behavior.
+The [Pulse script](replay.pulse) reads two commands from the [recording](../../tests/capture/essay.actions). The [Blood journey](../../tests/journeys/src/recording.blood) changes the sentence. The [evidence](replay.log) is an excerpt from the native Blood replay with the local working directory removed. The checker matches complete lines. Re-run the journey to establish current behavior.
 
 Build with the pinned Bloodshot SDK and the native WebGPU host.
 
 ```sh
 cli/build.sh
 update/build.sh
-cli/pulse update launch/swarm/replay.pulse --check
-cli/pulse update launch/swarm/replay.pulse --backend ffmpeg -o out/replay.mp4
+bin/pulse update launch/swarm/replay.pulse --check
+bin/pulse update launch/swarm/replay.pulse --backend ffmpeg -o out/replay.mp4
 launch/swarm/cut.sh
 ```
 

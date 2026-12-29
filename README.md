@@ -2,6 +2,18 @@
 
 Pulse is a language for directing educational films. Give a spoken phrase a name, then tell a diagram or a Bloodshot scene what to do when the viewer hears it.
 
+## Explain an agent update
+
+Build the [CLI](cli/src/main.blood) with `cli/build.sh` and the [update scene](update/CONTRACT.md) with `update/build.sh`. Then render the change behind the [launch film](launch/swarm/README.md).
+
+```sh
+mkdir -p out
+bin/pulse update launch/swarm/replay.pulse --check
+bin/pulse update launch/swarm/replay.pulse --backend ffmpeg -o out/replay.mp4
+```
+
+An [update](update/AUTHORING.md) names the goal, shows the change, states a criterion, cites a line of evidence, and tells the viewer what remains uncertain and what to do. Use `flow` for a handoff, `move` to reposition a node, `state` for a result and `code` to show a line of source. Run the [Blood recorder](tests/README.md) to turn a working CLI session into a replayable check.
+
 ```pulse
 turn ride
   look at car fill 100%
@@ -69,15 +81,6 @@ bin/pulse check-json out/demo.deck.json --evidence ../examples/evidence/metrics.
 
 Paths, including repeated `--evidence` arguments, are relative to the deck. With `--json` the command prints `ok` and a list of `diagnostics`. Each error includes a code, a zero-based path such as `cards[2].voice`, the problem and a suggested repair. Errors exit 1. Keep using the renderer validator for its full schema.
 
-```python
-from pathlib import Path
-from pulse_deck.json_checker import check_json, check_json_file
-
-errors = check_json_file("deck.json", evidence=["fixtures/metrics.json"])
-errors = check_json({"cards": [{"type": "callout", "text": "Tests passed",
-                                "stat": "77", "voice": "We passed seventy seven tests."}]},
-                    base=Path("examples"), evidence=["evidence/metrics.json"])
-```
 
 - Attach the exact JSON or CSV used for the figures. Pulse's lowering resolves bindings to display strings and drops declarations. Supply the original measurements, including any derived values that were computed in the source. An image, a number repeated in speech or a neighboring file cannot authenticate a figure.
 - As an alternative to CLI attachments, the preflight accepts deck `evidence` as a path, list or name-to-path map. A file entry can be `{"path":"bench.json","sha256":"<digest prefix>"}`. Cards and claims may reference those names or attach files directly. Use CLI attachments to keep a strict renderer deck unchanged.
@@ -356,33 +359,10 @@ hook "Read the numbers" { motif off }
 
 `motif off` at deck level turns the drawings off for the scenes after it.
 
-To add a style, register its colors and type in `styles.py`, then subclass `Motif` in a new module, decorate one function per role, and list the instance in `motifs/__init__.py`:
-
-```python
-class Ledger(Motif):
-    name = "ledger"
-    illustrated = True
-
-LEDGER = Ledger()
-
-@LEDGER.stage("hook", share=.5)
-def opens_book(scene):       # scene.width, scene.height, scene.card, scene.tune
-    return LEDGER.text(0, 80, "Assets", 60)
-
-@LEDGER.annotates("spark_trend")
-def circles_total(plot):     # plot.focus, plot.note, plot.segments, plot.taken
-    return ""
-```
-
-A role without a registration keeps the plain layout. Renderers call `motif_for(style)` to select the drawing. Every drawing is a function of its scene and a fixed seed, so any frame renders the same whether it is reached directly or in sequence.
-
-The three styles embed their type from `pulse_deck/faces/`, so a frame looks the same on every machine. The hand lettering is original to Pulse and is drawn by `tools/hand_font.py`. The serif is a subset of CMU Serif and the sans a subset of Source Sans 3, both renamed under the SIL Open Font License.
+The three styles embed their type from `pulse_deck/faces/`, so a frame looks the same on every machine. The hand lettering is original to Pulse. The serif is a subset of CMU Serif and the sans a subset of Source Sans 3, both renamed under the SIL Open Font License.
 
 Styled videos use Pulse's native frame renderer. Inline `media:` and `clip:` use the same aspect-fit geometry across styles. Legacy structured cards use the print layout where a native animation is unavailable, including stills and boxed loupe details for named proofs. For legacy camera moves, leave off `--style` and use the original named proof syntax.
 
-The style registry in `pulse_deck/styles.py` separates signal colors, data marks and text. The checker requires at least 4.5:1 for normal text and 3:1 for large type and data marks. These checks cover the renderer's palette. Source images and clips retain their original pixels.
-
-To compare a six-beat deck across all styles, run `python tools/build_style_sheet.py pitch.pulse -o out/styles.png`. Chrome and FFmpeg capture six square frames per style and stack the rows in a 1080-pixel-wide PNG.
 
 ### Write each number once
 
@@ -455,7 +435,6 @@ pulse ship examples/unified_showcase.pulse --asr --shutter-samples 2 -o out/unif
 
 The starter opens a note in a working desktop and mobile example. Replace its capture URLs, selectors, and steps with your app's. Add `cmd "bun run dev --port 4511"` alongside a loopback `url` if Pulse should start the app. Pulse runs the command from the deck's directory and stops it after capture. `--refresh-capture` records new plates after the app changes.
 
-Shipping needs Chrome or Chromium, FFmpeg, the Python `demo` and `webgpu` extras, local MLX Audio with VoxCPM2-8bit, and `vforge`. Set `PULSE_VFORGE` if the executable is outside your PATH and the sibling Video Forge checkout. The default Studio Narrator speaks at 1.00×. Changes to one line reuse the other cached voice clips. Pulse uses measured narration and breath gaps to lay out the film.
 
 The command delivers a 1080×1440, 60 fps MP4, a matching 1080×1350 proof card, a 4×3 contact sheet, a frame-zero PNG, and a receipt beside the movie. Use `--proof` to name the proof card. `vforge lint` verifies the encoded audio and video. `--asr` also checks each narrated beat with local Whisper at 5% maximum WER and 100% numeric recall. `--drop URL` uploads the validated proof and movie with its poster, then compares each receipt's SHA-256 with the local file.
 
@@ -491,10 +470,8 @@ Run the [Blood end-to-end suite](tests/README.md) to check the compiler and rend
 
 ```sh
 tests/run
-.venv/bin/python tools/build_v11_proof.py
 ```
 
-Installed CLI wrapper: `~/.local/bin/pulse`. Needs `python3` 3.11 or newer. Video targets need `~/.local/bin/fast-explainer` or Google Chrome + `ffmpeg`; `pulse eval` uses `~/.local/bin/video-eval`.
 
 ### Compile timed scenes to WebGPU
 
@@ -512,12 +489,10 @@ deck "Turn" {
 }
 ```
 
-Run from the checkout with Python 3.13, FFmpeg and a WebGPU adapter. The optional dependencies below leave the standard Pulse commands unchanged.
+Build the [native WebGPU host](gpu/README.md) on an Apple silicon Mac with Metal.
 
 ```sh
-uv venv --python 3.13 .scratch/venv
-source .scratch/venv/bin/activate
-uv pip install wgpu==0.33.0 pillow==13.0.0
+mkdir -p .scratch
 bin/pulse check examples/webgpu_showcase.pulse
 bin/pulse webgpu examples/webgpu_showcase.pulse -o .scratch/showcase.wgsl
 bin/pulse webgpu .scratch/showcase.wgsl -o .scratch/beat_webgpu_compiler_demo.mp4 --crf 19
@@ -530,21 +505,3 @@ A `.pulse` input can render directly to MP4. For a compiled build, keep the emit
 - `sdf_morph` blends the distance fields of `circle`, `box`, `ring` or `grid`. Set `duration` for the blend time and `smooth_k` for endpoint easing. `sdf_boolean(op=smooth_union, a=ring, b=box)` also supports `union` and `subtract`. Here `smooth_k` sets the join radius in normalized coordinates. Set `contours` above zero for luminous distance bands.
 - `gpu_particles` supports `curl`, `orbital` and `vortex`. `gpu_text_layer` supports `regular`, `bold`, `black` and `italic`. The WGSL unit-step spring handles all damping regimes. Set `rise=0` to show type immediately. `gpu_bar(width=600, duration=2s)` fills linearly.
 - Effects accept amounts from 0 to 1. `dof` softens particles by depth and `kinetic_blur` samples moving text. The optional final pass applies `camera_dolly`, `chromatic_aberration`, `bloom`, `vignette` and `film_grain`.
-
-#### Reproduce the frame benchmark
-
-Install Chrome and run `uv pip install playwright==1.66.1`, then `python -m tools.benchmark_webgpu`. The script writes the videos, timing breakdowns and independent pixel comparisons to `.scratch/`. Run `tests/run pulse` for the compiler and native pipeline checks. The macOS proof builder, `python -m tools.build_webgpu_proof`, reads the receipts and four frames of the encoded showcase. The showcase itself records the original measurements below.
-
-All paths render the same four lines of spring-driven type from `examples/webgpu_benchmark.pulse`, using 300 frames at 1080 × 1440 and 60 fps. The DOM benchmark uses Pulse's page CSS and seek clock with a text-only DOM translation. The CDP run uses Pulse's existing Chrome client and PNG capture method. The Playwright run uses the same Chrome executable and page. Both write PNG sequences. All paths use libx264, veryfast, CRF 16 and BT.709. Timing includes source processing, startup and encoding through the finished MP4. Browser teardown and verification are separate.
-
-Run `python -m tools.benchmark_webgpu gpu` for the native path alone. It compares all 300 sequential RGBA frames with independent direct seeks after timing. WebGPU submits up to four timestamps per command buffer and rotates two readback buffers. FFmpeg crops the row padding before color conversion. The public `Renderer.frames()` API still returns tightly packed bytes.
-
-On a shared M1 Max, eight pairs alternating which version ran first measured median throughput of 84.2532 fps at `affc626` and 108.7515 fps with batching (+29.08%). Batching won six pairs. Its range was 51.6399 to 162.4604 fps. The encoded MP4 was byte-identical across pairs. The earlier measurements below came from a separate run.
-
-| Renderer | Frames/s | ms/frame | Elapsed |
-| --- | ---: | ---: | ---: |
-| Playwright DOM | 15.2778 | 65.4546 | 19.6364 s |
-| Pulse Chrome CDP | 15.0095 | 66.6246 | 19.9874 s |
-| Pulse WebGPU on Metal | 35.6938 | 28.0161 | 8.4048 s |
-
-One sequential run on a shared Apple M1 Max measured 2.3363× the throughput of Playwright. Screenshot capture and PNG writes took 14.7472 s for Playwright and 16.5718 s for CDP. Two WebGPU renders of the moving text at 2.500 s matched all 1,555,200 RGBA pixels. Advancing 250 ms changed 88,706 pixels. This checks repeatability on this device. Font rasterization and driver math may differ across machines.

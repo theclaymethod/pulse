@@ -2,7 +2,7 @@
 
 [What does a screen actually draw?](films/graphics/type.pulse) uses one title and two diagrams. It opens on the title, shows the whole page, then moves into each diagram as the narrator talks about it. At the end the camera returns to the page. The drawings keep their final state.
 
-With a built Pulse v1, run the following commands from the repository root. The graphics adapter uses Python 3.10+ with the project dependencies. Rendering graphics also needs Chrome or Chromium and ffmpeg. The example includes its narration.
+With a built Pulse v1, run the following commands from the repository root. Rendering graphics also needs Chrome or Chromium and ffmpeg. The example includes its narration.
 
 ```sh
 B=./pulse/pulse
@@ -53,6 +53,6 @@ The [spread and introduce templates](templates/graphics.pulse) separate placemen
 
 [From a keypress to a pixel](films/graphics/inside.pulse) uses `pose steps.complete = (progress = 1)` and `drive steps to complete during question`. A second graphic covers a phrase from a one-second offset. Later `insert steps as replay` plays the complete original layer while the active stack keeps its state. Match the layer’s own rate for inserts. This example runs at 60 fps. Use [a pinned movie cue sheet](SCENES.md#link-sound-and-marks) to name passages in an outside recording.
 
-The Blood compiler expands templates, arranges subjects and resolves timing. During checking, [the graphics adapter](graphics.py) loads the original drawings without producing pixels. A render or export compiles each required animation into a silent layer and checks its frame count and graphics backend. Ordinary timing edits reuse cached layers. The standalone Bloodshot project contains the layers, local voice takes and a Blood player. It plays without this adapter or a browser.
+The Blood compiler expands templates, arranges subjects and resolves timing. During checking, the graphics resolver loads the original drawings without producing pixels. A render or export compiles each required animation into a silent layer and checks its frame count and graphics backend. Ordinary timing edits reuse cached layers. The standalone Bloodshot project contains the layers, local voice takes and a Blood player. It plays without this adapter or a browser.
 
 A whole graphic has one motion clock. Stopping that clock also stops its internal animation. To retime an annotation independently today, author it as a separate subject or expose a control on a [Blood painter](ARCHITECTURE.md). The [motion declaration](MOTION.md) exposes parts of one native drawing to the script. An imported clip still needs a native implementation to gain those controls.

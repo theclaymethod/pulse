@@ -1,0 +1,489 @@
+namespace deck
+
+priv fn grid_seconds(speech: f64) -> f64 { std.f64.ceil((speech + 0.08) / 0.1 - 1e-6) * 0.1 }
+
+pub fn spoken_seconds(text: str, pace: u64) -> f64 { count_words(text).to_f64() / pace.to_f64() * 60.0 }
+
+priv fn swiss_beat(kind: str, speech: f64) -> f64 {
+    let minimum = if kind == "hook" { 1.4 } else { 1.6 }
+    std.f64.min(std.f64.max(minimum, grid_seconds(speech)), 3.4)
+}
+
+priv const ROTATION: str = "studio-narrator british-editorial science-female cinematic-trailer founder-engineer warm-female-host kinetic-creator voxcpm2 voxcpm2-8bit"
+priv const STYLE_NAMES: str = "blood real_engineering swiss obsidian hinoki braun glass riso vox wendover branch codingtrain xkcd 3b1b welch kurzgesagt mustard fireship"
+
+priv fn seconds_of(node: Node) -> f64 { if node.unit == "ms" { node.num / 1000.0 } else { node.num } }
+
+/// Motion declarations are checked for their cue, curve and duration. Nothing here animates them.
+priv fn Ck.motion(mut c: Ck, prop: Prop, mut beat: Beat) {
+    let primitives = words_of("word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw")
+    if prop.items.is_empty() { c.err("E0701", "motion needs a primitive", prop.span, "", ""); return }
+    let head = prop.items[0].clone()
+    let at = head.span
+    let kind = if head.kind == "ref" || head.kind == "call" { head.text.clone() } else { "" }
+    if !has(primitives, kind) {
+        c.err("E0701", "unknown motion primitive `$kind`", at, "", suggest(kind, primitives, "slam=word_slam rise=mask_rise cascade=char_cascade tracking=track_expand reveal=split_reveal counter=morph_num number_morph=morph_num dolly=camera_dolly draw=path_draw"))
+        return
+    }
+    let duration: Option<f64> = .None
+    let cue = ""
+    let start = 0.0
+    if kind == "path_draw" && head.kind == "call" && !head.kids.is_empty() { duration = .Some(seconds_of(head.kids[0])) }
+    if kind == "camera_dolly" && (head.kind != "call" || head.kids.len() != 3) {
+        c.err("E0701", "expected camera_dolly(scale, pan_x, pan_y)", at, "", "")
+        return
+    }
+    let eases = "linear cubic sine expo editorial snappy weighty whip gentle quint glide roll spring"
+    for i in 1..prop.items.len() {
+        let item = prop.items[i].clone()
+        let name = if item.kind == "ref" || item.kind == "call" || item.kind == "named" { item.text.clone() } else { "" }
+        if item.kind == "num" { duration = .Some(seconds_of(item)) }
+        else if item.kind == "named" {
+            if !in_words("at on ease duration stagger", name) {
+                c.err("E0701", "unknown motion option `$name`", item.span, "", suggest(name, words_of("at on ease duration stagger"), "delay=at curve=ease easing=ease dur=duration"))
+                return
+            }
+            let value = item.kids[0].clone()
+            if name == "duration" { duration = .Some(seconds_of(value)) }
+            else if name == "at" {
+                if value.kind != "num" || !in_words("s ms", value.unit) { c.err("E0701", "at expects a finite number in s or ms", at, "", ""); return }
+                cue = "at"
+                start = seconds_of(value)
+            } else if name == "on" {
+                if value.kind != "call" || value.text != "word" || value.kids.len() != 1 || value.kids[0].kind != "str" {
+                    c.err("E0701", "expected on=word(\"spoken word\")", value.span, "", "")
+                    return
+                }
+                let word = lower(value.kids[0].text)
+                let spoken = Vec.new<str>()
+                for t in lower(beat.say).replace(",", " ").replace(".", " ").replace("?", " ").replace("!", " ").split(" ") { if !t.is_empty() { spoken.push(t.clone()) } }
+                if !has(spoken, word) {
+                    c.err("E0701", "word cue ${repr(word)} must match one word in this pulse's say line", at, "", "")
+                    return
+                }
+                cue = "word"
+            } else if name == "ease" && !in_words(eases, value.text) {
+                c.err("E0701", "invalid motion easing, expected ${std.text.join(words_of(eases), " | ")}", value.span, "", suggest(value.text, words_of(eases), ""))
+                return
+            }
+        } else if !(item.kind == "ref" && in_words("enter exit $eases", name)) && !(item.kind == "call" && in_words("stagger spring", name)) {
+            c.err("E0701", "expected a motion cue, duration, easing or stagger", item.span, "", suggest(name, words_of("enter exit stagger $eases"), ""))
+            return
+        }
+    }
+    if cue == "at" && !(start >= 0.0 && start < beat.seconds) { c.err("E0701", "at must be inside the ${fmt(beat.seconds)}s pulse", at, "", ""); return }
+    let title = ""
+    for key in words_of("text title headline sub") { if title.is_empty() { title = beat.card.get(key) } }
+    if in_words("word_slam mask_rise track_expand char_cascade split_reveal", kind) && title.trim().is_empty() {
+        c.err("E0701", "$kind needs a headline or title", at, "", "")
+        return
+    }
+    if kind == "morph_num" && !(beat.kind == "delta" || beat.kind == "callout" && beat.card.has("stat")) {
+        c.err("E0701", "morph_num needs a delta, stat_odometer or a callout with a verified stat", at, "", "")
+        return
+    }
+    if duration is .Some(d) {
+        if !(d > 0.0 && d <= beat.seconds + 1e-9) { c.err("E0701", "motion duration must be positive and fit the ${fmt(beat.seconds)}s pulse", at, "", ""); return }
+    }
+    beat.motions.push(kind)
+}
+
+priv fn resolves(beat: Beat) -> bool { beat.kind == "stamp" || beat.kind == "flag" && beat.card.has("chosen") }
+
+priv fn evidence_count(beats: Vec<Beat>) -> (u64, u64) {
+    let shown = 0u64
+    let total = 0u64
+    for beat in beats {
+        if beat.kind == "flag" { continue() }
+        total += 1
+        if beat.grounded && !beat.repeats { shown += 1 }
+    }
+    (shown, total)
+}
+
+priv fn Ck.evidence_help(c: Ck, beats: Vec<Beat>) -> str {
+    let bare = Vec.new<str>()
+    for i in 1..std.num.max(beats.len(), 2) - 1 {
+        if beats[i].kind != "flag" && (beats[i].repeats || !beats[i].grounded) { bare.push("${beats[i].kind} on line ${beats[i].span.line}") }
+    }
+    let used = Vec.new<str>()
+    for beat in beats { for p in beat.figure_paths { add_unique(mut used, p) } }
+    let homes = Vec.new<str>()
+    for p in used { add_unique(mut homes, home_of(p)) }
+    let names = Vec.new<str>()
+    let values = Vec.new<Num>()
+    c.measured_numbers(mut names, mut values)
+    let fresh = ""
+    for name in names { if fresh.is_empty() && !has(used, name) && has(homes, home_of(name)) { fresh = name.clone() } }
+    for name in names { if fresh.is_empty() && !has(used, name) { fresh = name.clone() } }
+    let first = if bare.is_empty() { "add a proof, split, delta or callout" } else { "cut or merge ${std.text.join(bare.slice(0, std.num.min(bare.len(), 3)), " or ")}" }
+    let second = if fresh.is_empty() { "" } else { ", or lead a callout with a new number, such as \"{$fresh} ...\"" }
+    "$first$second. Flags are not counted, and repeating a number adds nothing"
+}
+
+priv fn home_of(path: str) -> str {
+    let parts = path.split(".")
+    std.text.join(parts.slice(0, parts.len() - 1), ".")
+}
+
+priv fn Ck.narrative(mut c: Ck, title_span: Span, beats: Vec<Beat>) {
+    if beats.is_empty() {
+        c.err("E0401", "deck has no cold open", title_span, "Deck<Open> never left its first state",
+            "the first beat is a hook: hook \"Thesis\" { say \"...\" }")
+        return
+    }
+    if !beats[0].card.proves.is_empty() && beats[0].card.proves.len() + 2 != beats.len() {
+        c.err("E0610", "each proof claim needs one beat between the opening cover and the resolution", beats[0].span, "", "")
+    }
+    let closed = false
+    for i in 0..beats.len() {
+        let beat = beats[i].clone()
+        if i == 0 {
+            if beat.kind != "hook" {
+                c.err("E0401", "deck opens with `${beat.kind}`, not a cold open", beat.span, "expected ColdOpen at t = 0.0s",
+                    "the first beat is a hook that states the thesis")
+            }
+        } else if closed {
+            c.err("E0404", "`${beat.kind}` comes after the resolution", beat.span, "Deck<Closed> takes no more beats", "the resolution is the last pulse")
+            break
+        } else if beat.kind == "hook" && beats[0].kind == "hook" {
+            c.err("E0404", "a second cold open", beat.span, "ColdOpen is consumed at t = 0.0s", "use a callout, or `enter wipe` for a topic change")
+        }
+        if i > 0 && i + 1 == beats.len() && beat.kind == "callout" && !beats[0].card.proves.is_empty() { closed = true }
+        else if i > 0 && resolves(beat) { closed = true }
+    }
+    if !closed {
+        c.err("E0403", "deck never resolves", beats[beats.len() - 1].span, "expected Resolution, found Deck<Body>",
+            "close with `stamp`, `takeaway_stamp` or a `flag` with `chosen`")
+    }
+    let counts = evidence_count(beats)
+    let total = std.num.max(counts.1, 1)
+    if counts.0.to_f64() / total.to_f64() < 1.0 / 3.0 - 1e-9 {
+        let need = (counts.1 + 2) / 3
+        c.err("E0402", "${counts.0} of ${counts.1} beats show evidence, at least $need must", title_span, "Deck<Evidence >= 33%>", c.evidence_help(beats))
+    }
+}
+
+priv fn Ck.check_narration(mut c: Ck, beats: Vec<Beat>, lines: Vec<Node>) {
+    let facts = Vec.new<Metric>()
+    for b in c.env {
+        if b.kind == "metrics" { measurements(b.data, "", mut facts) }
+        else if b.kind == "num" && (b.num.prov == 1 || has(c.caveats, b.name)) { facts.push(Metric { value: b.num.value, unit: canonical_unit(b.num.unit) }) }
+    }
+    for i in 0..beats.len() {
+        let beat = beats[i].clone()
+        if beat.say.is_empty() || lines[i].kind != "str" { continue() }
+        let line = lines[i].clone()
+        let local = Vec.new<Metric>()
+        if lower(beat.card.get("text")).contains("per second") { local.push(Metric { value: 1.0, unit: "s" }) }
+        if beat.card.has("before") && beat.card.has("after") {
+            let before = std.num.parse_f64(beat.card.get("before")) ?? 0.0
+            let after = std.num.parse_f64(beat.card.get("after")) ?? 0.0
+            local.push(Metric { value: std.f64.abs(before - after), unit: canonical_unit(beat.card.get("unit")) })
+            if after != 0.0 { local.push(Metric { value: before / after, unit: "x" }) }
+        }
+        for name in beat.claims {
+            if c.lookup_name(name) is .Some(at) { if c.env[at].kind == "num" { local.push(Metric { value: c.env[at].num.value, unit: canonical_unit(c.env[at].num.unit) }) } }
+        }
+        let figures = stated_figures(line.text)
+        let extra = Vec.new<Figure>()
+        let taken = Vec.new<u64>()
+        let cps = codepoints(line.text)
+        for mention in mentions(line.text) {
+            let found: Option<u64> = .None
+            for k in 0..figures.len() {
+                if found.is_none() && !has_index(taken, k) && figures[k].start <= mention.start && mention.start < figures[k].end { found = .Some(k) }
+            }
+            if found is .Some(k) { if figures[k].unit == "x" || figures[k].unit == "%" || figures[k].end > mention.end { continue() } }
+            let token = sub(cps, mention.start, mention.end)
+            if mention.unit == "x" && lower(token).ends_with(" times") { continue() }
+            if found is .Some(k) { taken.push(k) }
+            if mention.supported(facts, false) || mention.supported(local, true) { continue() }
+            extra.push(Figure { text: token, value: mention.value, places: mention.places.to_i64(), unit: mention.unit.clone(), start: mention.start, end: mention.end })
+        }
+        let pending = Vec.new<Figure>()
+        for k in 0..figures.len() { if !has_index(taken, k) { pending.push(copy_figure(figures[k])) } }
+        for f in extra { pending.push(copy_figure(f)) }
+        let done = Vec.new<u64>()
+        while done.len() < pending.len() {
+            let best: Option<u64> = .None
+            for k in 0..pending.len() {
+                if has_index(done, k) { continue() }
+                let better = true
+                if best is .Some(b) { better = pending[k].start < pending[b].start }
+                if better { best = .Some(k) }
+            }
+            let .Some(k) = best else { break }
+            done.push(k)
+            c.check_figure(line, pending[k], "say")
+        }
+    }
+}
+
+priv fn has_index(list: Vec<u64>, x: u64) -> bool {
+    for y in list { if y == x { return true } }
+    false
+}
+
+priv fn copy_figure(f: Figure) -> Figure {
+    Figure { text: f.text.clone(), value: f.value, places: f.places, unit: f.unit.clone(), start: f.start, end: f.end }
+}
+
+priv fn Ck.craft(mut c: Ck, beats: Vec<Beat>, title: str, total: f64, swiss: bool) {
+    if beats.is_empty() { return }
+    let anchor = beats[0].span
+    let glosses = [("BPC", "bits per character", "how many bits it takes to store each letter"), ("LoRA", "small set of weights", "teach a model by changing a small set of weights"),
+        ("quantization", "fewer bits", "store each number in fewer bits"), ("ternary", "three values", "each weight can take just three values"),
+        ("embedding", "list of numbers", "a list of numbers that represents meaning"), ("inference", "makes a prediction", "the model makes a prediction")]
+    let lines = Vec.new<str>()
+    for b in beats { lines.push("${b.say} ${b.card.get("title")} ${b.card.get("text")} ${b.card.get("headline")} ${b.card.get("sub")}") }
+    for g in glosses {
+        let term = lower(g.0)
+        for i in 0..lines.len() {
+            let words = lower(lines[i]).replace(".", " ").replace(",", " ").replace("*", " ").split(" ")
+            let found = false
+            for w in words { if w == term { found = true } }
+            if !found { continue() }
+            let nearby = lines[i].clone()
+            if i > 0 { nearby = "${lines[i - 1]} $nearby" }
+            if i + 1 < lines.len() { nearby = "$nearby ${lines[i + 1]}" }
+            let low = lower(nearby).replace("*", "")
+            if !(low.contains(g.1) || low.contains(g.2) || low.contains("$term means ") || low.contains("that means") || low.contains("in plain english") || low.contains("in other words") || low.contains("which means")) {
+                c.warn("W_JARGON", "consider explaining ${g.0} on first use", beats[i].span, "technical vocabulary", "keep the term and add a nearby explanation, e.g. “${g.2}”")
+            }
+            break
+        }
+    }
+    if beats[0].kind == "hook" && beats[0].card.proves.is_empty() {
+        let headline = lower(beats[0].card.get("text").replace("*", "")).trim()
+        let distinct = false
+        for value in [beats[0].card.get("description"), title.clone(), beats[0].say.clone(), beats[0].card.get("kicker")] {
+            let text = lower(value.replace("*", "")).trim()
+            if !text.is_empty() && text.replace(".", "").replace("!", "").replace("?", "") != headline.replace(".", "").replace("!", "").replace("?", "") { distinct = true }
+        }
+        if !distinct { c.warn("W0610", "the opening needs a distinct one-line description", anchor, "poster preview", "add description \"What the viewer will learn\" to the hook") }
+    }
+    for beat in beats {
+        if beat.card.proves.is_empty() && beat.seconds > 3.5 + 1e-6 {
+            c.err("E0601", "beat `${beat.kind}` runs ${one_decimal(beat.seconds)}s, exceeding 3.5s static hold ceiling", beat.span,
+                "Pulse<Sec <= 3.5s>", "shorten the spoken line or split into two beats to avoid video-eval hold deductions")
+        }
+    }
+    let start = 0.0
+    let previous = ""
+    for beat in beats {
+        if !beat.card.proves.is_empty() {
+            start = beat.start + beat.seconds
+            previous = ""
+            continue()
+        }
+        let surface = ""
+        if beat.card.has("plate") || beat.kind == "proof" && !swiss {
+            // Identical pictures at different paths are the same surface.
+            let media = beat.card.get("media")
+            for b in c.env { if b.path == media { media = b.sha.clone() } }
+            surface = "$media|${beat.card.get("crop")}"
+        } else if beat.card.has("surface") { surface = beat.card.get("surface") }
+        else if swiss && beat.kind == "stamp" { surface = "ink" }
+        else if beat.kind == "flag" || beat.kind == "stamp" { surface = beat.kind.clone() }
+        else if swiss { surface = "paper" }
+        else { surface = beat.kind.clone() }
+        if surface != previous { start = beat.start }
+        let end = beat.start + beat.seconds
+        if round_to(end - start, 3) > 6.0 && round_to(beat.start - start, 3) <= 6.0 {
+            c.warn("W0606", "video-eval cadence risk at ${one_decimal(start)}s to ${one_decimal(end)}s", beat.span,
+                "Over 6s without a clear visual change", "switch to a different plate or contrasting layout before the six-second mark")
+        }
+        previous = surface.clone()
+    }
+    if total >= 2.0 {
+        let rate = beats.len().to_f64() * 1.4 * 10.0 / total
+        if rate > 30.0 {
+            c.warn("W0602", "estimated cadence ${one_decimal(rate)} changes/10s risks flicker ceiling (30/10s)", anchor, "Cadence <= 30/10s",
+                "lengthen short beats slightly or reduce cut density")
+        }
+    }
+}
+
+pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voice: str) -> Checked needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let style = style_override.clone()
+    let declared = 0u64
+    for stmt in node.stmts {
+        if stmt.kind == "theme" { c.refuse("the welch3d theme") }
+        if stmt.kind == "welch_stage" { c.refuse("welch_stage") }
+        if stmt.kind != "style" { continue() }
+        if declared > 0 { c.err("E0102", "duplicate visual style", stmt.span, "", "") }
+        if !in_words(STYLE_NAMES, stmt.name) {
+            c.err("E0901", "unknown style ${repr(stmt.name)}", stmt.span, "expected a visual style", "choose from ${std.text.join(words_of(STYLE_NAMES), ", ")}")
+        } else if declared == 0 && style.is_empty() { style = stmt.name.clone() }
+        declared += 1
+    }
+    if style == "real_engineering" { c.refuse("the real_engineering documentary style") }
+    let aspects = words_of("1:1 9:16 16:9")
+    if !style.is_empty() { aspects.push("3:4"); aspects.push("4:5") }
+    let aspect = if node.aspect.is_empty() { "1:1" } else { node.aspect.clone() }
+    let title_span = node.title.span
+    if !has(aspects, aspect) { c.err("E0205", "unknown aspect $aspect", node.aspect_span, "Aspect<${std.text.join(aspects.clone(), " | ")}>", "") }
+    let low = 6.0
+    let high = 32.0
+    if !node.budget.is_empty() {
+        let a = node.budget[0].clone()
+        let b = node.budget[1].clone()
+        if a.unit != "s" || b.unit != "s" || a.num >= b.num { c.err("E0204", "deck budget is written in seconds, low..high", a.span.to(b.span), "for example 10s..30s", "") }
+        else { low = a.num; high = b.num }
+    }
+    let voice = "af_heart"
+    let tempo = 1.65
+    let emits = Vec.new<str>()
+    let publish = Vec.new<str>()
+    let targets = "square reel feed portrait landscape wide essay sheet"
+    for stmt in node.stmts {
+        if stmt.kind != "voice" { continue() }
+        voice = stmt.name.clone()
+        if !stmt.items.is_empty() {
+            let t = stmt.items[0].clone()
+            tempo = t.num
+            let shown = "tempo ${fmt(tempo)}${t.unit}"
+            let name = lower(voice)
+            if in_words("qwen3 qwen qwen3-tts v3", name) {
+                if t.unit != "x" || tempo < 1.25 || tempo > 2.1 { c.err("E0203", "$shown is outside the qwen3 range", t.span, "Tempo<1.25x..2.1x>", "try 1.9x, or let --auto-tempo pick") }
+            } else if (in_words(ROTATION, name) || name.starts_with("grok:")) && tempo == 1.0 && t.unit == "x" {
+            } else {
+                let wpm = std.f64.round_ties_even(177.0 * tempo).to_u64()
+                if t.unit != "x" || wpm < 220 || wpm > 310 { c.err("E0203", "$shown speaks at about $wpm wpm", t.span, "WPM<220..310>", "pick a tempo from 1.25x to 1.75x") }
+            }
+        }
+    }
+    let name = lower(voice).trim()
+    if in_words("qwen3 qwen qwen3-tts v3", name) { c.refuse("retired qwen3 voice timing") }
+    if name == "say" { c.refuse("the macOS say voice") }
+    let native = (in_words(ROTATION, name) || name.starts_with("grok:")) && tempo == 1.0
+    let swiss = native || !style.is_empty()
+    for stmt in node.stmts {
+        if stmt.kind == "beat" { for p in stmt.props { if p.name == "media" || p.name == "clip" || p.name == "motion" { swiss = true } } }
+    }
+    let beats = Vec.new<Beat>()
+    let lines = Vec.new<Node>()
+    let sources = Vec.new<Stmt>()
+    for stmt in node.stmts {
+        if stmt.kind == "use" { c.bind_use(stmt.name, stmt.items[0], stmt.span)? }
+        else if stmt.kind == "let" { c.bind_let(stmt.name, stmt.items[0], stmt.span) }
+        else if stmt.kind == "publish" { publish.push(stmt.name.clone()) }
+        else if stmt.kind == "emit" {
+            for t in stmt.items {
+                emits.push(t.text.clone())
+                if !in_words(targets, t.text) {
+                    let all = words_of(targets)
+                    all.sort()
+                    c.err("E0101", "unknown target `${t.text}`", t.span, "no such handler", "handlers: ${std.text.join(all, " ")}")
+                }
+            }
+        } else if stmt.kind == "beat" {
+            if c.lower_beat(stmt, beats.len())? is .Some(beat) {
+                let say = Node { kind: "none", span: stmt.span }
+                for p in stmt.props { if p.name == "say" && say.kind == "none" && !p.items.is_empty() { say = p.items[0].clone() } }
+                beats.push(beat.clone())
+                lines.push(say)
+                sources.push(stmt.clone())
+            }
+        }
+    }
+    c.check_narration(beats, lines)
+    let pace = if native { std.f64.round_ties_even(177.0 * tempo).to_u64() } else { std.num.max(1, std.f64.round_ties_even(255.0 * tempo / 1.75).to_u64()) }
+    if !beats.is_empty() && !beats[0].card.proves.is_empty() && spoken_seconds(beats[0].say, pace) > 3.0 {
+        c.err("E0202", "proof narration exceeds three seconds", beats[0].span, "shorten the opening line or move it to the first demonstration", "")
+    }
+    for i in 0..beats.len() {
+        if !beats[i].voiced { continue() }
+        let kind = beats[i].kind.clone()
+        let limits = budget_for(kind)
+        let speech = spoken_seconds(beats[i].say, pace)
+        let hard = if native { 3.4 - 0.08 } else { limits.1 + 0.4 }
+        if speech > hard {
+            let have = count_words(beats[i].say)
+            let fit = std.f64.floor(have.to_f64() * hard / speech).to_u64()
+            c.err("E0202", "voice line runs about ${one_decimal(speech)}s, $kind allows ${fmt(hard)}s", lines[i].span,
+                "Pulse<Sec in ${fmt(limits.0)}..${fmt(limits.1)}>", "cut it to $fit words or fewer; it has $have")
+        }
+        beats[i].seconds = if swiss { swiss_beat(kind, speech) } else { std.f64.max(limits.0, grid_seconds(speech)) }
+    }
+    for i in 0..beats.len() {
+        for p in sources[i].props {
+            if p.name != "motion" { continue() }
+            let beat = beats[i].clone()
+            c.motion(p, mut beat)
+            beats[i] = move beat
+        }
+    }
+    for i in 0..c.asserted.len() {
+        let node_text = c.asserted[i].clone()
+        let place = c.asserted_places[i].clone()
+        for f in stated_figures(node_text.text) { if f.unit == "x" || f.unit == "%" { c.check_figure(node_text, f, place) } }
+    }
+    let wpm = std.f64.round_ties_even(177.0 * tempo).to_u64()
+    for i in 0..c.pending.len() {
+        let claim = c.pending[i].claim.clone()
+        let span = c.pending[i].span
+        let slot = c.pending[i].slot.clone()
+        if has(c.caveats, claim) { continue() }
+        let declared_claim = false
+        for x in c.claims { if x.name == claim { declared_claim = true } }
+        let named = if declared_claim { "`$claim`" } else { "an inline claim" }
+        let fix = if declared_claim { claim.clone() } else { "name" }
+        c.err("E0301", "unverified claim $named used as $slot with no caveat", span, "Claim<Unverified>, expected Number<Verified>",
+            "measure it and read it from metrics(...), or add `flag \"...\" { caveat $fix }`")
+    }
+    for b in c.env {
+        if b.declared && !has(c.used, b.name) {
+            let message = "`${b.name}` is declared but never shown"
+            let span = b.span
+            let d = diag("W0306", message, span, "unused", "show it in a beat or delete it")
+            d.warning = true
+            c.diags.push(move d)
+        }
+    }
+    c.narrative(title_span, beats)
+    let clock = 0.0
+    for i in 0..beats.len() {
+        beats[i].start = round_to(clock, 3)
+        clock += beats[i].seconds
+    }
+    if !beats.is_empty() && !(low <= clock && clock <= high) {
+        let message = "deck runs about ${one_decimal(clock)}s, budget is ${fmt(low)}s to ${fmt(high)}s"
+        let fix = if clock < low { "speech sets card length, so add a beat or lengthen lines by about ${one_decimal(low - clock)}s" } else { "cut beats or shorten voice lines" }
+        c.err("E0204", message, title_span, "Explainer<Sec in ${fmt(low)}..${fmt(high)}>", fix)
+    }
+    let effects = words_of("Render Camera")
+    for b in beats { if !b.say.is_empty() { add_unique(mut effects, "Voice") } }
+    if !publish.is_empty() { effects.push("Publish") }
+    c.craft(beats, node.title.text, round_to(clock, 2), swiss)
+    for i in 0..beats.len() {
+        let body = "${beats[i].kind}\n${beats[i].say}\n${std.text.join(beats[i].ops.clone(), "\n")}"
+        let card = beats[i].card.clone()
+        for entry in card.f.entries() {
+            let value = entry.1.clone()
+            for b in c.env { if b.path == value { value = "sha256:${b.sha}" } }
+            body = "$body\n${entry.0}=$value"
+        }
+        for row in card.rows { body = "$body\n${row.label}|${row.value}" }
+        beats[i].id = hex(std.crypto.sha256(std.bytes.of_str(body).view_of()))[0..12].clone()
+    }
+    let ids = Vec.new<str>()
+    for b in beats { ids.push(b.id.clone()) }
+    let whole = "${node.title.text}\n$voice\n${fmt(tempo)}\n${std.text.join(ids, " ")}"
+    let evidence = Vec.new<Binding>()
+    for b in c.env { if b.kind == "file" || b.kind == "metrics" { evidence.push(b.clone()) } }
+    Checked {
+        title: node.title.text.clone(), aspect: if has(aspects, aspect) { aspect.clone() } else { "1:1" }, voice, tempo, wpm,
+        beats, evidence, claims: c.claims.clone(), publish, emits, seconds: round_to(clock, 2), style,
+        hash: hex(std.crypto.sha256(std.bytes.of_str(whole).view_of()))[0..12].clone(),
+    }
+}
+
+priv fn budget_for(kind: str) -> (f64, f64) {
+    match kind {
+        "hook" => (1.2, 1.6), "delta" => (1.6, 2.2), "proof" => (2.0, 2.8), "split" => (2.0, 2.8),
+        "rank" => (1.8, 2.4), "flow" => (1.8, 2.2), "code" => (1.8, 2.6), "timeline" => (1.8, 2.4),
+        "callout" => (1.4, 2.2), "matrix" => (1.8, 2.4), "flag" => (1.4, 2.0), _ => (1.5, 2.0),
+    }
+}

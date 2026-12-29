@@ -4,7 +4,7 @@
 
 ## Base and why
 
-**Candidate 1, 18/25.** It has one idea that covers every change: write each number once where it reads naturally, and let the compiler find the evidence, draw it large and hold the speech to it. It adds no keyword, and its number rules live in one module, `figures.py`.
+**Candidate 1, 18/25.** It has one idea that covers every change: write each number once where it reads naturally, and let the compiler find the evidence, draw it large and hold the speech to it. It adds no keyword, and its number rules live in one module, `figures.blood`.
 
 ## Cross-judge verdict
 
@@ -27,7 +27,7 @@ Scores and the bug list come from the arena brief. I did not rescore the candida
 ## Grafts from Candidate 2
 
 1. **Two-phrase flags.** `flag "Local test": "Only this setup": "Speech"` shows "Local test: Only this setup" within the ten-word cap. C1's one-word label stays. The last place can also be a hold, as in C2.
-2. **Runtime check before capture.** `check_runtime` in `ir.py` runs on the locked speech before any frame is captured. It replaces C1's separate check after the render, which now covers only external renderers.
+2. **Runtime check before capture.** `check_runtime` in `the timing pass` runs on the locked speech before any frame is captured. It replaces C1's separate check after the render, which now covers only external renderers.
 3. **Highlights in `flow` labels and `delta` captions.** Captions are also escaped once. Decks with starred flow labels go to the native renderer, because fast-explainer prints the stars.
 
 ## Rejected

@@ -1,0 +1,460 @@
+namespace deck
+
+pub struct JsonDiag { code: str, path: str, message: str, help: str }
+
+pub fn JsonDiag.encode(d: JsonDiag) -> str {
+    "{\"code\":${std.json.encode(d.code)},\"path\":${std.json.encode(d.path)},\"message\":${std.json.encode(d.message)},\"help\":${std.json.encode(d.help)}}"
+}
+
+struct JsonCk {
+    base: str, errors: Vec<JsonDiag> = [], facts: Vec<Metric> = [], caveated: Vec<Metric> = [], has_flag: bool = false,
+    cards: u64 = 0, unsupported: str = "",
+}
+
+priv fn JsonCk.error(mut c: JsonCk, code: str, path: str, message: str, help: str) {
+    c.errors.push(JsonDiag { code: code.clone(), path: path.clone(), message: message.clone(), help: help.clone() })
+}
+
+priv fn field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if v.get_view(key) is .Some(found) { return .Some(found.to_owned()) }
+    .None
+}
+priv fn text_of(v: std.json.Value, key: str) -> str {
+    if field(v, key) is .Some(found) { return found.as_str() ?? "" }
+    ""
+}
+priv fn nonempty(v: std.json.Value, key: str) -> bool { !text_of(v, key).trim().is_empty() }
+priv fn elements(v: std.json.Value) -> Vec<std.json.Value> {
+    let out = Vec.new<std.json.Value>()
+    if v is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+struct Leaf { path: str, key: str, value: std.json.Value }
+
+priv fn leaves(v: std.json.Value, path: str, key: str, mut out: Vec<Leaf>) {
+    match v {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let here = if path.is_empty() { keys[i].clone() } else { "$path.${keys[i]}" }
+                leaves(values[i], here, keys[i], mut out)
+            }
+        }
+        .List { items } => { for i in 0..items.len() { leaves(items[i], "$path[$i]", key, mut out) } }
+        _ => out.push(Leaf { path: path.clone(), key: key.clone(), value: v.clone() }),
+    }
+}
+
+priv fn scalar(v: std.json.Value) -> str {
+    if v is .Str { value } { return value.clone() }
+    v.encode()
+}
+
+priv fn suffix_of(path: str) -> str {
+    let parts = lower(file_name(path)).split(".")
+    if parts.len() > 1 { ".${parts[parts.len() - 1]}" } else { "" }
+}
+
+priv fn csv_cells(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cell = std.bytes.Bytes.new()
+    let quoted = false
+    let i = 0u64
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == '"' && quoted && i + 1 < line.len() && line.byte(i + 1) == '"' { cell.push_byte('"'); i += 1 }
+        else if b == '"' { quoted = !quoted }
+        else if b == ',' && !quoted { out.push(cell.to_str() ?? ""); cell = std.bytes.Bytes.new() }
+        else if b != '\r' { cell.push_byte(b) }
+        i += 1
+    }
+    out.push(cell.to_str() ?? "")
+    out
+}
+
+priv fn JsonCk.attachment(mut c: JsonCk, path: str, value: std.json.Value, media: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let target = value.clone()
+    let pin = ""
+    let here = path.clone()
+    if value.is_object() {
+        pin = text_of(value, "sha256")
+        target = field(value, "path") ?? .Null
+        here = "$path.path"
+    }
+    let name = target.as_str() ?? ""
+    if name.trim().is_empty() { c.error("E0302", here, "expected a file path", "supply a local file relative to the deck"); return }
+    let file = if name.starts_with("/") { name.clone() } else { std.path.join(c.base, name) }
+    let regular = false
+    if std.sys.Fs.exists(file)? { regular = std.sys.Fs.stat(file)?.kind == .File }
+    if !regular { c.error("E0302", here, "file not found: $name", "fix the path or supply the missing file"); return }
+    let bytes = std.sys.Fs.read(file)?
+    if !pin.is_empty() && !hex(std.crypto.sha256(bytes.view_of())).starts_with(lower(pin)) {
+        c.error("E0304", here, "evidence pin mismatch: $name", "review the file and update sha256")
+        return
+    }
+    let suffix = suffix_of(file)
+    if in_words(".png .jpg .jpeg .webp .mp4 .mov .webm", suffix) { return }
+    if media || !in_words(".json .csv", suffix) { c.error("E0302", here, "unsupported file: $name", "use local media or JSON/CSV evidence"); return }
+    if suffix == ".json" {
+        try {
+            let data = std.json.Value.parse_bytes(bytes.view_of())?
+            measurements(data, "", mut c.facts)
+        } catch {
+            std.json.Bad { .. } => c.error("E0303", here, "invalid evidence: not valid JSON", "fix the JSON or CSV file")
+        }
+        return
+    }
+    let rows = std.sys.Fs.read_text(file)?.split("\n")
+    if rows.is_empty() || rows[0].trim().is_empty() { c.error("E0303", here, "invalid evidence: empty CSV", "fix the JSON or CSV file"); return }
+    let columns = csv_cells(rows[0])
+    for r in 1..rows.len() {
+        if rows[r].trim().is_empty() { continue() }
+        let cells = csv_cells(rows[r])
+        for i in 0..std.num.min(cells.len(), columns.len()) {
+            measurements(std.json.Value.Str { value: cells[i].trim().clone() }, columns[i].trim(), mut c.facts)
+        }
+    }
+}
+
+priv fn JsonCk.media(mut c: JsonCk, value: std.json.Value, path: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    match value {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let here = if path.is_empty() { keys[i].clone() } else { "$path.${keys[i]}" }
+                if keys[i] == "media" { c.attachment(here, values[i], true)? }
+                else if keys[i] != "evidence" && keys[i] != "claims" { c.media(values[i], here)? }
+            }
+        }
+        .List { items } => { for i in 0..items.len() { c.media(items[i], "$path[$i]")? } }
+        _ => {}
+    }
+}
+
+priv fn JsonCk.evidence(mut c: JsonCk, path: str, value: std.json.Value, names: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if value is .List { items } { for i in 0..items.len() { c.evidence("$path[$i]", items[i], names)? } }
+    else if value.is_object() && field(value, "path").is_none() {
+        if value is .Object { keys, values } { for i in 0..keys.len() { c.evidence("$path.${keys[i]}", values[i], names)? } }
+    } else if !(value.is_str() && has(names, value.as_str() ?? "")) { c.attachment(path, value, false)? }
+}
+
+priv fn JsonCk.verify(mut c: JsonCk, path: str, text: str, m: Mention, caveat: bool, chart: bool) {
+    let grounded = m.supported(c.facts, chart)
+    let qualified = c.has_flag || caveat
+    for metric in c.caveated { if metric.value == m.value && metric.unit == m.unit { qualified = true } }
+    let cps = codepoints(text)
+    let token = sub(cps, m.start, m.end)
+    let comparative = m.unit == "x" || comparison_after(sub(cps, m.end, cps.len()))
+    let spoken = path.ends_with(".voice") || path.ends_with(".say")
+    if !grounded && (spoken || !comparative) {
+        c.error("E0308", path, "unverified numeral ${repr(token)}", "attach the matching metric with evidence or --evidence, or correct the figure")
+    } else if comparative && !(grounded && qualified) {
+        c.error("E0301", path, "unsupported comparison ${repr(token)}", "attach matching JSON/CSV evidence and add a flag or an explicit caveat")
+    }
+}
+
+priv fn comparison_after(tail: str) -> bool {
+    let low = lower(tail).trim()
+    for word in words_of("faster slower better higher lower more less smaller larger quicker speedup improvement") {
+        if low == word || low.starts_with("$word ") || low.starts_with("$word.") || low.starts_with("$word,") { return true }
+    }
+    false
+}
+
+priv fn card_kinds() -> str {
+    "hook delta proof split rank flow code timeline callout matrix flag stamp bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap demo_stage tensor_cube exploded_stack pipeline_flow bar_risers trend meter"
+}
+
+priv fn json_budget_of(kind: str) -> (f64, f64) {
+    match kind {
+        "hook" => (1.2, 1.6), "delta" => (1.6, 2.2), "proof" => (2.0, 2.8), "split" => (2.0, 2.8),
+        "rank" => (1.8, 2.4), "flow" => (1.8, 2.2), "code" => (1.8, 2.6), "timeline" => (1.8, 2.4),
+        "callout" => (1.4, 2.2), "matrix" => (1.8, 2.4), "flag" => (1.4, 2.0), "stamp" => (1.5, 2.0),
+        "bar_compare" => (2.0, 3.2), "pareto_scatter" => (2.2, 3.4), "spark_trend" => (2.0, 3.2),
+        "waterfall_delta" => (2.2, 3.4), "matrix_heatmap" => (2.0, 3.2), "demo_stage" => (1.6, 3.4),
+        "trend" => (1.8, 2.6), "meter" => (1.6, 2.4), _ => (1.2, 8.0),
+    }
+}
+
+priv fn label_cap(kind: str, where: str) -> u64 {
+    let n = cap(kind, where)
+    if n > 0 { return n }
+    if in_words("bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap", kind) && where == "title" { return 5 }
+    if in_words("tensor_cube exploded_stack pipeline_flow bar_risers", kind) && where == "title" { return 8 }
+    if kind == "demo_stage" && where == "title" { return 5 }
+    if (kind == "trend" || kind == "meter") && where == "title" { return 3 }
+    if kind == "trend" && (where == "label" || where == "chip") { return 3 }
+    if kind == "meter" && where == "label" { return 4 }
+    if kind == "matrix" && where == "rows.label" { return 2 }
+    match where {
+        "bars.label" => 2, "rows.label" => 3, "a.label" => 2, "b.label" => 2, "box.label" => 3, "nodes" => 2,
+        "steps" => 3, "items.text" => 3, "cols" => 2, "choices" => 3, "chosen" => 3, _ => 0,
+    }
+}
+
+priv fn strip_indexes(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let depth = false
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == '[' { depth = true }
+        else if b == ']' { depth = false }
+        else if !depth { out.push_byte(b) }
+    }
+    out.to_str() ?? ""
+}
+
+priv const COPY: str = "callout text title subtitle headline sub kicker badge chip description source stat label before after unit value shown nodes steps items choices chosen cols rows cells takeaway detail request proves x_label y_label x_shown y_shown points bounds goal max threshold display voice say"
+
+priv fn JsonCk.card(mut c: JsonCk, index: u64, card: std.json.Value, pace: u64, native: bool) -> f64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "cards[$index]"
+    if !card.is_object() { c.error("E0105", path, "expected a card object", "supply type and card fields"); return 0.0 }
+    let kind = text_of(card, "type")
+    if kind == "route_map" || kind == "map" { c.unsupported = "map cards"; return 0.0 }
+    if !in_words(card_kinds(), kind) { c.error("E0101", "$path.type", "unknown card type ${repr(kind)}", "use a supported card template"); return 0.0 }
+    let flag_lists = "rank:bars:3:4 trend:points:4:12 flow:nodes:2:3 timeline:steps:3:4 code:lines:2:4 stamp:items:3:5 matrix:cols:2:3 matrix:rows:2:3"
+    if kind == "spark_trend" {
+        let points = elements(field(card, "points") ?? .Null)
+        if points.is_empty() { c.error("E0206", "$path.points", "spark_trend requires a nonempty points array", "supply \"points\": [{\"label\": \"Start\", \"value\": 1}, ...] from evidence") }
+        for i in 0..points.len() {
+            let number = false
+            if field(points[i], "value") is .Some(v) { number = v.as_f64().is_some() }
+            if !(nonempty(points[i], "label") && number) { c.error("E0105", "$path.points[$i]", "invalid spark_trend point", "supply a text label and a numeric value") }
+        }
+    }
+    if kind == "flow" {
+        for n in elements(field(card, "nodes") ?? .Null) {
+            if (n.as_str() ?? "").trim().is_empty() { c.error("E0105", "$path.nodes", "invalid flow label", "supply nonempty strings"); break }
+        }
+    }
+    if kind == "stamp" {
+        let items = elements(field(card, "items") ?? .Null)
+        for i in 0..items.len() {
+            let state = if field(items[i], "state").is_some() { text_of(items[i], "state") } else { "DONE" }
+            if !items[i].is_object() || !nonempty(items[i], "text") || !in_words("DONE LIVE", state) {
+                c.error("E0105", "$path.items[$i]", "invalid stamp item", "use text and state DONE or LIVE")
+            }
+        }
+    }
+    if kind == "callout" && field(card, "surface").is_some() && !in_words("paper ink accent", text_of(card, "surface")) { c.error("E0105", "$path.surface", "invalid surface", "choose paper, ink or accent") }
+    if kind == "split" && field(card, "layout").is_some() && !in_words("rows cols", text_of(card, "layout")) { c.error("E0105", "$path.layout", "invalid layout", "choose rows or cols") }
+    if card is .Object { keys, values } {
+        for k in 0..keys.len() { if keys[k].starts_with("_") { c.error("E0105", path, "private renderer fields are not allowed", "omit fields starting with _"); break } }
+    }
+    if field(card, "say").is_some() && field(card, "voice").is_some() { c.error("E0105", path, "ambiguous narration", "supply only one of say and voice") }
+    if field(card, "proves") is .Some(proves) {
+        let claims = elements(proves)
+        let ok = index == 0 && kind == "hook" && nonempty(card, "request") && field(card, "seconds").is_some() && !claims.is_empty() && claims.len() < c.cards
+        for claim in claims { if (claim.as_str() ?? "").trim().is_empty() { ok = false } }
+        if !ok { c.error("E0105", "$path.proves", "invalid proof cover", "use an opening hook with a request, seconds and a beat for each claim") }
+    }
+    for rule in flag_lists.split(" ") {
+        let parts = rule.split(":")
+        if parts[0] != kind { continue() }
+        let low = std.num.parse_u64(parts[2]) ?? 0
+        let high = std.num.parse_u64(parts[3]) ?? 0
+        let ok = false
+        if field(card, parts[1]) is .Some(entries) { ok = entries.is_array() && entries.len() >= low && entries.len() <= high }
+        if !ok { c.error("E0206", "$path.${parts[1]}", "invalid entry count", "supply $low to $high entries") }
+    }
+    if kind == "proof" && field(card, "media").is_none() { c.attachment("$path.media", .Null, true)? }
+    if kind == "split" {
+        for side in words_of("a b") {
+            let ok = false
+            if field(card, side) is .Some(v) { ok = v.is_object() && field(v, "media").is_some() }
+            if !ok { c.attachment("$path.$side.media", .Null, true)? }
+        }
+    }
+    let all = Vec.new<Leaf>()
+    if card is .Object { keys, values } {
+        for k in 0..keys.len() {
+            if !in_words("evidence claims motion demo loupe crop pan_to media", keys[k]) { leaves(values[k], keys[k], keys[k], mut all) }
+        }
+    }
+    for leaf in all {
+        let where = "$path.${leaf.path}"
+        let text = scalar(leaf.value)
+        let limit = label_cap(kind, strip_indexes(leaf.path))
+        let have = count_words(text)
+        if limit > 0 && have > limit { c.error("E0201", where, "$have words, cap is $limit", "shorten the on-screen label") }
+        let width = codepoints(text).len()
+        if leaf.key == "lines" && width > 30 { c.error("E0201", where, "$width characters, cap is 30", "shorten the code line") }
+        let root = leaf.path.split(".")[0].split("[")[0].clone()
+        if root == "studio" && !in_words("label description display", leaf.key) { continue() }
+        if !in_words(COPY, leaf.key) && !(root == "points" && in_words("x y", leaf.key)) { continue() }
+        let unit = if in_words("before after value points", leaf.key) { canonical_unit(text_of(card, "unit")) } else { "" }
+        let chart = in_words("bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap", kind) && in_words("voice say", leaf.key)
+        for m in mentions(text) {
+            let mention = Mention { start: m.start, end: m.end, value: m.value, places: m.places,
+                unit: if m.unit.is_empty() { unit.clone() } else { m.unit.clone() }, spelled: m.spelled, approximate: m.approximate }
+            c.verify(where, text, mention, nonempty(card, "caveat"), chart)
+        }
+    }
+    // Timing.
+    let limits = json_budget_of(kind)
+    let low = limits.0
+    let high = limits.1
+    let limit = if native { 3.4 - 0.08 } else { high + 0.4 }
+    if in_words("tensor_cube exploded_stack pipeline_flow bar_risers", kind) { limit = high }
+    let cover = kind == "hook" && field(card, "proves").is_some()
+    if cover { low = 3.0; high = 3.0; limit = 3.0 }
+    let duration = 0.0
+    for name in words_of("voice say") {
+        let .Some(line) = field(card, name) else { continue() }
+        let said = line.as_str() ?? ""
+        if said.trim().is_empty() { c.error("E0105", "$path.$name", "expected narration text", "omit it for a silent hold"); continue() }
+        let speech = spoken_seconds(said, pace)
+        duration = std.f64.max(low, std.f64.ceil((speech + 0.08) / 0.1 - 1e-6) * 0.1)
+        if cover {
+            duration = 3.0
+            if speech > limit { c.error("E0202", "$path.$name", "proof narration exceeds three seconds", "shorten the opening line or move it to the first demonstration") }
+        } else if speech > limit {
+            let words = std.f64.floor(limit * pace.to_f64() / 60.0).to_u64()
+            c.error("E0202", "$path.$name", "about ${one_decimal(speech)}s exceeds ${fmt(limit)}s", "cut the narration to $words words or fewer")
+        }
+    }
+    if field(card, "seconds") is .Some(seconds) {
+        let top = if duration > 0.0 { limit } else { high }
+        let ok = false
+        if seconds.as_f64() is .Some(n) { ok = n >= low && n <= top; if ok { duration = n } }
+        if !ok { c.error("E0202", "$path.seconds", "outside the $kind budget", "use ${fmt(low)} to ${fmt(top)} seconds") }
+    } else if duration == 0.0 {
+        c.error("E0104", "$path.voice", "card has no timing", "supply narration or a silent hold in seconds")
+    }
+    duration
+}
+
+priv fn JsonCk.run(mut c: JsonCk, deck: std.json.Value, extra: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let cards = elements(field(deck, "cards") ?? .Null)
+    if !deck.is_object() || cards.is_empty() { c.error("E0105", "cards", "expected a nonempty array", "supply a JSON object with cards"); return }
+    if field(deck, "music").is_some() { c.error("E0105", "music", "unsupported deck property", "remove music and score the exported film externally") }
+    if text_of(deck, "style") == "real_engineering" { c.unsupported = "the real_engineering documentary style"; return }
+    c.cards = cards.len()
+    if field(deck, "aspect").is_some() && !in_words("1:1 3:4 4:5 9:16 16:9", text_of(deck, "aspect")) { c.error("E0105", "aspect", "invalid aspect", "choose one of 1:1, 3:4, 4:5, 9:16, 16:9") }
+    if field(deck, "style").is_some() && !in_words("blood real_engineering swiss obsidian hinoki braun glass riso vox wendover branch codingtrain xkcd 3b1b welch kurzgesagt mustard fireship", text_of(deck, "style")) {
+        c.error("E0105", "style", "invalid style", "choose one of the listed styles")
+    }
+    if field(deck, "title") is .Some(t) { if !t.is_str() { c.error("E0105", "title", "expected text", "supply a title string") } }
+    c.media(deck, "")?
+    let all = Vec.new<Leaf>()
+    leaves(deck, "", "", mut all)
+    let cyan = "#00"
+    cyan.push("ffff")
+    for leaf in all {
+        if !leaf.value.is_str() { continue() }
+        let item = leaf.value.as_str() ?? ""
+        if (leaf.path.starts_with("cards[") || leaf.path == "title") && placeholder(item) {
+            c.error("E0105", leaf.path, "unresolved placeholder in JSON", "use literal values validated against evidence, since {m.field} interpolation works only in .pulse files")
+        }
+        if item.contains("—") { c.error("E0001", leaf.path, "banned em dash", "use a comma or two sentences") }
+        let low = lower(item)
+        if low.contains(cyan) || low.replace(" ", "").contains("rgb(0,255,255)") || (leaf.key == "color" && in_words("cyan aqua", low)) {
+            c.error("E0001", leaf.path, "banned pure cyan", "use a theme palette color")
+        }
+    }
+    for i in 0..extra.len() { c.attachment("--evidence[$i]", std.json.Value.Str { value: extra[i].clone() }, false)? }
+    let declared = field(deck, "evidence") ?? .Null
+    let names = Vec.new<str>()
+    if declared is .Object { keys, values } { for k in 0..keys.len() { names.push(keys[k].clone()) } }
+    if field(deck, "evidence").is_some() { c.evidence("evidence", declared, names)? }
+    let flags = Vec.new<u64>()
+    for i in 0..cards.len() {
+        if field(cards[i], "evidence") is .Some(v) { c.evidence("cards[$i].evidence", v, names)? }
+        if text_of(cards[i], "type") == "flag" && nonempty(cards[i], "text") {
+            flags.push(i)
+            if text_of(cards[i], "chosen").is_empty() { c.has_flag = true }
+        }
+    }
+    if field(deck, "claims") is .Some(claims) {
+        let labels = Vec.new<str>()
+        let entries = Vec.new<std.json.Value>()
+        if claims is .Object { keys, values } {
+            for k in 0..keys.len() { labels.push("claims.${keys[k]}"); entries.push(values[k].clone()) }
+        } else if claims is .List { items } {
+            for k in 0..items.len() { labels.push("claims[$k]"); entries.push(items[k].clone()) }
+        } else { c.error("E0105", "claims", "expected named claims or an array", "supply objects with a value") }
+        for k in 0..entries.len() {
+            let claim = entries[k].clone()
+            let .Some(value) = field(claim, "value") else { c.error("E0105", labels[k], "missing claim value", "supply a value and an optional caveat"); continue() }
+            if field(claim, "evidence") is .Some(v) { c.evidence("${labels[k]}.evidence", v, names)? }
+            let flagged = false
+            if field(claim, "caveated_by") is .Some(at) {
+                if !at.is_null() {
+                    let n = at.as_u64()
+                    if n is .Some(x) { for f in flags { if f == x { flagged = true } } }
+                    if !flagged { c.error("E0307", "${labels[k]}.caveated_by", "expected a flag card index", "use a zero-based index") }
+                }
+            }
+            let text = scalar(value)
+            for m in mentions(text) {
+                let unit = if m.unit.is_empty() { canonical_unit(text_of(claim, "unit")) } else { m.unit.clone() }
+                let mention = Mention { start: m.start, end: m.end, value: m.value, places: m.places, unit, spelled: m.spelled, approximate: m.approximate }
+                if nonempty(claim, "caveat") || flagged { c.caveated.push(Metric { value: mention.value, unit: mention.unit.clone() }) }
+                c.verify("${labels[k]}.value", text, mention, false, false)
+            }
+        }
+    }
+    let title = text_of(deck, "title")
+    for m in mentions(title) { c.verify("title", title, m, false, false) }
+    let voice = field(deck, "voice") ?? .Null
+    let voice_name = lower(text_of(voice, "name")).trim().clone()
+    if field(deck, "voice").is_some() && (!voice.is_object() || field(voice, "name").is_some() && !nonempty(voice, "name")) {
+        c.error("E0105", "voice", "invalid voice configuration", "use {\"name\":\"studio-narrator\",\"tempo\":1}")
+    }
+    if in_words("qwen3 qwen qwen3-tts v3", voice_name) { c.error("E0105", "voice.name", "retired voice", "Use studio-narrator (VoxCPM2), ainthony (Chatterbox) or Kokoro.") }
+    let tempo = 1.75
+    if field(voice, "tempo") is .Some(v) {
+        let n = v.as_f64() ?? 0.0
+        if n > 0.0 && n <= 10.0 { tempo = n }
+        else { c.error("E0203", "voice.tempo", "expected a tempo above 0 and at most 10", "use e.g. 1.75") }
+    }
+    let native = in_words("studio-narrator british-editorial science-female cinematic-trailer founder-engineer warm-female-host kinetic-creator voxcpm2 voxcpm2-8bit", voice_name) && tempo == 1.0
+    let pace = if native { 177u64 } else { std.num.max(1, std.f64.round_ties_even(255.0 * tempo / 1.75).to_u64()) }
+    let seconds = 0.0
+    for i in 0..cards.len() { seconds += c.card(i, cards[i], pace, native)? }
+    let low = 0.0
+    let high = 32.0
+    let valid = true
+    if field(deck, "budget") is .Some(b) {
+        if b.as_f64() is .Some(n) { high = n; valid = n >= 0.0 }
+        else {
+            let pair = elements(b)
+            valid = pair.len() == 2 && pair[0].as_f64().is_some() && pair[1].as_f64().is_some()
+            if valid { low = pair[0].as_f64() ?? 0.0; high = pair[1].as_f64() ?? 0.0; valid = low >= 0.0 && low <= high }
+        }
+    }
+    let total = round_to(seconds, 6)
+    if !valid { c.error("E0204", "budget", "invalid time budget", "use a maximum in seconds or [minimum, maximum]") }
+    else if total < low || total > high { c.error("E0204", "budget", "estimated ${one_decimal(seconds)}s outside ${fmt(low)} to ${fmt(high)}s", "adjust the holds or narration length") }
+}
+
+priv fn placeholder(text: str) -> bool {
+    let cps = codepoints(text)
+    for i in 0..cps.len() {
+        if cps[i] != '{' { continue() }
+        let j = i + 1
+        while j < cps.len() && cps[j] == ' ' { j += 1 }
+        if j >= cps.len() { continue() }
+        if sub(cps, j, j + 3) == "..." { j += 3 }
+        else if is_alpha(cps[j]) || cps[j] == '_' {
+            while j < cps.len() && (is_word_char(cps[j]) || cps[j] == '.' || cps[j] == '*' || cps[j] == '[' || cps[j] == ']') { j += 1 }
+        } else { continue() }
+        while j < cps.len() && cps[j] == ' ' { j += 1 }
+        if j < cps.len() && cps[j] == '}' { return true }
+    }
+    false
+}
+
+pub struct JsonResult { errors: Vec<JsonDiag>, unsupported: str }
+
+pub fn check_json(path: str, evidence: Vec<str>) -> JsonResult needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let base = std.path.parent(std.sys.Fs.resolve(path)?) ?? "."
+    let c = JsonCk { base: base.clone() }
+    try {
+        let deck = std.json.Value.parse_bytes(std.sys.Fs.read(path)?.view_of())?
+        c.run(deck, evidence)?
+    } catch {
+        std.json.Bad { .. } => c.error("E0002", path, "not valid JSON", "supply a readable JSON deck")
+        _ => ?,
+    }
+    JsonResult { errors: c.errors.clone(), unsupported: c.unsupported.clone() }
+}

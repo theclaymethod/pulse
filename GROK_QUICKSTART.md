@@ -2,7 +2,7 @@
 
 ## Linux · native Chrome + ffmpeg
 
-From the checkout with uv, ffmpeg and Chrome or Chromium installed, run:
+The commands below describe the earlier Grok integration. The current Blood capture client uses Chrome or Chromium and FFmpeg for silent video. It does not implement `--voice grok:eve` or `doctor`. See [Bloodwork](tests/README.md) for a runnable local workflow.
 
 ```bash
 export XAI_API_KEY='<your-xai-key>'

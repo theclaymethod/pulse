@@ -108,15 +108,34 @@ fn dimensions(target: str) -> Option<(str, str)> {
 fn gpu_args(args: Vec<str>) -> Vec<str> {
     let file = input_file(args) ?? ""
     let size = dimensions(option(args, "--target", "--target") ?? "portrait") ?? ("1080", "1440")
-    let out = option(args, "-o", "--out") ?? "${stem_path(file)}.mp4"
-    let translated = Vec.new<str>()
-    translated.push(file)
-    translated.push("-o")
-    translated.push(out)
-    translated.push("--width")
-    translated.push(size.0.clone())
-    translated.push("--height")
-    translated.push(size.1.clone())
+    // The renderer takes the last value. Supply defaults first, then let it
+    // validate the caller's options, including missing or unknown arguments.
+    let translated: Vec<str> = ["--width", size.0.clone(), "--height", size.1.clone()]
+    if option(args, "-o", "--out").is_none() {
+        translated.push("-o")
+        translated.push("${stem_path(file)}.mp4")
+    }
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if arg == "--backend" || arg == "--target" {
+            if i < args.len() { i += 1 } else { translated.push(arg) }
+            continue
+        }
+        if arg.starts_with("--backend=") || arg.starts_with("--target=") { continue }
+        let at = arg.find("=") ?? arg.len()
+        if arg.starts_with("--") && at < arg.len() {
+            translated.push(arg[0..at].clone())
+            translated.push(arg[at + 1..arg.len()].clone())
+        } else {
+            translated.push(arg.clone())
+            if takes_value(arg) && i < args.len() {
+                translated.push(args[i].clone())
+                i += 1
+            }
+        }
+    }
     translated
 }
 

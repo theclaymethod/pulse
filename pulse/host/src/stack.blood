@@ -1,0 +1,68 @@
+/// Select a local Pulse toolchain and describe the difference between actual tools and pins.
+namespace host
+
+priv fn lock_path(root: str) -> str { "$root/stack.lock.json" }
+
+pub fn pins(root: str) -> J needs { std.sys.Fs } fails { Fault } {
+    parse_json(read_text(lock_path(root))?, "stack.lock.json")?
+}
+
+pub fn which(host: Host, name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if name.contains("/") { return if is_file(name) { .Some(name.clone()) } else { .None } }
+    let path = std.sys.Env.var("PATH") ?? ""
+    for entry in host.env { if entry.starts_with("PATH=") { path = entry[5..entry.len()].clone() } }
+    for folder in path.split(":") {
+        let candidate = join(folder, name)
+        if is_file(candidate) { return .Some(move candidate) }
+    }
+    .None
+}
+
+/// Respect a custom SDK. A regular checkout can also use the original SDK install.
+pub fn configure(root: str) -> Host needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    let host = Host { root: root.clone(), cwd: absolute(".")?, sdk: "", env: [] }
+    let data = pins(root)?
+    let sdk_rev = data.need("bloodshot")?.str_at("revision")
+    let bleed_rev = data.need("bleed")?.str_at("revision")
+    let a: str = sdk_rev[0..7].clone()
+    let b: str = bleed_rev[0..7].clone()
+    let stack = "$root/.build/stack/$a-$b"
+    let home = std.sys.Env.var("HOME") ?? ""
+    let sdk = std.sys.Env.var("BLOODSHOT_SDK") ?? ""
+    let bleed = std.sys.Env.var("BLEED_CLI") ?? ""
+    if is_dir(stack) {
+        if sdk.is_empty() { sdk = "$stack/sdk"; host.env.push("BLOODSHOT_SDK=$sdk") }
+        if bleed.is_empty() { host.env.push("BLEED_CLI=$stack/bin/bleed") }
+        if absolute(sdk)? == absolute("$stack/sdk")? {
+            let folder = "$stack/bin"
+            let paths: Vec<str> = [folder.clone()]
+            for p in (std.sys.Env.var("PATH") ?? "").split(":") { if p != folder { paths.push(p.clone()) } }
+            host.env.push("PATH=${std.text.join(paths, ":")}")
+            if std.sys.Env.var("BLOODSHOT_PROJECT_RENDER").is_none() {
+                host.env.push("BLOODSHOT_PROJECT_RENDER=$stack/sdk/target/project_render")
+            }
+        }
+    }
+    host.sdk = if sdk.is_empty() { "$home/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk" } else { move sdk }
+    move host
+}
+
+pub fn report(host: Host) -> J needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Fault } {
+    let data = jobj()
+    data.set("pins", pins(host.root)?)
+    data.set("sdk", jstr(host.sdk))
+    let pin = "${host.sdk}/scripts/BLOOD_SHA"
+    data.set("sdkBloodRevision", if is_file(pin) { jstr(read_text(pin)?.trim()) } else { J.Null })
+    let bleed = std.sys.Env.var("BLEED_CLI") ?? "bleed"
+    for entry in host.env { if entry.starts_with("BLEED_CLI=") { bleed = entry[10..entry.len()].clone() } }
+    let tools: Vec<(str, str)> = [("bloodshot", "bloodshot"), ("bleed", move bleed)]
+    for tool in tools {
+        if which(host, tool.1) is .Some(path) {
+            let info = jobj()
+            info.set("path", jstr(path))
+            info.set("version", jstr(output(host, path, ["--version"])?.trim()))
+            data.set(tool.0, info)
+        } else { data.set(tool.0, J.Null) }
+    }
+    move data
+}

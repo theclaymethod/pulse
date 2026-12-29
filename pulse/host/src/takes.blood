@@ -1,0 +1,295 @@
+/// Plan and import aligned takes without rendering.
+namespace host
+
+priv fn text_of(line: J, key: str) -> J { if line.has(key) { line.get(key) } else { jstr("") } }
+
+pub fn take_key(line: J) -> J {
+    let key = jobj()
+    let fields: Vec<str> = ["text", "voice", "model", "rate", "direction", "pronunciation"]
+    for k in fields { key.set(k, text_of(line, k)) }
+    move key
+}
+pub fn matches(line: J, take: J) -> bool {
+    for entry in take_key(line).rows() {
+        if entry.k == "model" && !entry.v.truthy() { continue }
+        if !same(entry.v, text_of(take, entry.k)) { return false }
+    }
+    true
+}
+pub fn take_digest(line: J) -> str { sha_text(canonical(take_key(line))) }
+
+priv fn le(data: [u8], at: u64, width: u64) -> u64 {
+    let value: u64 = 0
+    let scale: u64 = 1
+    for i in 0..width { value += data[at + i].to_u64() * scale; scale = scale * 256 }
+    value
+}
+priv fn tag(data: [u8], at: u64, name: str) -> bool {
+    let want = std.bytes.of_str(name)
+    for i in 0..4u64 { if data[at + i] != want[i] { return false } }
+    true
+}
+@derive(Copy)
+pub struct Wave { frames: u64, rate: u64 }
+
+/// PCM RIFF headers only, which is what every checked take and narration uses.
+pub fn wave_info(path: str) -> Wave needs { std.sys.Fs } fails { Fault } {
+    let bytes = read_bytes(path)?
+    let data = bytes.view_of()
+    if data.len() < 12 || !tag(data, 0, "RIFF") || !tag(data, 8, "WAVE") { fail Fault { message: "$path needs a PCM WAV take." } }
+    let at: u64 = 12
+    let rate: u64 = 0
+    let align: u64 = 0
+    while at + 8 <= data.len() {
+        let size = le(data, at + 4, 4)
+        if tag(data, at, "fmt ") && size >= 16 && at + 24 <= data.len() {
+            let format = le(data, at + 8, 2)
+            if format != 1 && format != 65534 { fail Fault { message: "$path needs a PCM WAV take." } }
+            rate = le(data, at + 12, 4)
+            align = le(data, at + 20, 2)
+        } else if tag(data, at, "data") {
+            if rate == 0 || align == 0 { break }
+            return Wave { frames: std.num.min(size, data.len() - at - 8) / align, rate }
+        }
+        at += 8 + size + size % 2
+    }
+    fail Fault { message: "$path needs a PCM WAV take." }
+}
+
+pub fn checked_path(folder: str, take: J) -> str needs { std.sys.Fs } fails { Fault } {
+    let name = take.str_at("wav")
+    let path = existing(join(folder, name))?
+    if below(path, absolute(folder)?).is_none() || lower(suffix(path)) != ".wav" {
+        fail Fault { message: "Keep $name inside $folder" }
+    }
+    if take.get("digest").truthy() && take.str_at("digest") != "sha256:${sha(path)?}" {
+        fail Fault { message: "$path no longer matches its alignment. Import the replacement with fresh word times." }
+    }
+    let wav = wave_info(path)?
+    let actual = wav.frames.to_f64() / wav.rate.to_f64()
+    if std.f64.abs(actual - take.need("seconds")?.f()) > 1.1 / wav.rate.to_f64() {
+        fail Fault { message: "Wrong duration for $path. Align the edited take before using it." }
+    }
+    move path
+}
+
+priv fn spoken_words(text: str) -> Vec<str> {
+    let found = Vec.new<str>()
+    for part in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") {
+        if !part.is_empty() { found.push(part.clone()) }
+    }
+    move found
+}
+
+priv fn check_words(take: J) fails { Fault } {
+    let words = take.get("words")
+    let expected = spoken_words(take.str_at("text")).len()
+    let covered: u64 = 0
+    let ok = words.is_list()
+    for w in words.items() {
+        let count = w.get("count")
+        if !w.is_obj() || (w.has("count") && (!count.is_int() || count.s().starts_with("-") || count.u() < 1)) { ok = false; break }
+        covered += if w.has("count") { count.u() } else { 1u64 }
+    }
+    if !ok { fail Fault { message: "A measured speech group must cover one or more consecutive words." } }
+    if covered != expected || expected == 0 {
+        fail Fault { message: "${take.str_at("text")} needs $expected words. Received $covered. Supply a corrected alignment." }
+    }
+    let end = 0.0
+    let seconds = take.get("seconds").f()
+    let i: u64 = 0
+    for w in words.items() {
+        i += 1
+        let heard = w.get("heard")
+        let a = w.get("start")
+        let b = w.get("end")
+        let number = (a is .Num(_)) && (b is .Num(_))
+        if !number || !(end <= a.f() && a.f() < b.f() && b.f() <= seconds) || !(heard is .Bool(_)) {
+            fail Fault { message: "Word $i in ${take.str_at("text")} needs ordered times inside the take and a heard flag" }
+        }
+        end = b.f()
+    }
+}
+
+priv fn recordings(index: str) -> Vec<J> needs { std.sys.Fs } fails { Fault } {
+    let takes = document(index)?.get("takes")
+    let ok = takes.is_list()
+    for t in takes.items() { if !t.is_obj() { ok = false } }
+    if !ok { fail Fault { message: "$index needs a takes array" } }
+    let i: u64 = 0
+    for t in takes.items() {
+        i += 1
+        let good = true
+        let named: Vec<str> = ["text", "voice", "wav"]
+        for k in named { if !t.get(k).is_str() || t.str_at(k).trim().is_empty() { good = false } }
+        let optional: Vec<str> = ["direction", "pronunciation", "digest", "model"]
+        for k in optional { if t.has(k) && !t.get(k).is_str() { good = false } }
+        let numbers: Vec<str> = ["rate", "seconds"]
+        for k in numbers { if !(t.get(k) is .Num(_)) || t.get(k).f() <= 0.0 { good = false } }
+        if !good || !t.get("words").is_list() {
+            fail Fault { message: "$index take $i needs text, voice, wav, positive rate and seconds, and measured words." }
+        }
+    }
+    takes.items()
+}
+
+priv fn row_for(rows: Vec<J>, id: str) -> Option<u64> {
+    for i in 0..rows.len() { if rows[i].str_at("id") == id { return .Some(i) } }
+    .None
+}
+
+/// Publish one aligned line under a folder lock so a failure never discards earlier takes.
+priv fn publish(folder: str, tmp: str, line: J, mut take: J, prior: J, stamp: str, stem: str, staged: str) -> str
+    needs { std.sys.Fs } fails { Fault } {
+    let lock = std.sys.Fs.open(folder, .Read) catch { _ => fail Fault { message: "Cannot lock $folder" } }
+    defer std.sys.Fs.close(move lock) ?? ()
+    let _ = std.sys.Fs.lock(lock, .Exclusive) catch { _ => fail Fault { message: "Cannot lock $folder" } }
+    let index = "$folder/index.json"
+    let data = if exists(index) { document(index)? } else {
+        let empty = jobj()
+        empty.set("takes", jlist())
+        move empty
+    }
+    let takes = data.need("takes")?.items()
+    let now = Vec.new<J>()
+    for other in takes { if matches(line, other) { now.push(other.clone()) } }
+    let unchanged = if prior.is_null() { now.is_empty() } else { now.len() == 1 && same(now[0], prior) }
+    if !unchanged { fail Fault { message: "Line ${line.u_at("line")} was just recorded elsewhere. Inspect the new take before replacing it." } }
+    let name = "$stem.wav"
+    let count: u64 = 1
+    // A hand edit can occupy the content-derived filename. Keep those bytes intact.
+    while true {
+        let candidate = "$folder/$name"
+        if !is_link(candidate) && !(exists(candidate) && (!is_file(candidate) || sha(candidate)? != stamp)) { break }
+        count += 1
+        name = "$stem-$count.wav"
+    }
+    take.set("wav", jstr(name))
+    take.set("digest", jstr("sha256:$stamp"))
+    if !prior.is_null() {
+        let kept = Vec.new<J>()
+        for other in takes { if !same(other, prior) { kept.push(other.clone()) } }
+        takes = move kept
+        // History lives outside the active list. Earlier WAVs stay in place.
+        let history = if data.has("history") { data.get("history") } else { jlist() }
+        if !history.is_list() { fail Fault { message: "$index history must be a list of earlier takes" } }
+        history.push(prior.clone())
+        data.set("history", history)
+    }
+    takes.push(take.clone())
+    data.set("takes", J.List(move takes))
+    write_json("$tmp/index.json", data)?
+    if !exists("$folder/$name") { rename(staged, "$folder/$name")? }
+    rename("$tmp/index.json", index)?
+    move name
+}
+
+pub fn record(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["--import", "--turn"], ["--edge", "--retake"])?
+    let film = a.one("pulse record FILM [--import DIR] [--turn NAME] [--retake]")?
+    let source = a.opt("--import")
+    let turns = a.all("--turn")
+    let retake = a.has("--retake")
+    if a.has("--edge") {
+        fail Fault { message: "--edge isn't ported to Blood yet. Record with your own tool and use --import DIR with an aligned index.json." }
+    }
+    if retake && (turns.is_empty() || source.is_empty()) { fail Usage { message: "--retake needs --turn NAME and --import DIR" } }
+    let path = existing(film)?
+    let folder = join(folder_of(path), "takes")
+    let index = "$folder/index.json"
+    let available = if exists(index) { recordings(index)? } else { Vec.new<J>() }
+    let lines = parse_json(output(host, "${host.root}/.build/pulsec", ["script", path.clone()])?, "recording script")?.items()
+    let known = Vec.new<str>()
+    for line in lines { known.push(line.str_at("turn")) }
+    let unknown = Vec.new<str>()
+    for t in turns { if !known.contains(t) && !unknown.contains(t) { unknown.push(t.clone()) } }
+    if !unknown.is_empty() {
+        unknown.sort()
+        fail Fault { message: "Unknown spoken turn ${std.text.join(unknown, ", ")}" }
+    }
+    let ids = Vec.new<str>()
+    let wanted = Vec.new<J>()
+    let report = Vec.new<J>()
+    let replaced_ids = Vec.new<str>()
+    let replaced = Vec.new<J>()
+    for original in lines {
+        let line = original.clone()
+        if !turns.is_empty() && !turns.contains(line.str_at("turn")) { continue }
+        let existing_takes = Vec.new<J>()
+        for t in available { if matches(line, t) { existing_takes.push(t.clone()) } }
+        if existing_takes.len() > 1 {
+            fail Fault { message: "Ambiguous take on line ${line.u_at("line")}. Set an explicit voice model or keep one matching take." }
+        }
+        let id = take_digest(line)
+        if !existing_takes.is_empty() && !retake {
+            let _ = checked_path(folder, existing_takes[0])?
+            check_words(existing_takes[0])?
+            line.set("wav", existing_takes[0].need("wav")?)
+            line.set("model", text_of(existing_takes[0], "model"))
+        } else {
+            if !ids.contains(id) { ids.push(id.clone()); wanted.push(line.clone()) }
+            if !existing_takes.is_empty() && !replaced_ids.contains(id) {
+                replaced_ids.push(id.clone())
+                replaced.push(existing_takes[0].clone())
+            }
+        }
+        let row = take_key(line)
+        row.set("id", jstr(id))
+        row.set("turn", line.get("turn"))
+        row.set("line", line.get("line"))
+        row.set("wav", text_of(line, "wav"))
+        report.push(move row)
+    }
+    if retake {
+        for line in lines {
+            if !turns.contains(line.str_at("turn")) && replaced_ids.contains(take_digest(line)) {
+                fail Fault { message: "Turn ${line.str_at("turn")} uses the same take. Include --turn ${line.str_at("turn")} or give it separate delivery instructions." }
+            }
+        }
+    }
+    if !wanted.is_empty() && !source.is_empty() {
+        let provided = recordings("$source/index.json")?
+        make_dirs(folder)?
+        let tmp = scratch(folder)?
+        defer remove_tree(tmp)
+        for k in 0..wanted.len() {
+            let line = wanted[k].clone()
+            let request = ids[k].clone()
+            let takes = Vec.new<J>()
+            for t in provided { if matches(line, t) { takes.push(t.clone()) } }
+            if takes.len() != 1 {
+                fail Fault { message: "Expected one matching aligned take for line ${line.u_at("line")}. Found ${takes.len()}." }
+            }
+            let take = takes[0].clone()
+            check_words(take)?
+            let wav = checked_path(source, take)?
+            let stamp = sha(wav)?
+            let head: str = take_digest(take)[0..16].clone()
+            let tail: str = stamp[0..16].clone()
+            let stem = "$head-$tail"
+            let staged = "$tmp/$stem.wav"
+            copy_file(wav, staged)?
+            if sha(staged)? != stamp {
+                fail Fault { message: "The recording for line ${line.u_at("line")} changed during import. Check the alignment and retry." }
+            }
+            let prior = J.Null
+            for i in 0..replaced_ids.len() { if replaced_ids[i] == request { prior = replaced[i].clone() } }
+            let name = publish(folder, tmp, line, mut take, prior, stamp, stem, staged)?
+            for i in 0..report.len() {
+                if report[i].str_at("id") != request { continue }
+                report[i].set("wav", jstr(name))
+                report[i].set("model", text_of(take, "model"))
+                report[i].set("id", jstr(take_digest(take)))
+                if !prior.is_null() { report[i].set("previous", prior.get("wav")) }
+            }
+        }
+    }
+    let missing: u64 = 0
+    for row in report { if !row.get("wav").truthy() { missing += 1 } }
+    let result = jobj()
+    result.set("schema", jstr("pulse.record/1"))
+    result.set("missing", jnum(missing))
+    result.set("lines", J.List(move report))
+    say(encode(result, Style { indent: 2, ascii: true }))
+    0
+}

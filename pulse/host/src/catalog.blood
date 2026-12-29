@@ -1,0 +1,189 @@
+/// Find an editing operation, its typed inputs and a working example in the installed library.
+namespace host
+
+/// Intent and examples are editorial. Signatures, defaults, styles and controls come from the compiler.
+priv struct Entry { name: str, summary: str, file: str, turn: str, motion: str, sample: str = "" }
+
+priv fn templates_index() -> Vec<Entry> {
+    [
+        Entry { name: "triangular_array", summary: "Prove a triangular sum by rotating a copy into a rectangle", file: "films/library/stairs.pulse", turn: "count", motion: "Draw rows, pair the halves, measure the rectangle and reveal the sum." },
+        Entry { name: "balance", summary: "Explain torque by balancing unequal stacks on a lever", file: "films/library/lever.pulse", turn: "result", motion: "Changing either distance updates the two turning effects and tilts the beam." },
+        Entry { name: "canal_routes", summary: "Compare travel time by sea with a shortcut through a canal on a schematic map", file: "films/library/canal.pulse", turn: "reckon", motion: "Trace two routes, reveal the wait and highlight the faster journey." },
+        Entry { name: "thrust_path", summary: "Open a thrust bearing and follow the load through the contacts", file: "films/library/bearing.pulse", turn: "cutaway.spin", motion: "Separate the rings, seat them and turn the loaded shaft in 3D." },
+        Entry { name: "teardown", summary: "Separate, inspect and reassemble a posed diagram or scene", file: "films/library/stairs.pulse", turn: "proof.separate", motion: "Visit a second pose on a line, hold it still for inspection and return on the next cue." },
+        Entry { name: "predict_pose", summary: "Ask a question, protect a channel and answer by driving a pose", file: "films/odd/borders.pulse", turn: "first.show", motion: "Wait for a prediction before revealing the next layer." },
+        Entry { name: "controlled_pair", summary: "Compare a trial with a fixed reference at matching scale", file: "films/library/lever.pulse", turn: "test.compare", motion: "In a stacked layout, change one independent variable on a spoken cue." },
+        Entry { name: "graduated_strip", summary: "Find a fraction of a changing whole on a number line", file: "films/halfway/trails.pulse", turn: "creek", motion: "Travel to the quarter, halfway or end pose. Track the cursor and reveal the nearest mark." },
+        Entry { name: "play_to", summary: "Play a marked recording to a key during a line", file: "films/studio/scrub.pulse", turn: "play.show", motion: "One shot, one cue and a forward drive. Override the start, destination and fill." },
+        Entry { name: "predict_and_watch", summary: "Ask for a prediction, pause, then insert a complete experiment with sound", file: "films/intercut/twins.pulse", turn: "test.result", motion: "The source mix replaces host speech for the duration of the test." },
+        Entry { name: "compare_motion", summary: "Compare two motions at equal scale and time", file: "films/rolling/path.pulse", turn: "roll.compare", motion: "A matched row drives both panels on one cue. For a fixed reference use keep, as in the example." },
+        Entry { name: "tile_floor", summary: "Vary one dimension and measure area beside a reference", file: "films/squares/estimate.pulse", turn: "count", motion: "A named pose sets one dimension. Derived tile counts follow on every frame." },
+        Entry { name: "predict", summary: "Protect a prediction while the viewer thinks", file: "films/squares/double.pulse", turn: "bid.guess", motion: "Lock the answer until the pause ends." },
+        Entry { name: "demonstrate", summary: "Test a prediction by changing one variable", file: "examples/dispatch.pulse", turn: "first.show", motion: "A timed reveal follows the protected question." },
+        Entry { name: "round_trip", summary: "Trace a journey and compare signed displacement with distance", file: "films/intercut/ride.pulse", turn: "sum", motion: "The chart binds position and distance to its two legs." },
+        Entry { name: "measure", summary: "Track a part of a rolling wheel and compare two vertical components", file: "examples/two-pens.pulse", turn: "proof.detail", motion: "A close view and staggered arrows share a named spoken cue." },
+        Entry { name: "spread", summary: "Arrange diagrams in a row below a heading", file: "films/graphics/type.pulse", turn: "start.open", motion: "Set the panel names and the gap. Each piece stays addressable." },
+        Entry { name: "introduce", summary: "Move from a heading to a comparison", file: "films/graphics/type.pulse", turn: "start.open", motion: "The reveal follows the second caption and staggers the two drawings." },
+    ]
+}
+
+priv fn operations() -> Vec<Entry> {
+    [
+        Entry { name: "label", summary: "Track a moving part with a label", file: "films/rolling/path.pulse", turn: "line", sample: "label rim.pen \"Level\" during level from left", motion: "Choose line or sketch. The ring tracks a public point through the cue." },
+        Entry { name: "insert", summary: "Insert a complete scene with optional source audio", file: "films/intercut/ride.pulse", turn: "tally", sample: "insert legs as tally audio source reveals guess", motion: "A fresh instance plays once at native speed. The previous camera and state resume." },
+        Entry { name: "cutaway", summary: "Cover a narrated phrase with a silent cutaway", file: "films/intercut/ride.pulse", turn: "endpoint", sample: "insert ruler from 200ms during net", motion: "Keep speech and captions. Trim the tail at 1×." },
+        Entry { name: "drive", summary: "Land an editable scene on a word and hold the key", file: "films/intercut/ride.pulse", turn: "drop", sample: "drive car from summit to landing before arrival over 400ms", motion: "Retain original easing. Use during to fit a passage to a phrase." },
+        Entry { name: "retake", summary: "Fit a marked recording to a longer reading", file: "films/studio/tempo.pulse", turn: "repeat", sample: "drive screen from ready to headline during again", motion: "Compare tempo-longer.pulse. One extra word gives the same passage 36 frames instead of 24." },
+        Entry { name: "pose", summary: "Drive a bundle of controls on a painter or library subject", file: "films/squares/estimate.pulse", turn: "count", sample: "pose plan.pieces = (split = 1)", motion: "Drive a named pose with smooth, linear, in or out easing." },
+        Entry { name: "return", summary: "Return to the same camera without rewinding the subject", file: "films/studio/scrub.pulse", turn: "navigate", sample: "return to play.show", motion: "Reuse the framing of the referenced view. Each new instance has a separate clock." },
+        Entry { name: "compare", summary: "Compare at equal scale while holding every other input fixed", file: "films/squares/estimate.pulse", turn: "deepen", sample: "keep plan fixed except down", motion: "Use match scale on a row, column or grid to share units and align cells." },
+        Entry { name: "cell", summary: "Cite a table cell in speech and a checked claim", file: "films/squares/estimate.pulse", turn: "price", sample: "let side = cell(rooms, floor, side)", motion: "Pin the local table. A revised quantity propagates into speech and dependent controls." },
+    ]
+}
+
+priv fn compiled(host: Host, args: Vec<str>) -> J needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    parse_json(output(host, "${host.root}/pulse", args.clone())?, "catalog reply")?
+}
+
+priv fn item(host: Host, e: Entry, kind: str) -> J {
+    let row = jobj()
+    row.set("name", jstr(e.name))
+    row.set("kind", jstr(kind))
+    row.set("intent", jstr(e.summary))
+    row.set("example", jstr("${host.root}/${e.file}"))
+    row.set("turn", jstr(e.turn))
+    row.set("motion", jstr(e.motion))
+    move row
+}
+
+/// The first `use NAME as ...` block of an example, with its indented continuation rows.
+priv fn use_block(text: str, name: str) -> J {
+    let lines = text.split("\n")
+    let head = "use $name as "
+    for i in 0..lines.len() {
+        if !lines[i].starts_with(head) { continue }
+        let block: Vec<str> = [lines[i].clone()]
+        let k = i + 1
+        while k < lines.len() && (lines[k].starts_with(" ") || lines[k].starts_with("\t")) && !lines[k].trim().is_empty() {
+            block.push(lines[k].clone())
+            k += 1
+        }
+        return jstr(std.text.join(block, "\n"))
+    }
+    J.Null
+}
+
+priv fn entries(host: Host) -> Vec<J> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let found = Vec.new<J>()
+    for op in operations() {
+        let row = item(host, op, "direction")
+        row.set("example_line", jstr(op.sample))
+        found.push(move row)
+    }
+    let index = templates_index()
+    let files = Vec.new<str>()
+    let entries = std.sys.Fs.list("${host.root}/templates") catch { _ => fail Fault { message: "Cannot list templates" } }
+    for e in entries { if e.name.ends_with(".pulse") { files.push(e.name.clone()) } }
+    files.sort()
+    for file in files {
+        let path = "${host.root}/templates/$file"
+        let stem: str = file[0..file.len()-6].clone()
+        for template in compiled(host, ["templates", path.clone()])?.list_at("templates") {
+            let name = template.str_at("name")
+            let e = Entry { name: name.clone(), summary: name.clone(), file: "templates/$file", turn: "", motion: "" }
+            for known in index { if known.name == name { e = known.clone() } }
+            let row = item(host, e, "template")
+            row.set("definition", jstr(path))
+            row.set("import_line", jstr("import \"std:$stem\""))
+            row.set("example_use", use_block(read_text(join(host.root, e.file))?, name))
+            row.set("definition_line", template.need("line")?)
+            row.set("inputs", template.need("inputs")?)
+            found.push(move row)
+        }
+    }
+    if (std.sys.Env.var("PULSE_DECK_GRAPHICS") ?? "").is_empty() {
+        warn("pulse: deck graphic entries are omitted. Set PULSE_DECK_GRAPHICS to list them.")
+        return move found
+    }
+    let graphics = compiled(host, ["graphics"])?
+    let inline = Vec.new<str>()
+    for k in graphics.list_at("inline") { inline.push(k.s()) }
+    for k in graphics.list_at("kinds") {
+        let name = k.s()
+        let e = Entry { name: name.clone(), summary: name.replace("_", " "), file: "films/graphics/type.pulse", turn: "start.open",
+            motion: "Animate the whole layer with progress and opacity. Use a painter for editable parts." }
+        let row = item(host, e, "graphic")
+        row.set("styles", graphics.need("styles")?)
+        row.set("aspects", graphics.need("aspects")?)
+        row.set("inline", jbool(inline.contains(name)))
+        row.set("fields", graphics.need("rows")?.get(name))
+        row.set("overrides", jstrings(["progress", "opacity", "style", "aspect", "take"]))
+        found.push(move row)
+    }
+    move found
+}
+
+priv fn tokens(phrase: str) -> Vec<str> {
+    let stop: Vec<str> = ["a", "at", "the", "an", "to", "of", "on", "for", "with", "and"]
+    let found = Vec.new<str>()
+    let current = std.bytes.Bytes.new()
+    let text = "$phrase "
+    for b in std.bytes.of_str(text) {
+        if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) { current.push_byte(b); continue }
+        if current.is_empty() { continue }
+        let term = current.to_str() catch { _ => "" }
+        current.clear()
+        if !term.is_empty() && !stop.contains(term) && !found.contains(term) { found.push(move term) }
+    }
+    move found
+}
+
+priv struct Match { rank: u64, order: u64, row: J }
+
+pub fn catalog(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["--kind", "--preview"], ["--details"])?
+    let kind = a.opt("--kind")
+    if a.has("--kind") && kind != "direction" && kind != "template" && kind != "graphic" {
+        fail Usage { message: "--kind takes direction, template or graphic" }
+    }
+    let phrase = lower(std.text.join(a.rest, " "))
+    let terms = tokens(phrase)
+    let matches = Vec.new<Match>()
+    let order: u64 = 0
+    for row in entries(host)? {
+        if !kind.is_empty() && row.str_at("kind") != kind { continue }
+        let target = lower("${row.str_at("name")} ${row.str_at("intent")} ${row.str_at("motion")} ${row.str_at("import_line")}")
+        let rank: u64 = 0
+        for t in terms { if target.contains(t) { rank += 1 } }
+        if terms.is_empty() || rank > 0 {
+            if lower(row.str_at("intent")).contains(phrase) { rank += 2 }
+            matches.push(Match { rank, order, row: row.clone() })
+            order += 1
+        }
+    }
+    let exact = Vec.new<Match>()
+    for m in matches { if m.row.str_at("name") == phrase { exact.push(m.clone()) } }
+    let chosen = if exact.is_empty() { matches.clone() } else { move exact }
+    chosen.sort_by { (x: Match, y: Match) -> std.Ordering => if x.rank != y.rank { y.rank.cmp(x.rank) } else { x.order.cmp(y.order) } }
+    let results = Vec.new<J>()
+    for m in chosen { results.push(m.row.clone()) }
+    if a.has("--details") {
+        for i in 0..results.len() {
+            if !results[i].get("turn").truthy() { continue }
+            results[i].set("cast", compiled(host, ["parts", results[i].str_at("example")])?.need("cast")?)
+        }
+    }
+    if a.has("--preview") {
+        if results.len() != 1 || !results[0].get("turn").truthy() { fail Usage { message: "Select a single entry with a named example turn for --preview" } }
+        if results[0].str_at("kind") == "graphic" {
+            fail Usage { message: "Graphic entries share an authoring example. Preview its spread or introduce template instead." }
+        }
+        results[0].set("preview", compiled(host, ["preview", results[0].str_at("example"), "--turn", results[0].str_at("turn"), "-o", a.opt("--preview")])?)
+    }
+    let reply = jobj()
+    reply.set("schema", jstr("pulse.catalog/1"))
+    reply.set("query", jstr(phrase))
+    reply.set("results", J.List(move results))
+    say(encode(reply, Style { indent: 2, ascii: true }))
+    0
+}

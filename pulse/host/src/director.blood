@@ -1,0 +1,335 @@
+/// Propose a checked Pulse cut on a director's existing Bloodshot timeline.
+///
+/// The source parent is never written. The proposal contains a native operation
+/// batch, its required base revision, and an editable, preflighted candidate.
+namespace host
+
+/// Compare links by target even when Bloodshot rebases a candidate's paths.
+priv fn contents(path: str) -> J needs { std.sys.Fs } fails { Fault } {
+    let data = document(path)?
+    let folder = folder_of(path)
+    let clips = jobj()
+    for c in data.need("clips")?.items() {
+        let clip = c.clone()
+        if clip.get("pin").truthy() {
+            let pin = clip.get("pin")
+            pin.set("path", jstr(absolute(join(folder, pin.str_at("path")))?))
+            clip.set("pin", pin)
+        }
+        clips.set(clip.str_at("id"), clip)
+    }
+    let media = jobj()
+    for entry in data.need("media")?.rows() { media.set(entry.k, relocate_media(entry.v, "", folder)?) }
+    let result = jobj()
+    result.set("clips", clips)
+    result.set("media", media)
+    result.set("markers", if data.has("markers") { data.get("markers") } else { jobj() })
+    move result
+}
+
+priv fn local_file(folder: str, path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let source = existing(join(folder, path))?
+    if below(source, folder).is_none() { fail Fault { message: "Keep $path inside the source-linked cut before placing it." } }
+    move source
+}
+
+/// A parent revision alone does not identify the files its clips point at.
+priv fn check_inputs(host: Host, folder: str, baseline: J) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    for entry in baseline.need("files")?.need("native")?.rows() {
+        if sha(local_file(folder, "native/${entry.k}")?)? != entry.v.s() {
+            fail Fault { message: "native/${entry.k} has changed since export. Rebuild from its source before making a patch." }
+        }
+    }
+    let links = baseline.need("links")?
+    if !links.truthy() { return }
+    // An artist may have graded a child before --revise. Use the actual packaged
+    // pin, not the writer's original one or the pre-merge editing baseline.
+    let pins = document("$folder/pulse/locations.json")?.need("pins")?
+    let observed = Map.new<str, str>()
+    for entry in links.rows() {
+        let name = entry.k.clone()
+        let bundle = entry.v.clone()
+        if !pins.has(name) || pins.get(name).str_at("path") != bundle.str_at("path") {
+            fail Fault { message: "No checked source for $name. Re-export this cut with pulse project." }
+        }
+        let path = bundle.str_at("path")
+        if observed.lookup(path).is_none() {
+            let cues = if bundle.has("cues") { local_file(folder, bundle.str_at("cues"))? } else { "" }
+            let mix = if bundle.has("mix") { local_file(folder, bundle.str_at("mix"))? } else { "" }
+            observed.insert(path.clone(), probe(host, local_file(folder, path)?, "", cues, mix)?.str_at("digest"))
+        }
+        if (observed.lookup(path) ?? "") != pins.get(name).str_at("packaged") {
+            fail Fault { message: "The linked source for $name changed after export. Use project --revise to check the edit before placing it." }
+        }
+    }
+}
+
+priv struct Scoped { managed: J, meta: J, receipt: J }
+
+/// Include only the generated tracks. Extra parent artwork stays with its owner.
+priv fn scoped(host: Host, folder: str, prefix: str, at: u64, track: u64) -> Scoped
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let baseline = document("$folder/generated.json")?
+    let receipt = document("$folder/conform.json")?
+    if baseline.str_at("schema") != "pulse.edit/1" || receipt.str_at("schema") != "pulse.conform/1" {
+        fail Fault { message: "Use the output of pulse project or deliver as the cut." }
+    }
+    let path = "$folder/project.json"
+    let meta = project(host, ["validate", path.clone(), "--preflight"])?
+    if receipt.str_at("revision") != meta.str_at("revision") {
+        fail Fault { message: "The Pulse project has changed. Recheck it with project --revise before making a patch." }
+    }
+    check_inputs(host, folder, baseline)?
+    let source = contents(path)?
+    let generated = baseline.need("project")?
+    let clips = jobj()
+    let media = jobj()
+    let markers = jobj()
+    for original in generated.need("clips")?.items() {
+        let c = source.need("clips")?.need(original.str_at("id"))?
+        if c.get("group").truthy() || c.get("matte").truthy() || c.get("transition").truthy() {
+            fail Fault { message: "Adopt ${c.str_at("id")}'s group, matte or transition in its source before placing the cut." }
+        }
+        c.set("id", jstr("$prefix${c.str_at("id")}"))
+        c.set("src", jstr("$prefix${c.str_at("src")}"))
+        c.set("at", jnum(at + c.u_at("at")))
+        c.set("track", jnum(track + c.u_at("track")))
+        clips.set(c.str_at("id"), c.clone())
+    }
+    for name in generated.need("media")?.keys() {
+        let link = source.need("media")?.need(name)?
+        if !link.is_str() && !(link.is_obj() && link.str_at("type") == "comp") {
+            fail Fault { message: "Unsupported managed media type for $name. Use a linked project or movie." }
+        }
+        media.set("$prefix$name", link)
+    }
+    for name in generated.need("markers")?.keys() { markers.set("$prefix$name", jnum(at + meta.need("markers")?.need(name)?.u())) }
+    let managed = jobj()
+    managed.set("clips", clips)
+    managed.set("media", media)
+    managed.set("markers", markers)
+    Scoped { managed: move managed, meta: move meta, receipt: move receipt }
+}
+
+priv fn op(name: str) -> J {
+    let row = jobj()
+    row.set("op", jstr(name))
+    move row
+}
+
+/// Three-way merge by owned ID. Never ripple another layer or a fixed marker.
+priv fn propose(before: J, actual: J, fresh: J) -> Vec<J> fails { Fault } {
+    let remove = Vec.new<J>()
+    let update = Vec.new<J>()
+    let add = Vec.new<J>()
+    let groups: Vec<str> = ["clips", "media", "markers"]
+    for group in groups {
+        let was = before.need(group)?
+        let is_now = actual.need(group)?
+        let next = fresh.need(group)?
+        for name in sorted_union(was, next) {
+            let old = was.get(name)
+            let now = is_now.get(name)
+            let new = next.get(name)
+            if !was.has(name) && is_now.has(name) {
+                fail Fault { message: "$group $name already belongs to the director. Choose another --name or supply --previous." }
+            }
+            if same(old, new) {
+                // A purely visual trim of this existing element is independent if
+                // no corresponding change is proposed. Do not adopt a new clock.
+                if same(now, old) { continue }
+                if group == "clips" && now.truthy() {
+                    let held = true
+                    let fields: Vec<str> = ["src", "at", "in", "duration", "audio", "video", "speed", "ramp", "track", "clock", "audio_offset_samples"]
+                    for k in fields { if !same(now.get(k), old.get(k)) { held = false } }
+                    if held { continue }
+                }
+            }
+            if !same(now, old) && !same(now, new) {
+                fail Fault { message: "Conflict on $group $name. Director ${line_json(now)}. Pulse ${line_json(new)}. The parent is unchanged. Adopt the hand edit in Pulse or restore that element before replacing it." }
+            }
+            if same(now, new) { continue }
+            if group == "clips" {
+                if !now.is_null() {
+                    let row = op("remove")
+                    row.set("id", jstr(name))
+                    row.set("ripple", jbool(false))
+                    remove.push(move row)
+                }
+                if !new.is_null() {
+                    let row = op("add")
+                    row.set("clip", new)
+                    add.push(move row)
+                }
+            } else if group == "media" {
+                for entry in actual.need("clips")?.rows() {
+                    if entry.v.str_at("src") == name && !before.need("clips")?.has(entry.v.str_at("id")) {
+                        fail Fault { message: "Director clip ${entry.v.str_at("id")} depends on $name. Give it a separate media link first." }
+                    }
+                }
+                if new.is_null() {
+                    let row = op("unmedia")
+                    row.set("id", jstr(name))
+                    update.push(move row)
+                } else {
+                    let row = op("media")
+                    row.set("id", jstr(name))
+                    row.set("path", if new.is_str() { new.clone() } else { new.need("path")? })
+                    update.push(move row)
+                }
+            } else {
+                if !now.is_null() {
+                    let row = op("unmarker")
+                    row.set("name", jstr(name))
+                    remove.push(move row)
+                }
+                if !new.is_null() {
+                    let row = op("marker")
+                    row.set("name", jstr(name))
+                    row.set("at", new)
+                    add.push(move row)
+                }
+            }
+        }
+    }
+    for row in update { remove.push(row.clone()) }
+    for row in add { remove.push(row.clone()) }
+    move remove
+}
+
+/// Recheck every moved project sample at its new presentation frame.
+priv fn sample_moved(host: Host, path: str, receipt: J, at: u64, prefix: str) -> u64 needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    let count: u64 = 0
+    for p in receipt.need("placements")?.items() {
+        if p.str_at("method") != "project.sample" { continue }
+        let name = "$prefix${p.str_at("clip")}"
+        let displayed = p.need("displayed")?.items()
+        let start = p.u_at("at")
+        let stop = p.u_at("end")
+        while start < stop {
+            let end = std.num.min(start + 16384, stop)
+            let rows = project(host, ["sample", path.clone(), "--clip", name.clone(), "--from", "${at + start}", "--to", "${at + end}"])?
+            let k = column(rows, if has_name(rows, "comp_frame") { "comp_frame" } else { "picture" })?
+            let actual = rows.list_at("rows")
+            let ok = actual.len() == end - start
+            if ok {
+                for i in 0..actual.len() {
+                    let row = actual[i].items()
+                    let f = start + i
+                    if row[0].u() != at + f || !same(row[k], displayed[f - p.u_at("at")]) { ok = false }
+                }
+            }
+            if !ok { fail Fault { message: "$name changed its timing on the director's timeline at f${at + start}..f${at + end}." } }
+            count += end - start
+            start = end
+        }
+    }
+    count
+}
+priv fn has_name(data: J, name: str) -> bool {
+    for c in data.list_at("columns") { if c.s() == name { return true } }
+    false
+}
+
+pub fn patch(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["--parent", "--name", "--at", "--track", "--previous", "--base", "-o", "--out"], [])?
+    let usage = "pulse patch CUT_DIR --parent FILE --name NAME --at fN --track N -o NEW_DIR"
+    let cut_dir = a.one(usage)?
+    let target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
+    let parent_file = a.opt("--parent")
+    if target.is_empty() || parent_file.is_empty() { fail Usage { message: move usage } }
+    if exists(target) || is_link(target) { fail Usage { message: "Choose a new output directory. No existing project will be replaced." } }
+    let old = if a.has("--previous") { document("${a.opt("--previous")}/patch.json")? } else { jobj() }
+    if a.has("--previous") && old.str_at("schema") != "pulse.patch/1" { fail Usage { message: "Use an earlier pulse.patch/1 directory as --previous" } }
+    let name = if a.has("--name") { a.opt("--name") } else { old.str_at("name") }
+    if name.len() > 32 || !word(name, false, "") || name.starts_with("_") || (old.truthy() && name != old.str_at("name")) {
+        fail Usage { message: "Use a simple --name and keep it across revisions." }
+    }
+    let parent = existing(parent_file)?
+    let cut = existing(cut_dir)?
+    let checked_parent = project(host, ["validate", parent.clone(), "--preflight"])?
+    let base = checked_parent.need("revision")?.s()
+    if a.has("--base") && a.opt("--base") != base {
+        fail Usage { message: "The director project changed. Expected ${a.opt("--base")}, found $base. Inspect the new revision." }
+    }
+    let anchor = if a.has("--at") { a.opt("--at") } else { old.str_at("anchor") }
+    let at: u64 = 0
+    let found = false
+    let markers = checked_parent.need("markers")?
+    if markers.has(anchor) { at = markers.get(anchor).u(); found = true }
+    else if anchor.starts_with("f") {
+        let number: str = anchor[1..anchor.len()].clone()
+        if all_digits(number) { at = std.num.parse_u64(number) ?? 0; found = true }
+    }
+    let track_text = if a.has("--track") { a.opt("--track") } else { old.str_at("track") }
+    if !found || !all_digits(track_text) { fail Usage { message: "Give --at a frame or existing marker and --track a nonnegative first track." } }
+    let track = std.num.parse_u64(track_text) ?? 0
+    let prefix = "${name}__"
+    let placed = scoped(host, cut, prefix, at, track)?
+    let rate = parse_q(placed.meta.str_at("rate"))?
+    let parent_rate = parse_q(checked_parent.str_at("rate"))?
+    if !same(placed.meta.get("size"), checked_parent.get("size")) || rate.n != parent_rate.n || rate.d != parent_rate.d {
+        fail Fault { message: "Match the parent size and frame rate before placing this cut." }
+    }
+    let previous = if old.has("managed") { old.get("managed") } else {
+        let empty = jobj()
+        empty.set("clips", jobj())
+        empty.set("media", jobj())
+        empty.set("markers", jobj())
+        move empty
+    }
+    let groups: Vec<str> = ["clips", "media", "markers"]
+    for group in groups {
+        for key in previous.need(group)?.keys() {
+            if !key.starts_with(prefix) { fail Fault { message: "The previous placement contains IDs outside its namespace." } }
+        }
+    }
+    let actual = contents(parent)?
+    let ops = propose(previous, actual, placed.managed)?
+    make_dirs(folder_of(target))?
+    let work = scratch(folder_of(target))?
+    defer remove_tree(work)
+    // Stage at the same depth as the target: Bloodshot rebases links relative to this folder.
+    let proposal = work.clone()
+    let plan = "$proposal/ops.json"
+    let candidate = "$proposal/project.json"
+    write_json(plan, J.List(ops.clone()))?
+    let changed = project(host, ["apply", parent.clone(), "--base", base.clone(), "--ops", plan.clone(), "--preflight", "--compact", "-o", candidate.clone()])?
+    let result = project(host, ["validate", candidate.clone(), "--preflight"])?
+    for group in groups {
+        let saved = contents(candidate)?.need(group)?
+        for entry in actual.need(group)?.rows() {
+            if !previous.need(group)?.has(entry.k) && !same(saved.get(entry.k), entry.v) {
+                fail Fault { message: "Patch would change the director’s $group ${entry.k}. Keep this layer separate." }
+            }
+        }
+    }
+    let samples = sample_moved(host, candidate, placed.receipt, at, prefix)?
+    if project(host, ["validate", parent.clone()])?.str_at("revision") != base {
+        fail Fault { message: "The director project changed while preparing the proposal. Recheck the new revision." }
+    }
+    let record = jobj()
+    record.set("schema", jstr("pulse.patch/1"))
+    record.set("name", jstr(name))
+    record.set("anchor", jstr(anchor))
+    record.set("at", jnum(at))
+    record.set("track", jnum(track))
+    record.set("base", jstr(base))
+    record.set("parent", jstr(parent))
+    record.set("candidate", result.need("revision")?)
+    record.set("cut", jstr(cut))
+    record.set("revision", placed.meta.need("revision")?)
+    record.set("managed", placed.managed.clone())
+    record.set("changes", changed.need("changes")?)
+    record.set("samples", jnum(samples))
+    record.set("operations_sha256", jstr(sha(plan)?))
+    write_json("$proposal/patch.json", record)?
+    rename(proposal, target)?
+    let reply = jobj()
+    reply.set("project", jstr("$target/project.json"))
+    reply.set("base", jstr(base))
+    reply.set("operations", jnum(ops.len()))
+    reply.set("samples", jnum(samples))
+    say(line_json(reply))
+    0
+}

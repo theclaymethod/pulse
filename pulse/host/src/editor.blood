@@ -1,0 +1,869 @@
+/// Package Pulse's checked placements for the installed Bloodshot project compositor.
+namespace host
+
+pub fn checked(host: Host, film: str) -> J needs { std.sys.Process, std.sys.Env } fails { Fault } {
+    parse_json(output(host, "${host.root}/.build/pulsec", ["export", film.clone(), "--to", "bloodshot"])?, "compiled scene")?
+}
+priv fn external(scene: J) -> bool {
+    for t in scene.list_at("things") {
+        let kind = t.str_at("kind")
+        if kind == "scene" || kind == "clip" { return true }
+    }
+    false
+}
+priv fn linked(links: J, name: str) -> bool { links.has(name) }
+
+priv fn inside_takes(takes: str, wav: str, line: u64) -> str needs { std.sys.Fs } fails { Fault } {
+    let path = existing(join(takes, wav))?
+    let .Some(relative) = below(path, takes) else { fail Fault { message: "Invalid narration file on line $line" } }
+    if lower(suffix(path)) != ".wav" { fail Fault { message: "Invalid narration file on line $line" } }
+    move relative
+}
+
+/// Keep the exact checked painter bytes, plate sources and real takes with this cut.
+priv fn portable_player(host: Host, original: J, film: str, dest: str, links: J) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let scene = original.clone()
+    write_player("$dest/src", player_sources(host, scene)?)?
+    copy_file("${host.root}/native/README.md", "$dest/README.md")?
+    copy_file("${host.root}/build.sh", "$dest/build.sh")?
+    copy_file("${host.root}/stack.lock.json", "$dest/stack.lock.json")?
+    make_executable("$dest/build.sh")?
+    let takes = absolute(join(folder_of(film), "takes"))?
+    let score = scene.need("score")?
+    for recorded in score.list_at("recordings") {
+        if recorded.get("wav").truthy() { let _ = checked_path(takes, recorded)? }
+    }
+    let turns = Vec.new<J>()
+    for t in score.need("turns")?.items() {
+        let turn = t.clone()
+        if turn.get("wav").truthy() {
+            let relative = inside_takes(takes, turn.str_at("wav"), turn.u_at("line"))?
+            let target = "$dest/takes/${turn.str_at("wav")}"
+            make_dirs(folder_of(target))?
+            copy_file("$takes/$relative", target)?
+            turn.set("wav", jstr(relative))
+        }
+        turns.push(move turn)
+    }
+    score.set("turns", J.List(move turns))
+    for recorded in score.list_at("recordings") {
+        if recorded.get("wav").truthy() { let _ = checked_path("$dest/takes", recorded)? }
+    }
+    let things = Vec.new<J>()
+    let i: u64 = 0
+    for t in scene.need("things")?.items() {
+        let thing = t.clone()
+        let kind = thing.str_at("kind")
+        if kind == "blood" {
+            thing.set("code", jstr(""))
+            thing.set("path", jstr("src/shot_${thing.str_at("module")}.blood"))
+        } else if kind == "recording" || kind == "graphic" {
+            let source = thing.str_at("path")
+            if kind == "graphic" {
+                let art = thing.get("art")
+                art.set("source", jstr(""))
+                thing.set("art", art)
+            }
+            let relative = "media/plate-$i${suffix(source)}"
+            thing.set("path", jstr(relative))
+            make_dirs("$dest/media")?
+            copy_file(source, "$dest/$relative")?
+        } else if kind == "source" {
+            thing.set("path", jstr(""))  // The selected excerpt and its digest are embedded.
+        } else if kind == "scene" || kind == "clip" {
+            for entry in links.get(thing.str_at("name")).rows() { thing.set(entry.k, jstr("../${entry.v.s()}")) }
+        }
+        things.push(move thing)
+        i += 1
+    }
+    scene.set("things", J.List(move things))
+    scene.set("score", score)
+    write_json("$dest/scene.json", scene)?
+}
+
+/// Keep plain cast names readable. "demo.show" and "demo-show" must never read as a third subject.
+pub fn label(name: str) -> str {
+    let clean = std.bytes.Bytes.new()
+    for c in name.chars() {
+        if c < 128 && (alnum(c.to_u8()) || c == 95) { clean.push_byte(c.to_u8()) } else { clean.push_byte(95u8) }
+    }
+    let text = clean.to_str() catch { _ => "" }
+    if text == name { return move text }
+    let stamp = sha_text(name)
+    let head: str = stamp[0..8].clone()
+    "${text}_$head"
+}
+
+/// Two casts may share editable bytes, never a playback clock.
+priv fn collect_sources(host: Host, scene: J, dest: str) -> J needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let root = "$dest/sources"
+    make_dirs(root)?
+    let links = jobj()
+    let shared = Map.new<str, str>()
+    for t in scene.need("things")?.items() {
+        let kind = t.str_at("kind")
+        if kind != "scene" && kind != "clip" { continue }
+        let name = t.str_at("name")
+        let original = existing(t.str_at("path"))?
+        let id = "$original\n${t.str_at("digest")}"
+        if shared.lookup(id) is .Some(first) { links.set(name, links.get(first)); continue }
+        let folder = "$root/${label(name)}"
+        make_dirs(folder)?
+        let bundle = jobj()
+        if kind == "scene" {
+            let _ = project(host, ["package", original.clone(), "-o", "$folder/child"])?
+            bundle.set("path", jstr("sources/${label(name)}/child/project.json"))
+        } else {
+            let leaf = "picture${suffix(original)}"
+            copy_file(original, "$folder/$leaf")?
+            bundle.set("path", jstr("sources/${label(name)}/$leaf"))
+        }
+        let extras: Vec<str> = ["cues", "mix"]
+        for field in extras {
+            if t.get(field).truthy() {
+                let leaf = "$field${suffix(t.str_at(field))}"
+                copy_file(t.str_at(field), "$folder/$leaf")?
+                bundle.set(field, jstr("sources/${label(name)}/$leaf"))
+            }
+        }
+        // Packaging can rewrite relative paths in a project. Verify the selected revision
+        // at both ends of the copy and preflight the actual portable result below.
+        let observed = probe(host, original, kind, t.str_at("cues"), t.str_at("mix"))?
+        if observed.str_at("digest") != t.str_at("digest") {
+            fail Fault { message: "Line ${t.u_at("line")} $original changed while packaging. Check the pin and rebuild." }
+        }
+        for entry in bundle.rows() {
+            if entry.k == "path" && kind == "scene" { continue }  // project package rebases dependencies
+            if sha("$dest/${entry.v.s()}")? != sha(t.str_at(entry.k))? {
+                fail Fault { message: "Line ${t.u_at("line")} packaged ${entry.k} differs from its checked source." }
+            }
+        }
+        links.set(name, bundle)
+        shared.insert(move id, move name)
+    }
+    move links
+}
+
+priv fn unique(stem: str, mut taken: Set<str>) -> str {
+    let name = stem.clone()
+    let index: u64 = 1
+    while taken.contains(name) { index += 1; name = "${stem}_$index" }
+    let _ = taken.insert(name.clone())
+    move name
+}
+
+priv fn media_clip(id: str, src: str, track: u64, at: J, duration: J) -> J {
+    let clip = jobj()
+    clip.set("id", jstr(id))
+    clip.set("src", jstr(src))
+    clip.set("track", jnum(track))
+    clip.set("at", at)
+    clip.set("duration", duration)
+    move clip
+}
+
+priv struct Assembled { parent: J, placed: J }
+
+/// Only serialize resolved spans and rationals. The editor never infers a beat.
+priv fn assemble(scene: J, links: J, voice: bool) -> Assembled fails { Fault } {
+    let score = scene.need("score")?
+    let things = Map.new<str, J>()
+    for t in scene.need("things")?.items() { things.insert(t.str_at("name"), t.clone()) }
+    let media = jobj()
+    media.set("pulse_picture", jstr("native/pulse.mp4"))
+    let picture = media_clip("pulse_picture", "pulse_picture", 0, jnum(0), score.need("frames")?)
+    picture.set("audio", jbool(false))
+    picture.set("in", jnum(0))
+    let clips: Vec<J> = [move picture]
+    if voice {
+        media.set("pulse_voice", jstr("native/pulse.mp4.narration.wav"))
+        let clip = media_clip("pulse_voice", "pulse_voice", 1, jnum(0), score.need("frames")?)
+        clip.set("video", jbool(false))
+        clip.set("audio", jbool(true))
+        clip.set("in", jnum(0))
+        clips.push(move clip)
+    }
+    let markers = jobj()
+    let names = Set.new<str>()
+    for chapter in score.list_at("chapters") {
+        markers.set(unique("chapter_${label(chapter.str_at("name"))}", mut names), chapter.get("start"))
+    }
+    for turn in score.list_at("turns") {
+        let name = unique("turn_${label(turn.str_at("name"))}", mut names)
+        markers.set(name, turn.get("start"))
+        for phrase in turn.list_at("phrases") {
+            markers.set(unique("${name}_${label(phrase.str_at("name"))}", mut names), phrase.get("start"))
+        }
+    }
+    for drive in score.list_at("drives") {
+        let name = label("${drive.str_at("target")}_${drive.str_at("to_key")}")
+        markers.set(unique("start_$name", mut names), drive.get("at"))
+        markers.set(unique("land_$name", mut names), jnum(drive.u_at("at") + drive.u_at("over")))
+    }
+    let ids = Set.new<str>()
+    for clip in clips { let _ = ids.insert(clip.str_at("id")) }
+    let tracks = Map.new<str, u64>()
+    let index: u64 = 0
+    for t in scene.list_at("things") {
+        if !linked(links, t.str_at("name")) { continue }
+        tracks.insert(t.str_at("name"), 2 + 2 * index)
+        index += 1
+    }
+    let placed = jobj()
+    for p in score.list_at("placements") {
+        let source = p.str_at("source")
+        let t = things.lookup(source) ?? J.Null
+        let kind = t.str_at("kind")
+        if kind != "clip" && kind != "scene" { continue }
+        let name = t.str_at("name")
+        let ref = links.get(name)
+        let src = "source_${label(name)}"
+        if kind == "scene" {
+            let comp = jobj()
+            comp.set("type", jstr("comp"))
+            comp.set("path", ref.get("path"))
+            media.set(src, comp)
+        } else { media.set(src, ref.get("path")) }
+        let track = tracks.lookup(name) ?? 2
+        let clip_id = unique(label("${name}_${p.str_at("turn")}_${p.str_at("kind")}"), mut ids)
+        placed.set(clip_id, p.clone())
+        let speed = q_text(ratio(p.u_at("numerator").to_i64(), p.u_at("denominator").to_i64()))
+        let audible = p.str_at("audio") == "source"
+        let clip = media_clip(clip_id, src, track, p.get("at"), jnum(p.u_at("end") - p.u_at("at")))
+        clip.set("rect", p.get("rect"))
+        clip.set("speed", jstr(speed))
+        clip.set("fit", jstr("contain"))
+        clip.set("audio", jbool(audible && !ref.has("mix")))
+        clip.set("in", p.get("local_from"))
+        clips.push(clip.clone())
+        if audible && ref.has("mix") {
+            let mix = "mix_${label(name)}"
+            media.set(mix, ref.get("mix"))
+            let sound = media_clip(unique("${clip_id}_mix", mut ids), mix, track + 1, clip.get("at"), clip.get("duration"))
+            sound.set("video", jbool(false))
+            sound.set("audio", jbool(true))
+            sound.set("in", jnum(0))
+            clips.push(move sound)
+        }
+    }
+    let parent = jobj()
+    parent.set("version", jnum(1))
+    parent.set("rate", jstr("${score.u_at("fps")}"))
+    parent.set("size", J.List([score.need("width")?, score.need("height")?]))
+    parent.set("media", media)
+    parent.set("clips", J.List(move clips))
+    parent.set("markers", markers)
+    Assembled { parent: move parent, placed: move placed }
+}
+
+priv fn displayed_at(p: J, f: u64) -> u64 {
+    p.u_at("local_from") + (f - p.u_at("at")) * p.u_at("numerator") / p.u_at("denominator")
+}
+
+pub fn column(data: J, name: str) -> u64 fails { Fault } {
+    let columns = data.need("columns")?.items()
+    for i in 0..columns.len() { if columns[i].s() == name { return i } }
+    fail Fault { message: "Bloodshot sample has no $name column" }
+}
+
+/// Compare every actual displayed source frame to the integer mapping, including freezes.
+priv fn audit(host: Host, parent: str, scene: J, placed: J) -> J needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let score = scene.need("score")?
+    let info = project(host, ["validate", parent.clone(), "--preflight"])?
+    if info.u_at("frames") != score.u_at("frames") || !q_equals(parse_q(info.str_at("rate"))?, score.u_at("fps")) ||
+        !same(info.get("size"), J.List([score.get("width"), score.get("height")])) {
+        fail Fault { message: "Parent changed the Pulse frame count, rate or canvas." }
+    }
+    let rows = Vec.new<J>()
+    for entry in placed.rows() {
+        let name = entry.k.clone()
+        let p = entry.v.clone()
+        let samples = Vec.new<J>()
+        let start = p.u_at("at")
+        let stop = p.u_at("end")
+        while start < stop {
+            let end = std.num.min(stop, start + 16384)
+            let data = project(host, ["sample", parent.clone(), "--clip", name.clone(), "--from", "$start", "--to", "$end"])?
+            let index = column(data, if data.get("columns").items().len() > 0 && has_column(data, "comp_frame") { "comp_frame" } else { "picture" })?
+            let sampled = data.list_at("rows")
+            if sampled.len() != end - start { fail Fault { message: "$name did not display every frame in [$start,$end)." } }
+            let f = start
+            for row in sampled {
+                let values = row.items()
+                let expected = displayed_at(p, f)
+                if values[0].u() != f || values[index].u() != expected {
+                    fail Fault { message: "Line ${p.u_at("line")} $name at frame $f displays ${values[index].u()}, expected $expected." }
+                }
+                samples.push(values[index].clone())
+                f += 1
+            }
+            start = end
+        }
+        let record = p.clone()
+        record.set("clip", jstr(name))
+        record.set("method", jstr("project.sample"))
+        record.set("displayed", J.List(move samples))
+        rows.push(move record)
+    }
+    // A native Seq lives inside the host layer. Ask its linked player to exercise
+    // the clock used by draw_native, even when the host movie was reused.
+    let external_ids = Set.new<str>()
+    for entry in placed.rows() { let _ = external_ids.insert(entry.v.str_at("id")) }
+    let local = Map.new<str, J>()
+    let order = Vec.new<str>()
+    for p in score.list_at("placements") {
+        let id = p.str_at("id")
+        if !external_ids.contains(id) { order.push(id.clone()); local.insert(move id, p.clone()) }
+    }
+    if local.len() > 0 {
+        let data = "${folder_of(parent)}/native/scene.json"
+        let player = linked_program(host, scene, "${folder_of(data)}/src")?
+        let checks = parse_json(output(host, player, ["--compiled", data.clone(), data.clone(), "--sample-clocks"])?, "native clock samples")?
+        let seen = Set.new<str>()
+        for item in checks.items() {
+            let id = item.str_at("id")
+            let p = local.lookup(id) ?? J.Null
+            let displayed = item.list_at("displayed")
+            if p.is_null() || !seen.insert(id.clone()) || displayed.len() != p.u_at("end") - p.u_at("at") {
+                fail Fault { message: "Missing or ambiguous native run $id. Rebuild this shot." }
+            }
+            let f = p.u_at("at")
+            for sample in displayed {
+                let expected = displayed_at(p, f)
+                if sample.u() != expected {
+                    fail Fault { message: "Line ${p.u_at("line")} ${p.str_at("source")} at frame $f samples ${sample.u()}, expected $expected." }
+                }
+                f += 1
+            }
+            let record = p.clone()
+            record.set("clip", jstr("pulse_picture"))
+            record.set("method", jstr("native.player"))
+            record.set("displayed", item.get("displayed"))
+            rows.push(move record)
+        }
+        let missing = Vec.new<str>()
+        for id in order { if !seen.contains(id) { missing.push(id.clone()) } }
+        if !missing.is_empty() { fail Fault { message: "Missing native samples for ${std.text.join(missing, ", ")}." } }
+    }
+    if rows.len() != score.list_at("placements").len() {
+        fail Fault { message: "Not every source interval has an independent playback receipt." }
+    }
+    rows.sort_by { (a: J, b: J) -> std.Ordering => a.u_at("at").cmp(b.u_at("at")) }
+    let receipt = jobj()
+    receipt.set("schema", jstr("pulse.conform/1"))
+    receipt.set("revision", info.need("revision")?)
+    receipt.set("frames", info.need("frames")?)
+    receipt.set("fps", score.need("fps")?)
+    receipt.set("placements", J.List(move rows))
+    move receipt
+}
+priv fn has_column(data: J, name: str) -> bool {
+    for c in data.list_at("columns") { if c.s() == name { return true } }
+    false
+}
+
+priv fn native_layer(host: Host, scene: J, film: str, dest: str, flags: Vec<str>) -> bool
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let main = "$dest/native"
+    let program = linked_program(host, scene, "$main/src")?
+    {
+        let tmp = scratch(dest)?
+        defer remove_tree(tmp)
+        write_json("$tmp/input.json", scene)?
+        let args: Vec<str> = ["--compiled", "$tmp/input.json", film.clone()]
+        for f in flags { args.push(f.clone()) }
+        args.push("-o")
+        args.push("$main/pulse.mp4")
+        run_quiet(host, program, args)?
+    }
+    let voice = "$main/pulse.mp4.narration.wav"
+    let spoken = false
+    for t in scene.need("score")?.list_at("turns") { if t.get("wav").truthy() { spoken = true } }
+    if spoken {
+        let wav = wave_info(voice)?
+        let fps = scene.get("score").u_at("fps")
+        let expected = (scene.get("score").u_at("frames") * 48000 + fps / 2) / fps
+        if wav.rate != 48000 || wav.frames != expected {
+            fail Fault { message: "Expected $expected narration samples at 48 kHz. Rebuild the native layer." }
+        }
+    }
+    exists(voice)
+}
+
+/// Relative path to digest, skipping hidden files, build folders and linked players.
+pub fn fingerprint(root: str) -> J needs { std.sys.Fs } fails { Fault } {
+    let found = jobj()
+    let rows = Vec.new<Member>()
+    for file in tree(root)? {
+        let leaf = base_name(file)
+        if leaf.starts_with(".") || leaf == "film" || file.split("/").contains(".build") { continue }
+        rows.push(Member { k: file.clone(), v: jstr(sha("$root/$file")?) })
+    }
+    J.Obj(move rows)
+}
+
+priv fn without(rows: Vec<J>, keys: Vec<str>) -> J {
+    let out = Vec.new<J>()
+    for row in rows {
+        let next = row.clone()
+        for k in keys { next.drop(k) }
+        out.push(move next)
+    }
+    J.List(move out)
+}
+
+/// Derive the layer from the portable bytes. An artist's child grade needn't rerender the host.
+priv fn native_key(host: Host, root: str, flags: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    let hashes = fingerprint(root)?
+    let data = document("$root/scene.json")?
+    hashes.drop("scene.json")
+    let external_names = Set.new<str>()
+    let things = Vec.new<J>()
+    for t in data.need("things")?.items() {
+        let thing = t.clone()
+        let kind = thing.str_at("kind")
+        if kind == "clip" || kind == "scene" {
+            let _ = external_names.insert(thing.str_at("name"))
+            let dropped: Vec<str> = ["path", "digest", "mix", "cues", "media"]
+            for key in dropped { thing.drop(key) }
+        }
+        things.push(move thing)
+    }
+    data.set("things", J.List(move things))
+    let s = data.need("score")?
+    let dropped: Vec<str> = ["recordings", "notes", "quantities", "cells", "sources", "poses", "drives", "chapters", "actions"]
+    for key in dropped { s.drop(key) }
+    // Claims and reviews document the checked pictures. A new pin on a child
+    // must update that evidence without repainting an unchanged native layer.
+    s.set("turns", without(s.need("turns")?.items(), ["evidence", "reviews"]))
+    let placements = Vec.new<J>()
+    for p in s.need("placements")?.items() {
+        let kind = p.str_at("kind")
+        if !external_names.contains(p.str_at("source")) || kind == "insert" || kind == "cutaway" { placements.push(p.clone()) }
+    }
+    s.set("placements", J.List(move placements))
+    let moves = Vec.new<J>()
+    for m in s.need("moves")?.items() {
+        if !external_names.contains(m.str_at("target").split(".")[0]) { moves.push(m.clone()) }
+    }
+    s.set("moves", J.List(move moves))
+    data.set("score", s)
+    let revision: Vec<J> = [move data, move hashes, jstrings(flags), jstr(host.sdk), jstr(sha("${host.root}/stack.lock.json")?)]
+    sha_text(canonical(J.List(move revision)))
+}
+
+priv fn by_id(rows: Vec<J>) -> J {
+    let out = Vec.new<Member>()
+    for row in rows { out.push(Member { k: row.str_at("id"), v: row.clone() }) }
+    J.Obj(move out)
+}
+pub fn sorted_union(a: J, b: J) -> Vec<str> {
+    let names = a.keys()
+    for k in b.keys() { if !names.contains(k) { names.push(k.clone()) } }
+    names.sort()
+    move names
+}
+
+/// List changes against the actual saved parent for inspection before adoption.
+priv fn edit_summary(host: Host, previous: str, generated: J, parent: J) -> J needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let edited = document("$previous/project.json")?
+    let before = by_id(edited.need("clips")?.items())
+    let after = by_id(parent.need("clips")?.items())
+    let owned = by_id(generated.need("clips")?.items())
+    let changes = Vec.new<J>()
+    for name in sorted_union(before, after) {
+        if before.has(name) == after.has(name) && same(before.get(name), after.get(name)) { continue }
+        let row = jobj()
+        row.set("id", jstr(name))
+        row.set("before", before.get(name))
+        row.set("after", after.get(name))
+        changes.push(move row)
+    }
+    let preserved = Vec.new<str>()
+    for name in after.keys() { if !owned.has(name) { preserved.push(name.clone()) } }
+    preserved.sort()
+    let result = jobj()
+    result.set("schema", jstr("pulse.revision/1"))
+    result.set("base", project(host, ["validate", "$previous/project.json", "--preflight"])?.need("revision")?)
+    result.set("changes", J.List(move changes))
+    result.set("preserved_layers", jstrings(preserved))
+    move result
+}
+
+priv fn conflict(name: str, action: str) fails { Fault } {
+    fail Fault { message: "Edit conflict in $name. $action The previous directory is unchanged." }
+}
+priv fn keyed(rows: Vec<J>) -> J fails { Fault } {
+    let out = by_id(rows)
+    let seen = Set.new<str>()
+    for row in rows {
+        if !seen.insert(row.str_at("id")) { conflict("clip IDs", "Give each manually added clip a unique name.")? }
+    }
+    move out
+}
+priv fn show_value(present: bool, x: J) -> str { if present { line_json(x) } else { "deleted" } }
+
+/// Each generated placement is an edit unit. Merging per property would hide a
+/// disagreement such as a retake against a frame-local crop key.
+priv fn carry(key: str, base: J, manual: J, mut fresh: J) fails { Fault } {
+    for name in sorted_union(base, manual) {
+        let has_a = base.has(name)
+        let has_b = manual.has(name)
+        let has_c = fresh.has(name)
+        let a = base.get(name)
+        let b = manual.get(name)
+        let c = fresh.get(name)
+        if (has_a == has_b && same(a, b)) || (has_b == has_c && same(b, c)) { continue }
+        if !(has_a == has_c && same(a, c)) {
+            conflict("$key $name", "Both Pulse and the editor changed this item. Editor ${show_value(has_b, b)}. Pulse ${show_value(has_c, c)}. Keep the edit as a named source or rebuild without --revise.")?
+        }
+        if !has_b {
+            conflict("$key $name", "A generated item was deleted. Remove the corresponding direction in Pulse or restore the item.")?
+        }
+        if key == "clip" && has_a {
+            let fields: Vec<str> = ["src", "at", "duration", "speed", "in", "clock", "audio", "video", "audio_offset_samples", "ramp"]
+            for field in fields {
+                if !same(a.get(field), b.get(field)) {
+                    conflict("clip $name", "The edit changed $field. Adopt the timing in Pulse or restore the generated placement.")?
+                }
+            }
+        }
+        if key == "media" && has_a { conflict("media $name", "A generated source was relinked. Adopt that source in the cast or restore the link.")? }
+        fresh.set(name, b)
+    }
+}
+
+/// Carry forward independent artist edits. Never modify the source or the previous export.
+priv fn merge(host: Host, previous: str, dest: str, mut parent: J, links: J, scene: J) -> J
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let old = document("$previous/generated.json")?
+    if old.str_at("schema") != "pulse.edit/1" || !old.has("files") {
+        fail Fault { message: "The previous package has no edit baseline. Keep it and export to a fresh directory." }
+    }
+    let before = old.need("project")?
+    let edited = document("$previous/project.json")?
+    let clips = keyed(parent.need("clips")?.items())?
+    carry("clip", keyed(before.need("clips")?.items())?, keyed(edited.need("clips")?.items())?, mut clips)?
+    let sections: Vec<str> = ["markers", "media", "groups"]
+    for key in sections {
+        let values = if parent.has(key) { parent.get(key) } else { jobj() }
+        let base = if before.has(key) { before.get(key) } else { jobj() }
+        let manual = if edited.has(key) { edited.get(key) } else { jobj() }
+        carry(key, base, manual, mut values)?
+        if values.truthy() { parent.set(key, values) }
+    }
+    for key in edited.keys() {
+        if key == "clips" || key == "markers" || key == "media" || key == "groups" { continue }
+        if !same(edited.get(key), before.get(key)) {
+            if key == "size" || key == "rate" || key == "version" { conflict(key, "Change the film header in Pulse for a new canvas or rate.")? }
+            parent.set(key, edited.get(key))
+        }
+    }
+    // Resolve artist-added local media by packaging the previous project once.
+    let extra = Vec.new<str>()
+    for name in edited.need("media")?.keys() { if !before.need("media")?.has(name) { extra.push(name.clone()) } }
+    let pinned = Vec.new<str>()
+    for entry in clips.rows() { if entry.v.get("pin").truthy() { pinned.push(entry.k.clone()) } }
+    if !extra.is_empty() || !pinned.is_empty() {
+        let artist = "$dest/artist"
+        let _ = project(host, ["package", "$previous/project.json", "-o", artist.clone()])?
+        let archived = document("$artist/project.json")?
+        let media = parent.need("media")?
+        for name in extra { media.set(name, relocate_media(archived.need("media")?.need(name)?, "artist/", "")?) }
+        parent.set("media", media)
+        let saved = keyed(archived.need("clips")?.items())?
+        for name in pinned {
+            let pin = saved.need(name)?.need("pin")?
+            pin.set("path", jstr("artist/${pin.str_at("path")}"))
+            let clip = clips.get(name)
+            clip.set("pin", pin)
+            clips.set(name, clip)
+        }
+    }
+    let merged = Vec.new<J>()
+    for entry in clips.rows() { merged.push(entry.v.clone()) }
+    parent.set("clips", J.List(move merged))
+
+    let prior = old.need("files")?
+    for entry in prior.need("native")?.rows() {
+        let path = "$previous/native/${entry.k}"
+        if !is_file(path) || below(absolute(path)?, "$previous/native").is_none() || sha(path)? != entry.v.s() {
+            conflict("native/${entry.k}", "The exported native layer changed. Bring edits back to the pinned painter or take before revising.")?
+        }
+    }
+    let sources = Map.new<str, J>()
+    for t in scene.need("things")?.items() { if linked(links, t.str_at("name")) { sources.insert(t.str_at("name"), t.clone()) } }
+    let copied = Set.new<str>()
+    for entry in old.need("links")?.rows() {
+        let name = entry.k.clone()
+        let ref = entry.v.clone()
+        let child = existing("$previous/${ref.str_at("path")}")?
+        let .Some(relative) = below(child, "$previous/sources") else { fail Fault { message: "$name links outside the previous export" } }
+        let folder = relative.split("/")[0].clone()
+        if !copied.insert(folder.clone()) { continue }
+        let source = "$previous/sources/$folder"
+        let current = fingerprint(source)?
+        if same(current, prior.need("sources")?.need(folder)?) { continue }
+        for file in current.keys() {
+            if is_link("$source/$file") { conflict(name, "A child contains a linked file. Package its media before revising.")? }
+        }
+        if !links.has(name) || !same(links.get(name), ref) {
+            conflict(name, "The artist edited a source the script removed or reassigned. Keep it under its original name or adopt the new cut separately.")?
+        }
+        let declared_source = sources.lookup(name) ?? J.Null
+        if declared_source.str_at("digest") != old.need("sources")?.str_at(name) {
+            // A portable script can already point to the graded child. This is
+            // the same edit on both sides, including the selected mix and cues.
+            let artist = probe(host, under(previous, ref, "path"), "", under(previous, ref, "cues"), under(previous, ref, "mix"))?.str_at("digest")
+            if artist == declared_source.str_at("digest") { continue }
+            conflict(name, "Both the artist and the cast changed this source. Artist $artist. Pulse ${declared_source.str_at("digest")}. Pin the chosen revision explicitly.")?
+        }
+        if declared_source.str_at("kind") != "scene" {
+            conflict(name, "A linked movie, cue sheet or mix was changed. Use the new file and update its pin in Pulse.")?
+        }
+        // A new grade, layer or curve is independent of a retake if its clock contract holds.
+        let meta = project(host, ["validate", child.clone(), "--preflight"])?
+        let declared = declared_source.need("media")?
+        let markers_hold = true
+        for m in declared.list_at("keys") {
+            if !meta.need("markers")?.has(m.str_at("name")) || !same(meta.get("markers").get(m.str_at("name")), m.get("frame")) { markers_hold = false }
+        }
+        if meta.u_at("frames") != declared.u_at("frames") || !q_equals(parse_q(meta.str_at("rate"))?, declared.u_at("fps")) ||
+            !same(meta.get("size"), J.List([declared.get("width"), declared.get("height")])) || !markers_hold {
+            conflict(name, "A child marker, canvas or clock changed. Re-pin that child as a source before directing it.")?
+        }
+        let extras: Vec<str> = ["mix", "cues"]
+        for field in extras {
+            if ref.has(field) && sha("$previous/${ref.str_at(field)}")? != sha("$dest/${ref.str_at(field)}")? {
+                conflict(name, "A source mix or cue sheet changed. Re-pin that file in the cast.")?
+            }
+        }
+        let target = folder_of("$dest/${links.get(name).str_at("path")}")
+        // target is the newly collected copy in the temporary export only.
+        remove_tree(target)
+        let _ = project(host, ["package", child.clone(), "-o", target.clone()])?
+    }
+    move old
+}
+
+pub struct Window { from: u64, to: u64, set: bool = false }
+
+pub fn build(host: Host, scene: J, film: str, dest: str, flags: Vec<str>, previous: str, window: Window) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let links = collect_sources(host, scene, dest)?
+    let layer = "$dest/native"
+    portable_player(host, scene, film, layer, links)?
+    let key = native_key(host, layer, flags)?
+    let voice = false
+    for t in scene.need("score")?.list_at("turns") { if t.get("wav").truthy() { voice = true } }
+    let assembled = assemble(scene, links, voice)?
+    let parent = assembled.parent.clone()
+    let generated = assembled.parent.clone()
+    let sources = jobj()
+    let entries = std.sys.Fs.list("$dest/sources") catch { _ => fail Fault { message: "Cannot list $dest/sources" } }
+    for e in entries { sources.set(e.name, fingerprint("$dest/sources/${e.name}")?) }
+    let reused = false
+    if !previous.is_empty() {
+        let prior = existing(previous)?
+        let old = merge(host, prior, dest, mut parent, links, scene)?
+        write_json("$dest/revision.json", edit_summary(host, prior, generated, parent)?)?
+        if old.str_at("native_key") == key {
+            let names: Vec<str> = ["pulse.mp4"]
+            if voice { names.push("pulse.mp4.narration.wav") }
+            for name in names { copy_file("$prior/native/$name", "$layer/$name")? }
+            reused = true
+        }
+    }
+    // A rehearsal can paint only the requested pictures. Keep the full project
+    // clock, sound and all source placements, so before-word moves and the
+    // compositor receive exactly the same absolute samples as a full delivery.
+    let painted = false
+    let render_flags = flags.clone()
+    let clips = parent.need("clips")?.items()
+    let total = scene.need("score")?.u_at("frames")
+    if window.set && !reused {
+        for i in 0..clips.len() {
+            if clips[i].str_at("id") != "pulse_picture" { continue }
+            if !same(clips[i], generated.need("clips")?.items()[0]) { break }
+            let (a, b) = (window.from, window.to)
+            if !(a < b && b <= total) { fail Fault { message: "Invalid preview interval [$a, $b)." } }
+            if b - a < total && voice {
+                render_flags.push("--from")
+                render_flags.push("f$a")
+                render_flags.push("--to")
+                render_flags.push("f$b")
+                clips[i].set("at", jnum(a))
+                clips[i].set("duration", jnum(b - a))
+                painted = true
+            }
+            break
+        }
+        parent.set("clips", J.List(move clips))
+    }
+    if !reused && native_layer(host, scene, film, dest, render_flags)? != voice {
+        fail Fault { message: "The voice track does not match the checked takes." }
+    }
+    let files = jobj()
+    files.set("native", fingerprint(layer)?)
+    files.set("sources", sources)
+    let path = "$dest/project.json"
+    write_json(path, parent)?
+    let receipt = audit(host, path, scene, assembled.placed)?
+    receipt.set("reused_native", jbool(reused))
+    if painted {
+        let a = window.from
+        let b = window.to
+        let start = a
+        while start < b {
+            let end = std.num.min(b, start + 16384)
+            let frames = project(host, ["sample", path.clone(), "--clip", "pulse_picture", "--from", "$start", "--to", "$end"])?
+            let col = column(frames, "picture")?
+            let sampled = frames.list_at("rows")
+            let ok = sampled.len() == end - start
+            let f = start
+            for row in sampled {
+                let values = row.items()
+                if values[0].u() != f || values[col].u() != f - a { ok = false }
+                f += 1
+            }
+            if !ok { fail Fault { message: "Native preview lost its position at f$start..f$end." } }
+            start = end
+        }
+    }
+    let rendered = if reused { jlist() } else if painted { J.List([jnum(window.from), jnum(window.to)]) } else { J.List([jnum(0), jnum(total)]) }
+    receipt.set("native_rendered", rendered)
+    write_json("$dest/conform.json", receipt)?
+    let pins = jobj()
+    for t in scene.need("things")?.items() { if linked(links, t.str_at("name")) { pins.set(t.str_at("name"), t.need("digest")?) } }
+    let edit = jobj()
+    edit.set("schema", jstr("pulse.edit/1"))
+    edit.set("project", generated)
+    edit.set("links", links)
+    edit.set("files", files)
+    edit.set("native_key", jstr(key))
+    edit.set("sources", pins)
+    write_json("$dest/generated.json", edit)?
+    copy_file("${host.root}/native/PARENT.md", "$dest/README.md")?
+    move path
+}
+
+priv fn pack(host: Host, source: str, target: str, previous: str, movie: bool, force_parent: bool) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    if exists(target) || is_link(target) {
+        fail Fault { message: "$target already exists. Choose a new directory. Use --revise OLD_DIR to carry across edits." }
+    }
+    let film = existing(source)?
+    let scene = checked(host, film)?
+    make_dirs(folder_of(target))?
+    let tmp = scratch(folder_of(target))?
+    defer remove_tree(tmp)
+    let dest = "$tmp/film"
+    make_dirs(dest)?
+    if force_parent || !previous.is_empty() || movie || external(scene) {
+        let path = build(host, scene, film, dest, [], previous, Window { from: 0, to: 0 })?
+        copy_script(host, film, scene, dest)?
+        if movie { let _ = project(host, ["render", path.clone(), "-o", "$dest/cut.mp4"])? }
+    } else {
+        portable_player(host, scene, film, dest, jobj())?
+    }
+    rename(dest, target)?
+    if is_file("$target/project.json") { "$target/project.json" } else { "$target/scene.json" }
+}
+
+/// `pulse project FILM -o DIR` and `pulse export FILM --to project [DIR]`.
+pub fn export_project(host: Host, args: Vec<str>, force_parent: bool) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["-o", "--out", "--revise"], ["--movie"])?
+    let film = ""
+    let target = ""
+    if force_parent {
+        film = a.one("pulse project FILM -o DIR [--movie] [--revise OLD]")?
+        target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
+    } else if a.rest.len() == 2 {
+        film = a.rest[0].clone()
+        target = a.rest[1].clone()
+    } else if a.rest.len() == 1 {
+        film = a.rest[0].clone()
+        target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
+    }
+    if film.is_empty() || target.is_empty() {
+        fail Usage { message: if force_parent { "pulse project FILM -o DIR [--movie] [--revise OLD]" } else { "pulse export FILM --to project DIR [--movie] [--revise OLD]" } }
+    }
+    while target.ends_with("/") && target.len() > 1 { let cut: str = target[0..target.len()-1].clone(); target = move cut }
+    say(pack(host, film, target, a.opt("--revise"), a.has("--movie"), force_parent)?)
+    0
+}
+
+/// Render, lint or sample the actual parent. Never show uncomposited placeholders.
+pub fn render_parent(host: Host, scene: J, film: str, args: Vec<str>, work: str) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args,
+        ["-o", "--render", "--still", "--stills", "--at", "--from", "--to", "--pulse", "--backend", "--shutter-samples", "--shutter-deg", "--shutter-kernel"],
+        ["--lint", "--no-audio", "--frame-hashes", "--json", "--replace"])?
+    if !a.rest.is_empty() { fail Usage { message: "Unexpected argument ${a.rest[0]}" } }
+    let target = if a.has("--render") { a.opt("--render") } else { a.opt("-o") }
+    let still = a.opt("--still")
+    let stills = a.opt("--stills")
+    let lint = a.has("--lint")
+    let chosen = (if target.is_empty() { 0u64 } else { 1u64 }) + (if still.is_empty() { 0u64 } else { 1u64 }) +
+        (if stills.is_empty() { 0u64 } else { 1u64 }) + (if lint { 1u64 } else { 0u64 })
+    if chosen != 1 { fail Usage { message: "pulse render FILM needs one of -o OUT.mp4, --still OUT.png, --stills DIR or --lint" } }
+    let backend = if a.has("--backend") { a.opt("--backend") } else { "auto" }
+    if backend != "auto" && backend != "ffmpeg" && backend != "avfoundation" { fail Usage { message: "--backend takes auto, ffmpeg or avfoundation" } }
+    let flags: Vec<str> = ["--backend", backend.clone()]
+    let shutter: Vec<str> = ["--shutter-samples", "--shutter-deg", "--shutter-kernel"]
+    for key in shutter { if a.has(key) { flags.push(key.clone()); flags.push(a.opt(key)) } }
+    let at = if a.has("--at") { a.opt("--at") } else { "f0" }
+    let first = a.opt("--from")
+    let end = a.opt("--to")
+    let turn = a.opt("--pulse")
+    if !turn.is_empty() {
+        let found = J.Null
+        for t in scene.need("score")?.list_at("turns") { if t.str_at("name") == turn { found = t.clone(); break } }
+        if found.is_null() { fail Fault { message: "Unknown turn $turn" } }
+        if first.is_empty() { first = "f${found.u_at("start")}" }
+        if end.is_empty() { end = "f${found.u_at("start") + found.u_at("frames")}" }
+    }
+    let path = build(host, scene, film, work, flags, "", Window { from: 0, to: 0 })?
+    let options = Vec.new<str>()
+    if a.has("--replace") { options.push("--replace") }
+    let result = J.Null
+    if lint {
+        result = project(host, ["validate", path.clone(), "--preflight"])?
+    } else if !target.is_empty() {
+        let extra: Vec<str> = ["render", path.clone(), "-o", target.clone()]
+        for o in options { extra.push(o.clone()) }
+        if !first.is_empty() { extra.push("--from"); extra.push(first.clone()) }
+        if !end.is_empty() { extra.push("--to"); extra.push(end.clone()) }
+        if a.has("--no-audio") { extra.push("--no-audio") }
+        if a.has("--frame-hashes") { extra.push("--frame-hashes") }
+        result = project(host, extra)?
+    } else if !still.is_empty() {
+        let extra: Vec<str> = ["still", path.clone(), "--at", at.clone(), "-o", still.clone()]
+        for o in options { extra.push(o.clone()) }
+        result = project(host, extra)?
+    } else {
+        make_dirs(stills)?
+        let results = Vec.new<J>()
+        for item in at.split(",") {
+            let number = if item.starts_with("f") { item[1..item.len()].clone() } else { item.clone() }
+            if !all_digits(number) { fail Usage { message: "--stills takes comma-separated frames such as --at f12,f60" } }
+            let file = "$stills/f${std.num.parse_u64(number) ?? 0}.png"
+            let extra: Vec<str> = ["still", path.clone(), "--at", item.clone(), "-o", move file]
+            for o in options { extra.push(o.clone()) }
+            results.push(project(host, extra)?)
+        }
+        result = J.List(move results)
+    }
+    if a.has("--json") || a.has("--frame-hashes") { say(line_json(result)) }
+    else {
+        let what = if !target.is_empty() { target.clone() } else if !still.is_empty() { still.clone() } else if !stills.is_empty() { stills.clone() } else { "Bloodshot preflight passed" }
+        say("$film · ${scene.need("score")?.u_at("frames")} frames conformed · $what")
+    }
+    0
+}
+
+/// The file a bundle field names below `folder`, or nothing.
+pub fn under(folder: str, bundle: J, key: str) -> str {
+    if bundle.has(key) { "$folder/${bundle.str_at(key)}" } else { "" }
+}

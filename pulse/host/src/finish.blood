@@ -1,0 +1,308 @@
+/// Preview from the final score or make a checked local delivery package. Never publishes.
+namespace host
+
+priv fn duration_frames(value: str, fps: u64) -> u64 fails { Fault } {
+    let unit = if value.ends_with("ms") { "ms" } else if value.ends_with("s") { "s" } else if value.ends_with("f") { "f" } else { "" }
+    let amount: str = value[0..value.len() - unit.len()].clone()
+    let parts = amount.split(".")
+    let valid = !unit.is_empty() && parts.len() <= 2
+    for p in parts { if !all_digits(p) { valid = false } }
+    if !valid { fail Fault { message: "Handles need a duration, for example 400ms, 1s or 12f" } }
+    let n = parse_q(amount)?
+    if unit == "f" {
+        if n.d != 1 { fail Fault { message: "Handles need a whole frame count" } }
+        return n.n.to_u64()
+    }
+    let per = if unit == "ms" { 1000i64 } else { 1i64 }
+    // floor(n * fps / per + 1/2)
+    ((2 * n.n * fps.to_i64() + n.d * per) / (2 * n.d * per)).to_u64()
+}
+
+priv struct Range { from: u64, to: u64 }
+
+priv fn preview_range(s: J, a: Args) -> (Range, Range) fails { Fault } {
+    let cue = a.opt("--cue")
+    let turn = a.opt("--turn")
+    let chapter = a.opt("--chapter")
+    let selected = Vec.new<Range>()
+    if !cue.is_empty() {
+        for b in s.list_at("turns") {
+            for c in b.list_at("phrases") {
+                if cue == "${b.str_at("name")}.${c.str_at("name")}" { selected.push(Range { from: c.u_at("start"), to: c.u_at("end") }) }
+            }
+        }
+    } else if !turn.is_empty() {
+        for b in s.list_at("turns") {
+            if b.str_at("name") == turn { selected.push(Range { from: b.u_at("start"), to: b.u_at("start") + b.u_at("frames") }) }
+        }
+    } else if !chapter.is_empty() {
+        for b in s.list_at("chapters") {
+            if b.str_at("name") == chapter { selected.push(Range { from: b.u_at("start"), to: b.u_at("end") }) }
+        }
+    }
+    if selected.len() != 1 { fail Fault { message: "Choose an unambiguous turn, chapter or TURN.CUE from pulse score" } }
+    let first = selected[0].from
+    let last = selected[0].to
+    let (start, end) = (first, last)
+    let lead = duration_frames(if a.has("--handles") { a.opt("--handles") } else { "500ms" }, s.u_at("fps"))?
+    // Include an action attached before a cue, a shot already in motion and the
+    // held landing. Never let handles truncate the very move being checked.
+    for act in s.list_at("actions") {
+        let kind = act.str_at("kind")
+        if kind != "view" && kind != "drive" && kind != "change" { continue }
+        let linked_action = (!cue.is_empty() && act.get("cue").truthy() && cue == "${act.str_at("turn")}.${act.str_at("cue")}") ||
+            (!turn.is_empty() && turn == act.str_at("turn"))
+        if linked_action || (act.u_at("at") < last && act.u_at("end") >= first) {
+            start = std.num.min(start, act.u_at("at"))
+            end = std.num.max(end, act.u_at("end") + 1)
+        }
+    }
+    let low = if start > lead { start - lead } else { 0u64 }
+    (Range { from: first, to: last }, Range { from: low, to: std.num.min(s.u_at("frames"), end + lead) })
+}
+
+priv fn verify_master(host: Host, path: str, score: J, count: u64, needs_audio: bool) -> J
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let info = probe(host, path, "clip", "", "")?
+    let leaf = base_name(path)
+    let found = info.u_at("frames")
+    let fps = info.u_at("fps")
+    let width = info.u_at("width")
+    let height = info.u_at("height")
+    let sound = info.get("audio").truthy()
+    if count != found || score.u_at("fps") != fps || width != score.u_at("width") || height != score.u_at("height") {
+        fail Fault { message: "$leaf has $found pictures at $fps fps on [$width, $height]. Expected $count at ${score.u_at("fps")} fps on ${score.u_at("width")}×${score.u_at("height")}." }
+    }
+    if needs_audio && !sound { fail Fault { message: "$leaf lacks a continuous mix covering all $count frames." } }
+    // A packet count cannot detect an undecodable frame or a corrupt audio stream.
+    let _ = output(host, "ffmpeg", ["-v", "error", "-xerror", "-nostdin", "-i", path.clone(), "-map", "0:v:0", "-map", "0:a?", "-f", "null", "-"])?
+    let result = jobj()
+    result.set("frames", jnum(found))
+    result.set("fps", jnum(fps))
+    result.set("size", J.List([jnum(width), jnum(height)]))
+    result.set("audio", jbool(sound))
+    result.set("sha256", jstr(sha(path)?))
+    move result
+}
+
+priv fn audible(s: J, start: u64, end: u64) -> bool {
+    for b in s.list_at("turns") { if b.get("wav").truthy() && b.u_at("start") < end && start < b.u_at("speech_end") { return true } }
+    for p in s.list_at("placements") {
+        if p.str_at("audio") == "source" && p.u_at("at") < end && start < p.u_at("end") { return true }
+    }
+    false
+}
+
+pub fn preview(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["--cue", "--turn", "--chapter", "--handles", "--revise", "-o", "--out"], [])?
+    let usage = "pulse preview FILM (--turn NAME | --chapter NAME | --cue TURN.CUE) -o FILE.mp4 [--handles 500ms]"
+    let source = a.one(usage)?
+    let chosen = (if a.has("--cue") { 1u64 } else { 0u64 }) + (if a.has("--turn") { 1u64 } else { 0u64 }) + (if a.has("--chapter") { 1u64 } else { 0u64 })
+    let target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
+    if chosen != 1 || target.is_empty() { fail Usage { message: move usage } }
+    if exists(target) || is_link(target) || lower(suffix(target)) != ".mp4" {
+        fail Fault { message: "Choose a new .mp4 output path for the preview" }
+    }
+    let film = existing(source)?
+    let scene = checked(host, film)?
+    let score = scene.need("score")?
+    let ranges = preview_range(score, a)?
+    let request = Range { from: ranges.0.from, to: ranges.0.to }
+    let (from, to) = (ranges.1.from, ranges.1.to)
+    if to - from < 2 { fail Fault { message: "Use at least one frame of handles to preview a single frame" } }
+    make_dirs(folder_of(target))?
+    let work = scratch(folder_of(target))?
+    defer remove_tree(work)
+    let parent = build(host, scene, film, work, [], a.opt("--revise"), Window { from, to, set: true })?
+    let path = "$work/preview.mp4"
+    let _ = project(host, ["render", parent.clone(), "--from", "f$from", "--to", "f$to", "-o", path.clone()])?
+    let result = verify_master(host, path, score, to - from, audible(score, from, to))?
+    let conformed = document("$work/conform.json")?
+    result.set("schema", jstr("pulse.preview/1"))
+    result.set("requested", J.List([jnum(request.from), jnum(request.to)]))
+    result.set("interval", J.List([jnum(from), jnum(to)]))
+    result.set("movie", jstr(target))
+    result.set("reused_native", conformed.need("reused_native")?)
+    result.set("native_rendered", conformed.need("native_rendered")?)
+    rename(path, target)?
+    say(line_json(result))
+    0
+}
+
+priv fn pad(n: u64, width: u64) -> str {
+    let text = "$n"
+    while text.len() < width { text = "0$text" }
+    move text
+}
+priv fn srt_time(frame: u64, fps: u64) -> str {
+    let ms = (frame * 1000 + fps / 2) / fps
+    "${pad(ms / 3600000, 2)}:${pad(ms / 60000 % 60, 2)}:${pad(ms / 1000 % 60, 2)},${pad(ms % 1000, 3)}"
+}
+
+priv struct Caption { from: u64, to: u64, line: str }
+priv struct Subtitles { text: str, missing: Vec<str> }
+
+priv fn captions(s: J) -> Subtitles fails { Fault } {
+    let items = Vec.new<Caption>()
+    let missing = Vec.new<str>()
+    let sources = Map.new<str, J>()
+    for src in s.list_at("sources") { sources.insert(src.str_at("name"), src.get("media")) }
+    for b in s.list_at("turns") {
+        let cues = b.list_at("captions")
+        for i in 0..cues.len() {
+            let end = if i + 1 < cues.len() { cues[i + 1].u_at("start") } else { b.u_at("start") + b.u_at("frames") }
+            items.push(Caption { from: cues[i].u_at("start"), to: end, line: cues[i].str_at("text") })
+        }
+    }
+    for p in s.list_at("placements") {
+        if p.str_at("kind") != "insert" { continue }
+        let subs = (sources.lookup(p.str_at("source")) ?? J.Null).list_at("captions")
+        if p.str_at("audio") == "source" {
+            if subs.is_empty() { missing.push(p.str_at("turn")) }
+            let at = p.u_at("at")
+            for c in subs { items.push(Caption { from: at + c.u_at("start"), to: at + c.u_at("end"), line: c.str_at("text") }) }
+        }
+    }
+    items.sort_by { (a: Caption, b: Caption) -> std.Ordering => if a.from != b.from { a.from.cmp(b.from) } else if a.to != b.to { a.to.cmp(b.to) } else { a.line.cmp(b.line) } }
+    let text = Vec.new<str>()
+    let last: u64 = 0
+    let fps = s.u_at("fps")
+    for i in 0..items.len() {
+        let c = items[i].clone()
+        if c.from < last || c.to <= c.from || c.to > s.u_at("frames") { fail Fault { message: "Invalid or overlapping caption at frame ${c.from}" } }
+        text.push("${i + 1}")
+        text.push("${srt_time(c.from, fps)} --> ${srt_time(c.to, fps)}")
+        text.push(c.line.clone())
+        text.push("")
+        last = c.to
+    }
+    Subtitles { text: "${std.text.join(text, "\n")}\n", missing: move missing }
+}
+
+priv fn inventory(scene: J, film: str) -> J needs { std.sys.Fs } fails { Fault } {
+    let s = scene.need("score")?
+    let assets = jobj()
+    for t in scene.need("things")?.items() {
+        let stamp = if t.get("digest").truthy() { t.str_at("digest") } else { t.get("media").str_at("digest") }
+        if !stamp.is_empty() { assets.set("cast.${t.str_at("name")}", jstr(stamp)) }
+    }
+    for cell in s.list_at("cells") { assets.set("table.${cell.str_at("table")}", cell.need("digest")?) }
+    let takes = Vec.new<J>()
+    for row in s.list_at("recordings") {
+        let turn = row.str_at("turn")
+        if !row.get("wav").truthy() {
+            fail Fault { message: "Line ${row.u_at("line")} in $turn is estimated. Record and align it before delivery." }
+        }
+        let wav = checked_path(join(folder_of(film), "takes"), row)?
+        let stamp = "sha256:${sha(wav)?}"
+        assets.set("voice.$turn", jstr(stamp))
+        let take = jobj()
+        take.set("turn", jstr(turn))
+        take.set("model", row.need("model")?)
+        take.set("voice", row.need("voice")?)
+        take.set("rate", row.need("rate")?)
+        take.set("request", jstr(take_digest(row)))
+        take.set("digest", jstr(stamp))
+        take.set("duration", row.need("seconds")?)
+        takes.push(move take)
+    }
+    let result = jobj()
+    result.set("schema", jstr("pulse.inputs/1"))
+    result.set("assets", assets)
+    result.set("recordings", J.List(move takes))
+    move result
+}
+
+/// Check the submitted attestations. Pulse cannot infer ownership from a file.
+priv fn public_clearance(rights: str, sources: J, missing: Vec<str>) -> J needs { std.sys.Fs } fails { Fault } {
+    if rights.is_empty() { fail Fault { message: "Public delivery needs --rights FILE. Use --inventory to list the source and voice pins." } }
+    let data = document(rights)?
+    if data.str_at("schema") != "pulse.rights/1" || !data.get("assets").is_obj() {
+        fail Fault { message: "Expected pulse.rights/1 and an assets map with a digest and permission for every input." }
+    }
+    let assets = data.get("assets")
+    for entry in sources.need("assets")?.rows() {
+        let row = assets.get(entry.k)
+        if !row.is_obj() || row.str_at("digest") != entry.v.s() || !row.get("permission").is_str() || row.str_at("permission").trim().is_empty() {
+            fail Fault { message: "Missing or outdated permission for ${entry.k} at ${entry.v.s()}" }
+        }
+    }
+    for row in sources.list_at("recordings") {
+        let turn = row.str_at("turn")
+        let attested = assets.get("voice.$turn")
+        if row.str_at("model") == "gemini-3.8-flash-tts" { continue }
+        if row.str_at("model") != "recorded" || !(attested.get("approved_recording") is .Bool(true)) {
+            fail Fault { message: "Turn $turn needs full gemini-3.8-flash-tts or an approved recorded take for public delivery." }
+        }
+    }
+    let silent = if data.has("no_dialogue") { data.get("no_dialogue") } else { jlist() }
+    let named = silent.is_list()
+    let names = Vec.new<str>()
+    for name in silent.items() {
+        if !name.is_str() || name.s().trim().is_empty() { named = false }
+        names.push(name.s())
+    }
+    if !named { fail Fault { message: "no_dialogue must be a list of named inserts without speech." } }
+    for name in missing {
+        if !names.contains(name) { fail Fault { message: "Insert $name needs timed source captions or a no_dialogue attestation." } }
+    }
+    move data
+}
+
+pub fn deliver(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let a = parse_args(args, ["-o", "--out", "--revise", "--rights"], ["--public", "--inventory"])?
+    let source = a.one("pulse deliver FILM -o DIR [--public --rights FILE]")?
+    let film = existing(source)?
+    let target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
+    let public_profile = a.has("--public")
+    let listing = a.has("--inventory")
+    if !listing && (target.is_empty() || exists(target) || is_link(target)) { fail Fault { message: "Choose a new delivery directory with -o DIR" } }
+    if a.has("--rights") && !public_profile { fail Usage { message: "--rights applies to --public delivery" } }
+    let scene = checked(host, film)?
+    let s = scene.need("score")?
+    let inputs = inventory(scene, film)?
+    let subtitles = captions(s)?
+    if listing {
+        say(encode(inputs, Style { indent: 2, ascii: true }))
+        return 0
+    }
+    let rights = if public_profile { public_clearance(a.opt("--rights"), inputs, subtitles.missing)? } else { J.Null }
+    if public_profile && a.has("--revise") {
+        fail Fault { message: "Adopt artist changes in the pinned cast before public delivery. A hand edit has no rights pin." }
+    }
+    make_dirs(folder_of(target))?
+    let work = scratch(folder_of(target))?
+    defer remove_tree(work)
+    let dest = "$work/delivery"
+    make_dirs(dest)?
+    let parent = build(host, scene, film, dest, [], a.opt("--revise"), Window { from: 0, to: 0 })?
+    copy_script(host, film, scene, dest)?
+    let movie = "$dest/cut.mp4"
+    let _ = project(host, ["render", parent.clone(), "-o", movie.clone()])?
+    let verification = verify_master(host, movie, s, s.u_at("frames"), audible(s, 0, s.u_at("frames")))?
+    write_text("$dest/captions.srt", subtitles.text)?
+    write_json("$dest/inputs.json", inputs)?
+    write_json("$dest/score.json", s)?
+    if rights.truthy() { write_json("$dest/rights.json", rights)? }
+    let compiler = "${host.root}/.build/pulsec"
+    write_json("$dest/evidence.json", parse_json(output(host, compiler, ["evidence", film.clone()])?, "evidence")?)?
+    // Recompile after rendering so a concurrent source edit can't produce a mixed receipt.
+    if !same(parse_json(output(host, compiler, ["score", film.clone()])?, "score")?, s) {
+        fail Fault { message: "The script or a checked source changed during delivery. Repeat with one revision." }
+    }
+    copy_file(film, "$dest/original.pulse")?
+    let receipt = jobj()
+    receipt.set("schema", jstr("pulse.delivery/1"))
+    receipt.set("profile", jstr(if public_profile { "public" } else { "internal" }))
+    receipt.set("master", verification.clone())
+    receipt.set("source_audio_without_captions", jstrings(subtitles.missing))
+    receipt.set("files", fingerprint(dest)?)
+    write_json("$dest/delivery.json", receipt)?
+    rename(dest, target)?
+    let reply = jobj()
+    reply.set("delivery", jstr(target))
+    reply.set("source_audio_without_captions", jstrings(subtitles.missing))
+    for entry in verification.rows() { reply.set(entry.k, entry.v.clone()) }
+    say(line_json(reply))
+    0
+}

@@ -71,9 +71,9 @@ pub fn Cut.resolve_art(mut c: Cut, folder: str, film: Film) needs { std.sys.Proc
     }
     if ids.is_empty() && film.style_line == 0 { return }
     let line = if film.style_line != 0 { film.style_line } else { c.things[ids[0]].line }
-    let .Some(helper) = std.sys.Env.var("PULSE_GRAPHICS") else { fail Problem { code: "T21", line, message: "Use the pulse launcher for imported graphics" } }
+    let .Some(helper) = std.sys.Env.var("PULSE_HOST") else { fail Problem { code: "T21", line, message: "Use the pulse launcher for imported graphics" } }
     let command = std.sys.command(helper)
-    command.args = ["--resolve",std.json.encode(requests),film.graphic_style.clone()]
+    command.args = ["graphics","--resolve",std.json.encode(requests),film.graphic_style.clone()]
     let result = std.sys.Process.run(command) catch {
         std.sys.Nonzero { output } => {
             let index = std.num.parse_u64(output.stdout.trim()) ?? 0

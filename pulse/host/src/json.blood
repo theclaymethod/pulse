@@ -1,0 +1,274 @@
+/// A small ordered JSON tree. Numbers keep their source text, so digests of checked
+/// takes and linked media stay byte-compatible with pins written by earlier releases.
+namespace host
+
+pub enum J { Null, Bool(bool), Num(str), Str(str), List(Vec<J>), Obj(Vec<Member>) }
+pub struct Member { k: str, v: J }
+
+/// indent 0 is one line. `spaced` adds the blank after "," and ":" used in digests.
+pub struct Style { indent: u64 = 0, spaced: bool = false, sort: bool = false, ascii: bool = false }
+
+priv fn convert(v: std.json.Value) -> J {
+    match v {
+        .Null => J.Null,
+        .Bool { value } => J.Bool(value),
+        .Number { value } => J.Num(std.json.encode(value)),
+        .Str { value } => J.Str(value.clone()),
+        .List { items } => {
+            let out = Vec.new<J>()
+            for i in 0..items.len() { out.push(convert(items[i])) }
+            J.List(move out)
+        },
+        .Object { keys, values } => {
+            let out = Vec.new<Member>()
+            for i in 0..keys.len() { out.push(Member { k: keys[i].clone(), v: convert(values[i]) }) }
+            J.Obj(move out)
+        },
+    }
+}
+
+pub fn parse_json(text: str, what: str) -> J fails { Fault } {
+    let v = std.json.Value.parse(text) catch { _ => fail Fault { message: "$what is not valid JSON" } }
+    convert(v)
+}
+
+priv fn repeated(j: J) -> Option<str> {
+    match j {
+        .Obj(rows) => {
+            let seen = Set.new<str>()
+            for r in rows {
+                if !seen.insert(r.k.clone()) { return .Some(r.k.clone()) }
+                if repeated(r.v) is .Some(k) { return .Some(move k) }
+            }
+            .None
+        },
+        .List(items) => {
+            for x in items { if repeated(x) is .Some(k) { return .Some(move k) } }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// An authored document: an object whose fields and markers are each written once.
+pub fn document(path: str) -> J needs { std.sys.Fs } fails { Fault } {
+    let value = parse_json(read_text(path)?, base_name(path))?
+    if !value.is_obj() { fail Fault { message: "${base_name(path)} needs a JSON object" } }
+    if repeated(value) is .Some(k) { fail Fault { message: "Duplicate field or marker \"$k\"" } }
+    move value
+}
+
+pub fn jstr(s: str) -> J { J.Str(s.clone()) }
+pub fn jnum(n: u64) -> J { J.Num("$n") }
+pub fn jint(n: i64) -> J { J.Num("$n") }
+pub fn jbool(b: bool) -> J { J.Bool(b) }
+pub fn jlist() -> J { J.List(Vec.new<J>()) }
+pub fn jobj() -> J { J.Obj(Vec.new<Member>()) }
+pub fn jstrings(items: Vec<str>) -> J {
+    let out = Vec.new<J>()
+    for s in items { out.push(jstr(s)) }
+    J.List(move out)
+}
+
+pub fn J.is_obj(j: J) -> bool { match j { .Obj(_) => true, _ => false } }
+pub fn J.is_null(j: J) -> bool { match j { .Null => true, _ => false } }
+pub fn J.is_list(j: J) -> bool { match j { .List(_) => true, _ => false } }
+pub fn J.is_str(j: J) -> bool { match j { .Str(_) => true, _ => false } }
+pub fn J.truthy(j: J) -> bool {
+    match j {
+        .Null => false,
+        .Bool(b) => b,
+        .Num(n) => (std.num.parse_f64(n) ?? 0.0) != 0.0,
+        .Str(s) => !s.is_empty(),
+        .List(items) => !items.is_empty(),
+        .Obj(rows) => !rows.is_empty(),
+    }
+}
+pub fn J.has(j: J, key: str) -> bool {
+    match j {
+        .Obj(rows) => { for r in rows { if r.k == key { return true } }; false },
+        _ => false,
+    }
+}
+/// A copy of the member, or null when absent.
+pub fn J.get(j: J, key: str) -> J {
+    match j {
+        .Obj(rows) => { for r in rows { if r.k == key { return r.v.clone() } }; J.Null },
+        _ => J.Null,
+    }
+}
+pub fn J.need(j: J, key: str) -> J fails { Fault } {
+    if !j.has(key) {
+        fail Fault { message: "missing field '$key'. Check the input or re-export the project before revising it." }
+    }
+    j.get(key)
+}
+pub fn J.s(j: J) -> str { match j { .Str(s) => s.clone(), .Num(n) => n.clone(), _ => "" } }
+pub fn J.str_at(j: J, key: str) -> str { j.get(key).s() }
+pub fn J.u(j: J) -> u64 {
+    match j {
+        .Num(n) => std.num.parse_u64(n) ?? (std.num.parse_f64(n) ?? 0.0).to_u64(),
+        _ => 0,
+    }
+}
+pub fn J.u_at(j: J, key: str) -> u64 { j.get(key).u() }
+pub fn J.f(j: J) -> f64 { match j { .Num(n) => std.num.parse_f64(n) ?? 0.0, _ => 0.0 } }
+pub fn J.is_int(j: J) -> bool {
+    match j {
+        .Num(n) => !n.contains(".") && !n.contains("e") && !n.contains("E"),
+        _ => false,
+    }
+}
+pub fn J.items(j: J) -> Vec<J> {
+    match j { .List(items) => items.clone(), _ => Vec.new<J>() }
+}
+pub fn J.list_at(j: J, key: str) -> Vec<J> { j.get(key).items() }
+pub fn J.keys(j: J) -> Vec<str> {
+    let out = Vec.new<str>()
+    if j is .Obj(rows) { for r in rows { out.push(r.k.clone()) } }
+    move out
+}
+pub fn J.rows(j: J) -> Vec<Member> {
+    match j { .Obj(rows) => rows.clone(), _ => Vec.new<Member>() }
+}
+pub fn J.set(mut j: J, key: str, value: J) {
+    let rows = j.rows()
+    let found = false
+    for i in 0..rows.len() {
+        if rows[i].k == key { rows[i].v = value.clone(); found = true }
+    }
+    if !found { rows.push(Member { k: key.clone(), v: value.clone() }) }
+    j = J.Obj(move rows)
+}
+pub fn J.drop(mut j: J, key: str) {
+    let out = Vec.new<Member>()
+    for r in j.rows() { if r.k != key { out.push(r.clone()) } }
+    j = J.Obj(move out)
+}
+pub fn J.push(mut j: J, value: J) {
+    let items = j.items()
+    items.push(value.clone())
+    j = J.List(move items)
+}
+
+/// Structural equality: member order is irrelevant and 1 equals 1.0.
+pub fn same(a: J, b: J) -> bool {
+    match (a, b) {
+        (.Null, .Null) => true,
+        (.Bool(x), .Bool(y)) => x == y,
+        (.Num(x), .Num(y)) => x == y || (std.num.parse_f64(x) ?? 0.0) == (std.num.parse_f64(y) ?? 1.0),
+        (.Str(x), .Str(y)) => x == y,
+        (.List(x), .List(y)) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if !same(x[i], y[i]) { return false } }
+            true
+        },
+        (.Obj(x), .Obj(y)) => {
+            if x.len() != y.len() { return false }
+            for r in x { if !b.has(r.k) || !same(r.v, b.get(r.k)) { return false } }
+            true
+        },
+        _ => false,
+    }
+}
+
+priv fn hex4(mut out: std.bytes.Bytes, n: u64) {
+    let digits = "0123456789abcdef"
+    out.push_str("\\u")
+    out.push_byte(digits.byte((n / 4096) % 16))
+    out.push_byte(digits.byte((n / 256) % 16))
+    out.push_byte(digits.byte((n / 16) % 16))
+    out.push_byte(digits.byte(n % 16))
+}
+
+priv fn quote(mut out: std.bytes.Bytes, s: str, ascii: bool) {
+    out.push_byte(34u8)
+    for c in s.chars() {
+        let n = c.to_u64()
+        if n == 34 { out.push_str("\\\"") }
+        else if n == 92 { out.push_str("\\\\") }
+        else if n == 10 { out.push_str("\\n") }
+        else if n == 13 { out.push_str("\\r") }
+        else if n == 9 { out.push_str("\\t") }
+        else if n == 8 { out.push_str("\\b") }
+        else if n == 12 { out.push_str("\\f") }
+        else if n < 32 || (ascii && n >= 127 && n < 65536) { hex4(mut out, n) }
+        else if ascii && n >= 65536 {
+            let v = n - 65536
+            hex4(mut out, 55296 + v / 1024)
+            hex4(mut out, 56320 + v % 1024)
+        } else if n < 128 { out.push_byte(n.to_u8()) }
+        else if n < 2048 {
+            out.push_byte((192 + n / 64).to_u8())
+            out.push_byte((128 + n % 64).to_u8())
+        } else if n < 65536 {
+            out.push_byte((224 + n / 4096).to_u8())
+            out.push_byte((128 + (n / 64) % 64).to_u8())
+            out.push_byte((128 + n % 64).to_u8())
+        } else {
+            out.push_byte((240 + n / 262144).to_u8())
+            out.push_byte((128 + (n / 4096) % 64).to_u8())
+            out.push_byte((128 + (n / 64) % 64).to_u8())
+            out.push_byte((128 + n % 64).to_u8())
+        }
+    }
+    out.push_byte(34u8)
+}
+
+priv fn newline(mut out: std.bytes.Bytes, style: Style, depth: u64) {
+    out.push_byte(10u8)
+    for _ in 0..(style.indent * depth) { out.push_byte(32u8) }
+}
+
+priv fn write_value(mut out: std.bytes.Bytes, j: J, style: Style, depth: u64) {
+    match j {
+        .Null => out.push_str("null"),
+        .Bool(b) => out.push_str(if b { "true" } else { "false" }),
+        .Num(n) => out.push_str(n),
+        .Str(s) => quote(mut out, s, style.ascii),
+        .List(items) => {
+            out.push_byte(91u8)
+            for i in 0..items.len() {
+                if i > 0 { out.push_byte(44u8); if style.spaced && style.indent == 0 { out.push_byte(32u8) } }
+                if style.indent > 0 { newline(mut out, style, depth + 1) }
+                write_value(mut out, items[i], style, depth + 1)
+            }
+            if style.indent > 0 && !items.is_empty() { newline(mut out, style, depth) }
+            out.push_byte(93u8)
+        },
+        .Obj(rows) => {
+            let order = Vec.new<str>()
+            for r in rows { order.push(r.k.clone()) }
+            if style.sort { order.sort() }
+            out.push_byte(123u8)
+            for i in 0..order.len() {
+                if i > 0 { out.push_byte(44u8); if style.spaced && style.indent == 0 { out.push_byte(32u8) } }
+                if style.indent > 0 { newline(mut out, style, depth + 1) }
+                quote(mut out, order[i], style.ascii)
+                out.push_byte(58u8)
+                if style.spaced || style.indent > 0 { out.push_byte(32u8) }
+                if style.sort {
+                    for r in rows { if r.k == order[i] { write_value(mut out, r.v, style, depth + 1); break } }
+                } else { write_value(mut out, rows[i].v, style, depth + 1) }
+            }
+            if style.indent > 0 && !rows.is_empty() { newline(mut out, style, depth) }
+            out.push_byte(125u8)
+        },
+    }
+}
+
+pub fn encode(j: J, style: Style) -> str {
+    let out = std.bytes.Bytes.new()
+    write_value(mut out, j, style, 0)
+    out.to_str() catch { _ => "" }
+}
+pub fn compact(j: J) -> str { encode(j, Style {}) }
+/// The default one-line form, used for printed receipts.
+pub fn line_json(j: J) -> str { encode(j, Style { spaced: true, ascii: true }) }
+/// Canonical bytes for digests: sorted, spaced and ASCII.
+pub fn canonical(j: J) -> str { encode(j, Style { spaced: true, sort: true, ascii: true }) }
+pub fn pretty(j: J) -> str { encode(j, Style { indent: 2 }) }
+
+pub fn write_json(path: str, data: J) needs { std.sys.Fs } fails { Fault } {
+    write_text(path, "${pretty(data)}\n")?
+}

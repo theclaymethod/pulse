@@ -1,0 +1,241 @@
+/// Bind checked Blood sources to a film's draw calls. Only the build copy is generated.
+namespace host
+
+pub struct Source { name: str, data: Vec<u8> }
+
+priv struct Module { name: str, digest: str, fields: Vec<(str, str)>, code: str, motion: bool, timed: bool }
+
+priv fn simple(name: str) -> bool {
+    if name.is_empty() { return false }
+    let data = std.bytes.of_str(name)
+    for i in 0..data.len() {
+        let b = data[i]
+        let letter = b >= 97u8 && b <= 122u8
+        if !letter && (i == 0 || (!(b >= 48u8 && b <= 57u8) && b != 95u8)) { return false }
+    }
+    true
+}
+
+priv fn same_signature(a: Module, b: Module) -> bool {
+    if a.digest != b.digest || a.code != b.code || a.motion != b.motion || a.timed != b.timed || a.fields.len() != b.fields.len() { return false }
+    for i in 0..a.fields.len() { if a.fields[i].0 != b.fields[i].0 || a.fields[i].1 != b.fields[i].1 { return false } }
+    true
+}
+
+/// Use the exact bytes verified against the pin, never reopen the author's path.
+priv fn bindings(scene: J) -> Vec<Source> fails { Fault } {
+    let modules = Map.new<str, Module>()
+    for item in scene.list_at("things") {
+        if item.str_at("kind") != "blood" { continue }
+        let name = item.str_at("module")
+        let line = item.u_at("line")
+        let fields = Vec.new<(str, str)>()
+        let ok = simple(name)
+        for c in item.list_at("channels") {
+            let key = c.str_at("name")
+            if !simple(key) { ok = false }
+            fields.push((move key, c.str_at("unit")))
+        }
+        if !ok { fail Fault { message: "Invalid Blood identifier on line $line" } }
+        let module = Module { name: name.clone(), digest: item.str_at("digest"), fields: move fields,
+            code: item.str_at("code"), motion: item.get("motion").truthy(), timed: item.get("media").str_at("engine") == "blood" }
+        if modules.lookup(name) is .Some(prior) {
+            if !same_signature(prior, module) {
+                fail Fault { message: "Line $line T20 Use the same module and control names, order and units for $name" }
+            }
+        } else { modules.insert(move name, move module) }
+    }
+    let result = Vec.new<Source>()
+    if modules.len() == 0 { return move result }
+    let declarations: Vec<str> = ["namespace bloodshot.pulse"]
+    let checks: Vec<str> = ["pub fn native_linked(t: Thing) -> bool {"]
+    let sequences: Vec<str> = ["pub fn native_seq(t: Thing) -> bloodshot.Seq {"]
+    let paint: Vec<str> = ["pub fn draw_native(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, frame: ShotFrame, t: Thing, values: Vec<f64>, timeline: bloodshot.CompiledTimeline) {"]
+    let names = Vec.new<str>()
+    for item in scene.list_at("things") {
+        if item.str_at("kind") == "blood" && !names.contains(item.str_at("module")) { names.push(item.str_at("module")) }
+    }
+    names.sort()
+    for name in names {
+        let m = modules.lookup(name) ?? Module { name: "", digest: "", fields: [], code: "", motion: false, timed: false }
+        result.push(Source { name: "shot_$name.blood", data: std.bytes.of_str(m.code) })
+        let cond: Vec<str> = ["t.module == \"$name\"", "t.digest == \"${m.digest}\"", "t.channels.len() == ${m.fields.len()}"]
+        let members = Vec.new<str>()
+        let values = Vec.new<str>()
+        for i in 0..m.fields.len() {
+            let key = m.fields[i].0.clone()
+            let unit = m.fields[i].1.clone()
+            cond.push("t.channels[$i].name == \"$key\"")
+            cond.push("t.channels[$i].unit == \"$unit\"")
+            members.push("$key: f64")
+            values.push("$key: values[$i]")
+        }
+        checks.push("    if ${std.text.join(cond, " && ")} { return true }")
+        if !m.motion { declarations.push("pub struct Controls_$name { ${std.text.join(members, ", ")} }") }
+        if m.timed { sequences.push("    if t.module == \"$name\" { return sequence_$name() }") }
+        let tail = if m.timed { ", timeline" } else { "" }
+        paint.push("    if t.module == \"$name\" { paint_$name(mut view, mut stage, frame, Controls_$name { ${std.text.join(values, ", ")} }$tail); return }")
+    }
+    let ports = Vec.new<str>()
+    for row in declarations { ports.push(row.clone()) }
+    for row in checks { ports.push(row.clone()) }
+    ports.push("    false")
+    ports.push("}")
+    for row in sequences { ports.push(row.clone()) }
+    ports.push("    bloodshot.Seq.new()")
+    ports.push("}")
+    for row in paint { ports.push(row.clone()) }
+    ports.push("}")
+    ports.push("")
+    result.push(Source { name: "ports.blood", data: std.bytes.of_str(std.text.join(ports, "\n")) })
+    move result
+}
+
+priv fn put(mut sources: Vec<Source>, name: str, data: Vec<u8>) {
+    for i in 0..sources.len() {
+        if sources[i].name == name { sources[i].data = data.clone(); return }
+    }
+    sources.push(Source { name: name.clone(), data: data.clone() })
+}
+
+/// The same playback-only bundle drives local rendering and standalone export.
+pub fn player_sources(host: Host, scene: J) -> Vec<Source> needs { std.sys.Fs } fails { Fault } {
+    let sources = Vec.new<Source>()
+    let engine: Vec<str> = ["runtime", "things", "roulette", "stage", "ports", "diagram"]
+    for name in engine { put(mut sources, "$name.blood", read_bytes("${host.root}/src/$name.blood")?) }
+    put(mut sources, "main.blood", read_bytes("${host.root}/native/main.blood")?)
+    for extra in bindings(scene)? {
+        put(mut sources, extra.name, extra.data.clone())
+        let marker = "/// Generated by pulse bleed."
+        let head = std.bytes.of_str(marker)
+        if extra.data.len() >= head.len() && extra.data.slice(0, head.len()) == head {
+            put(mut sources, "bleed_art.blood", read_bytes("${host.root}/src/bleed_art.blood")?)
+        }
+    }
+    move sources
+}
+
+pub fn write_player(dir: str, sources: Vec<Source>) needs { std.sys.Fs } fails { Fault } {
+    make_dirs(dir)?
+    for s in sources { write_bytes("$dir/${s.name}", s.data.clone())? }
+}
+
+/// Exports use the exact snapshot just packaged, including the native stage.
+pub fn linked_program(host: Host, scene: J, source_dir: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
+    let sources = Vec.new<Source>()
+    if source_dir.is_empty() { sources = player_sources(host, scene)? }
+    else {
+        for file in tree(source_dir)? {
+            if file.ends_with(".blood") && !file.contains("/") {
+                sources.push(Source { name: file.clone(), data: read_bytes("$source_dir/$file")? })
+            }
+        }
+    }
+    // Words, timing and ordinary input edits change scene data, never the build key.
+    let stem = std.bytes.Bytes.new()
+    stem.push_str(sha("${host.root}/build.sh")?)
+    stem.push_str(sha("${host.root}/stack.lock.json")?)
+    stem.push_str(absolute(host.sdk)?)
+    let names = Vec.new<str>()
+    for s in sources { names.push(s.name.clone()) }
+    names.sort()
+    for name in names {
+        for s in sources {
+            if s.name == name { stem.push_str("\n$name ${sha_bytes(s.data.view_of())}") }
+        }
+    }
+    let cache = "${host.root}/.build/linked"
+    make_dirs(cache)?
+    let program = "$cache/${sha_bytes(stem.view_of())}"
+    if !exists(program) {
+        let tmp = scratch(cache)?
+        defer remove_tree(tmp)
+        write_player("$tmp/src", sources)?
+        run_quiet(host, "${host.root}/build.sh", ["--link", tmp.clone()])?
+        rename("$tmp/program", program)?
+    }
+    move program
+}
+
+priv fn compiler(host: Host) -> str { "${host.root}/.build/pulsec" }
+
+/// Compile the same player used for export without baking any footage or running the film.
+pub fn check_native(host: Host, film: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let got = run_out(host, compiler(host), ["export", film.clone(), "--to", "bloodshot"])?
+    if got.code != 0u8 { return got.code }
+    let scene = parse_json(got.stdout, "compiled scene")?
+    let score = scene.need("score")?
+    for note in score.list_at("notes") {
+        warn("$film:${note.u_at("line")} ${note.str_at("code")} ${note.str_at("message")}")
+    }
+    let painters = Map.new<str, str>()
+    for t in scene.list_at("things") {
+        if t.str_at("kind") == "blood" { painters.insert(t.str_at("module"), t.str_at("path")) }
+    }
+    if painters.len() > 0 {
+        let player = linked_program(host, scene, "")?
+        let tmp = scratch("${host.root}/.build")?
+        defer remove_tree(tmp)
+        write_text("$tmp/scene.json", got.stdout)?
+        if run_inherit(host, player, ["--compiled", "$tmp/scene.json", film.clone(), "--check-links"])? != 0u8 {
+            let names = Vec.new<str>()
+            for t in scene.list_at("things") {
+                if t.str_at("kind") == "blood" && !names.contains(t.str_at("module")) { names.push(t.str_at("module")) }
+            }
+            for name in names { warn("shot_$name.blood comes from ${painters.lookup(name) ?? ""}") }
+            return 1
+        }
+    }
+    say("$film ok · ${score.u_at("frames")} frames, ${painters.len()} native painter(s)")
+    0
+}
+
+priv fn any_kind(scene: J, kinds: Vec<str>) -> bool {
+    for t in scene.list_at("things") { if kinds.contains(t.str_at("kind")) { return true } }
+    false
+}
+
+/// An all-built-in film finishes in the compiler process. A custom film emits
+/// one checked cut, then the cached player receives only the lowered scene.
+pub fn render(host: Host, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let film = args[1].clone()
+    make_dirs("${host.root}/.build")?
+    let tmp = scratch("${host.root}/.build")?
+    defer remove_tree(tmp)
+    let path = "$tmp/scene.json"
+    let first: Vec<str> = ["prepare", film.clone(), path.clone()]
+    for a in args.slice(2, args.len()) { first.push(a.clone()) }
+    let status = run_inherit(host, compiler(host), first)?
+    if status != 78u8 || !exists(path) { return status }
+    let scene = parse_json(read_text(path)?, "compiled scene")?
+    materialize(host, mut scene)?
+    if any_kind(scene, ["clip", "scene"]) {
+        return render_parent(host, scene, existing(film)?, args.slice(2, args.len()), tmp)?
+    }
+    let player = linked_program(host, scene, "")?
+    let things = Vec.new<J>()
+    for t in scene.list_at("things") {
+        let item = t.clone()
+        item.set("code", jstr(""))
+        things.push(move item)
+    }
+    scene.set("things", J.List(move things))
+    write_text(path, compact(scene))?
+    let play: Vec<str> = ["--compiled", path.clone(), film.clone()]
+    for a in args.slice(2, args.len()) { play.push(a.clone()) }
+    run_inherit(host, player, play)?
+}
+
+pub fn export_scene(host: Host, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let got = run_out(host, compiler(host), args.clone())?
+    if got.code != 0u8 { return got.code }
+    let scene = parse_json(got.stdout, "compiled scene")?
+    if any_kind(scene, ["graphic"]) {
+        materialize(host, mut scene)?
+        say(compact(scene))
+    } else { out(got.stdout) }
+    0
+}

@@ -1,5 +1,7 @@
 # Direct a Bleed design in Pulse
 
+`pulse bleed` isn't ported to Blood yet. The checked-in painters still build and render. The import steps below describe the behavior to restore.
+
 [Twice the workers, half the time?](films/parallel/work.pulse) uses one time bar component twice. The designer controls the geometry, the fonts and the palette. The script chooses what the viewer sees on each spoken cue. When the second worker joins, only the shared work shrinks. The orange setup interval stays fixed.
 
 ## Try the film

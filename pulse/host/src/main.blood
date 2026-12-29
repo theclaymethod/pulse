@@ -1,0 +1,71 @@
+/// The film CLI host: toolchain selection, linking, packaging and review around the compiler.
+namespace host
+
+/// Child processes get no stdin of their own, so a `-` film is spooled and reattached.
+priv fn compiler_passthrough(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let compiler = "${host.root}/.build/pulsec"
+    if !args.contains("-") { return run_inherit(host, compiler, args)? }
+    let piped = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { _ => fail Fault { message: "Cannot read standard input" } }
+    let tmp = scratch("${host.root}/.build")?
+    defer remove_tree(tmp)
+    write_bytes("$tmp/stdin", std.bytes.Bytes.into_vec(move piped))?
+    let argv: Vec<str> = ["-c", r#"file=$1; shift; exec "$@" < "$file""#, "sh", "$tmp/stdin", compiler.clone()]
+    for a in args { argv.push(a.clone()) }
+    run_inherit(host, "sh", argv)?
+}
+
+priv fn media_source(args: Vec<str>) -> bool {
+    args.len() >= 2 && args[0] == "parts" && args[1] != "-" && !args[1].ends_with(".blood") && !args[1].ends_with(".pulse")
+}
+
+priv fn dispatch(host: Host, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    if args.is_empty() { return compiler_passthrough(host, args)? }
+    let command = args[0].clone()
+    let rest = args.slice(1, args.len())
+    if command == "--version" && rest.is_empty() {
+        say(pretty(report(host)?))
+        return 0
+    }
+    if command == "catalog" { return catalog(host, rest)? }
+    if command == "preview" { return preview(host, rest)? }
+    if command == "deliver" { return deliver(host, rest)? }
+    if command == "record" { return record(host, rest)? }
+    if command == "project" { return export_project(host, rest, true)? }
+    if command == "patch" { return patch(host, rest)? }
+    if command == "bleed" || command == "review" {
+        fail Fault { message: "'pulse $command' isn't ported to Blood yet." }
+    }
+    if command == "export" && args.len() >= 4 && args[2] == "--to" && args[3] == "project" {
+        let forwarded: Vec<str> = [args[1].clone()]
+        for a in args.slice(4, args.len()) { forwarded.push(a.clone()) }
+        return export_project(host, forwarded, false)?
+    }
+    if media_source(args) { return parts(host, rest)? }
+    if command == "check" && args.len() == 3 && args[2] == "--native" { return check_native(host, args[1])? }
+    if command == "graphics" {
+        if rest.len() >= 2 && rest[0] == "--resolve" {
+            return resolve_graphics(host, rest[1], if rest.len() > 2 { rest[2].clone() } else { "" })?
+        }
+        return graphics_command(host, rest)?
+    }
+    if command == "render" && args.len() >= 2 { return render(host, args)? }
+    if command == "export" && args.len() == 4 && args[2] == "--to" && args[3] == "bloodshot" { return export_scene(host, args)? }
+    compiler_passthrough(host, args)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let program = std.sys.Process.self_path() catch { _ => { warn("pulse: cannot locate this program"); return 1 } }
+        let root = folder_of(program)
+        let host = configure(root) catch { fault => { warn("pulse: ${fault.message}"); return 1 } }
+        // The compiler calls back into this program for media pins, palettes and libraries.
+        host.env.push("PULSE_STDLIB=$root/templates")
+        host.env.push("PULSE_HOST=$root/pulse")
+        dispatch(host, args) catch {
+            Fault { message } => { warn("pulse: $message"); 1 },
+            Usage { message } => { warn("usage: $message"); 2 },
+        }
+    }
+}

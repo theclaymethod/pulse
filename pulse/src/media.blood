@@ -28,10 +28,10 @@ priv struct ResolvedMedia { path: str, media: Media }
 
 pub fn Thing.probe(mut t: Thing, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Problem } {
     let line = t.line
-    let .Some(tool) = std.sys.Env.var("PULSE_MEDIA") else { fail Problem { code: "T23", line, message: "Use the pulse launcher to inspect external media" } }
+    let .Some(tool) = std.sys.Env.var("PULSE_HOST") else { fail Problem { code: "T23", line, message: "Use the pulse launcher to inspect external media" } }
     let cmd = std.sys.command(tool)
     t.path = std.path.join(folder,t.path)
-    cmd.args = ["--resolve","--kind",t.kind.clone()]
+    cmd.args = ["parts","--resolve","--kind",t.kind.clone()]
     if !t.cues.is_empty() {
         t.cues = std.path.join(folder,t.cues)
         cmd.args.push("--cues")
@@ -42,7 +42,6 @@ pub fn Thing.probe(mut t: Thing, folder: str) needs { std.sys.Fs, std.sys.Proces
         cmd.args.push("--mix")
         cmd.args.push(t.mix.clone())
     }
-    cmd.args.push("--")
     cmd.args.push(t.path.clone())
     let out = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => fail Problem { code: "T23", line, message: output.stderr.trim().clone() }

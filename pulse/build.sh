@@ -32,6 +32,11 @@ cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 (cd "$tmp" && scripts/bloodshot build pulse)
 mv -f "$tmp/target/pulse" "$output"
 if [ "$output" = .build/pulsec ]; then
-    install -m 755 launch "$tmp/pulse"
-    mv -f "$tmp/pulse" ./pulse
+  blood=${BLOOD_BIN:-"$tmp/.toolchain/blood-0.0.23-$(cut -c1-9 "$tmp/scripts/BLOOD_SHA")/bin/blood"}
+  [ -x "$blood" ] || { echo 'Set BLOOD_BIN to Blood 0.0.23' >&2; exit 1; }
+  mkdir "$tmp/host"
+  cp -R host/package.blood host/src "$tmp/host/"
+  rm "$tmp/workspace.blood"
+  (cd "$tmp/host" && "$blood" build host.main -o "$tmp/host.bin")
+  mv -f "$tmp/host.bin" ./pulse
 fi

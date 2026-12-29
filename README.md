@@ -487,7 +487,7 @@ pulse targets
 - **Local voices** are selected with `--voice` or `voice "studio-narrator" @ 1x` inside a deck. Use `studio-narrator` for VoxCPM2 8-bit, `ainthony` or `chatterbox` for Chatterbox, and `am_michael` or `af_heart` for Kokoro.
 Pulse masters one dry mono narration track to −14 LUFS. Add the score and sound effects in the editor after export.
 
-Run the [Blood end-to-end suite](tests/README.md) to check the compiler and rendered outputs. The guide also covers recording and replaying CLI journeys and running the retained Python integrations.
+Run the [Blood end-to-end suite](tests/README.md) to check the compiler and rendered outputs. The guide also covers recording and replaying CLI journeys.
 
 ```sh
 tests/run
@@ -533,7 +533,7 @@ A `.pulse` input can render directly to MP4. For a compiled build, keep the emit
 
 #### Reproduce the frame benchmark
 
-Install Chrome and run `uv pip install playwright==1.66.1 pytest`, then `python -m tools.benchmark_webgpu`. The script writes the videos, timing breakdowns and independent pixel comparisons to `.scratch/`. Run `python -m pytest tests/test_webgpu_compiler.py` for the compiler and native pipeline checks. The macOS proof builder, `python -m tools.build_webgpu_proof`, reads the receipts and four frames of the encoded showcase. The showcase itself records the original measurements below.
+Install Chrome and run `uv pip install playwright==1.66.1`, then `python -m tools.benchmark_webgpu`. The script writes the videos, timing breakdowns and independent pixel comparisons to `.scratch/`. Run `tests/run pulse` for the compiler and native pipeline checks. The macOS proof builder, `python -m tools.build_webgpu_proof`, reads the receipts and four frames of the encoded showcase. The showcase itself records the original measurements below.
 
 All paths render the same four lines of spring-driven type from `examples/webgpu_benchmark.pulse`, using 300 frames at 1080 × 1440 and 60 fps. The DOM benchmark uses Pulse's page CSS and seek clock with a text-only DOM translation. The CDP run uses Pulse's existing Chrome client and PNG capture method. The Playwright run uses the same Chrome executable and page. Both write PNG sequences. All paths use libx264, veryfast, CRF 16 and BT.709. Timing includes source processing, startup and encoding through the finished MP4. Browser teardown and verification are separate.
 

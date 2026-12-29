@@ -11,15 +11,16 @@ The first scenario compiles and runs a [greeter](greeter/src/main.blood) with a 
 
 ## Run Pulse end to end
 
-On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq, Poppler (pdftotext) and uv. Set `BLOODSHOT_SDK` to the absolute SDK directory if outside the default installation. The build and linker need the SDK even when `BLOOD_BIN` is set.
+On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq, Poppler (pdftotext) and uv. Set `BLOODSHOT_SDK` to the absolute SDK directory if outside `$HOME/dev/bloodshot`. The build and linker need the SDK even when `BLOOD_BIN` is set.
 
 ```sh
 uv sync --all-extras
+.venv/bin/playwright install chromium
 tests/run          # independent smoke and all Pulse journeys
 tests/run pulse    # Pulse journeys only
 ```
 
-The runner rebuilds Pulse, uses `.venv/bin/python` unless `PULSE_PYTHON` is set, and disables the owner ledger. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
+The tests run in Blood. The runner rebuilds Pulse and disables the owner ledger. The public Pulse CLI still uses its own Python runtime and dependencies from `.venv` unless `PULSE_PYTHON` is set. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
 
 The [film scenarios](journeys/src/films.blood) link native painters, sample the exact boundaries of an insert, render the answer using checked-in takes and measure decoded video and sound. The [deck scenarios](journeys/src/decks.blood) check edits, evidence, timing, diagnostics, HTML, PDF and timed export. The [GPU scenarios](journeys/src/gpu.blood) decode both sides of a cut and verify invalid scenes leave no shader. The suite requires working backends. It makes no synthesis or paid API calls.
 
@@ -74,17 +75,16 @@ Use `write` for text fixtures. Steps compare the exit code and support Out, Exac
 
 The design draws on [e2e 0.26.1](https://www.npmjs.com/package/e2e/v/0.26.1), in particular its test registry, plain-value matchers and [MCP test_lines](https://github.com/e2e-inc/e2e/blob/main/packages/e2e/docs/reference/mcp.mdx#test_lines). Blood owns execution, matching, recording and failure aggregation. The shell locates the toolchain, creates workspaces and launches binaries. The scope is local CLI sessions. It excludes browser locators, phone drivers and agent inference.
 
-## Retained integrations and coverage changes
+## What the journeys verify
 
-```sh
-uv pip install pytest
-.venv/bin/playwright install chromium
-mkdir -p .scratch/pytest
-TMPDIR="$PWD/.scratch/pytest" .venv/bin/python -m pytest -q -ra
-```
+- [Browser capture and 3D](journeys/src/browser.blood) opens a local notebook in Chromium, clicks through to reveal the input, types, scrolls, and records high-resolution footage. The journey checks the exported essay, renders the walkthrough, then damages a screenshot and expects a diagnostic. A second project renders a particle scene with motion blur. Both contact sheets must decode. Both videos must decode at 1080×1440 and 60 fps with zero WebGL contexts.
+- [Delivery](journeys/src/delivery.blood) samples decoded pixels from square and reel videos before and after a signal changes. It also exercises preview repair, dry-run publishing, route styling, portable projects, the shader atlas and a full WebGPU sequence.
+- [History](journeys/src/history.blood) verifies retry metrics and privacy after a repair, races four processes against an isolated ledger and links a review to the rendered forecast. No owner data is needed.
 
-Use `-ra` to see every dependency skip. Some integrations require fast-explainer, local speech assets and video-eval. The install check builds this checkout in a disposable virtual environment with uv.
+The input decks under [journeys/inputs](journeys/inputs) are ordinary author files. The runner uses local CLI tools for JSON, media, PDF and file inspection. There are no optional test backends or conditional skips. Missing dependencies fail a run.
 
-The inventory at `ba07e85` contained 487 Python test functions across 24 modules. 179 remain across 18 modules, including parameterized cases. These exercise connected components such as the compiler and output handlers, real browser capture and seeking, GPU readback, FFmpeg, file-backed ledgers, and CLI workflows with doubles at service boundaries. The six fully retired modules covered parsing, budgets, narrative, provenance, timing and motion.
+## Migration inventory
 
-The Blood scenarios sample those contracts through public results. This changes coverage. They do not enumerate every parser span, unit conversion, chart bound, legacy timing estimate, voice alias, ASR normalization, geometry identity, easing formula or internal renderer table. The retired timing corpus is no longer a test dependency. Historical counts in example evidence describe past runs.
+At `77be34f` the remaining 18 Python modules had 179 test functions, with 480 parameterized cases collected. They covered 51 product demo functions, 30 compiler functions, 29 evaluation and authoring functions, 21 kinetic functions, 16 GPU and cinema functions, 18 chart, style and education functions, and 14 audio, ASR, effects, geometry and plate functions. Those modules and their shared helpers have been removed. The earlier migration had already retired 308 functions.
+
+This suite checks complete public workflows. It does not reproduce every old parameter combination, private seek and layout probe, service double, installed-wheel check, watch daemon event, dialogue mixing and ASR case, model-dependent narration, live upload or external video-eval score. It checks the native film's existing audio and runs the other video projects silently. The ledger checks exercise the public reporting commands with disposable data.

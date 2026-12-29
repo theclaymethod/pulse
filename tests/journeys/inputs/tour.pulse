@@ -1,0 +1,11 @@
+deck "Notes" : Explainer<3:4, 5s..12s> {
+  use notes = capture("captures/notes")
+  hook "Send a note" { for 1.5s }
+  demo_stage(capture=notes,device=mobile,frame=iphone) "Leave a message" {
+    cursor_path(to=open) at=0s
+    click_ripple(at=open) at=1s
+    play(to=typed) at=1.4s duration=0.5s
+    for 2.5s
+  }
+  stamp "Saved" { item "Open" DONE; item "Write" DONE; item "Send" LIVE; for 1.5s }
+}

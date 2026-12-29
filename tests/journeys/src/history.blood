@@ -1,0 +1,45 @@
+namespace journeys
+
+fn history(mut suite: e2e.Suite, pulse: str, root: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let retry = suite.test("fix a draft and see one retry without leaking the draft")?
+    let log = "PULSE_EVAL_LOG=${retry.dir}/history/checks.jsonl"
+    retry.write("draft.pulse", "deck \"Private draft\" {")?
+    retry.step("env", [log.clone(), pulse.clone(), "check", "draft.pulse"], 1, [.Err("E0002")])?
+    retry.step("cp", ["$root/examples/evidence/clarity_steering.json", "."], 0, [])?
+    retry.step("cp", ["$root/tests/journeys/inputs/flow.pulse", "draft.pulse"], 0, [])?
+    retry.step("env", [log.clone(), pulse.clone(), "check", "draft.pulse"], 0, [.Out("beats=2")])?
+    retry.step("jq", ["-se", "map(.attempt_index) == [1,2] and map(.success) == [false,true]
+        and .[0].file_hash != .[1].file_hash and (tostring | contains(\"Private draft\") | not)", "history/checks.jsonl"], 0, [])?
+    retry.step("env", [log.clone(), pulse.clone(), "eval", "report", "--json"], 0, [.Save("report.json")])?
+    retry.step("jq", ["-e", ".first_attempts == 1 and .completed == 1 and .mean_retries_to_green == 1
+        and .top_failing_rules.E0002 == 1", "report.json"], 0, [])?
+    suite.record(retry)?
+
+    let race = suite.test("parallel CLI failures leave four complete, ordered attempts")?
+    race.write("bad.pulse", "deck \"Unfinished\" {")?
+    race.step("env", ["HOME=${race.dir}", "PULSE_EVAL_LOG=off", pulse.clone(), "check", "bad.pulse"],
+        1, [.Err("E0002"), .Absent(".pulse/evals/traces.jsonl")])?
+    // xargs supplies four simultaneous processes. The ledger is checked independently.
+    race.step("env", ["PULSE_EVAL_LOG=${race.dir}/history/checks.jsonl", "sh", "-c",
+        "printf 'bad.pulse\\n%.0s' 1 2 3 4 | xargs -P 4 -n 1 \"$$1\" check", "parallel", pulse.clone()], 1, [.Err("E0002")])?
+    race.step("jq", ["-se", "map(.attempt_index) == [1,2,3,4] and all(.[]; .success == false and .error_codes == [\"E0002\"])",
+        "history/checks.jsonl"], 0, [])?
+    suite.record(race)?
+}
+
+fn review(mut film: e2e.Scenario, pulse: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let log = "PULSE_EVAL_LOG=${film.dir}/history/checks.jsonl"
+    film.step("env", [log.clone(), pulse.clone(), "check", "flow.pulse"], 0, [])?
+    film.step("env", [log.clone(), pulse.clone(), "eval", "score", "--video", "flow.mp4", "--scores", "3/4/5/2/9"],
+        1, [.Err("five scores"), .Absent("history/owner_scores.jsonl")])?
+    film.step("env", [log.clone(), pulse.clone(), "eval", "score", "--video", "flow.mp4", "--pulse", "flow.pulse",
+        "--scores", "3/4/5/2/5", "--note", "Hold the forecast longer"], 0, [])?
+    film.step("jq", ["-se", "length == 1 and .[0].scores.Pacing == 2 and .[0].note == \"Hold the forecast longer\"",
+        "history/owner_scores.jsonl"], 0, [])?
+    film.step("jq", ["-se", "tostring | contains(\"Hold the forecast longer\") | not", "history/checks.jsonl"], 0, [])?
+    film.step("env", [log.clone(), pulse.clone(), "eval", "meta", "--json"], 0, [.Save("meta.json")])?
+    film.step("jq", ["-e", ".linked_reviews == 1 and .by_primitive.pipeline_flow.visuals_5 == 1
+        and .by_primitive.tensor_cube.pacing_low == 1", "meta.json"], 0, [])?
+}

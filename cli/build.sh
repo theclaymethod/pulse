@@ -1,9 +1,14 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
+CDPATH= cd "$(dirname "$0")"
 if [ -z "${BLOOD_BIN:-}" ]; then
-  stack=$(jq -r '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' ../pulse/stack.lock.json)
-  BLOOD_BIN=$(cd ../pulse/.build/stack/"$stack"/sdk/.toolchain && set -- blood-*/bin/blood && printf '%s/%s' "$PWD" "$1")
+  lock=../pulse/stack.lock.json
+  if [ -z "${BLOODSHOT_SDK:-}" ]; then
+    stack=$(jq -er '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' "$lock")
+    BLOODSHOT_SDK="$PWD/../pulse/.build/stack/$stack/sdk"
+  fi
+  version=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' "$lock")
+  BLOOD_BIN="$BLOODSHOT_SDK/.toolchain/blood-$version/bin/blood"
 fi
-[ -x "$BLOOD_BIN" ] || { echo 'Set BLOOD_BIN to the pinned Blood compiler' >&2; exit 1; }
+[ -f "$BLOOD_BIN" ] && [ -x "$BLOOD_BIN" ] || { echo "No executable at $BLOOD_BIN. Set BLOOD_BIN to the pinned Blood compiler." >&2; exit 1; }
 exec "$BLOOD_BIN" build pulse_cli.main -o "$PWD/pulse"

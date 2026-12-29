@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 caller=$PWD
-cd "$(dirname "$0")/.."
+CDPATH= cd "$(dirname "$0")/.."
 root=$PWD
 mode=${1:-all}
 case "$mode" in
@@ -9,13 +9,17 @@ case "$mode" in
     *) echo 'usage: tests/run [all|smoke|fail|pulse|record [actions]|replay scenario.blood [fixtures]]' >&2; exit 2 ;;
 esac
 if [ -z "${BLOODSHOT_SDK:-}" ] && { [ -z "${BLOOD_BIN:-}" ] || [ "$mode" = all ] || [ "$mode" = pulse ]; }; then
-    stack=$(jq -r '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' pulse/stack.lock.json)
+    stack=$(jq -er '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' pulse/stack.lock.json)
     BLOODSHOT_SDK="$root/pulse/.build/stack/$stack/sdk"
     if [ ! -d "$BLOODSHOT_SDK" ]; then BLOODSHOT_SDK="$HOME/dev/bloodshot"; fi
 fi
-export BLOODSHOT_SDK
-blood=${BLOOD_BIN:-"$BLOODSHOT_SDK/.toolchain/blood-0.0.23-f3fc22cb0/bin/blood"}
-[ -x "$blood" ] || { echo 'Set BLOOD_BIN or BLOODSHOT_SDK (Blood 0.0.23)' >&2; exit 2; }
+if [ -z "${BLOOD_BIN:-}" ]; then
+    version=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' pulse/stack.lock.json)
+    BLOOD_BIN="$BLOODSHOT_SDK/.toolchain/blood-$version/bin/blood"
+fi
+export BLOODSHOT_SDK BLOOD_BIN
+blood=$BLOOD_BIN
+[ -f "$blood" ] && [ -x "$blood" ] || { echo "No executable at $blood. Set BLOOD_BIN or BLOODSHOT_SDK." >&2; exit 2; }
 mkdir -p .scratch
 run=$(mktemp -d "$root/.scratch/e2e.XXXXXXXX")
 echo "Artifacts in $run" >&2

@@ -93,20 +93,15 @@ Static matching checks quantities and available units. It cannot determine wheth
 
 ### Choose a video backend
 
+Run `bin/build` with the [configured SDK](pulse/README.md) to build the Blood CLI, Chrome client and WebGPU renderer. The `--backend webgpu` option uses the same compiler as `pulse webgpu`. Choose a `.wgsl` or `.mp4` output. Explicit `--width` and `--height` override the target dimensions.
+
 ```sh
 mkdir -p out
 cp tests/journeys/inputs/flow.pulse examples/evidence/clarity_steering.json out/
 bin/pulse render out/flow.pulse --target portrait -o out/demo.mp4
 bin/pulse build examples/webgpu_showcase.pulse --backend webgpu -o out/scene.wgsl
-bin/pulse build examples/kinetic_type_showcase.pulse --backend fframes -o out/film
-bin/pulse export examples/minimal.pulse --to fframes out/other-film
-cd out/film
-cargo check
-cargo run -- frame 0 poster.png
-cargo run -- render movie.mp4
+bin/pulse build examples/webgpu_showcase.pulse --backend webgpu --width 192 --height 256 --fps 4 -o out/scene.mp4
 ```
-
-Run `bin/build` with the [configured SDK](pulse/README.md) to build the Blood CLI, Chrome client and WebGPU renderer. The `--backend webgpu` option uses the same compiler as `pulse webgpu`. Choose a `.wgsl` or `.mp4` output. Explicit `--width` and `--height` override the target dimensions.
 
 ### Hand off a film
 
@@ -164,6 +159,8 @@ ffmpeg -i silent.mp4 -i narration.wav -c:v copy -c:a aac -movflags +faststart ff
 
 ### Silent fframes project
 
+The Blood deck compiler currently rejects `--backend fframes` and `export --to fframes`. The following describes the legacy project format covered by the [export journeys](tests/journeys/src/decks.blood).
+
 Both fframes commands typecheck a card deck and write a new or empty project directory. The default is `<stem>.fframes`. It contains `Cargo.toml`, `src/main.rs`, `scene_ir.json` and local stills. The Rust program embeds the scene data and media at compile time. Rendering requires macOS with Metal, system fonts and FFmpeg for MP4 output. Cargo resolves fframes and its Skia renderer at exactly 1.5.0. Rust 1.101.0 built and rendered the portrait export of `examples/minimal.pulse` (390 frames at 60 fps). Rust 1.90.0 rejects `map_or_default` in fframes-media.
 
 The native export is a silent visual interpretation at 60 fps. It uses the checked timeline, which can differ from the browser’s measured narration. It draws spring type, masks, tracking, numbers, paths and zooms. Captured demos use their closing still. Structured cards use text and rows. Browser-only exits, clip playback, pointer motion, audio and transitions stay in the browser render. Use the browser backend for the complete narrated walkthrough.
@@ -178,7 +175,7 @@ bin/pulse render storage.pulse -o storage.mp4
 
 The silent starter compares weight storage at two bit depths. Edit the timed scenes in `storage.pulse` and the measurements in `storage.metrics.json`. Pulse creates both files together and refuses to overwrite either.
 
-Use Chromium with hardware WebGPU, FFmpeg and the local VoxCPM2 science-female voice. The default portrait render is 1080×1440 at 60 fps. The native WGSL shaders and fonts ship with Pulse. The renderer works offline and shows “WebGPU required” when it cannot acquire a hardware adapter.
+Use Chromium with hardware WebGPU and FFmpeg. The default portrait render is 1080×1440 at 60 fps. The renderer works offline and reports “WebGPU required” when it cannot acquire an adapter.
 
 To watch a single four-pixel patch turn into a glyph, render the [CartridgeBOY walkthrough](examples/welch3d_cartridgeboy_v2_subframes.pulse). Its `focus_slab` moves, animated surfaces and cutaway are all written in Pulse. The lighthouse is generated from geometric shapes and uses no game assets.
 

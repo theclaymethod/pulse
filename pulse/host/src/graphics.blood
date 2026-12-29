@@ -79,10 +79,11 @@ pub fn resolve_graphics(host: Host, text: str, fallback: str) -> u8
     }
     let layers = Vec.new<J>()
     for i in 0..requests.len() {
-        let name = requests[i].str_at("style")
+        let style = requests[i].str_at("style")
+        let name = if style.is_empty() { fallback.clone() } else { move style }
         let .Some(colors) = palette(name) else {
             say("$i")
-            warn("Inline graphic () Unknown style '$name'. See pulse graphics")
+            warn(if name.is_empty() { "Choose a style" } else { "Unknown style '$name'. See pulse graphics" })
             return 1
         }
         let layer = jobj()

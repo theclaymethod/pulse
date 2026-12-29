@@ -1,0 +1,22 @@
+# Template: how something works inside, for someone who has only seen the outside.
+# Replace every line. Show the parts, what repeats, why it was built that way and what it costs.
+explain HOW THE THING WORKS
+source @AUTHOR on X
+
+hook What it does, with the *odd part* starred.
+say What the thing is for, and the one odd thing about how it does it.
+stack The top part | The middle part x2 | The bottom part
+say Its parts, from top to bottom. Say which part runs more than once.
+loop First stop | Second stop | Third stop | x8 passes
+say What repeats, and how many times round it goes.
+fork The choice its makers faced | The costly way | The way they took*
+say Why it was built this way and not the obvious way.
+stat NUMBER | what the design saves
+say What that choice buys, as one figure.
+surface accent
+hook The price of the trick, with the *cost* starred.
+say What the design gives up.
+versus How it used to work | How it works now
+say The whole change in one line.
+stamp The idea in *four words.*
+say The idea again, plainly.

@@ -16,7 +16,7 @@ pub fn Theme.ember() -> Theme {
         accent: ui.Color.srgb(146u8,164u8,255u8,1.0), good: ui.Color.srgb(111u8,232u8,191u8,1.0),
         bad: ui.Color.srgb(255u8,98u8,108u8,1.0), warn: ui.Color.srgb(255u8,186u8,81u8,1.0),
         head: ui.FACE_BOLD, strong: ui.FACE_MEDIUM, text: ui.FACE_REGULAR,
-        radius: 18.0, stroke: 3.0, bounce: 0.5, wash: false,
+        radius: 18.0, stroke: 3.0, bounce: 0.5, wash: true,
     }
 }
 
@@ -91,6 +91,24 @@ priv fn contrast(a: ui.Color, b: ui.Color) -> f64 {
 priv fn fading(c: ui.Color, page: ui.Color) -> f64 {
     let (x,y)=(luminance(c)*0.85+luminance(page)*0.15,luminance(page))
     std.f64.round_ties_even((std.f64.max(x,y)+0.05)/(std.f64.min(x,y)+0.05)*10.0)/10.0
+}
+
+/// A color moved toward the ink until it reads on the page.
+priv fn lifted(c: ui.Color, page: ui.Color, ink: ui.Color) -> ui.Color {
+    for k in [0.0f32,0.25f32,0.5f32,0.75f32] {
+        let m=ui.Color.mix_srgb(c,ink,k)
+        if fading(m,page)>=3.4 { return m }
+    }
+    ink
+}
+/// The theme of a card that sits on a flipped surface. `ink` swaps the page and the ink. `accent`
+/// floods the page with the accent. Any other name leaves the theme as it is.
+pub fn Theme.on(th: Theme, surface: str) -> Theme {
+    if surface!="ink" && surface!="accent" { return th }
+    let page=if surface=="ink" {th.ink} else {th.accent}
+    let ink=if surface=="ink" || contrast(th.page,page)>=contrast(th.ink,page) {th.page} else {th.ink}
+    Theme { page, ink, accent: if surface=="ink" {lifted(th.accent,page,ink)} else {ink},
+        good: lifted(th.good,page,ink), bad: lifted(th.bad,page,ink), warn: lifted(th.warn,page,ink), ..th }
 }
 
 /// The tokens file of a Bleed document, an unpacked Bleed project folder or a bare tokens.json.

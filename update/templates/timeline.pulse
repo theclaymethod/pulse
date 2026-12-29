@@ -1,0 +1,19 @@
+# Template: how something unfolded, for someone who missed it. Moments in order, the turn, the lesson.
+# Replace every line. Quoted text is word for word.
+explain WHAT HAPPENED
+source @AUTHOR on X
+
+hook The outcome, with the *surprise* starred.
+say How it ended, in one line, before going back to the start.
+timeline Mon It begins | Wed The first sign | Fri It breaks | Sat It is fixed
+say The moments in order. One short clause for each.
+fork The moment that decided it | What they tried | What worked*
+say The choice that mattered, and which way it went.
+redact Two or three sentences from the record, word for word, with *the line that matters* starred. | Where it is from
+say What the record says once the noise is taken out.
+steps The cause | The effect | The fix
+say Why it happened, in order.
+quote One sentence from someone who was there, word for word. | WHO
+say What they learned.
+stamp The lesson in *four words.*
+say The lesson again, as a plain instruction.

@@ -1,0 +1,48 @@
+explain How to make your agent time travel
+source @rohit4verse on X
+
+hook Can a robot *peek* at tomorrow?
+say Imagine a robot helper that guesses what will happen next. Can it peek at tomorrow?
+
+timeline Oct-31 A question about jobs | Nov-6 The answer comes out
+say On October thirty first, it got a question about jobs. The answer only came out on November sixth.
+
+fork Ask it the same question again | Only old pages | A later page*
+say Later, people asked the same question again. It was meant to see only old pages, but a later page slipped in.
+
+bars Live, that day 8% | Replayed later* 94%
+say Its chance for the right answer jumped from eight percent to ninety four. It was not smarter. It had peeked.
+
+passage the agent pulled the answer from *a report that would not exist for another six days.* | @rohit4verse
+say It pulled the answer from a report that would not exist for six more days.
+
+versus It looks like a genius | It just read the answer
+say On a score sheet, this looks like a brilliant new robot. Really, it just read the answer before you did.
+
+myth A date filter hides the future | Old pages can get new words
+say You might think asking for old pages is enough. But an old page can be changed to say new things.
+
+tally 129 of 196 | reruns where later news leaked in
+say A popular date filter leaked later news in one hundred twenty nine of one hundred ninety six reruns.
+
+surface ink
+hook So build a *time machine.*
+say So build the robot a time machine. It needs three locks.
+
+stack Stop the clock | Cut the internet | Only old copies
+say First, stop the clock, so today is the day of the question. Next, cut the wire to the internet.
+
+hook Inside, it is always *that day*
+say Every clock inside must say it is still the day of the question.
+
+versus Any page from today | Only copies saved back then
+say Last, give it only copies of pages saved on that day or before. If there is no copy, it gets nothing new.
+
+steps Ask the question | Robot sees only the past | Check its answer
+say Now you can ask an old question again, let the robot see only the past, and then check its answer.
+
+versus Wait months for the answer | Test on the past, today
+say And there is a bonus. You do not wait months to learn if a guess was right. You test on the past, today.
+
+stamp No peeking at *tomorrow.*
+say So remember, no peeking at tomorrow.

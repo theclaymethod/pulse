@@ -1,0 +1,36 @@
+explain How GLM5.4 thinks again
+source @ali_taha on X
+
+hook An AI that thinks *twice*
+say Meet GLM5.4. It is a computer brain that answers questions, and it has a neat trick.
+steps Think hard | Say one word | Drop the rest
+say Usually, a computer brain thinks hard, says just one word, and drops the rest.
+hook Like writing a book and *forgetting*
+say Imagine writing a book, but after each page you forget every thought that is not written down.
+fork How can it think more? | Build it bigger | Go around again*
+say So how can it think more before each word? You could build a bigger one. Or you could go around again.
+stack First 26 floors | Middle 28 floors x2 | Last 24 floors
+say This one thinks in floors, like a tall building. It climbs the middle floors twice.
+loop Think | Think more | x2 laps
+say Going around again is called looping. Same floors, two trips.
+equation 26: floors to start | + 28 x 2: the middle, twice | + 24: floors to finish
+say Twenty six floors to start. Twenty eight in the middle, climbed twice. Twenty four to finish.
+stat 106 | floors of thinking, from 78 built
+say So it gets the thinking of one hundred and six floors, while only keeping seventy eight.
+bars Work before 100% | Work now* 55%
+say Thinking more each time means it needs fewer words to answer. That is about half the work.
+stat 7x | more askers served at once
+say It also saves memory. One machine can help about seven times as many askers at once as without looping.
+surface ink
+hook But we cannot *see* that thinking
+say Here is the catch. Much of that thinking happens inside, where nobody can read it.
+passage It will not appear in the chain of thought, *it will not be read,* and it may very well not be understood. | @ali_taha, on the second trip
+say The author says it plainly. That second trip will not be read.
+myth It writes down every thought | Some thoughts stay hidden
+say The words it writes are only part of the story.
+stat 8% | harder to watch than the old model
+say In tests, watching its written thoughts was about eight percent harder than before.
+matrix Old, New | Says no to harm: Yes, Yes*
+say The good news is that it says no to harmful requests just as well as the old one.
+stamp Think deeper, but *keep watching*
+say Thinking deeper is useful. So we must keep watching closely.

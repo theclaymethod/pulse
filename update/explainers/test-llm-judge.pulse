@@ -1,0 +1,42 @@
+explain Check the checker
+source @htahir111 on X
+
+hook Who checks the *checker?*
+say Imagine a robot helper that answers shoppers. A second robot grades its answers.
+pipeline Shopper asks | Helper replies | Grader grades
+say The shopper asks, the helper replies, and the grader says if the reply was good.
+myth It sounds sensible, so trust it | Test it on answers you already know
+say Do not trust the grader just because it sounds sensible. Test it first.
+
+stat 100 | practice replies to test it on
+say The author made one hundred practice replies to test the grader on.
+tally 19 of 100 | replies that made up a rule
+say Nineteen of them made up a shop rule that does not exist.
+surface accent
+stat 81% | right, by passing everything
+say A lazy grader that passes everything is right eighty one percent of the time.
+tally 0 of 19 | made-up rules it caught
+say Yet it catches none of the nineteen. So count what it misses, not just the score.
+
+versus Score it from 1 to 5 | Ask one yes or no question
+say Next, do not ask for a score from one to five. Ask yes or no.
+tally 8 of 56 | bad replies got a perfect 5
+say With scores, eight of fifty six bad replies still got a perfect five.
+passage I've emailed your prepaid return label and *refunded $65.00* to your original payment method. | A reply scored 5
+say One top scoring reply said the money was sent back. The helper never actually sent it.
+fork Did it make up a rule? | Yes: fail it* | No: pass it
+say A question like this is easy to check. You can point at the words.
+
+quote The trouble is that nobody can say what separates a 3 from a 4. | @htahir111
+say Nobody can say what makes a three different from a four. So the number does not tell you much.
+steps People mark answers | Grader marks them too | Compare the two
+say So people mark each answer first. The grader marks them too. Then you compare.
+loop Mark answers | Run grader | Compare | Fix grader
+say When they disagree, fix the grader's instructions, and go round again.
+matrix Flagged, Passed | Made-up rule: 19*, 0 | Honest reply: 2, 79
+say After fixes, it caught all nineteen made-up rules, and wrongly flagged just two replies with no made-up rule.
+surface ink
+myth Good on practice means good | Try it on new answers it never saw
+say But it practiced on those. The real test is new answers it has never seen.
+stamp Test the grader *before* you trust it
+say So test the grader before you trust it.

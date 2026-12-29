@@ -3,7 +3,7 @@
 explain TITLE OF THE ARTICLE
 source @AUTHOR on X
 
-hook The surprising claim, with the *key words* starred.
+hook The surprising claim, with *key words* starred.
 say The claim again, in one plain spoken sentence.
 stat NUMBER | what the number counts
 say The one figure that makes the claim real.

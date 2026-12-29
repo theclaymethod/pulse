@@ -107,12 +107,24 @@ priv fn Ck.labels(mut c: Ck, items: Vec<Node>, low: u64, high: u64, words: u64, 
     let nodes = Vec.new<Node>()
     for item in items { if item.kind != "arrow" { nodes.push(item.clone()) } }
     let joined = if nodes.len() > 0 { 2 * nodes.len() - 1 } else { 1 }
-    if arrows && items.len() != joined { c.err("E0002", "$field are joined with ->", owner, "", "\"A\" -> \"B\" -> \"C\"") }
+    let alternating = items.len() == joined
+    if arrows && alternating {
+        for i in 0..items.len() {
+            if (i % 2 == 1) != (items[i].kind == "arrow") { alternating = false }
+        }
+    }
+    if arrows && !alternating { c.err("E0002", "$field are joined with ->", owner, "", "\"A\" -> \"B\" -> \"C\"") }
     if nodes.len() < low || nodes.len() > high {
         c.err("E0206", "$field needs $low to $high entries, found ${nodes.len()}", owner, "List<$low..$high>", "")
     }
     let out = Vec.new<str>()
-    for node in nodes { out.push(c.text(node, "$field entry", .{ cap: words })) }
+    for node in nodes {
+        let label = c.text(node, "$field entry", .{ cap: words })
+        if arrows && node.kind == "str" && label.replace("*", "").trim().is_empty() {
+            c.err("E0105", "$field entry cannot be empty", node.span, "expected nonempty label", "supply nonempty strings")
+        }
+        out.push(move label)
+    }
     out
 }
 
@@ -178,6 +190,10 @@ priv fn Ck.loupe(mut c: Ck, prop: Prop) -> Option<str> {
     let .Some(a) = at else { return .None }
     for v in o { if v < 0.0 || v > 1.0 { c.err("E0105", "loupe points are fractions of the media, 0 to 1", prop.span, "", ""); return .None } }
     for v in a { if v < 0.0 || v > 1.0 { c.err("E0105", "loupe points are fractions of the media, 0 to 1", prop.span, "", ""); return .None } }
+    if zoom <= 0.0 || size <= 0.0 || size > 1.0 {
+        c.err("E0105", "loupe zoom must be positive and size must be in (0, 1]", prop.span, "", "")
+        return .None
+    }
     .Some("Camera.loupe(origin=${pytuple(o)}, at=${pytuple(a)}, zoom=${pyfloat(zoom)}, size=${pyfloat(size)})")
 }
 
@@ -416,16 +432,30 @@ priv fn Ck.lower_kind(mut c: Ck, node: Stmt, props: Props, mut card: Card, mut c
             }
         }
         for name in words_of("start speed") {
-            if c.one(props, name, 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set(name, fmt(v.value)) } }
+            if c.one(props, name, 1) is .Some(p) {
+                if c.number(p.items[0]) is .Some(v) {
+                    if name == "start" && v.value < 0.0 { c.err("E0105", "start must be non-negative", p.items[0].span, "", "") }
+                    else if name == "speed" && v.value <= 0.0 { c.err("E0105", "speed must be positive", p.items[0].span, "", "") }
+                    else { card.set(name, fmt(v.value)) }
+                }
+            }
         }
         if c.one(props, "pan", 1) is .Some(p) {
-            if c.coords(p.items[0], 2, "pan") is .Some(at) { camera.push("Camera.pan(to=${pytuple(at)}, side='')") }
+            if c.coords(p.items[0], 2, "pan") is .Some(at) {
+                if at[0] < 0.0 || at[0] > 1.0 || at[1] < 0.0 || at[1] > 1.0 {
+                    c.err("E0105", "pan points are fractions of the media, 0 to 1", p.span, "", "")
+                } else { camera.push("Camera.pan(to=${pytuple(at)}, side='')") }
+            }
         }
         if !plate { if c.one(props, "loupe", 0) is .Some(p) { if c.loupe(p) is .Some(line) { camera.push(line.clone()) } } }
         if c.one(props, "box", 2) is .Some(p) {
             if c.coords(p.items[0], 4, "box") is .Some(rect) {
-                let label = c.text(p.items[1], "box label", .{ cap: 3 })
-                camera.push("Camera.box(rect=${pytuple(rect)}, label=${repr(label)})")
+                if rect[0] < 0.0 || rect[1] < 0.0 || rect[2] <= 0.0 || rect[3] <= 0.0 || std.f64.max(rect[0] + rect[2], rect[1] + rect[3]) > 1.000000001 {
+                    c.err("E0105", "box is (x, y, w, h) in fractions of the media, staying within 0 to 1", p.span, "", "")
+                } else {
+                    let label = c.text(p.items[1], "box label", .{ cap: 3 })
+                    camera.push("Camera.box(rect=${pytuple(rect)}, label=${repr(label)})")
+                }
             }
         }
     } else if kind == "split" {
@@ -461,7 +491,13 @@ priv fn Ck.lower_kind(mut c: Ck, node: Stmt, props: Props, mut card: Card, mut c
     } else if kind == "timeline" {
         for n in c.labels(items, 3, 4, 3, "steps", node.span, true) { card.rows.push(Item { label: n.clone(), value: "" }) }
         c.label(mut card, props, kind, "title", true)
-        if c.one(props, "active", 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set("active", fmt(v.value)) } }
+        if c.one(props, "active", 1) is .Some(p) {
+            if c.number(p.items[0]) is .Some(v) {
+                if !v.unit.is_empty() || v.value != std.f64.trunc(v.value) || v.value < 1.0 || (!card.rows.is_empty() && v.value > card.rows.len().to_f64()) {
+                    c.err("E0105", "active step ${v.shown()} is outside 1..${card.rows.len()}", p.items[0].span, "expected a whole step number", "")
+                } else { card.set("active", fmt(v.value)) }
+            }
+        }
         else if !props.has("active") { c.err("E0104", "timeline needs `active n`", node.span, "which step is lit?", "") }
     } else if kind == "code" {
         let _ = c.head(node, "", "code { line \"...\" }")
@@ -475,7 +511,13 @@ priv fn Ck.lower_kind(mut c: Ck, node: Stmt, props: Props, mut card: Card, mut c
             card.rows.push(Item { label: shown.clone(), value: "" })
         }
         c.label(mut card, props, kind, "title", true)
-        if c.one(props, "highlight", 1) is .Some(p) { if c.number(p.items[0]) is .Some(v) { card.set("highlight", fmt(v.value)) } }
+        if c.one(props, "highlight", 1) is .Some(p) {
+            if c.number(p.items[0]) is .Some(v) {
+                if !v.unit.is_empty() || v.value != std.f64.trunc(v.value) || v.value < 1.0 || (!card.rows.is_empty() && v.value > card.rows.len().to_f64()) {
+                    c.err("E0105", "highlight line ${v.shown()} is outside 1..${card.rows.len()}", p.items[0].span, "expected a whole line number", "")
+                } else { card.set("highlight", fmt(v.value)) }
+            }
+        }
     } else if kind == "callout" {
         let stat: Option<Node> = .None
         if c.one(props, "stat", 1) is .Some(p) { stat = .Some(p.items[0].clone()) }

@@ -36,8 +36,9 @@ pub fn resolve(requests: Vec<Request>, fallback_style: str) -> Vec<Layer> fails 
         if !r.kind.is_empty() {
             fail Refusal { index, message: "$subject Native graphics cannot draw this yet. Only style palettes resolve." }
         }
-        let .Some(t) = find(r.style) else { fail Refusal { index, message: "$subject Choose a style" } }
-        layers.push(Layer { style: r.style.clone(), paper: rgb(t.colors.paper), ink: rgb(t.colors.ink) })
+        let style = if r.style.is_empty() { fallback_style.clone() } else { r.style.clone() }
+        let .Some(t) = find(style) else { fail Refusal { index, message: "$subject Choose a style" } }
+        layers.push(Layer { style: style.clone(), paper: rgb(t.colors.paper), ink: rgb(t.colors.ink) })
     }
     move layers
 }

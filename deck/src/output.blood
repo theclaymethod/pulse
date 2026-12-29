@@ -14,17 +14,18 @@ priv fn rich(s: str) -> str {
     out
 }
 
-priv const STYLE_PALETTES: str = "swiss=#f2f0ea,#1d1d1b,#e5431f vox=#fbf4e4,#14120f,#f6c700 wendover=#eef2f4,#1b2630,#c2452d xkcd=#ffffff,#111111,#2f6db5 3b1b=#10141c,#eef2f8,#58a6d6 obsidian=#111113,#f4f4f2,#d9a441"
+/// Canonical 18-style palettes synced with pulse/art/themes.blood: paper,ink,surface,rule,accent,ok,warn.
+priv const STYLE_PALETTES: str = "blood=#10090C,#FFF3E9,#241015,#72343F,#FF4C56,#83EBC6,#FFA884 real_engineering=#18222D,#F4EBD9,#233444,#687D88,#FFBD65,#9AD4B7,#FFBD65 swiss=#F5F1E8,#141413,#FBF8F1,#DCD7CB,#D9381E,#375944,#BD2E18 obsidian=#111214,#F3EFE6,#1B1D22,#383A41,#D98A1E,#A5C499,#EAAA50 hinoki=#EFE6D8,#261C15,#F7F1E7,#DFCBB1,#C84B28,#495838,#96381F braun=#EAEAE6,#242422,#F3F3EF,#D2D3CD,#BB4411,#5A6B53,#A5370A glass=#E6DFD6,#272524,#F7F5F0,#D0C9C1,#624A40,#3F574D,#5A4338 riso=#F4EFE4,#1D3B8B,#FBF7EE,#D8D5D3,#E84A3C,#1D3B8B,#AD2F27 vox=#FBF7ED,#202224,#FFFCF5,#D3CEC2,#BA4527,#234DA9,#A93921 wendover=#0C1929,#F2F6F7,#142637,#354F62,#FFB64C,#63C8BC,#FFC164 branch=#111E30,#F5F8FD,#192C42,#3F5974,#FFB455,#67DDC2,#FF9985 codingtrain=#FFF9EE,#302044,#FFFCF6,#D8C9CC,#D91B66,#096654,#AC4416 xkcd=#FEFEFC,#141414,#FEFEFC,#C9C9C6,#D4281C,#2A6A35,#C22115 3b1b=#111111,#FFFFFF,#16181E,#444444,#58C4DD,#83C167,#FC6255 welch=#111010,#F4ECDC,#1A1817,#3D3832,#FFD35A,#8FB58A,#F0876A kurzgesagt=#1A1040,#FFF8EC,#271A5C,#4B3894,#FF8A3D,#5FE0B0,#FF7A9A mustard=#F0B840,#16262F,#F8DDA0,#C98E22,#AE2F19,#0E454B,#84200F fireship=#0D0E12,#F7F8FA,#16181F,#2C303B,#FF5A1F,#7EE787,#FF7B72"
 
 priv fn palette(style: str) -> str {
     for entry in STYLE_PALETTES.split(" ") {
         let parts = entry.split("=")
         if parts[0] == style {
             let c = parts[1].split(",")
-            return ":root{--paper:${c[0]};--ink:${c[1]};--accent:${c[2]}}"
+            return ":root{--paper:${c[0]};--ink:${c[1]};--surface:${c[2]};--rule:${c[3]};--accent:${c[4]};--ok:${c[5]};--warn:${c[6]}}"
         }
     }
-    ":root{--paper:#f2f0ea;--ink:#1d1d1b;--accent:#e5431f}"
+    ":root{--paper:#F5F1E8;--ink:#141413;--surface:#FBF8F1;--rule:#DCD7CB;--accent:#D9381E;--ok:#375944;--warn:#BD2E18}"
 }
 
 priv fn mime(path: str) -> str {
@@ -44,12 +45,19 @@ priv fn image(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 priv fn section(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let card = beat.card.clone()
     let kind = beat.kind.clone()
-    let out = "<section class=\"$kind\">\n"
+    let surf = if card.has("surface") { " data-surface=\"${esc(card.get("surface"))}\"" } else { "" }
+    let out = "<section class=\"$kind\"$surf>\n"
     let heading = ""
     for key in words_of("title text headline sub") { if heading.is_empty() { heading = card.get(key) } }
-    if card.has("kicker") { out.push("<p>${esc(card.get("kicker"))}</p>\n") }
+    if card.has("kicker") { out.push("<p class=\"kicker\">${esc(card.get("kicker"))}</p>\n") }
     if kind == "hook" { out.push("<h1>${rich(heading)}</h1>\n") } else if !heading.is_empty() { out.push("<h2>${rich(heading)}</h2>\n") }
     if card.has("description") { out.push("<p>${esc(card.get("description"))}</p>\n") }
+    if card.has("request") { out.push("<p class=\"request\">${esc(card.get("request"))}</p>\n") }
+    if !card.proves.is_empty() {
+        out.push("<ol class=\"proves\">\n")
+        for claim in card.proves { out.push("<li>${rich(claim)}</li>\n") }
+        out.push("</ol>\n")
+    }
     if card.has("stat") { out.push("<p class=\"stat\">${rich(card.get("stat"))}</p>\n") }
     if card.has("before") {
         let unit = card.get("unit")
@@ -57,24 +65,55 @@ priv fn section(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError 
     }
     if card.has("media") { out.push("${image(card.get("media"))?}\n") }
     if kind == "split" {
+        out.push("<div class=\"split-grid\">\n")
         for row in card.rows {
             out.push("<figure><figcaption>${rich(row.label)}</figcaption>")
             if !row.value.is_empty() { out.push(image(row.value)?) }
             out.push("</figure>\n")
         }
+        out.push("</div>\n")
+    } else if kind == "matrix" && !card.rows.is_empty() {
+        out.push("<table class=\"matrix-table\"><thead><tr><th></th>")
+        for col in card.get("cols").split("|") { if !col.is_empty() { out.push("<th>${rich(col)}</th>") } }
+        out.push("</tr></thead><tbody>\n")
+        for row in card.rows {
+            out.push("<tr><th>${rich(row.label)}</th>")
+            for cell in row.value.split(" ") {
+                if !cell.is_empty() { out.push("<td class=\"cell-${esc(cell)}\">${esc(cell)}</td>") }
+            }
+            out.push("</tr>\n")
+        }
+        out.push("</tbody></table>\n")
     } else if !card.rows.is_empty() {
         if kind == "code" {
+            let hl = std.num.parse_u64(card.get("highlight")) ?? 0
             out.push("<pre>")
-            for row in card.rows { out.push("${esc(row.label)}\n") }
-            out.push("</pre>\n")
-        } else {
-            let tag = if kind == "flow" || kind == "timeline" { "ol" } else { "ul" }
-            out.push("<$tag>\n")
-            for row in card.rows {
-                let value = if row.value.is_empty() { "" } else { " <b>${esc(row.value)}</b>" }
-                out.push("<li>${rich(row.label)}$value</li>\n")
+            for i in 0..card.rows.len() {
+                if hl == i + 1 { out.push("<span class=\"hl\">${esc(card.rows[i].label)}</span>\n") }
+                else { out.push("${esc(card.rows[i].label)}\n") }
             }
-            out.push("</$tag>\n")
+            out.push("</pre>\n")
+        } else if kind == "flow" {
+            out.push("<ol class=\"flow-nodes\">\n")
+            for row in card.rows { out.push("<li>${rich(row.label)}</li>\n") }
+            out.push("</ol>\n")
+        } else if kind == "timeline" {
+            let active = std.num.parse_u64(card.get("active")) ?? 0
+            out.push("<ol class=\"timeline-steps\">\n")
+            for i in 0..card.rows.len() {
+                let cls = if active == i + 1 { " class=\"active\"" } else { "" }
+                out.push("<li$cls>${rich(card.rows[i].label)}</li>\n")
+            }
+            out.push("</ol>\n")
+        } else {
+            let chosen = card.get("chosen")
+            out.push("<ul>\n")
+            for row in card.rows {
+                let cls = if kind == "flag" && !chosen.is_empty() && row.label == chosen { " class=\"chosen\"" } else { "" }
+                let value = if row.value.is_empty() { "" } else { " <b>${esc(row.value)}</b>" }
+                out.push("<li$cls>${rich(row.label)}$value</li>\n")
+            }
+            out.push("</ul>\n")
         }
     }
     for key in words_of("badge chip label source") { if card.has(key) { out.push("<p><small>${esc(card.get(key))}</small></p>\n") } }
@@ -86,7 +125,7 @@ priv fn section(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError 
 pub fn essay(deck: Checked) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let body = ""
     for beat in deck.beats { body.push(section(beat)?) }
-    let css = "body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif}section{margin:0 0 3rem}h1{font-size:2.6rem;line-height:1.05}h2{font-size:1.7rem;line-height:1.15}mark{background:none;color:var(--accent)}img{display:block;width:100%;height:auto}figure{margin:1rem 0}.stat{font-size:2.4rem;font-weight:700;margin:.4rem 0}pre{overflow-x:auto}"
+    let css = "*{box-sizing:border-box}body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}section{margin:0 0 3rem;padding:1.25rem;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}section[data-surface=\"ink\"]{background:var(--ink);color:var(--paper)}section[data-surface=\"accent\"]{background:var(--accent);color:var(--paper)}section[data-surface=\"accent\"] mark{color:inherit;text-decoration:underline;text-underline-offset:.14em}h1{font-size:2.4rem;line-height:1.08;margin:.25rem 0 .75rem}h2{font-size:1.65rem;line-height:1.15;margin:.25rem 0 .75rem}mark{background:none;color:var(--accent)}img{display:block;width:100%;height:auto;border-radius:6px}figure{margin:0}.split-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}.stat{font-size:2.3rem;font-weight:700;margin:.4rem 0;font-variant-numeric:tabular-nums}.flow-nodes{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;list-style:none;padding:0;margin:.75rem 0}.flow-nodes li{padding:.55rem .9rem;border:1px solid var(--rule);border-radius:8px;background:var(--paper);font-weight:600}.flow-nodes li+li::before{content:\"→ \";color:var(--accent);margin-right:.25rem}.timeline-steps li.active,.chosen{color:var(--accent);font-weight:700}.matrix-table{width:100%;border-collapse:collapse;margin:.75rem 0}.matrix-table th,.matrix-table td{padding:.45rem .6rem;border-bottom:1px solid var(--rule);text-align:left}.cell-ok{color:var(--ok);font-weight:700}.cell-warn,.cell-bad{color:var(--warn);font-weight:700}pre{overflow-x:auto;padding:.75rem;border-radius:6px;background:var(--paper);border:1px solid var(--rule)}pre .hl{color:var(--accent);font-weight:700}"
     "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${esc(deck.title)}</title>\n<style>${palette(deck.style)}$css</style>\n</head>\n<body>\n<main>\n$body</main>\n</body>\n</html>\n"
 }
 
@@ -131,9 +170,18 @@ pub fn sheet(deck: Checked) -> Vec<u8> {
         for key in words_of("title text headline sub") { if heading.is_empty() { heading = beat.card.get(key) } }
         if beat.kind == "stamp" { heading = std.text.upper(heading) }
         wrap(mut lines, 15, heading)
+        if beat.card.has("request") { wrap(mut lines, 11, beat.card.get("request")) }
+        for i in 0..beat.card.proves.len() { wrap(mut lines, 11, "${i + 1}. ${beat.card.proves[i]}") }
         if beat.card.has("stat") { wrap(mut lines, 18, beat.card.get("stat")) }
         if beat.card.has("before") { wrap(mut lines, 18, "${beat.card.get("before")} -> ${beat.card.get("after")} ${beat.card.get("unit")}") }
-        for row in beat.card.rows { wrap(mut lines, 11, "- ${row.label} ${if beat.kind == "split" { "" } else { row.value.clone() }}") }
+        if beat.kind == "matrix" && beat.card.has("cols") { wrap(mut lines, 11, "Columns: ${beat.card.get("cols").replace("|", " | ")}") }
+        let active = if beat.kind == "timeline" { std.num.parse_u64(beat.card.get("active")) ?? 0 } else { 0 }
+        let chosen = if beat.kind == "flag" { beat.card.get("chosen") } else { "" }
+        for i in 0..beat.card.rows.len() {
+            let row = beat.card.rows[i].clone()
+            let mark = if active == i + 1 { " [active]" } else if !chosen.is_empty() && row.label == chosen { " [chosen]" } else { "" }
+            wrap(mut lines, 11, "- ${row.label}$mark ${if beat.kind == "split" { "" } else { row.value.clone() }}")
+        }
         for key in words_of("badge chip label source") { if beat.card.has(key) { wrap(mut lines, 10, beat.card.get(key)) } }
         wrap(mut lines, 11, beat.say)
     }

@@ -902,7 +902,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let (broad,tall)=slam(mut view,mut stage,kind,marked,t,if kind=="stamp" {ink} else {hot(th,g)},EYE,if framed {800.0} else {900.0},most,p.frame,start,if kind=="hook" {2.0} else {1.5})
         if framed {
             let drawn=settle(p.frame,start+2.0,16.0)
-            pen.round_rect(box(MID-broad*0.5-56.0,EYE-tall*0.5-44.0,broad+112.0,tall+88.0),(th.radius+10.0).to_f32(),(0.0,drawn.to_f32()),
+            pen.round_rect(box(MID-broad*0.54-56.0,EYE-tall*0.5-44.0,broad*1.08+112.0,tall+88.0),(th.radius+10.0).to_f32(),(0.0,drawn.to_f32()),
                 ui.canvas.StrokeStyle {ink:if kind=="stamp" {ink} else {hot(th,g)},width:(th.stroke+4.0).to_f32()})
         }
     }

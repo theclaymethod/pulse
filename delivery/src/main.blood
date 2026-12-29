@@ -106,7 +106,8 @@ priv fn execute(a: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Pro
     }
     if o.inventory { return package_film(o,"")? }
     if std.sys.Fs.exists(o.out) ?? true { fail Issue { detail:"Choose a new directory. ${o.out} exists or is inaccessible." } }
-    let parent=std.path.parent(o.out) ?? "."
+    let above=std.path.parent(o.out) ?? ""
+    let parent=if above.is_empty() { "." } else { above }
     std.sys.Fs.make_dir_all(parent) catch { _ => fail Issue { detail:"Cannot create $parent" } }
     let (pid,seed)=std.sys.Fs.temp_seed(o.out)
     let folder=std.path.join(parent,".delivery.$pid.$seed")

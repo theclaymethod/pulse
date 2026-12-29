@@ -64,7 +64,8 @@ fn smooth_union(a: f32, b: f32, k: f32) -> f32 {
 fn paint(base: vec3f, p: vec2f, d: f32, t: f32, ink: vec3f, r: f32, bands: f32) -> vec3f {
     let aa = 1.0/r;
     if bands == 0.0 { return mix(base, ink, 1.0-smoothstep(-aa,aa,d)); }
-    let a = atan2(p.y,p.x);
+    // Metal returns NaN for atan2(0,0), which would print a black pixel at the shape's center.
+    let a = select(0.0, atan2(p.y,p.x), any(p != vec2f(0)));
     let phase = bands*d + t*1.8;
     let stripe = 1.0 - smoothstep(0.04, 0.04 + aa*bands, abs(fract(phase+0.5)-0.5));
     let light = 0.5 + 0.5*cos(3.0*a - t*1.4 + d*6.0);

@@ -95,10 +95,13 @@ pub fn verify(path: str, frames: u64, fps: u64, width: u64, height: u64, require
     let h=number(v.get("height") ?? "")?
     let n=number(v.get("nb_frames") ?? "")?
     let rate=ratio(v.get("avg_frame_rate") ?? "")?
+    // ffprobe prefixes side data keys, as in side_datum/display_matrix:rotation.
+    let rotated=false
+    for key in v.keys_view() { if key.ends_with("rotation") && (v.get(key) ?? "0")!="0" { rotated=true } }
     if rate<1.0 || rate!=rate.round() || ratio(v.get("r_frame_rate") ?? "")?!=rate {
         fail Issue { detail: "Need constant whole fps, measured $rate" }
     }
-    if n<2 || (frames>0 && n!=frames) || (fps>0 && fps.to_f64()!=rate) || (width>0 && width!=w) || (height>0 && height!=h) || (v.get("rotation") ?? "0")!="0" {
+    if n<2 || (frames>0 && n!=frames) || (fps>0 && fps.to_f64()!=rate) || (width>0 && width!=w) || (height>0 && height!=h) || rotated {
         let expected=if frames==0 { "at least 2" } else { "$frames" }
         fail Issue { detail: "Measured $n frames at $rate fps, ${w}x$h. Expected $expected frames at $fps fps, ${width}x$height without rotation" }
     }

@@ -1,6 +1,6 @@
 # Direct a Bleed design in Pulse
 
-`pulse bleed` isn't ported to Blood yet. The checked-in painters still build and render. The import steps below describe the behavior to restore.
+`pulse bleed` reads a saved archive with the native Blood compiler at `$HOME/os/p/bleed-blood/bleed-blood`. Set `PULSE_BLEED_BIN` to use another installation. Import needs no Bleed app, Node or Python. The generated painter and pin are enough to rebuild the film.
 
 [Twice the workers, half the time?](films/parallel/work.pulse) uses one time bar component twice. The designer controls the geometry, the fonts and the palette. The script chooses what the viewer sees on each spoken cue. When the second worker joins, only the shared work shrinks. The orange setup interval stays fixed.
 
@@ -16,15 +16,17 @@ $B check "$D/work.pulse" --native
 $B deliver "$D/work.pulse" -o workers
 ```
 
-To change the design, open the revised file in Bleed. Edit the shared color called `work` or the corners on the `Timing row` component. Save the design. Set `BLEED_CLI` to the [local CLI](https://github.com/R44VC0RP/bleed#command-line) if `bleed` is outside PATH.
+To change the design, open the revised file in Bleed. Edit the shared color called `work` or the corners on the `Timing row` component. Save the design.
 
 ```sh
-$B bleed "$D/work.bleed" --frame Work --subject live
+$B bleed tokens "$D/work.bleed" --json
+$B bleed inspect "$D/work.bleed" --frame Work --json
+$B bleed emit-bloodshot "$D/work.bleed" --frame Work -o "$D/live.blood"
 $B parts "$D/live.blood"
 $B deliver "$D/work.pulse" --revise workers -o workers-revised
 ```
 
-The first command snapshots the design, asks Bleed for the resolved instance children, reads `rules.get`, runs lint and generates `live.blood` and `live.pin`. Its JSON includes the supported channels, instance prefixes, mapped effects, rule defaults and lint results. Lint warnings remain advisory. A lint error or a layer that cannot be compiled stops the import. The checked painter supplies all data to the native player. The film never launches Bleed.
+`tokens` resolves values and types. `inspect` lists frames, visible nodes, channels and diagnostics. All three commands accept `--mode NAME` and print JSON. `emit-bloodshot` writes `live.blood` and `live.pin` and reports the checksum. Choose a lowercase Pulse identifier for the filename stem. An unsupported layer stops the import.
 
 ## Name the controls in the design
 

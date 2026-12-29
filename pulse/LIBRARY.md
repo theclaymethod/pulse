@@ -85,17 +85,17 @@ The launcher resolves `std:` against its own installation. Standard painters use
 
 ## Design a counter diagram in Bleed
 
-The optional Bleed adapter takes a snapshot of a saved design. `pulse bleed` isn't ported to Blood yet, so the checked-in painters can be rendered but not regenerated. [The example](films/odd/squares.bleed) has a square frame called `Squares`. Four circles named `base` stay visible. Five named `rim` and seven named `edge` appear on separate cues in [the lesson](films/odd/borders.pulse).
+The native Bleed compiler takes a snapshot of a saved design. [The example](films/odd/squares.bleed) has a square frame called `Squares`. Four circles named `base` stay visible. Five named `rim` and seven named `edge` appear on separate cues in [the lesson](films/odd/borders.pulse).
 
 ```sh
 B=./pulse/pulse
-$B bleed pulse/films/odd/squares.bleed --frame Squares --subject dots
+$B bleed emit-bloodshot pulse/films/odd/squares.bleed --frame Squares -o pulse/films/odd/dots.blood
 $B parts pulse/films/odd/dots.blood
 $B check pulse/films/odd/borders.pulse --native
 $B deliver pulse/films/odd/borders.pulse -o borders
 ```
 
-Only the first step needs the [local Bleed CLI](https://github.com/R44VC0RP/bleed#command-line). Set `BLEED_CLI` or pass `--cli /path/to/blood-design` if it is outside PATH. Rendering the checked-in example needs only Pulse and Bloodshot.
+Only the first step needs `bleed-blood`. Set `PULSE_BLEED_BIN` to its path. Rendering the checked-in example needs only Pulse and Bloodshot.
 
 Use a top-level square frame on the active page. Place solid circles directly in the frame and give related circles the same lowercase name. The adapter reads local positions, radii and resolved color tokens through the CLI. The frame supplies coordinates. Pulse owns the background. Each name besides `base` becomes a growth channel and a pose such as `show_rim`. Use `dots = blood("dots.blood")` in the cast. Edit the design and run the command again to update the painter and its pin. If a local painter has changed since it was generated, choose a fresh subject.
 

@@ -1,0 +1,22 @@
+namespace host
+
+priv const BLEED_HELP: str = "usage: pulse bleed inspect DESIGN.bleed [--frame NAME] [--mode NAME] [--json]
+       pulse bleed tokens DESIGN.bleed [--mode NAME] [--json]
+       pulse bleed emit-bloodshot DESIGN.bleed [--frame NAME] [--mode NAME] -o NAME.blood
+
+Reads the archive locally. Emission writes a Blood painter and its sibling .pin.
+Set PULSE_BLEED_BIN to the native bleed-blood executable."
+
+pub fn bleed(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    if args.is_empty() { warn(BLEED_HELP); return 2 }
+    if args.contains("--help") || args.contains("-h") { say(BLEED_HELP); return 0 }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let program = std.sys.Env.var("PULSE_BLEED_BIN") ?? "$home/os/p/bleed-blood/bleed-blood"
+    if !is_file(program) { fail Fault { message: "Missing $program. Set PULSE_BLEED_BIN to the bleed-blood executable." } }
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let result = std.sys.Process.run_status(cmd) catch { _ => fail Fault { message: "Cannot start $program" } }
+    match result.status { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 }
+}

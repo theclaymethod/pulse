@@ -12,7 +12,7 @@ priv const USAGE: str = "usage: pulse check FILM [--native] check a lesson and o
        pulse evidence FILM         list claims with source references and exact frame intervals
        pulse trace FILM CHANNEL... sample named channels on every presentation frame
        pulse why FILM FRAME        explain the view, source sample, held values and writer at f174
-       pulse bleed DESIGN.bleed --frame NAME --subject NAME    compile a frame or component with named slots
+       pulse bleed inspect|tokens|emit-bloodshot DESIGN.bleed [OPTIONS]    inspect a design or compile a pinned painter
        pulse templates LIBRARY     list inputs and defaults for std:math or a .pulse file
        pulse parts std:staircase.blood    inspect an installed painter
        pulse export FILM --to bloodshot    emit an editable scene to stdout

@@ -1,0 +1,93 @@
+namespace pulse_cli
+
+priv const ALIGN_HELP: str = "usage: pulse align AUDIO_OR_MP4 [--json]
+
+Decode the first audio stream with FFmpeg and write Whisper JSON to stdout.
+words[].start and end are estimates in seconds on a 20 ms grid.
+Set PULSE_WHISPER_BIN and PULSE_WHISPER_MODEL to override whisper_blood and ggml-small.en.bin."
+
+priv const SPEAK_HELP: str = "usage: pulse speak [--text] TEXT -o TAKE.wav [--rate 0.5..2.5] [--timings | --json]
+
+Synthesize one English sentence offline with Supertonic M1. Rate defaults to 1.
+--timings or --json prints estimated word times in seconds to stdout.
+Set PULSE_TTS_BIN to tts_blood with .scratch/weights beside it."
+
+priv fn audio_usage(help: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(help)
+    2
+}
+
+priv fn installed(path: str, key: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { return true }
+    std.sys.Stdio.eprintln("pulse: missing $path. Set $key to the installed file.")
+    false
+}
+
+priv fn clean_audio(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.remove_tree(dir) catch { _ => std.sys.Stdio.eprintln("pulse: cannot remove $dir") }
+}
+
+fn align(root: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    if flag(args, "--help") || flag(args, "-h") { std.sys.Stdio.write_out("$ALIGN_HELP\n")?; return 0 }
+    let input = ""
+    for i in 1..args.len() {
+        if args[i] == "--json" { continue }
+        if !input.is_empty() || args[i].starts_with("-") || args[i].is_empty() { return audio_usage(ALIGN_HELP) }
+        input = args[i].clone()
+    }
+    if input.is_empty() { return audio_usage(ALIGN_HELP) }
+    let program = std.sys.Env.var("PULSE_WHISPER_BIN") ?? "$root/.scratch/refs/whisper-blood/whisper_blood"
+    let model = std.sys.Env.var("PULSE_WHISPER_MODEL") ?? "${parent_of(program)}/models/ggml-small.en.bin"
+    if !installed(program, "PULSE_WHISPER_BIN")? || !installed(model, "PULSE_WHISPER_MODEL")? { return 1 }
+
+    // Whisper only reads PCM16. Keep any initial audio delay on the movie clock.
+    let (pid, seed) = std.sys.Fs.temp_seed("pulse-align")
+    let dir = std.path.join(std.sys.temp_dir(), "pulse-align-$pid-$seed")
+    std.sys.Fs.create_dir_mode(dir, 448u32)?
+    defer clean_audio(dir)
+    let wav = "$dir/audio.wav"
+    let decode: Vec<str> = ["-nostdin", "-v", "error", "-xerror", "-i", absolute(input)?, "-map", "0:a:0",
+        "-af", "aresample=16000:async=1:first_pts=0", "-ac", "1", "-c:a", "pcm_s16le", wav.clone()]
+    let status = pass_through(Route { program: "ffmpeg", args: decode, logged: false })?
+    if status != 0 { return status }
+    pass_through(Route { program, args: ["transcribe", model, wav, "--word-timestamps", "--json"], logged: false })?
+}
+
+fn speak(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let text = ""
+    let output = ""
+    let rate = ""
+    let timings = false
+    let i = 1u64
+    while i < args.len() {
+        let key = args[i].clone()
+        i += 1
+        if key == "--help" || key == "-h" { std.sys.Stdio.write_out("$SPEAK_HELP\n")?; return 0 }
+        if key == "--timings" || key == "--json" { timings = true; continue }
+        if !key.starts_with("-") && text.is_empty() { text = key.clone(); continue }
+        if i == args.len() || args[i].is_empty() || (key != "--text" && args[i].starts_with("-")) {
+            return audio_usage(SPEAK_HELP)
+        }
+        if key == "--text" && text.is_empty() { text = args[i].clone() }
+        else if key == "-o" && output.is_empty() { output = args[i].clone() }
+        else if key == "--rate" && rate.is_empty() { rate = args[i].clone() }
+        else { return audio_usage(SPEAK_HELP) }
+        i += 1
+    }
+    if text.trim().is_empty() || output.is_empty() { return audio_usage(SPEAK_HELP) }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let program = std.sys.Env.var("PULSE_TTS_BIN") ?? "$home/os/p/tts-blood/tts_blood"
+    if !installed(program, "PULSE_TTS_BIN")? { return 1 }
+    // The model is relative to the engine's cwd, the output to the caller's.
+    let binary = absolute(program)?
+    let cmd = std.sys.command(binary)
+    cmd.cwd = parent_of(binary)
+    cmd.args = ["--text", text, "-o", absolute(output)?]
+    if !rate.is_empty() { cmd.args.push("--rate"); cmd.args.push(rate) }
+    if timings { cmd.args.push("--timings") }
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    exit_code(std.sys.Process.run_status(cmd)?.status)
+}

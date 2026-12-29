@@ -33,7 +33,8 @@ priv fn dispatch(host: Host, args: Vec<str>) -> u8
     if command == "record" { return record(host, rest)? }
     if command == "project" { return export_project(host, rest, true)? }
     if command == "patch" { return patch(host, rest)? }
-    if command == "bleed" || command == "review" {
+    if command == "bleed" { return bleed(rest)? }
+    if command == "review" {
         fail Fault { message: "'pulse $command' isn't ported to Blood yet." }
     }
     if command == "export" && args.len() >= 4 && args[2] == "--to" && args[3] == "project" {

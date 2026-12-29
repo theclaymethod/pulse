@@ -5,9 +5,11 @@ const HELP: str = r#"usage: pulse COMMAND [ARGS]
 Delivery verify MOVIE [--frames N] [--audio], deliver FILM -o DIR
 Explain  update FILE [--check | -o FILM.mp4 [--voice edge:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
          Explainers and work updates from a short script. update --help prints the whole format.
+Audio    speak TEXT -o TAKE.wav [--rate 0.5..2.5] [--timings], align AUDIO_OR_MP4 [--json]
+Design   bleed inspect|tokens|emit-bloodshot DESIGN.bleed [OPTIONS]
 Films    catalog, parts, graphics, templates, project, patch, plan, score, lines,
          script, record, preview, review, diff, timeline, inspect, why,
-         evidence, expand, diag, bleed
+         evidence, expand, diag
 Decks    new, check, check-json, trace, export, watch, publish, targets, studio,
          critique, doctor, asr
 Video    build, build-json, render, ship, capture, demo, webgpu
@@ -55,6 +57,8 @@ fn dispatch(args: Vec<str>) -> u8
         return eval_action(args)?
     }
     let root = project_root()?
+    if command == "align" { return align(root, args)? }
+    if command == "speak" { return speak(args)? }
     if command == "new" { return new_deck(root, args)? }
     let route = plan(args, root)?
     if route is .Some(route) {

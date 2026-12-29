@@ -20,7 +20,7 @@ Start with [the teaching decision](AUTHORING.md). In [the queue](examples/dispat
 
 Run from the repository root on macOS with Metal and a configured Bloodshot SDK. The build uses Blood 0.0.23 from the SDK. Set BLOODSHOT_SDK to its absolute directory if the default installation differs. The build uses a temporary SDK copy and writes only inside pulse.
 
-Run `./pulse/pulse --version` after building to compare [the tested source revisions](stack.lock.json) with the local tool paths, CLI versions and SDK compiler pin. Use `BLEED_CLI` for a Bleed executable. Bleed builds separately with Blood 0.0.25. Neither compiler needs to replace the other. Native exports carry a copy of the lock.
+Run `./pulse/pulse --version` after building to compare [the tested source revisions](stack.lock.json) with the local tool paths, CLI versions and SDK compiler pin. The optional Bleed editor CLI in the version report uses `BLEED_CLI`. [Design import](BLEED.md) runs the separate native compiler selected by `PULSE_BLEED_BIN`. Native exports carry a copy of the lock.
 
 An optional local toolchain lives in `pulse/.build/stack/<bloodshot-short-sha>-<bleed-short-sha>/` using the first seven characters of each revision. Place the configured checkout under `sdk/`, its compositor at `sdk/target/project_render` and the CLIs at `bin/bloodshot` and `bin/bleed`. The launcher selects that directory when available. Explicit SDK and Bleed paths take precedence. A fresh checkout can use the installed tools. The lock records tested versions and does not download dependencies.
 
@@ -79,13 +79,26 @@ Use `./pulse/pulse project "$F" -o edit --movie` for an [editable parent](native
 
 For a native-only film, `./pulse/pulse export "$F" --to project my-film` produces an independent [Blood player](native/README.md) with an editable score and local media. From that directory, run `./build.sh`, then `./film -o custom.mp4`. Films with live projects or linked movies need the parent timeline, so the same command packages it automatically. `./pulse/pulse export "$F" --to bloodshot` writes only the lowered scene JSON. Use `./pulse/pulse project "$F" -o DIR` to force an editable Bloodshot parent.
 
+## Offline speech and caption timing
+
+Build the top-level launcher with `./cli/build.sh`. These commands use local Apple Silicon binaries and weights. The launcher does not download them.
+
+```sh
+./bin/pulse speak "Change the design and keep the timing." --rate 1.5 -o take.wav --timings > take.json
+./bin/pulse align take.wav --json > words.json
+./bin/pulse align movie.mp4 --json > captions.json
+```
+
+`speak` runs Supertonic M1 from `$HOME/os/p/tts-blood/tts_blood` or `PULSE_TTS_BIN`. Keep the matching `.scratch/weights/` beside the executable. Use one English sentence per take. The WAV is mono 44.1 kHz PCM16. `--timings` (also `--json`) returns estimates from the synthesis model.
+
+`align` uses FFmpeg on PATH to decode the first audio stream to temporary mono 16 kHz PCM16. It runs `.scratch/refs/whisper-blood/whisper_blood` from the repository with `models/ggml-small.en.bin` beside that binary. Set `PULSE_WHISPER_BIN` or `PULSE_WHISPER_MODEL` to select other paths. Read `words[].word`, `start` and `end` from the JSON. Times are in seconds on a 20 ms grid. Recognition errors and silence can shift a boundary by more than one grid step.
+
 ## The film host
 
 `./pulse/build.sh` compiles the film compiler and then [its host](host/src/main.blood), a Blood program installed as `pulse/pulse`.
 
 These commands aren't ported to Blood yet and fail with a message:
 
-- `bleed` (Bleed frame import). Checked-in generated painters still build and render.
 - `review` (advisory script and movie review).
 - `record --edge` (speech synthesis). `record` and `record --import` work.
 - Imported and inline deck graphics, including `graphics` and the graphic entries in `catalog`. Set `PULSE_DECK_GRAPHICS` to an executable that accepts `--resolve JSON STYLE`, `--bake JSON`, `--collect SOURCE TARGET STYLE` and the `graphics` arguments. Films that only name a `style` for Blood painters don't need it.

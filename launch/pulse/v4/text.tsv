@@ -1,0 +1,21 @@
+# name|font|size|xscale|tracking|stroke%|glow sigma|text
+WATCH|BodoniSvtyTwoITCTT-Bold|380|0.6|-12|2.6|0|WATCH  THEM.
+CHECKED|BodoniSvtyTwoITCTT-Bold|400|0.6|-12|2.6|0|CHECKED.
+WRITTEN|BodoniSvtyTwoITCTT-Bold|280|0.6|-9|2.6|0|WRITTEN  IN  BLOOD.
+PULSE|BodoniSvtyTwoITCTT-Bold|440|0.66|0|2.2|30|PULSE.
+SUB|BodoniSvtyTwoITCTT-Book|76|0.9|0|0|0|A DSL built for storytelling.
+CURSOR|Menlo-Regular|34|1|0|0|0|█
+P_PIXEL|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|One pixel. One line.
+S_PIXEL|Menlo-Regular|22|1|0|0|0|the real shader, before and after the fix
+C_PIXEL|Menlo-Regular|34|1|0|0|0|> 422 rig rigs/pixel.mp4
+P_CHECK|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|It checks its own frames.
+S_CHECK|Menlo-Regular|22|1|0|0|0|real compiler error · wheel redrawn in WGSL
+C5|Menlo-Regular|34|1|0|0|0|> change wheel.ratio to 3
+C5B|Menlo-Regular|34|1|0|0|0|> change wheel.ratio to 2
+T12|Menlo-Bold|36|1|0|0|9|T12 · frame 698 · the pen left its line
+OK|Menlo-Bold|38|1|0|0|9|0 errors
+P_BEAT|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Built to beat HTML.
+S_STATS|Menlo-Regular|22|1|0|0|0|head-to-head · same prompt
+FREE|BodoniSvtyTwoITCTT-Book|66|0.9|0|0|0|Free and open source, on your own computer
+URL|Menlo-Regular|38|1|0|0|0|github.com/theclaymethod/pulse
+FOOT|Menlo-Regular|22|1|0|0|0|Measured head-to-head on M1 Max · same prompt · Sonnet 5.6

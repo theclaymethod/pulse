@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+export PULSE_STDLIB="$root/templates"
+export PULSE_GRAPHICS="$root/art/graphics"
+exec "$root/.build/pulsec" "$@"

@@ -28,7 +28,7 @@ captions.srt, inputs.json, evidence.json, optional rights.json and delivery.json
 Use `--compiler PATH` or PULSE_COMPILER to select the native compiler.
 The renderer defaults to the same executable. For custom painters, use
 `--renderer PATH` or PULSE_RENDERER with a native linker accepting
-`render FILM --backend ffmpeg -o PATH`. No Python launcher is needed.
+`render FILM --backend ffmpeg -o PATH`.
 This is a distribution package. Editable project export and revision
 merging belong to the editor.
 

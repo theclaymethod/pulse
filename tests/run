@@ -46,7 +46,7 @@ if [ "$mode" != pulse ]; then
     "$run/smoke" "$run" "$blood" "$root/tests/greeter"
 fi
 if [ "$mode" != smoke ]; then
-    ./pulse/build.sh
+    ./bin/build
     (cd tests && "$blood" build journeys.main -o "$run/journeys")
     exec "$run/journeys" "$run" "$root"
 fi

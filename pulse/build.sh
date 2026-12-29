@@ -31,3 +31,7 @@ fi
 cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 (cd "$tmp" && scripts/bloodshot build pulse)
 mv -f "$tmp/target/pulse" "$output"
+if [ "$output" = .build/pulsec ]; then
+    install -m 755 launch "$tmp/pulse"
+    mv -f "$tmp/pulse" ./pulse
+fi

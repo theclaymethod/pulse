@@ -1,5 +1,7 @@
 #!/bin/sh
 PULSE_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
 export PULSE_ROOT
+export PULSE_COMPILER="${PULSE_COMPILER:-$PULSE_ROOT/pulse/.build/pulsec}"
+export PULSE_STDLIB="${PULSE_STDLIB:-$PULSE_ROOT/pulse/templates}"
 [ -x "$PULSE_ROOT/cli/pulse" ] || { echo "Build the Pulse CLI with $PULSE_ROOT/cli/build.sh" >&2; exit 1; }
 exec "$PULSE_ROOT/cli/pulse" "$@"

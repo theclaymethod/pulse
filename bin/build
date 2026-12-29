@@ -9,6 +9,6 @@ if [ -z "${BLOOD_BIN:-}" ]; then
 fi
 [ -x "$BLOOD_BIN" ] || { echo "Set BLOOD_BIN or install the pinned Blood toolchain under $BLOODSHOT_SDK" >&2; exit 1; }
 export BLOOD="$BLOOD_BIN"
-for component in cli deck pulse/art gpu capture update pulse; do
+for component in cli deck pulse/art gpu capture delivery update pulse; do
     "$component/build.sh"
 done

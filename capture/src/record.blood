@@ -798,7 +798,9 @@ pub fn inspect(path: str) -> str needs { std.sys.Fs } fails { Fault } {
         let track = devices.get(device) ?? devices
         let view = track.get("viewport") ?? track
         let js = if (match track.get("js_enabled") { .Some(v) => v.as_bool() ?? true, .None => true }) { "on" } else { "off" }
-        out.push("${text_of(root, "name")}/$device  ${num_of(view, "w", 0.0).to_u64()}x${num_of(view, "h", 0.0).to_u64()} @${num_of(view, "scale", 1.0)}x  js=$js  ${text_of(track, "url")}\n")
+        let factor=num_of(view,"scale",1.0)
+        let density=if factor==factor.round() {"${factor.to_u64()}"} else {"$factor"}
+        out.push("${text_of(root, "name")}/$device  ${num_of(view, "w", 0.0).to_u64()}x${num_of(view, "h", 0.0).to_u64()} @${density}x  js=$js  ${text_of(track, "url")}\n")
         let states = track.get("states") ?? track
         let first: u64 = 0
         for i in 0..states.len() {

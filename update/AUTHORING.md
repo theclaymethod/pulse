@@ -2,6 +2,12 @@
 
 A Pulse update is a plain-text file checked by [story.blood](src/story.blood) and rendered at 30 fps on a 1080×1440 canvas (see [CONTRACT.md](CONTRACT.md)).
 
+## Storytelling and pacing
+
+- **Assume zero prior context.** Introduce what a tool, repo, or concept is in one plain sentence before citing metrics or internals.
+- **Focus on 2–3 key points.** Do not cram every technical fact into one update. Cut anything that does not serve the main takeaway or decision.
+- **Keep it snappy (~15–22 s).** Cut briskly across multiple layouts (`brief`, `trace`, `diff`, `compare`, `choices`, `map`, `rig`) instead of lingering on one page, leave zero dead holds, and use `--rate +60%` to `+75%` for internal briefings.
+
 ## Pick the layout by the question the viewer is asking
 
 Each layout does one job. Start in `brief`. Cut to another layout only for the part of the update that asks its question, then cut back.
@@ -57,7 +63,7 @@ The newest cue on screen is lit at full strength with an accent rail or, on the 
 ## Narration
 
 ```sh
-bin/pulse update FILE --backend ffmpeg -o out/film.mp4 --voice edge:en-US-AndrewMultilingualNeural
+bin/pulse update FILE -o out/film.mp4 --voice edge:en-US-AndrewMultilingualNeural --rate +65%
 ```
 
 `--voice edge:VOICE` speaks the `say` cues, or the statements when there are none, starting each line on its cue frame. `--rate` takes a percentage or a speed and defaults to `+50%` (`1.5x`). The mix is mastered to −14 LUFS and padded to the exact sample the last frame ends on. Dashes are spoken as pauses.
@@ -75,7 +81,7 @@ update.pulse:3 U2 Narration at +50% overruns its cues:
 
 ```sh
 bin/pulse update update/examples/map.update --check
-bin/pulse update update/examples/map.update --backend ffmpeg -o out/map.mp4
+bin/pulse update update/examples/map.update -o out/map.mp4
 bin/pulse verify out/map.mp4 --frames 500
 ```
 

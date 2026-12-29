@@ -11,7 +11,7 @@ fn gpu(mut suite: e2e.Suite, pulse: str)
     cut.step(pulse, ["webgpu", "cut.pulse", "--width", "192", "--height", "256", "--fps", "12", "-o", "cut.mp4"], 0, [.File("cut.mp4")])?
     cut.step("ffprobe", ["-v", "error", "-show_entries", "stream=width,height,r_frame_rate,nb_frames",
         "-of", "csv=p=0", "cut.mp4"], 0, [.Exact("192,256,12/1,12\n")])?
-    cut.step(pulse, ["build", "cut.pulse", "--backend", "webgpu", "--target", "square",
+    cut.step(pulse, ["build", "cut.pulse", "--backend", "webgpu", "--json", "--target", "square",
         "--width", "192", "--height=256", "--fps", "12", "--crf", "18", "-o", "built.mp4"], 0, [.File("built.mp4")])?
     cut.step("ffprobe", ["-v", "error", "-show_entries", "stream=width,height,r_frame_rate,nb_frames",
         "-of", "csv=p=0", "built.mp4"], 0, [.Exact("192,256,12/1,12\n")])?

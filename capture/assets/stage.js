@@ -100,18 +100,19 @@ fn hash(n: f32) -> f32 { return fract(sin(n * 12.9898 + u.seed) * 43758.5453); }
     // Two cubes whose edge grows with the cube root of each measured value.
     let second = i % 2u == 1u;
     let size = select(u.a.w, u.b.w, second);
-    let center = select(u.a.xyz, u.b.xyz, second);
     var q = r * 2.0 - 1.0;
     let face = i % 3u;
     if (face == 0u) { q.x = sign(q.x); } else if (face == 1u) { q.y = sign(q.y); } else { q.z = sign(q.z); }
     let s = sin(u.t * 0.5 + 0.6); let c = cos(u.t * 0.5 + 0.6);
     q = vec3f(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
-    p = center + q * size * smoothstep(0.0, 0.45, u.t);
+    p = q * size * smoothstep(0.0, 0.45, u.t);
     color = select(u.colorA, u.colorB, second);
   }
   let sy = sin(u.yaw); let cy = cos(u.yaw); let sp = sin(u.pitch); let cp = cos(u.pitch);
   p = vec3f(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);
   p = vec3f(p.x, cp * p.y - sp * p.z, sp * p.y + cp * p.z);
+  // Orbit each cube in place so its center stays aligned with its DOM label.
+  if (u.mode > 0.5) { p += select(u.a.xyz, u.b.xyz, i % 2u == 1u); }
   let depth = 3.0 + p.z;
   let aspect = u.size.x / u.size.y;
   var out: V;
@@ -162,11 +163,14 @@ function layout(card) {
     const n = card.stages.length;
     return card.stages.map((_, i) => [0, 0.46 - 1.0 * i / (n - 1), 0]);
   }
-  const top = Math.max(...card.cubes.map(c => c.value));
+  const top = Math.max(1e-9, ...card.cubes.map(c => c.value));
+  const aspect = S.w / S.h;
+  const n = card.cubes.length;
+  const radius = Math.min(0.28 * aspect, 0.39 / n);
   return card.cubes.map((cube, i) => {
-    const size = 0.34 * Math.cbrt(cube.value / top);
-    const n = card.cubes.length;
-    return [0, n === 1 ? 0 : 0.34 - 0.80 * i / (n - 1), 0, size * 0.8];
+    const size = radius * Math.cbrt(cube.value / top);
+    // Keep a row for each comparison between the heading and the takeaway.
+    return [-0.38 * aspect, 0.62 * (1 - (2 * i + 1) / n), 0, size];
   });
 }
 
@@ -251,7 +255,7 @@ window.seek = async t => {
     layout(card).forEach((place, i) => {
       const [x, y] = toScreen(place);
       if (view.nodes) Object.assign(view.nodes[i].style, {left: `${x}px`, top: `${y}px`, opacity: smooth((local - 0.2 * i) / 0.35)});
-      else Object.assign(view.values[i].style, {left: `${x}px`, top: `${y + place[3] * S.h * 0.66}px`, opacity: smooth((local - 0.2) / 0.35)});
+      else Object.assign(view.values[i].style, {top: `${y}px`, opacity: smooth((local - 0.2) / 0.35)});
     });
     await gpu.device.queue.onSubmittedWorkDone();
     key = '';

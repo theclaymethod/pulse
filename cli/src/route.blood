@@ -12,7 +12,7 @@ fn is_film_command(command: str) -> bool {
 }
 
 fn is_deck_command(command: str) -> bool {
-    for name in ["new", "check", "check-json", "trace", "export", "watch", "publish", "targets", "studio",
+    for name in ["check", "check-json", "trace", "export", "watch", "publish", "targets", "studio",
         "critique", "doctor", "asr", "eval"] {
         if command == name { return true }
     }
@@ -119,6 +119,7 @@ fn gpu_args(args: Vec<str>) -> Vec<str> {
     while i < args.len() {
         let arg = args[i].clone()
         i += 1
+        if arg == "--json" { continue }
         if arg == "--backend" || arg == "--target" {
             if i < args.len() { i += 1 } else { translated.push(arg) }
             continue

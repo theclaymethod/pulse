@@ -24,6 +24,24 @@ See the [language guide](pulse/SPEC.md), [templates](pulse/LIBRARY.md), [Bleed b
 
 Pulse is a typed language for fast visual explanation. A `.pulse` deck is typechecked (budget refinements, JSON/CSV metric & media & numeral provenance, narrative typestate, and pre-render craft checks for safe margins, holds, contrast, and font floors), lowered to effect operations, and handed to a handler: `square` (1080x1080), `portrait` (1080×1440), `reel` (1080x1920), `landscape` (1920x1080), `essay` (static interactive HTML), `sheet` (contact-sheet PDF), or `publish` (real drop uploader), all from one source.
 
+### Pick up Pulse in an agent
+
+From the checkout root, install the [Pulse skill](skills/pulse/SKILL.md) once. Choose a user-wide or project-local destination and use either a symlink or a copy. Keep the checkout for the CLI and examples.
+
+```sh
+dest="$HOME/.agents/skills/pulse"  # or dest=".agents/skills/pulse"
+mkdir -p "$(dirname "$dest")"
+ln -s "$PWD/skills/pulse" "$dest"  # or cp -R skills/pulse "$dest"
+```
+
+Start a fresh session in the checkout with this three-line prompt.
+
+```text
+Use $pulse to check this checkout and explain any missing prerequisites.
+Render the silent portrait example locally without calling a speech service.
+Open the contact sheet and report the MP4 path, black frames and WebGL contexts.
+```
+
 ### Narrate an internal brief
 
 Use `bin/pulse render brief.pulse --internal -o brief.mp4` for an internal explainer. The same preset works with `check`, `build`, `ship`, `capture` and narrated `export` bundles, including Bloodshot. It selects VoxCPM2 Studio Narrator, keeps explicit dialogue speakers and sets a 1.5× speech floor. Faster valid deck tempos stay in effect. Pulse adjusts speech before timing the visuals, so a minimum reading hold can still outlast the spoken line. Omit `--internal` for consumer videos.

@@ -1,0 +1,68 @@
+update Why even use Blood
+
+node spec Mutex.tla
+node pact bloodpact
+node verdict Verdict
+node story This script
+node pulse Pulse
+node film 1080x1440 film
+
+
+0 goal Why even use Blood?
+0 say Why even use Blood?
+33 change Three reasons, and one catch.
+33 say Three reasons, and one catch.
+
+78 layout diff
+78 change Effects and leaks fail the build.
+78 code open_locked.blood 4
+80 say The signature names every effect.
+126 code open_locked.blood 6
+130 say Delete the errdefer, and the compiler refuses the leak.
+150 criterion Drop errdefer and it will not build.
+162 proof facts.log [access] rejected linear_not_consumed: linear value `fd` must be consumed before scope exit (probe:probe.open_locked) at src/main.blood:6:5 (expr 8)
+
+218 layout compare
+218 mechanism One tiny native binary.
+218 criterion No Java, Python or Node at run time.
+218 proof facts.log /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+220 say No Java to check a spec.
+234 delta Runtime to check a TLA+ spec | Java, for TLC | none
+264 say Locust shipped at 522 kilobytes, and links one system library.
+270 delta locust binary, v0.1 to v0.2 | 522 KB | 652 KB
+
+366 layout map
+366 mechanism Specs check in milliseconds.
+366 state spec passed
+366 criterion Timed over 40 runs, startup included.
+366 proof facts.log bloodpact check examples/Mutex.tla: median 8.7 ms, min 5.6 ms over 40 runs
+366 say Bloodpact checks a spec in milliseconds.
+376 flow spec pact
+376 state pact running
+396 state pact passed
+402 flow pact verdict
+412 state verdict passed
+422 change 1080x1440 at 72 to 172 fps.
+422 state story passed
+422 criterion Six layouts rendered on a busy M1 Max.
+422 proof facts.log six layouts at 1080x1440: slowest 71.6 fps, fastest 171.7 fps
+422 say Pulse renders these pages at 72 to 172 frames a second.
+440 flow story pulse
+452 state pulse running
+476 flow pulse film
+498 state film passed
+
+528 layout choices
+528 mechanism The catch: Blood is young.
+528 criterion The toolchain is version 0.0.23.
+528 proof facts.log blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)
+528 say The catch. Blood is young, with a small standard library.
+544 choice Focused tools, compilers, engines | Replacing a large web stack | Blood 0.0.23 is young and its stdlib is small.
+582 limit Young 0.0.23 language, small stdlib.
+
+616 layout brief
+616 change Effects and leaks fail the build.
+616 mechanism One tiny native binary.
+616 say So use it for focused native tools.
+636 decision Use Blood for focused native tools.
+end 706

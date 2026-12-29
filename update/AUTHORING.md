@@ -19,6 +19,10 @@ One example of each is in [examples](examples): [brief](examples/brief.update), 
 
 `brief` is one page that fills in as it is told, so its last frame reads as the whole update. The other layouts put the current statement at the top, their structure in the middle and the evidence and the limit below.
 
+## Focus
+
+The newest cue on screen is lit at full strength with an accent rail or, on the map, a tinted box. Earlier cues dim to stay readable behind it, and about a second after the decision lands they come back up. Cue frames are how you steer the eye: give each beat its own frame, and put two cues on one frame only when both should be read together.
+
 ## File structure
 
 - Blank lines and `#` comments are ignored. Separate words with a single space.

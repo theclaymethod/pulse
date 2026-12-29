@@ -4,7 +4,7 @@
 
 ```sh
 bin/pulse update FILE --check
-bin/pulse update FILE --backend ffmpeg -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
+bin/pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 ```
 
 A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, captions are drawn for every voiced film, and the film ends after the last line.
@@ -28,6 +28,7 @@ Start from a template in [templates](templates): [article](templates/article.pul
 - Use words a child would follow. Say what a thing does, not what it is called inside the project.
 - No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
 - Two or three points. Cut the rest.
+- Keep it to about 15 to 25 seconds, with a new picture every few seconds. Use `--rate +60%` to `+75%` for internal briefings.
 - A number goes on screen only when the story needs it. Prefer a big line, a struck-out old way, or steps.
 
 ## Choosing the picture

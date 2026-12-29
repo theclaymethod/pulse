@@ -1,0 +1,5 @@
+deck "Contour centre" {
+  scene 3s "#0d0b16" {
+    sdf_boolean(op=smooth_union, a=ring, b=grid, smooth_k=0.19, radius=420, contours=18, x=480.5, y=480.5, color="#6845ff", speed=1)
+  }
+}

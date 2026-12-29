@@ -1,0 +1,180 @@
+@@ -1,12 +1,17 @@
+ namespace bloodshot.pulse
+-pub struct Issue { line: u64, detail: str }
+-pub struct Node { key: str, x: f64, y: f64, label: str }
+-pub struct Event { frame: u64, kind: str, from: str, to: str = "", x: f64 = 0.0, y: f64 = 0
++pub struct Issue { line: u64, detail: str, code: str = "U1" }
++pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 0 }
++pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u
+ pub struct Story {
+     nodes: Vec<Node> = [], events: Vec<Event> = [],
+-    title: str = "", frames: u64 = 0,
++    title: str = "", frames: u64 = 0, opening: str = "brief",
++    box_w: f64 = 0.0, box_h: f64 = 0.0,
++priv const LAYOUTS: str = "brief diff compare choices map trace"
++priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
+ priv fn coord(w: str, limit: u64, line: u64) -> u64 fails { Issue } {
+     let n = std.num.parse_u64(w) ?? limit
+     if n >= limit { fail Issue { line, detail: "Expected a whole number below $limit, got $
+@@ -19,12 +24,50 @@ priv fn node_id(story: Story, key: str, line: u64) -> u64 fails { Issue 
+ priv fn rest(words: Vec<str>, start: u64) -> str {
+     std.text.join(words.slice(start,words.len())," ")
++priv fn chars(text: str) -> u64 {
++    let n=0u64
++    for c in text.chars() { n+=1 }
++    n
++priv fn is_number(w: str) -> bool { (std.num.parse_u64(w) ?? 108001)<108001 }
++priv fn squash(text: str) -> str {
++    let words=Vec.new<str>()
++    for part in text.split(" ") { if !part.is_empty() { words.push(part.clone()) } }
++    std.text.join(words," ")
++priv fn base_name(path: str) -> str {
++    let parts=path.split("/")
++    parts[parts.len()-1].clone()
++priv fn is_step(story: Story, key: str) -> bool {
++    for e in story.events { if e.kind=="step" && e.from==key { return true } }
++    false
++/// A body cue draws in exactly one layout, so it is refused while another one is on screen
++priv fn on_screen(current: str, layout: str, kind: str, line: u64) fails { Issue } {
++    if current==layout { return }
++    let hint=if layout=="map" { " Use the map only when the parts really connect." } else {
++    fail Issue { line, detail: "$kind draws in layout $layout, but this cue is in layout $c
++/// A proof cites one whole line. Indentation and runs of spaces are ignored, as they are f
++priv fn evidence(folder: str, key: str, needle: str, line: u64) needs { std.sys.Fs } fails 
++    let path=std.path.join(folder,key)
++    let body=std.sys.Fs.read_text(path) catch {
++        _ => fail Issue { line, detail: "Evidence file not found. Expected line \"$needle\"
++    }
++    for row in body.lines() { if squash(row)==squash(needle) { return } }
++    fail Issue { line, detail: "No matching evidence line. Expected line \"$needle\" in $pa
+ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails { Issue } {
+     let s = Story {}
+     let line = 0u64
+     let last = 0u64
+     let pending=false
++    let current="brief"
++    let used=Vec.new<str>()
+     let seen = Vec.new<str>()
+     for raw in text.lines() {
+         line += 1
+@@ -35,13 +78,27 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs }
+         if w[0]=="update" && s.title.is_empty() { s.title = rest(w,1); continue }
+         if s.title.is_empty() { fail Issue { line, detail: "Open with update TITLE" } }
+         if s.frames>0 { fail Issue { line, detail: "Nothing can follow end" } }
+-        if w[0]=="node" && w.len()>=5 {
++        if w[0]=="layout" || (w.len()>2 && w[1]=="layout") {
++            let name=w[w.len()-1]
++            if w.len()>3 || !LAYOUTS.split(" ").contains(name) { fail Issue { line, detail:
++            if w[0]=="layout" {
++                if !s.events.is_empty() { fail Issue { line, detail: "Open with layout NAME
++                s.opening=name.clone()
++                current=name.clone()
++                continue
++            }
++            if name==current { fail Issue { line, detail: "Layout $name is already on scree
++        }
++        if w[0]=="node" {
++            if !s.events.is_empty() { fail Issue { line, detail: "Declare nodes before the 
++            if w.len()>=5 && is_number(w[2]) && is_number(w[3]) {
++                fail Issue { line, detail: "Nodes take no coordinates. Write node ${w[1]} $
++            }
++            if w.len()<3 { fail Issue { line, detail: "Write node KEY LABEL" } }
+             for n in s.nodes { if n.key==w[1] { fail Issue { line, detail: "Duplicate node 
+-            let x=coord(w[2],931,line)?
+-            let y=coord(w[3],701,line)?
+-            let label=rest(w,4)
+-            if x<150 || y<370 || label.len()>16 { fail Issue { line, detail: "Node needs x 
+-            s.nodes.push(Node { key:w[1].clone(), x:x.to_f64(), y:y.to_f64(), label:move la
++            let label=rest(w,2)
++            if chars(label)>20 { fail Issue { line, detail: "Shorten this node label to 20 
++            s.nodes.push(Node { key:w[1].clone(), label:move label, line })
+             continue
+         }
+         if w[0]=="end" && w.len()==2 {
+@@ -55,39 +112,73 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs 
+         last=frame
+         let kind=w[1]
+         let key=w[2]
+-        let e=Event { frame, kind:kind.clone(), from:key.clone() }
+-        if "goal change before after criterion limit decision mechanism".split(" ").contain
++        let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
++        if STATEMENTS.split(" ").contains(kind) || kind=="before" || kind=="after" {
++            if (kind=="before" || kind=="after") && current!="brief" { on_screen(current,"d
++            e.from=rest(w,2)
++            if chars(e.from)>38 { fail Issue {line,detail:"Shorten this cue to 38 character
++        } else if kind=="say" {
+             e.from=rest(w,2)
+-            if e.from.len()>38 { fail Issue {line,detail:"Shorten this cue to 38 bytes"} }
++            if chars(e.from)>240 { fail Issue {line,detail:"Shorten this spoken line to 240
++        } else if kind=="layout" {
++            current=key.clone()
++            used.push(key.clone())
+         } else if kind=="code" && w.len()==4 {
++            on_screen(current,"diff",kind,line)?
+             let rows=(std.sys.Fs.read_text(std.path.join(folder,key)) ?? "").lines()
+             let n=coord(w[3],rows.len()+1,line)?
+             if n==0 || rows[n-1].trim().is_empty() {fail Issue {line,detail:"Select a nonem
+             e.from=rows[n-1].trim().clone()
++            e.to=base_name(key)
++            e.extra=w[3].clone()
+         } else if kind=="proof" && w.len()>=4 {
+-            let needle=rest(w,3)
+-            let body=std.sys.Fs.read_text(std.path.join(folder,key)) ?? ""
+-            if !body.lines().contains(needle) { fail Issue {line,detail:"No matching eviden
+-            e.from=needle.clone()
+-        } else {
++            e.from=rest(w,3)
++            evidence(folder,key,e.from,line)?
++            e.to=base_name(key)
++        } else if kind=="delta" {
++            on_screen(current,"compare",kind,line)?
++            let parts=rest(w,2).split(" | ")
++            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write FRAME 
++            if chars(parts[0])>30 || chars(parts[1])>22 || chars(parts[2])>22 { fail Issue 
++            e.from=parts[0].clone()
++            e.to=parts[1].clone()
++            e.extra=parts[2].clone()
++        } else if kind=="choice" {
++            on_screen(current,"choices",kind,line)?
++            let parts=rest(w,2).split(" | ")
++            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write FRAME 
++            if chars(parts[0])>34 || chars(parts[1])>34 || chars(parts[2])>64 { fail Issue 
++            e.from=parts[0].clone()
++            e.to=parts[1].clone()
++            e.extra=parts[2].clone()
++        } else if kind=="step" && w.len()>=4 {
++            on_screen(current,"trace",kind,line)?
++            for n in s.nodes { if n.key==key { fail Issue {line,detail:"Duplicate key $key"
++            if is_step(s,key) { fail Issue {line,detail:"Duplicate step $key"} }
++            e.to=rest(w,3)
++            if chars(e.to)>34 { fail Issue {line,detail:"Shorten this step to 34 characters
++        } else if kind=="state" && w.len()==4 && "ready running failed passed".split(" ").c
++            if is_step(s,key) { on_screen(current,"trace",kind,line)? } else {
++                let _=node_id(s,key,line)?
++                on_screen(current,"map",kind,line)?
++            }
++            e.to=w[3].clone()
++        } else if (kind=="flow" || kind=="unflow") && w.len()==4 {
++            on_screen(current,"map",kind,line)?
+             let _=node_id(s,key,line)?
+-            if (kind=="flow" || kind=="unflow") && w.len()==4 {
+-                let _=node_id(s,w[3],line)?
+-                if key==w[3] { fail Issue {line,detail:"Choose a different destination"} }
+-                let linked=false
+-                for old in s.events {
+-                    if (old.kind=="flow" || old.kind=="unflow") && old.from==key && old.to=
+-                }
+-                if kind=="unflow" && !linked {fail Issue {line,detail:"Cannot remove an abs
+-                if kind=="flow" && linked {fail Issue {line,detail:"Flow already active"}}
+-                e.to=w[3].clone()
+-            } else if kind=="state" && w.len()==4 && "ready running failed passed".split(" 
+-                e.to=w[3].clone()
+-            } else if kind=="move" && w.len()==5 {
+-                e.x=coord(w[3],931,line)?.to_f64()
+-                e.y=coord(w[4],701,line)?.to_f64()
+-                if e.x<150.0 || e.y<370.0 { fail Issue {line,detail:"Move outside safe area
+-            } else { fail Issue {line,detail:"Use flow A B, move A X Y or state A ready|run
++            let _=node_id(s,w[3],line)?
++            if key==w[3] { fail Issue {line,detail:"Choose a different destination"} }
++            let linked=false
++            for old in s.events {

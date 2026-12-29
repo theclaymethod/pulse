@@ -1,0 +1,13 @@
+namespace probe
+
+fn open_locked(path: str) -> std.os.Fd
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive)?
+    fd
+}
+
+fn main() needs { std.sys.Fs } {
+    try { std.sys.Fs.close(open_locked("x")?)? } catch { std.sys.IoError { .. } => () }
+}

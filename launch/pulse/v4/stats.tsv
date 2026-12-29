@@ -1,0 +1,5 @@
+# The closing card, left to right: number|unit|caption. build.sh draws whatever is here and shrinks a long number to fit.
+# Every figure is in BENCHMARK.md.
+30|LINES|vs 158 lines HTML · 0 retries
+2.5|SEC|vs 21 s Chrome · 8.4× faster
+96|MB|vs 555 MB Chrome · 1.4 GB tree

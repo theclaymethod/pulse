@@ -3,7 +3,7 @@ namespace pulse_cli
 const HELP: str = r#"usage: pulse COMMAND [ARGS]
 
 Delivery verify MOVIE [--frames N] [--audio], deliver FILM -o DIR
-Explain  update FILE [--check | --backend ffmpeg -o FILM.mp4 [--voice edge:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
+Explain  update FILE [--check | -o FILM.mp4 [--voice edge:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
          Explainers and work updates from a short script. update --help prints the whole format.
 Films    catalog, parts, graphics, templates, project, patch, plan, score, lines,
          script, record, preview, review, diff, timeline, inspect, why,

@@ -1,0 +1,7 @@
+# The film each beat plays: beat|slot|clip|filter to one frame per output frame, at the size named in the beat's first line.
+run|0|bench-pulse|select='lt(n,24)+between(n,230,265)+between(n,306,341)+between(n,396,431)+between(n,502,537)',setpts=N/30/TB,scale=864:1152:flags=lanczos
+stack|0|bleed-layout|tpad=start_mode=clone:start=26:stop_mode=clone:stop=60,crop=1080:720:0:236,scale=876:584:flags=lanczos
+stack|1|bearing|setpts=2.16*PTS,fps=30,crop=1620:1080,scale=876:584:flags=lanczos
+bearing|0|bearing|null
+race|0|bench-pulse|setpts=PTS*2.5/19.5+0.3/TB,fps=30:start_time=0,scale=576:768:flags=lanczos,tpad=stop_mode=clone:stop=120
+race|1|bench-html|setpts=PTS*21/18.8667+0.3/TB,fps=30:start_time=0,scale=576:768:flags=lanczos

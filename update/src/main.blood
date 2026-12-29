@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-priv const USAGE: str = "usage: pulse update FILE [--check | --backend ffmpeg -o FILM.mp4 [--voice edge:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions]]
+priv const USAGE: str = "usage: pulse update FILE [--check | -o FILM.mp4 [--voice edge:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions]]
        pulse update --help      the whole format on one screen"
 
 priv struct RigSpan { path: str, start: u64, end_frame: u64 }

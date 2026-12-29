@@ -3,7 +3,7 @@ namespace bloodshot.pulse
 /// Everything an author needs, printed by --help, so a script can be written without opening the docs.
 pub const GUIDE: str = "A script is plain text, one cue per line. Write the picture, then the line spoken over it.
   pulse update FILE --check       says how long the film runs, or the line to change
-  pulse update FILE --backend ffmpeg -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
+  pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 
 OPEN WITH
   explain TITLE        an explainer. The title names the film and is not drawn. Nothing else is required.

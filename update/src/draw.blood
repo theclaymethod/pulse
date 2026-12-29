@@ -1,159 +1,466 @@
 namespace bloodshot.pulse
-priv fn fade(s:Story,frame:f64,track:str)->f32 {
-    let alpha=1.0f64
-    for e in s.events {
-        let kind=e.kind
-        let match_track=if track=="title" { kind=="goal" || kind=="change" || kind=="mechanism" || kind=="criterion" || kind=="decision" }
-            else if track=="footer" {kind=="proof" || kind=="limit"}
-            else if track=="code" {kind=="code" || kind=="before"}
-            else {kind==track || kind=="code" || (track=="after" && kind=="before")}
-        if !match_track {continue}
-        if frame>=e.frame.to_f64() {
-            alpha=if e.frame==0 {1.0} else {ease(frame+1.0,e.frame,5.0)}
-        } else {
-            alpha*=ease(e.frame.to_f64()-frame,0,5.0)
-            break
-        }
-    }
-    alpha.to_f32()
+
+@derive(Copy)
+priv struct Type { pt: f64, face: u8, ink: ui.Color, lead: f64 }
+priv struct Shown { text: str = "", note: str = "", alpha: f64 = 0.0, rise: f64 = 0.0 }
+
+priv const LEFT: f64 = 96.0
+priv const RIGHT: f64 = 984.0
+priv const MEASURE: f64 = 888.0
+
+priv fn fg(a:f64)->ui.Color { ui.Color.srgb(255u8,246u8,228u8,a.to_f32()) }
+priv fn red(a:f64)->ui.Color { ui.Color.srgb(255u8,98u8,108u8,a.to_f32()) }
+priv fn green(a:f64)->ui.Color { ui.Color.srgb(111u8,232u8,191u8,a.to_f32()) }
+priv fn warm(a:f64)->ui.Color { ui.Color.srgb(255u8,186u8,81u8,a.to_f32()) }
+priv fn tone(state:str,a:f64)->ui.Color {
+    if state=="passed" {green(a)} else if state=="failed" {red(a)} else if state=="running" {warm(a)} else {fg(a*0.42)}
 }
+priv fn face(pt:f64,weight:u8,ink:ui.Color)->Type { Type {pt,face:weight,ink,lead:std.f64.round_ties_even(pt*1.14)} }
 
 priv fn at(x:f64,y:f64) -> ui.canvas.Pt { ui.canvas.Pt.new(x.to_f32(),y.to_f32()) }
-priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f32,color:ui.Color) {
-    pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size})
-}
-priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f32,color:ui.Color) {
-    pen.arc(bloodshot.ArcSpec {center:at(x,y), radius:r*0.5},ui.canvas.StrokeStyle {ink:color,width:r*1.02})
-}
-priv fn label(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,
-              x:f64,y:f64,max_width:f32,pt:f32,ink:ui.Color,mono:bool) {
-    if text.is_empty() { return }
-    let font=if mono {ui.FACE_MONO} else {ui.FACE_BOLD}
-    let width=bloodshot.measure_text_tracked(text,pt,font,0.0)
-    let fit=std.num.min(1.0f32,max_width/std.num.max(1.0f32,width))
-    bloodshot.draw_text(mut view,mut stage,key,text,bloodshot.TextSpec {
-        x:x.to_f32()-width*fit*0.5,y:y.to_f32()-pt*fit*0.58,size_pt:pt*fit,face:font,loose:1.0,ink })
-}
 priv fn ease(frame:f64,start:u64,length:f64)->f64 {
     let u=std.num.min(1.0,std.num.max(0.0,(frame-start.to_f64())/length))
     u*u*(3.0-2.0*u)
 }
-priv fn position(s:Story,key:str,frame:f64)->(f64,f64) {
-    let x=0.0f64
-    let y=0.0f64
-    for n in s.nodes { if n.key==key { x=n.x; y=n.y } }
-    for e in s.events {
-        if e.kind=="move" && e.from==key {
-            let u=ease(frame,e.frame,18.0)
-            x+=(e.x-x)*u
-            y+=(e.y-y)*u
+priv fn appear(frame:f64,start:u64)->f64 { if start==0 {1.0} else {ease(frame+1.0,start,6.0)} }
+priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f64,color:ui.Color) {
+    pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
+}
+priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f64,color:ui.Color) {
+    pen.arc(bloodshot.ArcSpec {center:at(x,y), radius:(r*0.5).to_f32()},ui.canvas.StrokeStyle {ink:color,width:(r*1.02).to_f32()})
+}
+priv fn slab(mut view:ui.View<bloodshot.PreviewMsg>,key:str,x:f64,y:f64,w:f64,h:f64,spec:bloodshot.PanelSpec) {
+    let _=bloodshot.draw_panel(mut view,key,ui.Rect.new(x.to_f32(),y.to_f32(),w.to_f32(),h.to_f32()),spec)
+}
+/// The result mark for a node or a step, centred on x and y.
+priv fn mark(mut pen:bloodshot.Sketch,state:str,x:f64,y:f64,a:f64) {
+    if state=="passed" {
+        stroke(mut pen,x-10.0,y+1.0,x-3.0,y+8.0,5.0,green(a))
+        stroke(mut pen,x-3.0,y+8.0,x+10.0,y-8.0,5.0,green(a))
+    } else if state=="failed" {
+        stroke(mut pen,x-8.0,y-8.0,x+8.0,y+8.0,5.0,red(a))
+        stroke(mut pen,x+8.0,y-8.0,x-8.0,y+8.0,5.0,red(a))
+    } else if state=="running" { disc(mut pen,x,y,9.0,warm(a)) }
+    else { pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:8.0},ui.canvas.StrokeStyle {ink:fg(a*0.42),width:2.5}) }
+}
+
+priv fn wide(text:str,t:Type)->f64 { bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64() }
+/// One line with its top-left corner at x and y. A line wider than max_w is scaled down to fit.
+priv fn put(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,x:f64,y:f64,max_w:f64,t:Type) {
+    if text.is_empty() || t.ink.a<0.004 { return }
+    let fit=std.f64.min(1.0,max_w/std.f64.max(1.0,wide(text,t)))
+    bloodshot.draw_text(mut view,mut stage,"$key.$text",text,bloodshot.TextSpec {
+        x:x.to_f32(),y:(y+t.pt*(1.0-fit)*0.5).to_f32(),size_pt:(t.pt*fit).to_f32(),face:t.face,loose:1.0,ink:t.ink })
+}
+priv fn fill(words:Vec<str>,sizes:Vec<f64>,space:f64,limit:f64,max_rows:u64)->Vec<str> {
+    let rows=Vec.new<str>()
+    let row=""
+    let used=0.0f64
+    for i in 0..words.len() {
+        if !row.is_empty() && used+space+sizes[i]>limit && rows.len()+1<max_rows {
+            rows.push(row.clone())
+            row=words[i].clone()
+            used=sizes[i]
+        } else {
+            if !row.is_empty() { row.push(" "); used+=space }
+            row.push(words[i])
+            used+=sizes[i]
         }
     }
-    (x,y)
+    rows.push(row.clone())
+    rows
 }
-impl bloodshot.Painter for Story {
-    fn draw(s:Story,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
-        let frame=sample.t_ns.to_f64()*0.00000003+0.00001
-        let bg=ui.Color.srgb(15u8,12u8,18u8,1.0)
-        let fg=ui.Color.srgb(255u8,246u8,228u8,1.0)
-        let red=ui.Color.srgb(255u8,75u8,88u8,1.0)
-        let green=ui.Color.srgb(111u8,232u8,191u8,1.0)
-        let warm=ui.Color.srgb(255u8,186u8,81u8,1.0)
-        let style=view.style(ui.Style { bg:.Some(bg) })
-        view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
-            let pen=bloodshot.Sketch.new()
-            let title=s.title.clone()
-            let code=""
-            let first=""
-            let second=""
-            let footer=""
-            let verified=false
-            let diff=false
-            let rise=0.0f64
-            for e in s.events {
-                if e.frame.to_f64()>frame {break}
-                if e.kind=="flow" {
-                    let active=true
-                    for stop in s.events {
-                        if stop.frame.to_f64()>frame {break}
-                        if stop.kind=="unflow" && stop.frame>=e.frame && stop.from==e.from && stop.to==e.to {active=false}
-                    }
-                    if !active {continue}
-                    let (x,y)=position(s,e.from,frame)
-                    let (a,b)=position(s,e.to,frame)
-                    let u=ease(frame,e.frame,23.0)
-                    let dx=a-x
-                    let dy=b-y
-                    let len=std.num.max(1.0,std.f64.sqrt(dx*dx+dy*dy))
-                    let hx=x+dx*u
-                    let hy=y+dy*u
-                    stroke(mut pen,x,y,hx,hy,5.0,fg.with_alpha(0.46))
-                    if u<1.0 { disc(mut pen,hx,hy,14.0,warm) }
-                    if len>110.0 && u>0.9 {
-                        for sign in [-1.0f64,1.0] {
-                            stroke(mut pen,a-56.0*dx/len,b-56.0*dy/len,a-(80.0*dx+sign*15.0*dy)/len,b-(80.0*dy-sign*15.0*dx)/len,6.0,fg)
-                        }
-                    }
-                }
-                if e.kind=="goal" || e.kind=="change" || e.kind=="criterion" || e.kind=="decision" || e.kind=="mechanism" {
-                    title=e.from.clone()
-                    rise=24.0*(1.0-ease(frame,e.frame,9.0))
-                }
-                if e.kind=="code" {code=e.from.clone();diff=false}
-                if e.kind=="before" {code="";first=e.from.clone();second="";diff=true}
-                if e.kind=="after" {second=e.from.clone()}
-                if e.kind=="proof" {footer=e.from.clone();verified=true}
-                if e.kind=="limit" {footer=e.from.clone();verified=false}
-            }
-            label(mut view,mut stage,"title.$title",title,540.0,221.0+rise,900.0,80.0,fg.with_alpha(fade(s,frame,"title")),false)
-            for n in s.nodes {
-                let (x,y)=position(s,n.key,frame)
-                let state="ready"
-                let u=1.0f64
-                for e in s.events {
-                    if e.kind=="state" && e.from==n.key && frame>=e.frame.to_f64() {
-                        state=e.to.clone()
-                        u=ease(frame,e.frame,12.0)
-                    }
-                }
-                let color=if state=="passed" {green} else if state=="failed" {red} else if state=="running" {warm} else {fg}
-                let r=36.0f32+18.0*(1.0-u.to_f32())
-                disc(mut pen,x,y,r+7.0,bg)
-                disc(mut pen,x,y,r,color)
-                if state=="passed" {
-                    stroke(mut pen,x-18.0,y,x-4.0,y+13.0,7.0,bg)
-                    stroke(mut pen,x-4.0,y+13.0,x+19.0,y-13.0,7.0,bg)
-                } else if state=="failed" {
-                    stroke(mut pen,x-14.0,y-14.0,x+14.0,y+14.0,7.0,bg)
-                    stroke(mut pen,x+14.0,y-14.0,x-14.0,y+14.0,7.0,bg)
-                } else {disc(mut pen,x,y,if state=="running" {13.0} else {28.0},bg)}
-                label(mut view,mut stage,n.key,n.label,x,y+91.0,270.0,45.0,color,false)
-            }
-            if diff {
-                label(mut view,mut stage,"old.$first","− $first",540.0,887.0,890.0,46.0,red.with_alpha(fade(s,frame,"before")),true)
-                if !second.is_empty() {label(mut view,mut stage,"new.$second","+ $second",540.0,981.0,890.0,46.0,green.with_alpha(fade(s,frame,"after")),true)}
-            }
-            block(mut view,mut stage,code,850.0,fg.with_alpha(fade(s,frame,"code")),true)
-            let color=if verified {fg} else {warm}
-            block(mut view,mut stage,footer,1150.0,color.with_alpha(fade(s,frame,"footer")),false)
-            view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+/// The words of a text. A word too wide for a row, such as a path or a line of JSON, is cut into row-sized pieces.
+priv fn pieces(text:str,t:Type,max_w:f64)->Vec<str> {
+    let out=Vec.new<str>()
+    for word in text.split(" ") {
+        let rest=word.clone()
+        while wide(rest,t)>max_w && rest.len()>1 {
+            let cut=std.num.max(1u64,rest.floor_char_boundary((rest.len().to_f64()*max_w/wide(rest,t)).to_u64()))
+            out.push(rest[0..cut].clone())
+            rest=rest[cut..rest.len()].clone()
         }
+        out.push(rest.clone())
+    }
+    out
+}
+/// Breaks text into rows that fit, filling each row before starting the next, as source code reads.
+priv fn ragged(text:str,t:Type,max_w:f64,max_rows:u64)->Vec<str> {
+    let words=pieces(text,t,max_w)
+    let sizes=Vec.new<f64>()
+    for w in words { sizes.push(wide(w,t)) }
+    fill(words,sizes,wide("n n",t)-wide("nn",t),max_w,max_rows)
+}
+/// Breaks prose into the fewest rows that fit, then evens their lengths so no row ends on a lone word.
+priv fn wrap(text:str,t:Type,max_w:f64,max_rows:u64)->Vec<str> {
+    let words=pieces(text,t,max_w)
+    let sizes=Vec.new<f64>()
+    let space=wide("n n",t)-wide("nn",t)
+    let total=0.0f64
+    for w in words {
+        let size=wide(w,t)
+        sizes.push(size)
+        total+=size+space
+    }
+    let rows=fill(words,sizes,space,max_w,max_rows)
+    let limit=total/rows.len().to_f64()
+    while rows.len()>1 && limit<max_w {
+        let even=fill(words,sizes,space,limit,99)
+        if even.len()<=rows.len() { return even }
+        limit+=16.0
+    }
+    rows
+}
+/// The type to set this text in: the given size, or a smaller one when the text needs more rows than allowed.
+priv fn sized(text:str,t:Type,max_w:f64,max_rows:u64)->Type {
+    let fit=t
+    for step in 0..6 {
+        if wrap(text,fit,max_w,99).len()<=max_rows { break }
+        fit=Type {pt:fit.pt*0.92,lead:fit.lead*0.92,..fit}
+    }
+    fit
+}
+
+/// The newest cue of the given kinds, fading in at its frame and out before the one that replaces it.
+priv fn shown(s:Story,frame:f64,kinds:str)->Shown {
+    let out=Shown {}
+    let set=kinds.split(" ")
+    for e in s.events {
+        if !set.contains(e.kind) {continue}
+        if e.frame.to_f64()<=frame {
+            out.text=e.from.clone()
+            out.note=e.to.clone()
+            out.alpha=appear(frame,e.frame)
+            out.rise=if e.frame==0 {0.0} else {18.0*(1.0-ease(frame,e.frame,9.0))}
+        } else {
+            out.alpha*=ease(e.frame.to_f64()-frame,0,5.0)
+            break
+        }
+    }
+    out
+}
+/// Height of the tallest cue of these kinds, so a later cue never pushes the page around.
+priv fn depth(s:Story,kinds:str,t:Type,max_w:f64,max_rows:u64)->f64 {
+    let most=0.0f64
+    let set=kinds.split(" ")
+    for e in s.events {
+        if !set.contains(e.kind) {continue}
+        let fit=sized(e.from,t,max_w,max_rows)
+        most=std.f64.max(most,fit.lead*wrap(e.from,fit,max_w,max_rows).len().to_f64())
+    }
+    most
+}
+/// Sets the newest cue of these kinds as a paragraph and returns the y below its tallest version.
+/// Text that sits in a different place on the brief page and the body pages gets a different tag.
+priv fn para(s:Story,frame:f64,kinds:str,t:Type,x:f64,y:f64,max_w:f64,max_rows:u64,tag:str,
+             mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->f64 {
+    let now=shown(s,frame,kinds)
+    let fit=sized(now.text,t,max_w,max_rows)
+    let ink=t.ink.with_alpha(t.ink.a*now.alpha.to_f32())
+    let rows=wrap(now.text,fit,max_w,max_rows)
+    for i in 0..rows.len() { put(mut view,mut stage,"$tag.$kinds.$i",rows[i],x,y+now.rise+fit.lead*i.to_f64(),max_w,Type {ink,..fit}) }
+    y+depth(s,kinds,t,max_w,max_rows)
+}
+
+/// The criterion, the cited evidence line beside a green rule, and the file it was read from.
+priv fn evidence_rows(s:Story,frame:f64,y:f64,claim_rows:u64,gain:f64,tag:str,mut view:ui.View<bloodshot.PreviewMsg>,
+                      mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let quote=Type {lead:46.0,..face(32.0,ui.FACE_MONO,fg(gain))}
+    let top=para(s,frame,"criterion",Type {lead:50.0,..face(38.0,ui.FACE_REGULAR,fg(0.64*gain))},LEFT,y,MEASURE,claim_rows,tag,mut view,mut stage)+12.0
+    let proof=shown(s,frame,"proof")
+    if proof.alpha<=0.0 { return }
+    let fit=sized(proof.text,quote,MEASURE-30.0,3)
+    let below=top+proof.rise+fit.lead*wrap(proof.text,fit,MEASURE-30.0,3).len().to_f64()
+    let _=para(s,frame,"proof",quote,LEFT+30.0,top,MEASURE-30.0,3,tag,mut view,mut stage)
+    stroke(mut pen,LEFT+2.0,top+proof.rise+4.0,LEFT+2.0,below+32.0,4.0,green(proof.alpha*gain))
+    put(mut view,mut stage,"$tag.source",proof.note,LEFT+30.0,below+4.0,MEASURE-30.0,face(24.0,ui.FACE_REGULAR,fg(0.5*proof.alpha*gain)))
+}
+
+/// False between a before cue and its after, so a stale after never sits under a new before.
+priv fn paired(s:Story,frame:f64)->bool {
+    let both=false
+    for e in s.events {
+        if e.frame.to_f64()>frame {break}
+        if e.kind=="before" {both=false}
+        if e.kind=="after" {both=true}
+    }
+    both
+}
+
+/// Brief: the page is the update. Every statement keeps its place and the page fills in as it is told.
+priv fn brief(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let head=Type {lead:104.0,..face(96.0,ui.FACE_BOLD,fg(gain))}
+    if depth(s,"goal",head,MEASURE,3)>220.0 { head=Type {lead:88.0,..face(80.0,ui.FACE_BOLD,fg(gain))} }
+    let y=para(s,frame,"goal",head,LEFT,128.0,MEASURE,3,"brief",mut view,mut stage)+52.0
+    y=para(s,frame,"change",Type {lead:62.0,..face(48.0,ui.FACE_MEDIUM,fg(gain))},LEFT,y,MEASURE,2,"brief",mut view,mut stage)+8.0
+    y=para(s,frame,"mechanism",Type {lead:62.0,..face(48.0,ui.FACE_REGULAR,fg(0.64*gain))},LEFT,y,MEASURE,2,"brief",mut view,mut stage)+64.0
+    let name=face(30.0,ui.FACE_REGULAR,fg(0.5*gain))
+    let was=shown(s,frame,"before")
+    put(mut view,mut stage,"brief.was",if was.alpha>0.0 {"Before"} else {""},LEFT,y+13.0+was.rise,150.0,Type {ink:fg(0.5*gain*was.alpha),..name})
+    let _=para(s,frame,"before",Type {lead:60.0,..face(42.0,ui.FACE_REGULAR,fg(0.64*gain))},LEFT+154.0,y,MEASURE-154.0,1,"brief",mut view,mut stage)
+    let now=shown(s,frame,"after")
+    let both=now.alpha>0.0 && paired(s,frame)
+    let pair=if depth(s,"before",name,MEASURE,1)>0.0 {184.0} else {0.0}
+    put(mut view,mut stage,"brief.now",if both {"After"} else {""},LEFT,y+73.0+now.rise,150.0,Type {ink:fg(0.5*gain*now.alpha),..name})
+    if both { let _=para(s,frame,"after",Type {lead:60.0,..face(42.0,ui.FACE_SEMIBOLD,fg(gain))},LEFT+154.0,y+60.0,MEASURE-154.0,1,"brief",mut view,mut stage) }
+
+    let close=Type {lead:74.0,..face(64.0,ui.FACE_BOLD,fg(gain))}
+    let caveat=Type {lead:54.0,..face(40.0,ui.FACE_MEDIUM,warm(gain))}
+    let decided=1344.0-depth(s,"decision",close,MEASURE,2)
+    let limit=decided-72.0-depth(s,"limit",caveat,MEASURE,2)
+    evidence_rows(s,frame,y+pair,2,gain,"brief",mut view,mut stage,mut pen)
+    let _=para(s,frame,"limit",caveat,LEFT,limit,MEASURE,2,"brief",mut view,mut stage)
+    stroke(mut pen,LEFT,decided-36.0,RIGHT,decided-36.0,2.0,fg(0.22*gain*shown(s,frame,"decision").alpha))
+    let _=para(s,frame,"decision",close,LEFT,decided,MEASURE,2,"brief",mut view,mut stage)
+}
+
+/// Diff: the cited source lines with their line numbers, then the removed and the added line.
+priv fn diff(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let mono=face(34.0,ui.FACE_MONO,fg(gain))
+    let count=0u64
+    for e in s.events { if e.kind=="code" && e.frame.to_f64()<=frame {count+=1} }
+    let y=350.0f64
+    let file=""
+    let i=0u64
+    for e in s.events {
+        if e.kind!="code" || e.frame.to_f64()>frame {continue}
+        i+=1
+        if i+4<=count {continue}
+        let a=appear(frame,e.frame)
+        if e.to!=file {
+            if !file.is_empty() {y+=20.0}
+            file=e.to.clone()
+            put(mut view,mut stage,"file$i",file,LEFT,y,MEASURE,face(26.0,ui.FACE_REGULAR,fg(0.5*gain*a)))
+            y+=46.0
+        }
+        put(mut view,mut stage,"no$i",e.extra,LEFT+64.0-wide(e.extra,mono),y,64.0,Type {ink:fg(0.42*gain*a),..mono})
+        let rows=ragged(e.from,mono,MEASURE-92.0,3)
+        for j in 0..rows.len() {
+            put(mut view,mut stage,"code$i.$j",rows[j],LEFT+92.0,y,MEASURE-92.0,Type {ink:fg(gain*a),..mono})
+            y+=50.0
+        }
+    }
+    if count>0 {y+=34.0}
+    let was=shown(s,frame,"before")
+    let now=shown(s,frame,"after")
+    let removed=was.alpha*gain
+    let added=now.alpha*gain
+    if removed>0.0 {
+        slab(mut view,"removed",LEFT,y+was.rise,MEASURE,72.0,bloodshot.PanelSpec {radius:10.0,fill:red(0.14*removed)})
+        put(mut view,mut stage,"old","− ${was.text}",LEFT+28.0,y+was.rise+15.0,MEASURE-56.0,Type {ink:red(removed),..mono})
+    }
+    if added>0.0 && paired(s,frame) {
+        slab(mut view,"added",LEFT,y+84.0+now.rise,MEASURE,72.0,bloodshot.PanelSpec {radius:10.0,fill:green(0.14*added)})
+        put(mut view,mut stage,"new","+ ${now.text}",LEFT+28.0,y+99.0+now.rise,MEASURE-56.0,Type {ink:green(added),..mono})
     }
 }
 
-priv fn block(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,text:str,y:f64,ink:ui.Color,mono:bool) {
-    if text.is_empty() {return}
-    let rows=Vec.new<str>()
-    let row=""
-    for word in text.split(" ") {
-        let next=if row.is_empty() {word.clone()} else {"$row $word"}
-        if rows.len()<2 && !row.is_empty() && next.len()>36 {
-            rows.push(row.clone())
-            row=word.clone()
-        } else { row=next.clone() }
+/// The number a value opens with, such as 50 in 50/61 or 1.2 in 1.2 s.
+priv fn amount(value:str)->Option<f64> {
+    let n=0u64
+    while n<value.len() {
+        let b=value.byte(n)
+        if !((b>='0' && b<='9') || b=='.' || (n==0 && b=='-')) {break}
+        n+=1
     }
-    rows.push(row.clone())
-    for i in 0..rows.len() {
-        label(mut view,mut stage,"block.$y.$text.$i",rows[i],540.0,y+62.0*i.to_f64(),890.0,52.0,ink,mono)
+    if n==0 { return .None }
+    let x=std.num.parse_f64(value[0..n]) catch { _ => return .None }
+    .Some(x)
+}
+
+/// Compare: one row per measure, the earlier value above the later one. Numbers get bars on one scale.
+priv fn compare(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let name=face(28.0,ui.FACE_REGULAR,fg(0.5*gain))
+    let i=0u64
+    for e in s.events {
+        if e.kind!="delta" {continue}
+        let y=350.0+214.0*i.to_f64()
+        i+=1
+        if e.frame.to_f64()>frame {continue}
+        let a=appear(frame,e.frame)*gain
+        let b=ease(frame,e.frame+10,8.0)*gain
+        let rise=18.0*(1.0-ease(frame,e.frame,9.0))
+        let old=face(46.0,ui.FACE_REGULAR,fg(0.64*a))
+        let new=face(46.0,ui.FACE_BOLD,fg(b))
+        put(mut view,mut stage,"label$i",e.from,LEFT,y+rise,MEASURE-150.0,face(34.0,ui.FACE_MEDIUM,fg(0.64*a)))
+        put(mut view,mut stage,"was$i","Before",LEFT,y+73.0,130.0,Type {ink:fg(0.5*a),..name})
+        put(mut view,mut stage,"old$i",e.to,LEFT+140.0,y+58.0,MEASURE-140.0,old)
+        put(mut view,mut stage,"now$i","After",LEFT,y+135.0,130.0,Type {ink:fg(0.5*b),..name})
+        put(mut view,mut stage,"new$i",e.extra,LEFT+140.0,y+120.0,MEASURE-140.0,new)
+        let .Some(before)=amount(e.to) else {continue}
+        let .Some(after)=amount(e.extra) else {continue}
+        let peak=std.f64.max(before,after)
+        if before<0.0 || after<0.0 || peak==0.0 {continue}
+        if before!=0.0 {
+            let pct=std.f64.round_ties_even((after-before)/before*100.0)
+            let text=if pct<0.0 {"−${(0.0-pct).to_u64()}%"} else if pct>0.0 {"+${pct.to_u64()}%"} else {""}
+            let t=face(34.0,ui.FACE_MEDIUM,fg(0.64*b))
+            put(mut view,mut stage,"pct$i",text,RIGHT-wide(text,t),y,150.0,t)
+        }
+        let x=LEFT+140.0+std.f64.max(wide(e.to,old),wide(e.extra,new))+32.0
+        let room=RIGHT-x
+        if room<180.0 {continue}
+        let grow=ease(frame,e.frame+4,14.0)
+        slab(mut view,"bar.old$i",x,y+76.0,std.f64.max(4.0,room*before/peak*grow),20.0,bloodshot.PanelSpec {fill:fg(0.3*a)})
+        slab(mut view,"bar.new$i",x,y+138.0,std.f64.max(4.0,room*after/peak*ease(frame,e.frame+12,14.0)),20.0,bloodshot.PanelSpec {fill:fg(b)})
+    }
+}
+
+/// Choices: what was chosen, what it was chosen over, and the reason, set as three lines of type.
+/// One choice is set larger than three, so the page is filled either way.
+priv fn choices(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let count=0u64
+    for e in s.events { if e.kind=="choice" {count+=1} }
+    let k=if count==1 {1.34} else if count==2 {1.16} else {1.0}
+    let reason=Type {lead:44.0*k,..face(34.0*k,ui.FACE_REGULAR,fg(1.0))}
+    let deepest=0u64
+    for e in s.events { if e.kind=="choice" { deepest=std.num.max(deepest,wrap(e.extra,reason,MEASURE,2).len()) } }
+    let pitch=(152.0+44.0*deepest.to_f64())*k
+    let i=0u64
+    for e in s.events {
+        if e.kind!="choice" {continue}
+        let y=350.0+pitch*i.to_f64()
+        i+=1
+        if e.frame.to_f64()>frame {continue}
+        let a=appear(frame,e.frame)*gain
+        let b=ease(frame,e.frame+8,8.0)*gain
+        let rise=18.0*(1.0-ease(frame,e.frame,9.0))
+        let over=face(34.0*k,ui.FACE_REGULAR,fg(0.5*b))
+        put(mut view,mut stage,"chosen$i",e.from,LEFT,y+rise,MEASURE,face(48.0*k,ui.FACE_BOLD,fg(a)))
+        put(mut view,mut stage,"over$i","Instead of",LEFT,y+62.0*k,MEASURE,over)
+        put(mut view,mut stage,"rejected$i",e.to,LEFT+wide("Instead of ",over),y+62.0*k,MEASURE-wide("Instead of ",over),over)
+        let rows=wrap(e.extra,reason,MEASURE,2)
+        for j in 0..rows.len() { put(mut view,mut stage,"why$i.$j",rows[j],LEFT,y+(108.0+44.0*j.to_f64())*k,MEASURE,Type {ink:fg(0.82*b),..reason}) }
+    }
+}
+
+priv fn spot(s:Story,key:str)->(f64,f64) {
+    for n in s.nodes { if n.key==key { return (n.x,n.y) } }
+    (0.0,0.0)
+}
+/// Map: boxes placed by the story's flows, so the picture has the shape of the system.
+priv fn topology(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let half=s.box_h*0.5
+    for e in s.events {
+        if e.frame.to_f64()>frame {break}
+        if e.kind!="flow" {continue}
+        let live=gain
+        for stop in s.events {
+            if stop.kind=="unflow" && stop.frame>=e.frame && stop.from==e.from && stop.to==e.to {
+                live*=if stop.frame.to_f64()<=frame {0.0} else {ease(stop.frame.to_f64()-frame,0,5.0)}
+            }
+        }
+        if live<=0.0 {continue}
+        let (x,y)=spot(s,e.from)
+        let (a,b)=spot(s,e.to)
+        let side: f64=if b<y {44.0} else {0.0}
+        let turn: f64=if b<y {0.0-1.0} else {1.0}
+        let ax=x+side
+        let ay=y+half*turn
+        let bx=a+side
+        let by=b-half*turn
+        let skip=std.f64.abs(b-y)>half*4.5 && std.f64.abs(a-x)<s.box_w
+        let bend=if !skip {0.0} else if x+a>1080.0 {0.0-(s.box_w*0.5+60.0)} else {s.box_w*0.5+60.0}
+        let cx=(ax+bx)*0.5+bend
+        let cy=(ay+by)*0.5
+        let u=ease(frame,e.frame,20.0)
+        pen.pulse(at(ax,ay),at(cx,cy),at(bx,by),bloodshot.PulseSpec {start:0.0,end:u.to_f32(),
+            stroke:ui.canvas.StrokeStyle {ink:fg(0.6*live),width:4.0}})
+        let v=1.0-u
+        if u<1.0 { disc(mut pen,v*v*ax+2.0*v*u*cx+u*u*bx,v*v*ay+2.0*v*u*cy+u*u*by,12.0,warm(live)) }
+        let dx=bx-cx
+        let dy=by-cy
+        let len=std.f64.max(1.0,std.f64.sqrt(dx*dx+dy*dy))
+        if u>0.92 {
+            for sign in [-1.0f64,1.0] {
+                stroke(mut pen,bx,by,bx-(22.0*dx+sign*11.0*dy)/len,by-(22.0*dy-sign*11.0*dx)/len,4.0,fg(0.9*live))
+            }
+        }
+    }
+    let name=if s.box_w>500.0 {face(40.0,ui.FACE_SEMIBOLD,fg(gain))} else if s.box_w>300.0 {face(36.0,ui.FACE_SEMIBOLD,fg(gain))} else {face(28.0,ui.FACE_SEMIBOLD,fg(gain))}
+    for n in s.nodes {
+        let state="ready"
+        for e in s.events {
+            if e.kind=="state" && e.from==n.key && frame>=e.frame.to_f64() { state=e.to.clone() }
+        }
+        slab(mut view,"box.${n.key}",n.x-s.box_w*0.5,n.y-half,s.box_w,s.box_h,bloodshot.PanelSpec {
+            radius:18.0,fill:fg(0.05*gain),border:tone(state,gain),border_w:3.0 })
+        let room=s.box_w-96.0
+        let text=std.f64.min(room,wide(n.label,name))
+        let left=n.x-(text+38.0)*0.5
+        mark(mut pen,state,left+11.0,n.y,gain)
+        put(mut view,mut stage,"node.${n.key}",n.label,left+38.0,n.y-name.pt*0.62,room,name)
+    }
+}
+
+/// Trace: what happened, in order. The newest step is brightest and each step keeps its result.
+priv fn trace(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let total=0u64
+    let live=0u64
+    for e in s.events {
+        if e.kind!="step" {continue}
+        total+=1
+        if e.frame.to_f64()<=frame {live+=1}
+    }
+    let pitch=std.f64.min(112.0,650.0/std.num.max(1u64,total).to_f64())
+    let i=0u64
+    for e in s.events {
+        if e.kind!="step" || e.frame.to_f64()>frame {continue}
+        let y=350.0+pitch*i.to_f64()
+        i+=1
+        let state="ready"
+        for c in s.events {
+            if c.kind=="state" && c.from==e.from && frame>=c.frame.to_f64() { state=c.to.clone() }
+        }
+        let a=appear(frame,e.frame)*gain
+        let dim=if i==live || state=="failed" {a} else {a*0.68}
+        let rise=18.0*(1.0-ease(frame,e.frame,9.0))
+        if i>1 { stroke(mut pen,LEFT+13.0,y-pitch+60.0,LEFT+13.0,y-pitch+60.0+(pitch-68.0)*a,3.0,fg(0.24*gain)) }
+        put(mut view,mut stage,"no$i","$i",LEFT,y+rise,40.0,face(44.0,ui.FACE_BOLD,if state=="ready" {fg(0.5*dim)} else {tone(state,dim)}))
+        put(mut view,mut stage,"step$i",e.to,LEFT+80.0,y+rise,MEASURE-150.0,face(44.0,ui.FACE_MEDIUM,if state=="failed" {red(dim)} else {fg(dim)}))
+        if state!="ready" { mark(mut pen,state,RIGHT-20.0,y+27.0,a) }
+    }
+}
+
+impl bloodshot.Painter for Story {
+    fn draw(s:Story,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
+        let frame=sample.t_ns.to_f64()*0.00000003+0.00001
+        let style=view.style(ui.Style { bg:.Some(ui.Color.srgb(15u8,12u8,18u8,1.0)) })
+        view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
+            let pen=bloodshot.Sketch.new()
+            let layout=s.opening.clone()
+            let prev=""
+            let next=""
+            let since=0u64
+            let until=0u64
+            for e in s.events {
+                if e.kind!="layout" {continue}
+                if e.frame.to_f64()<=frame {
+                    prev=layout.clone()
+                    layout=e.from.clone()
+                    since=e.frame
+                } else {
+                    next=e.from.clone()
+                    until=e.frame
+                    break
+                }
+            }
+            let enter=if prev.is_empty() {1.0} else {appear(frame,since)}
+            let leave=if next.is_empty() {1.0} else {ease(until.to_f64()-1.0-frame,0,5.0)}
+            let page=(if !prev.is_empty() && (prev=="brief")!=(layout=="brief") {enter} else {1.0})
+                *(if !next.is_empty() && (next=="brief")!=(layout=="brief") {leave} else {1.0})
+            let body=enter*leave
+            if layout=="brief" { brief(s,frame,page,mut view,mut stage,mut pen) } else {
+                let _=para(s,frame,"goal change mechanism decision",Type {lead:84.0,..face(76.0,ui.FACE_BOLD,fg(page))},LEFT,120.0,MEASURE,2,"page",mut view,mut stage)
+                if layout=="diff" { diff(s,frame,body,mut view,mut stage) }
+                else if layout=="compare" { compare(s,frame,body,mut view,mut stage) }
+                else if layout=="choices" { choices(s,frame,body,mut view,mut stage) }
+                else if layout=="map" { topology(s,frame,body,mut view,mut stage,mut pen) }
+                else { trace(s,frame,body,mut view,mut stage,mut pen) }
+                evidence_rows(s,frame,1024.0,1,page,"page",mut view,mut stage,mut pen)
+                let _=para(s,frame,"limit",Type {lead:52.0,..face(38.0,ui.FACE_MEDIUM,warm(page))},LEFT,1296.0,MEASURE,1,"page",mut view,mut stage)
+            }
+            view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+        }
     }
 }

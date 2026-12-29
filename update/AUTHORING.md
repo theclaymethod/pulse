@@ -1,51 +1,81 @@
-# Authoring Pulse Updates
+# Authoring Pulse updates
 
-Pulse updates are plain-text scene files checked by [story.blood](src/story.blood) and rendered at 30 fps on a 1080×1440 canvas (see [CONTRACT.md](CONTRACT.md)).
+A Pulse update is a plain-text file checked by [story.blood](src/story.blood) and rendered at 30 fps on a 1080×1440 canvas (see [CONTRACT.md](CONTRACT.md)).
+
+## Pick the layout by the question the viewer is asking
+
+Each layout does one job. Start in `brief`. Cut to another layout only for the part of the update that asks its question, then cut back.
+
+| Layout | The viewer asks | Use when | Never use when |
+|---|---|---|---|
+| `brief` (default) | What do I need to know or decide? | Status, a decision, a tradeoff. The update is a statement. | You have a structure to show. Cut to the layout that fits it. |
+| `diff` | What changed in the code? | You can point at the source line, or at one line that was replaced by another. | The change is a number or a behavior with no line to cite. |
+| `compare` | What got better or worse? | The same measure exists before and after: counts, times, sizes, results. | There is only one side, or the two values measure different things. |
+| `choices` | What did the agent decide that I did not ask for? | A call beyond the prompt that the owner may want to overrule. | The work was required, or nothing was rejected. |
+| `map` | How do the parts connect? | A real pipeline, hierarchy, handoff or architecture. Every node feeds or is fed by another. | The items are a list, a team or a set of peers. A list is not a topology. |
+| `trace` | What happened, in what order? | Causal steps, a replay, a debugging path. Order carries meaning. | The items could be shuffled without loss. |
+
+One example of each is in [examples](examples): [brief](examples/brief.update), [diff](examples/diff.update), [compare](examples/compare.update), [choices](examples/choices.update), [map](examples/map.update), [trace](examples/trace.update).
+
+`brief` is one page that fills in as it is told, so its last frame reads as the whole update. The other layouts put the current statement at the top, their structure in the middle and the evidence and the limit below.
 
 ## File structure
 
-- Blank lines and `#` comments are ignored.
-- Separate tokens with a single ASCII space; consecutive spaces fail validation.
-- Open with `update <TITLE>` and close with `end <FRAME>` (exclusive, `1..108000`, strictly greater than the last cue frame). Nothing may follow `end`.
-- Cues must be in non-decreasing frame order (`0..107999`). Presentation order breaks ties on identical frames.
+- Blank lines and `#` comments are ignored. Separate words with a single space.
+- Open with `update TITLE`, then an optional `layout NAME` and any `node` lines. Close with `end FRAME` (exclusive, `1..108000`, after the last cue).
+- Cues are `FRAME kind text`, in non-decreasing frame order. Presentation order breaks ties.
+- Length limits count characters, not bytes.
 
-## Animated diagram API
+## Statements, in every layout
 
-Declare nodes with stable keys before referencing them. Coordinates are pixel centers inside the safe area `x: 150..930`, `y: 370..700`.
-
-| Statement | Syntax | Checked rules |
+| Cue | Syntax | Rules |
 |---|---|---|
-| Node | `node KEY X Y LABEL` | Unique `KEY`; `X` in `150..930`; `Y` in `370..700`; `LABEL` ≤ 16 bytes. |
-| Flow | `FRAME flow FROM TO` | Both keys declared; `FROM != TO`. Endpoint tracks `move`. |
-| Remove flow | `FRAME unflow A B` | A flow from A to B must be active. |
-| Move | `FRAME move KEY X Y` | `KEY` declared; `X` in `150..930`; `Y` in `370..700`. |
-| State | `FRAME state KEY STATE` | `KEY` declared; `STATE` is `ready`, `running`, `failed`, or `passed`. |
+| Goal, change, mechanism, limit, decision | `FRAME goal TEXT` | At most 38 characters. `goal`, `change`, `limit` and `decision` are required. |
+| Criterion | `FRAME criterion TEXT` | Required, and before the first `proof`. |
+| Proof | `FRAME proof FILE LINE` | Required, and before `decision`. `FILE` is relative to the update. `LINE` must be one whole line of it; indentation and repeated spaces are ignored. It confirms the citation, not the experiment. |
+| Spoken line | `FRAME say TEXT` | At most 240 characters. Heard, not drawn. See narration below. |
+| Cut | `FRAME layout NAME` | Switches the page. A body cue is refused unless its layout is on screen. |
 
-## Narrative & evidence cues
+## Body cues, each in its own layout
 
-All narrative cues except `proof` and `code` must be ≤ 38 bytes:
+| Layout | Cue | Rules |
+|---|---|---|
+| `brief`, `diff` | `FRAME before TEXT` then `FRAME after TEXT` | At most 38 characters each. `brief` sets them as a sentence pair, `diff` as a removed and an added line. |
+| `diff` | `FRAME code FILE N` | Shows line `N` of `FILE` with its number. The last four stay on screen. |
+| `compare` | `FRAME delta LABEL \| BEFORE \| AFTER` | 1 to 3 rows. Label up to 30 characters, values up to 22. Values that open with a non-negative number get bars on one scale and a percentage. |
+| `choices` | `FRAME choice CHOSEN \| INSTEAD OF \| WHY` | 1 to 3 choices, in the column order of an Assumptions Log row. Chosen and rejected up to 34 characters, the reason up to 64. All three parts are required. |
+| `map` | `node KEY LABEL` before the first cue | Label up to 20 characters. No coordinates: each node sits one level below the deepest node that feeds it. At most 5 levels and 3 nodes side by side. A node with no flow is refused. |
+| `map` | `FRAME flow A B`, `FRAME unflow A B` | Both nodes declared and different. A flow that closes a loop is drawn but moves nothing. |
+| `trace` | `FRAME step KEY TEXT` | 2 to 6 steps, up to 34 characters each, numbered in order. |
+| `map`, `trace` | `FRAME state KEY ready\|running\|failed\|passed` | `KEY` is a node or a step. |
 
-- **Required:** `goal`, `change`, `criterion` (before `proof`), `proof` (before `decision`), `limit`, `decision`.
-- **Optional:** paired `before` and `after`, `mechanism`, and `code`.
-- **Proof syntax:** `FRAME proof RELATIVE_PATH EXACT_LINE` — resolves `RELATIVE_PATH` against the story file's directory and checks that `EXACT_LINE` matches an entire line verbatim. It confirms citation, not experiment validity.
-
-## Example
-
-See [wgsl-titles.update](examples/wgsl-titles.update) for a 12-second (`end 360`) update covering all four node states, `flow`, `move`, `before`/`after`, `mechanism`, `limit`, and a live `proof` line from [titles.wgsl](../launch/shaders/titles.wgsl).
-
-Check or render with:
+## Narration
 
 ```sh
-update/program update/examples/wgsl-titles.update --check
-update/program update/examples/wgsl-titles.update --backend ffmpeg -o out/wgsl-titles.mp4
+bin/pulse update FILE --backend ffmpeg -o out/film.mp4 --voice edge:en-US-AndrewMultilingualNeural
 ```
+
+`--voice edge:VOICE` speaks the `say` cues, or the statements when there are none, starting each line on its cue frame. `--rate` takes a percentage or a speed and defaults to `+50%` (`1.5x`). The mix is mastered to −14 LUFS and padded to the exact sample the last frame ends on. Dashes are spoken as pauses.
+
+Pulse asks Edge once for the whole script and keeps the take beside the film in `FILM.mp4.voice`. A render with the same script, voice and rate reuses it. Delete the folder to speak again. Edge TTS runs through `PULSE_EDGE_TTS` if set, then `edge-tts`, then `uvx edge-tts`.
+
+When a line runs past the next spoken cue, the render stops and names the frame to move it to:
+
+```text
+update.pulse:3 U2 Narration at +50% overruns its cues:
+  line 3: the cue at frame 0 speaks until frame 71; move the next spoken cue from frame 72 to 74 or later
+```
+
+## Check and render
+
+```sh
+bin/pulse update update/examples/map.update --check
+bin/pulse update update/examples/map.update --backend ffmpeg -o out/map.mp4
+bin/pulse verify out/map.mp4 --frames 500
+```
+
+A failed proof names what it looked for: `U1 No matching evidence line. Expected line "PASS 8 fixes + 5 MCP" in replay.log`.
 
 ## Limits
 
-A move lasts 18 frames. Pulse reserves the lower half for evidence and comparisons. Check that two nodes never share a position. Use `code` to cite an indented line. An exact `proof` citation currently requires single spaces between words.
-
-## Show the actual actions
-
-Use `FRAME code RELATIVE_PATH LINE` to display a nonempty source line, numbered from one. The compiler reads the file beside the script at build time. The [replay example](../launch/swarm/replay.pulse) cuts from the recorded build command to its assertion, then replaces the code with a comparison. The matched proof text wraps separately below it.
-
-Keep the graph in the upper half when using code or comparisons. The renderer reserves the lower area for those lines. Check the rendered result for collisions after moving nodes.
+The checker cannot tell a true flow from an invented one. Draw a flow only where one part hands something to another. `code` cites a line by number, so recheck it after the file changes. `compare` reads only the number a value opens with.

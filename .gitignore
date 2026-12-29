@@ -3,5 +3,6 @@ out/
 .scratch/
 captures/
 *.mp4
+*.mp4.voice/
 *.mov
 *.webm

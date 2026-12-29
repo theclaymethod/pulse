@@ -1,0 +1,14 @@
+# Brief: a status, a decision or a tradeoff. The page is the update.
+update One layout for each job
+layout brief
+
+0 goal Give every update one clear page.
+45 change Six layouts, one job each.
+90 mechanism A body cue draws in its layout only.
+135 before Six circles on a typed grid
+180 after Type first. A map only for flows.
+225 criterion A node with no flow is refused.
+270 proof session.log errs/grid.pulse:6 U1 Node astra has no flow. A map shows only parts that connect. Remove the node, or use layout brief when there is no topology
+330 limit Fake flows still pass the checker.
+375 decision Use brief unless parts connect.
+end 450

@@ -1,0 +1,22 @@
+# Trace: what happened, in order. Each step keeps its result.
+update How the voice flag got reliable
+layout trace
+
+0 goal Make --voice survive a flaky Edge.
+30 step first Line 1 spoken
+60 state first passed
+75 step second Line 2 refused by Edge
+105 state second failed
+120 mechanism Edge dropped 2 of 5 rapid calls.
+150 step single One request for the script
+180 state single passed
+195 step cut Cut on Edge sentence times
+225 state cut passed
+240 step lock 1120 frames, audio locked
+270 state lock passed
+285 change One request, retried four times.
+315 criterion The mix must fill every frame.
+345 proof session.log Narration · 10 lines · en-US-AndrewMultilingualNeural at +50% · -14 LUFS · 1792000 samples
+405 limit Four refusals still fail the run.
+445 decision Keep the single request.
+end 520

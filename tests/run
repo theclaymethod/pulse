@@ -9,7 +9,7 @@ case "$mode" in
     *) echo 'usage: tests/run [all|smoke|fail|pulse|record [actions]|replay scenario.blood [fixtures]]' >&2; exit 2 ;;
 esac
 if [ -z "${BLOODSHOT_SDK:-}" ] && { [ -z "${BLOOD_BIN:-}" ] || [ "$mode" = all ] || [ "$mode" = pulse ]; }; then
-    BLOODSHOT_SDK=$(python3 pulse/stack.py --sdk)
+    BLOODSHOT_SDK="$HOME/dev/bloodshot"
 fi
 export BLOODSHOT_SDK
 blood=${BLOOD_BIN:-"$BLOODSHOT_SDK/.toolchain/blood-0.0.23-f3fc22cb0/bin/blood"}
@@ -18,7 +18,7 @@ mkdir -p .scratch
 run=$(mktemp -d "$root/.scratch/e2e.XXXXXXXX")
 echo "Artifacts in $run" >&2
 export TMPDIR="$run" PULSE_EVAL_LOG=off
-export PULSE_PYTHON=${PULSE_PYTHON:-"$root/.venv/bin/python"}
+export PATH="$root/.venv/bin:$PATH"
 case "$mode" in
     record)
         (cd tests && "$blood" build capture.main -o "$run/capture") >&2

@@ -1,0 +1,22 @@
+deck "Forecast" : Explainer<3:4, 3s..9s> {
+  theme "welch3d"
+  use m = metrics("clarity_steering.json")
+  welch_stage {
+    camera_orbit(yaw=24, pitch=6)
+    cinema_post(motion_blur(amount=0.5), bloom(threshold=0.45, intensity=0.5))
+    particle_field(count=3000, mode=data_flow, seed=17)
+  }
+  pipeline_flow "Follow the forecast" {
+    subtitle "From clouds to predictions"
+    stage "Clouds" "Read" color=cobalt subframe=matrix_mul(size=4, rate=2)
+    stage "Weather" "Predict" color=amber face=wave
+    for 1.5s
+  }
+  tensor_cube "Compare samples" {
+    takeaway "Save some data for testing."
+    cube "Training" m.forecast.train cobalt
+    cube "Test" m.forecast.test emerald
+    for 1.5s
+  }
+  emit portrait
+}

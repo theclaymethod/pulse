@@ -754,7 +754,7 @@ pulse_deck/
   pages.py        essay and sheet
   cli.py          pulse check | trace | build | targets
 examples/         pulse_ships.pulse, bad_claim.pulse, minimal.pulse, evidence/
-tests/            Blood CLI journeys and Python integrations
+tests/            Blood end-to-end scenarios and CLI recorder
 tools/build_proof.py   regenerates evidence, all four targets and the proof sheet
 ```
 
@@ -767,7 +767,6 @@ bin/pulse build  examples/pulse_ships.pulse --target square -o out/ships.mp4
 bin/pulse build  examples/pulse_ships.pulse --target essay
 bin/pulse targets
 tests/run
-.venv/bin/python -m pytest -q -ra
 .venv/bin/python tools/build_proof.py
 ```
 
@@ -816,7 +815,7 @@ That last row is the important limit. Pulse makes fabrication a deliberate act (
 
 In rough order of value:
 
-1. **Evidence with a recipe.** `use m = metrics("m.json") from run("pytest -q")` so the compiler can re-derive the number and `Verified` starts to mean reproduced. This is the Unison idea taken seriously.
+1. **Evidence with a recipe.** `use m = metrics("m.json") from run("tests/run")` so the compiler can re-derive the number and `Verified` starts to mean reproduced. This is the Unison idea taken seriously.
 2. **Media-relative camera.** Loupe and box in media coordinates, with each handler reprojecting, so one source really is aspect-proof.
 3. **Handlers in Pulse.** `handler Essay for Voice, Camera { speak(text) { emit paragraph(text); resume(0s) } }`. This needs functions and resumable continuations, and it is the step that makes Pulse a language and not a checked config format.
 4. **Motifs.** `motif before_after(a: Evidence, b: Evidence) -> Pulse*` for reusable two or three beat patterns, typed by the narrative states they consume and produce.

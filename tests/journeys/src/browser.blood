@@ -1,0 +1,62 @@
+namespace journeys
+
+/// Decode the movie independently of Pulse's own render receipt.
+priv fn delivery(mut t: e2e.Scenario, name: str, frames: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    t.step("jq", ["-e", ".receipt | .webgl_contexts == 0 and .voice == \"none\" and .checks == \"decode:0\"",
+        "$name.manifest.json"], 0, [])?
+    t.step("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+        "stream=width,height,avg_frame_rate,nb_read_frames", "-of", "csv=p=0", "$name.mp4"], 0,
+        [.Exact("1080,1440,60/1,$frames\n")])?
+    t.step("ffmpeg", ["-v", "error", "-xerror", "-i", "$name-contact.png", "-f", "null", "-"], 0, [])?
+    t.step("ffmpeg", ["-v", "error", "-xerror", "-i", "$name.mp4", "-vf",
+        "fps=2,scale=64:64,signalstats,metadata=mode=select:key=lavfi.signalstats.YDIF:value=2:function=greater,metadata=print:key=lavfi.signalstats.YDIF:file=-",
+        "-f", "null", "-"], 0, [.Out("YDIF=")])?
+}
+
+fn browser(mut suite: e2e.Suite, pulse: str, root: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let inputs = "$root/tests/journeys/inputs"
+    let tour = suite.test("record a mobile visit, publish a walkthrough and detect an altered capture")?
+    tour.write("notes.html", "<!doctype html><meta name=viewport content=width=device-width><title>Notebook</title>
+        <style>body{height:1900px;font:22px system-ui;padding:20px}textarea{width:90%;height:120px;font:inherit}</style>
+        <button onclick=\"document.querySelector('textarea').hidden=false\">Open notebook</button>
+        <p>Shopping list</p><textarea hidden></textarea>")?
+    tour.write("visit.json", "{\"name\":\"notes\",\"url\":\"file://${tour.dir}/notes.html\",
+        \"viewport\":[420,600],\"deviceScaleFactor\":2,\"selectors\":{\"open\":\"button\",\"field\":\"textarea\"},
+        \"steps\":[\"goto\",{\"click\":\"open\"},{\"type\":[\"field\",\"red\",60]},{\"snapshot\":\"typed\"},{\"scroll\":[100,150]}]}")?
+    tour.step(pulse, ["demo", "capture", "visit.json"], 0, [.File("captures/notes/selectors.json")])?
+    tour.step(pulse, ["demo", "inspect", "captures/notes"], 0, [.Out("420x600 @2x"), .Out("type field"), .Out("snapshot typed")])?
+    tour.step("jq", ["-er", ".devices.mobile | select(.webgl_contexts == 0 and .plate.fps == 60
+        and .states[0].rects.field == null and .states[2].rects.field.visible
+        and ([.states[] | select(.action == \"type\") | .sha256] | unique | length) == 3
+        and .states[-1].scroll_y == 100) | .plate.file, .states[5].image",
+        "captures/notes/selectors.json"], 0, [.Save("assets.txt")])?
+    if !tour.failed {
+        let files = std.sys.Fs.read_text("${tour.dir}/assets.txt")?.lines()
+        tour.step("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate",
+            "-of", "csv=p=0", "captures/notes/${files[0]}"], 0, [.Exact("840,1200,60/1\n")])?
+        let story = std.sys.Fs.read_text("$inputs/tour.pulse")?
+        tour.write("tour.pulse", story.replace("to=open", "to=missing"))?
+        tour.step(pulse, ["check", "tour.pulse"], 1, [.Err("E0803"), .Err("missing")])?
+        tour.write("tour.pulse", story)?
+        tour.step(pulse, ["build", "tour.pulse", "--target", "essay", "-o", "tour.html"], 0,
+            [.Text { path: "tour.html", contains: "data:image/png" }])?
+        tour.step(pulse, ["render", "tour.pulse", "--target", "portrait", "-o", "tour.mp4"], 0, [.File("tour-contact.png")])?
+        delivery(mut tour, "tour", "330")?
+        tour.write("captures/notes/${files[1]}", "changed")?
+        tour.step(pulse, ["check", "tour.pulse"], 1, [.Err("E0802"), .Err("changed since it was recorded")])?
+    }
+    suite.record(tour)?
+
+    let film = suite.test("deliver a silent 3D forecast with motion blur and a readable poster")?
+    film.step("cp", ["$root/examples/evidence/clarity_steering.json", "."], 0, [])?
+    film.step("cp", ["$inputs/flow.pulse", "."], 0, [])?
+    film.step(pulse, ["render", "flow.pulse", "--shutter-samples", "0", "-o", "flow.mp4"], 1,
+        [.Err("1..32"), .Absent("flow.mp4")])?
+    film.step(pulse, ["render", "flow.pulse", "--shutter-samples", "3", "-o", "flow.mp4"], 0, [.File("flow.mp4")])?
+    delivery(mut film, "flow", "180")?
+    film.step("jq", ["-e", ".receipt | .shutter_samples == \"3\" and .poster.ok", "flow.manifest.json"], 0, [])?
+    review(mut film, pulse)?
+    suite.record(film)?
+}

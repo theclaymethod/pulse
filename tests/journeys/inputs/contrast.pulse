@@ -1,0 +1,6 @@
+deck "Signal" {
+  hook "Watch the signal" { word_slam; for 1.4s }
+  proof "At rest" { media: "red.png"; for 2s }
+  proof "Signal changes" { clip: "switch.mp4"; for 2.4s }
+  stamp "Clear" { item "Wait" DONE; item "Change" DONE; item "Go" LIVE; for 2s }
+}

@@ -1,0 +1,74 @@
+namespace journeys
+
+fn formats(mut suite: e2e.Suite, pulse: str, root: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    for target in ["square", "reel"] {
+        let t = suite.test("the signal changes inside the clip on $target")?
+        t.step("cp", ["$root/tests/journeys/inputs/contrast.pulse", "."], 0, [])?
+        t.step("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=320x160:d=2", "-frames:v", "1", "red.png"], 0, [])?
+        t.step("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=320x160:d=2", "-vf",
+            "drawbox=color=blue:t=fill:enable='gte(t,1)'", "switch.mp4"], 0, [])?
+        t.step(pulse, ["render", "contrast.pulse", "--target", target.clone(), "-o", "signal.mp4"], 0,
+            [.File("signal-contact.png"), .File("signal.deck.json")])?
+        let height = if target == "square" { "1080" } else { "1920" }
+        t.step("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,nb_frames",
+            "-of", "csv=p=0", "signal.mp4"], 0, [.Exact("1080,$height,60/1,468\n")])?
+        t.step("jq", ["-e", ".receipt.webgl_contexts == 0 and .receipt.voice == \"none\" and (.beats|length) == 4",
+            "signal.manifest.json"], 0, [])?
+        // Compare the still, the early clip and the late clip after decoding.
+        for at in ["2", "4", "5"] {
+            let threshold = if at == "5" { "greater:value=200" } else { "less:value=115" }
+            t.step("ffmpeg", ["-v", "error", "-ss", at.clone(), "-i", "signal.mp4", "-vf",
+                "trim=end_frame=1,crop=32:32,signalstats,metadata=mode=select:key=lavfi.signalstats.UAVG:function=$threshold,metadata=print:key=lavfi.signalstats.UAVG:file=-",
+                "-f", "null", "-"], 0, [.Out("UAVG=")])?
+        }
+        t.step(pulse, ["check-json", "signal.deck.json", "--json"], 0, [.Out("true")])?
+        t.step("jq", [".cards[0].voice=\"We saved 391 milliseconds.\"", "signal.deck.json"], 0, [.Save("edit.json")])?
+        t.step(pulse, ["check-json", "edit.json", "--json"], 1, [.Out("E0308"), .Out("cards[0].voice")])?
+        suite.record(t)?
+    }
+}
+
+fn authoring(mut suite: e2e.Suite, pulse: str, examples: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let preview = suite.test("repair a broken preview and inspect a dry run without uploading")?
+    preview.step("cp", ["-R", "$examples/evidence", "."], 0, [])?
+    preview.step("cp", ["$examples/bad_claim.pulse", "edit.pulse"], 0, [])?
+    preview.step(pulse, ["watch", "edit.pulse", "--once", "-o", "page.html"], 1, [.Err("E0301"), .Absent("page.html")])?
+    preview.step("cp", ["$examples/pulse_ships.pulse", "edit.pulse"], 0, [])?
+    preview.step(pulse, ["watch", "edit.pulse", "--once", "-o", "page.html"], 0, [.Text { path: "page.html", contains: "Pulse ships" }])?
+    preview.step(pulse, ["publish", "edit.pulse", "--drop-url", "https://example.invalid/drop", "--file", "page.html"], 0,
+        [.Out("dry_run=1"), .Out("CTX-PROD-236")])?
+    preview.step("jq", ["-e", ".receipt.mode == \"dry-run\"", "edit.publish.manifest.json"], 0, [])?
+    suite.record(preview)?
+
+    let styles = suite.test("restyle a route without changing the distance, evidence or timeline")?
+    for look in ["vox", "wendover"] {
+        styles.step(pulse, ["build", "$examples/pacific.pulse", "--target", "essay", "--style", look.clone(), "-o", "$look.html"],
+            0, [.Text { path: "$look.html", contains: "8,285 km" }])?
+    }
+    styles.step("cmp", ["-s", "vox.html", "wendover.html"], 1, [])?
+    styles.step("jq", ["-se", ".[0].beats == .[1].beats and .[0].evidence == .[1].evidence and .[0].seconds == .[1].seconds",
+        "vox.manifest.json", "wendover.manifest.json"], 0, [])?
+    suite.record(styles)?
+
+    let edit = suite.test("move a portrait project with its media and animated numbers intact")?
+    edit.step(pulse, ["build", "$examples/minimal.pulse", "--backend", "fframes", "--target", "portrait", "-o", "portable"], 0, [])?
+    edit.step("cmp", ["portable/still-1.png", "$examples/evidence/diagnostics.png"], 0, [])?
+    edit.step("jq", ["-e", "--arg", "root", examples.clone(), "tostring | contains($$root) | not", "portable/scene_ir.json"], 0, [])?
+    edit.step(pulse, ["build", "$examples/kinetic_type_showcase.pulse", "--backend", "fframes", "--target", "portrait", "-o", "built"], 0, [])?
+    edit.step(pulse, ["export", "$examples/kinetic_type_showcase.pulse", "--to", "fframes", "--target", "portrait", "-o", "exported"], 0, [])?
+    edit.step("cmp", ["built/scene_ir.json", "exported/scene_ir.json"], 0, [])?
+    edit.step("jq", ["-e", "any(.scenes[].layers[]; .op == \"morph_num\" and .args == [0,20])", "built/scene_ir.json"], 0, [])?
+    suite.record(edit)?
+
+    let shader = suite.test("compile a text atlas and render the complete particle sequence")?
+    shader.step(pulse, ["webgpu", "$examples/webgpu_showcase.pulse", "-o", "show.wgsl"], 0, [.File("show.wgsl"), .File("show.r8")])?
+    shader.step("stat", ["-f", "%z", "show.r8"], 0, [.Save("size.json")])?
+    shader.step("jq", ["-se", ".[0].particles == 72000 and .[0].text_layers > 0 and .[0].atlas_size[0] * .[0].atlas_size[1] == .[1]",
+        "show.json", "size.json"], 0, [])?
+    shader.step(pulse, ["webgpu", "$examples/webgpu_showcase.pulse", "--width", "192", "--height", "256", "--fps", "4", "-o", "show.mp4"], 0, [])?
+    shader.step("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
+        "-of", "csv=p=0", "show.mp4"], 0, [.Exact("88\n")])?
+    suite.record(shader)?
+}

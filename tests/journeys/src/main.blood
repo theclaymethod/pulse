@@ -6,6 +6,10 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         let suite = e2e.Suite { root: args[0].clone() }
         let root = args[1]
         let pulse = "$root/bin/pulse"
+        authoring(mut suite, pulse, "$root/examples")?
+        formats(mut suite, pulse, root)?
+        history(mut suite, pulse, root)?
+        browser(mut suite, pulse, root)?
         recording(mut suite, root)?
         decks(mut suite, pulse, "$root/examples")?
         evidence(mut suite, pulse)?

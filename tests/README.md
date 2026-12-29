@@ -20,7 +20,7 @@ tests/run          # independent smoke and all Pulse journeys
 tests/run pulse    # Pulse journeys only
 ```
 
-The tests run in Blood. The runner rebuilds Pulse and disables the owner ledger. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
+The tests run in Blood. The runner selects the Blood version and revision from [the lockfile](../pulse/stack.lock.json) unless you set `BLOOD_BIN`. It passes the same compiler to the build, native linker and replay subprocesses. The runner rebuilds Pulse and disables the owner ledger. Every invocation prints a fresh `.scratch/e2e.*` directory. Scenario directories contain the actual projects, reports, movies and generated tests. Remove a run directory when finished inspecting it. Inputs under examples and pulse/films are read-only references. Run one compiler rebuild per checkout at a time.
 
 The [film scenarios](journeys/src/films.blood) link native painters, sample the exact boundaries of an insert, render the answer using checked-in takes and measure decoded video and sound. The [deck scenarios](journeys/src/decks.blood) check edits, evidence, timing, diagnostics, HTML, PDF and timed export. The [GPU scenarios](journeys/src/gpu.blood) decode both sides of a cut and verify invalid scenes leave no shader. The suite requires working backends. It makes no synthesis or paid API calls.
 
@@ -85,5 +85,6 @@ The input decks under [journeys/inputs](journeys/inputs) are ordinary author fil
 
 ## Migration inventory
 
+The full run still exercises features the Blood backends reject, including fframes export, route maps, CSV tables in deck sources, extended templates and some narrated 3D scenes. Those failures remain visible and make the run exit 1. The independent smoke suite exercises Bloodwork itself.
 
 This suite checks complete public workflows. It does not reproduce every old parameter combination, private seek and layout probe, service double, installed-wheel check, watch daemon event, dialogue mixing and ASR case, model-dependent narration, live upload or external video-eval score. It checks the native film's existing audio and runs the other video projects silently. The ledger checks exercise the public reporting commands with disposable data.

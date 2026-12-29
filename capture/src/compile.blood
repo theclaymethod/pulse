@@ -290,7 +290,7 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
                         cubes.push("{\"label\":${quote(first_str(k))},\"value\":$value,\"color\":${quote(color)}}")
                     }
                 }
-                if cubes.is_empty() { fail diagnostic("E0206", "tensor_cube needs cubes", path, src, node.line, node.name) }
+                if cubes.len() != 2 { fail diagnostic("E0206", "tensor_cube needs exactly two cubes, found ${cubes.len()}", path, src, node.line, node.name) }
                 let body = "\"title\":${quote(title)},\"takeaway\":${quote(json_of_kid(node, "takeaway"))},\"cubes\":${list_json(cubes)}"
                 Card { kind: "tensor_cube", seconds: held, json: body.clone(), lowered: "\"type\":\"tensor_cube\",$body", title: title.clone() }
             },

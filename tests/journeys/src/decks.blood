@@ -49,8 +49,15 @@ fn decks(mut suite: e2e.Suite, pulse: str, examples: str)
     let starter = suite.test("create a portable 3D lesson and diagnose a lost companion file")?
     starter.step(pulse, ["new", "--template", "welch3d", "my lesson.pulse"], 0, [.File("my lesson.metrics.json")])?
     starter.step(pulse, ["check", "my lesson.pulse"], 0, [.Out("beats=4")])?
+    starter.step(pulse, ["new", "--template", "welch3d", "my lesson.pulse"], 1, [.Err("refusing to overwrite")])?
     starter.step("mv", ["my lesson.metrics.json", "backup.json"], 0, [])?
     starter.step(pulse, ["check", "my lesson.pulse"], 1, [.Err("E0302"), .Err("my lesson.metrics.json")])?
+    starter.step(pulse, ["new", "--template", "welch3d", "my lesson.pulse"], 1,
+        [.Err("refusing to overwrite"), .Absent("my lesson.metrics.json")])?
+    starter.step("mv", ["my lesson.pulse", "backup.pulse"], 0, [])?
+    starter.step("mv", ["backup.json", "my lesson.metrics.json"], 0, [])?
+    starter.step(pulse, ["new", "--template", "welch3d", "my lesson.pulse"], 1,
+        [.Err("refusing to overwrite"), .Absent("my lesson.pulse")])?
     suite.record(starter)?
 
     for pair in [("font_computers_v11", "7"), ("templates_20_showcase", "21"), ("unified_showcase", "5"),

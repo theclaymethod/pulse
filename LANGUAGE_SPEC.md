@@ -478,7 +478,7 @@ pulse render examples/font_lab_demo.pulse -o out/font_lab_demo.mp4
 
 No primitive takes a pixel position. A deck names a target, and its place comes from the box the browser reported at that step.
 
-**Capture.** Needs Playwright (`pip install 'pulse[demo]'`). It uses the installed Chrome when there is one.
+**Capture.** Run `bin/build` with the [configured SDK](pulse/README.md). The Blood capture client drives Chrome or Chromium directly. Set `PULSE_CHROME` to its executable if installed outside the standard locations.
 
 ```pulse
 capture "site" {

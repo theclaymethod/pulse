@@ -2,7 +2,7 @@
 
 [What does a screen actually draw?](films/graphics/type.pulse) uses one title and two diagrams. It opens on the title, shows the whole page, then moves into each diagram as the narrator talks about it. At the end the camera returns to the page. The drawings keep their final state.
 
-With a built Pulse v1, run the following commands from the repository root. The graphics adapter uses Python 3.10+ with the project dependencies. Rendering graphics also needs Chrome or Chromium and ffmpeg. The example includes its narration.
+Build Pulse v1 and set `PULSE_DECK_GRAPHICS` to an executable implementing the [deck graphics adapter protocol](README.md). The Blood host resolves style palettes on its own. Imported and inline drawings in this example require the adapter. The example includes its narration. Run from the repository root.
 
 ```sh
 B=./pulse/pulse
@@ -12,7 +12,7 @@ $B graphics examples/templates_20_showcase.pulse
 $B templates pulse/templates/graphics.pulse
 $B plan "$F"
 $B render "$F" -o letters.mp4
-./pulse/export "$F" letters-bloodshot
+$B project "$F" -o letters-bloodshot
 ```
 
 Change `style "swiss"` in the film to `style "xkcd"` or `style "welch"`. The same words, layout, cue times and camera moves carry across. An explicit `style = "…"` on a drawing wins. Without either setting, a source graphic keeps its original style and inline graphics default to Swiss. A style applies to library drawings. Native painters, captions and recordings retain their own appearance.

@@ -54,6 +54,7 @@ fn dispatch(args: Vec<str>) -> u8
         return eval_action(args)?
     }
     let root = project_root()?
+    if command == "new" { return new_deck(root, args)? }
     let route = plan(args, root)?
     if route is .Some(route) {
         run(args, route)?

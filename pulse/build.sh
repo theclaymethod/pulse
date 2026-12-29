@@ -1,12 +1,19 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
+CDPATH= cd "$(dirname "$0")"
 if [ -z "${BLOODSHOT_SDK:-}" ]; then
-  pin=$(jq -r '.bloodshot.revision[:7]+"-"+.bleed.revision[:7]' stack.lock.json)
+  pin=$(jq -er '.bloodshot.revision[:7]+"-"+.bleed.revision[:7]' stack.lock.json)
   BLOODSHOT_SDK="$PWD/.build/stack/$pin/sdk"
 fi
-sdk=${BLOODSHOT_SDK:-"$HOME/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk"}
+sdk=$BLOODSHOT_SDK
 [ -x "$sdk/scripts/bloodshot" ] || { echo 'Set BLOODSHOT_SDK to a configured Bloodshot SDK' >&2; exit 1; }
+if [ -z "${BLOOD_BIN:-}" ]; then
+  version=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' stack.lock.json)
+  BLOOD_BIN="$sdk/.toolchain/blood-$version/bin/blood"
+fi
+[ -f "$BLOOD_BIN" ] && [ -x "$BLOOD_BIN" ] || { echo "No executable at $BLOOD_BIN. Set BLOOD_BIN to the pinned Blood compiler." >&2; exit 1; }
+# Keep the SDK wrapper and host on the same compiler, even with other versions on PATH.
+export BLOOD_BIN
 mkdir -p .build
 export BLOOD_CACHE_DIR="${PULSE_BUILD_CACHE:-$PWD/.build/cache}"
 mkdir -p "$BLOOD_CACHE_DIR"
@@ -16,6 +23,8 @@ git init -q "$tmp"
 for item in src pkg scripts tools workspace.blood; do cp -R "$sdk/$item" "$tmp/"; done
 ln -s "$(cd "$sdk" && pwd)/.toolchain" "$tmp/.toolchain"
 mkdir -p "$tmp/src/examples/studies"
+# Replace any SDK copy instead of nesting our sources under an existing study.
+rm -rf "$tmp/src/examples/studies/pulse"
 source_dir=src
 output=film
 if [ "${1:-}" = --link ]; then
@@ -30,13 +39,14 @@ elif [ -f src/syntax.blood ]; then
 fi
 cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 (cd "$tmp" && scripts/bloodshot build pulse)
-mv -f "$tmp/target/pulse" "$output"
 if [ "$output" = .build/pulsec ]; then
-  blood=${BLOOD_BIN:-"$tmp/.toolchain/blood-0.0.23-$(cut -c1-9 "$tmp/scripts/BLOOD_SHA")/bin/blood"}
-  [ -x "$blood" ] || { echo 'Set BLOOD_BIN to Blood 0.0.23' >&2; exit 1; }
   mkdir "$tmp/host"
   cp -R host/package.blood host/src "$tmp/host/"
   rm "$tmp/workspace.blood"
-  (cd "$tmp/host" && "$blood" build host.main -o "$tmp/host.bin")
+  (cd "$tmp/host" && "$BLOOD_BIN" build host.main -o "$tmp/host.bin")
+fi
+# Leave both installed binaries alone if either compilation failed.
+mv -f "$tmp/target/pulse" "$output"
+if [ "$output" = .build/pulsec ]; then
   mv -f "$tmp/host.bin" ./pulse
 fi

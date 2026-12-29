@@ -18,20 +18,22 @@ pub fn which(host: Host, name: str) -> Option<str> needs { std.sys.Fs, std.sys.E
     .None
 }
 
-/// Respect a custom SDK. A regular checkout can also use the original SDK install.
+/// Use the same pinned SDK as build.sh unless the caller selects another.
 pub fn configure(root: str) -> Host needs { std.sys.Fs, std.sys.Env } fails { Fault } {
     let host = Host { root: root.clone(), cwd: absolute(".")?, sdk: "", env: [] }
     let data = pins(root)?
     let sdk_rev = data.need("bloodshot")?.str_at("revision")
     let bleed_rev = data.need("bleed")?.str_at("revision")
+    if sdk_rev.len() < 7 || bleed_rev.len() < 7 {
+        fail Fault { message: "Invalid Bloodshot or Bleed revision in stack.lock.json" }
+    }
     let a: str = sdk_rev[0..7].clone()
     let b: str = bleed_rev[0..7].clone()
     let stack = "$root/.build/stack/$a-$b"
-    let home = std.sys.Env.var("HOME") ?? ""
     let sdk = std.sys.Env.var("BLOODSHOT_SDK") ?? ""
+    if sdk.is_empty() { sdk = "$stack/sdk"; host.env.push("BLOODSHOT_SDK=$sdk") }
     let bleed = std.sys.Env.var("BLEED_CLI") ?? ""
     if is_dir(stack) {
-        if sdk.is_empty() { sdk = "$stack/sdk"; host.env.push("BLOODSHOT_SDK=$sdk") }
         if bleed.is_empty() { host.env.push("BLEED_CLI=$stack/bin/bleed") }
         if absolute(sdk)? == absolute("$stack/sdk")? {
             let folder = "$stack/bin"
@@ -43,7 +45,7 @@ pub fn configure(root: str) -> Host needs { std.sys.Fs, std.sys.Env } fails { Fa
             }
         }
     }
-    host.sdk = if sdk.is_empty() { "$home/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk" } else { move sdk }
+    host.sdk = move sdk
     move host
 }
 

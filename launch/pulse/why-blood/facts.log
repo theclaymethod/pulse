@@ -1,0 +1,47 @@
+# Command output and timing summaries from Dummy (Apple M1 Max, macOS 27.3) for why-blood.update.
+
+$ blood --version
+blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)
+
+$ blood build probe.main   (open_locked.blood as written)
+ok: built probe.main -> out
+
+$ blood build probe.main   (same file with the errdefer line deleted)
+[access] rejected linear_not_consumed: linear value `fd` must be consumed before scope exit (probe:probe.open_locked) at src/main.blood:6:5 (expr 8)
+  hint: consume `fd` on every exit path (e.g. `close(move fd)` or return it)
+error: 1 definition(s) refused
+
+$ blood build probe.main   (writes a file without needs { std.sys.Fs })
+[check] rejected service_wiring: this call needs `std.sys.Fs`, which the enclosing definition does not hold — write `needs { std.sys.Fs }` on it, or provide it at the root (probe.save) at src/main.blood:4:5 (expr 1)
+  hint: add `needs { std.sys.Fs }` after the return type (`fn f(...) -> R needs { std.sys.Fs }`), or at `main` or `test` provide a layer (`provide { MyLayer } { ... }`) or an `extern service` directly
+error: 1 definition(s) refused
+
+$ stat -f %z locust && otool -L locust   (v0.1, commit 6689068, built from a clean export)
+locust v0.1 binary: 534883 bytes
+/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+
+$ stat -f %z locust && otool -L locust   (v0.2, commit ab83dfb, built from a clean export)
+locust v0.2 binary: 667379 bytes
+/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+
+$ otool -L bloodpact   (commit a6ba041, built 12:56, 914870 bytes)
+/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+
+$ bloodpact check, 45 fresh processes each, first 5 dropped (load average 170)
+bloodpact check examples/Counter.tla: median 8.1 ms, min 3.8 ms over 40 runs
+bloodpact check examples/DieHard.tla: median 8.4 ms, min 3.8 ms over 40 runs
+bloodpact check examples/Mutex.tla: median 8.7 ms, min 5.6 ms over 40 runs
+bloodpact check examples/counter.ts: median 8.5 ms, min 4.4 ms over 40 runs
+bloodpact check examples/counter_pass.ts: median 8.0 ms, min 3.7 ms over 40 runs
+bloodpact check examples/mutex.ts: median 8.7 ms, min 4.6 ms over 40 runs
+
+$ pulse update update/examples/NAME.update --backend ffmpeg   (six layouts, load average 30 to 40)
+rendered: .scratch/after/brief.mp4 (1080x1440 @ 30fps, 450 frames [0..450) in 3040 ms, ~148.0 fps; dedup 338/450 (75%); blur auto/hann 180deg (subframes 725, avg 1.6x); verify 29 ms)
+rendered: .scratch/after/choices.mp4 (1080x1440 @ 30fps, 540 frames [0..540) in 3144 ms, ~171.7 fps; dedup 404/540 (74%); blur auto/hann 180deg (subframes 943, avg 1.7x); verify 24 ms)
+rendered: .scratch/after/compare.mp4 (1080x1440 @ 30fps, 520 frames [0..520) in 3812 ms, ~136.4 fps; dedup 344/520 (66%); blur auto/hann 180deg (subframes 1604, avg 3.0x); verify 27 ms)
+rendered: .scratch/after/diff.mp4 (1080x1440 @ 30fps, 420 frames [0..420) in 2828 ms, ~148.5 fps; dedup 302/420 (71%); blur auto/hann 180deg (subframes 919, avg 2.1x); verify 15 ms)
+rendered: .scratch/after/map.mp4 (1080x1440 @ 30fps, 500 frames [0..500) in 4419 ms, ~113.1 fps; dedup 259/500 (51%); blur auto/hann 180deg (subframes 1107, avg 2.2x); verify 26 ms)
+rendered: .scratch/after/trace.mp4 (1080x1440 @ 30fps, 520 frames [0..520) in 7256 ms, ~71.6 fps; dedup 308/520 (59%); blur auto/hann 180deg (subframes 1332, avg 2.5x); verify 22 ms)
+
+$ summary of the six render lines above
+six layouts at 1080x1440: slowest 71.6 fps, fastest 171.7 fps

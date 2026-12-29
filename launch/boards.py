@@ -42,6 +42,7 @@ def board():
         'line': ('wheel', 4170, 4260),
         'mechanism': ('wheel', 3915, 4005),
         'type': ('reflow/xkcd', 5, 61),
+        'row': ('reflow/welch', 4, 65),
         'gold': ('reflow/welch', 198, 242),
         'drop': ('ride/cut', 150, 190),
         'trace': ('ride/cut', 599, 650),
@@ -51,6 +52,14 @@ def board():
             '-frames:v',str(end-start),'-an','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',
             '-movflags','+faststart',out/f'{name}.mp4')
     routes = [
+        ('Keep up with your agents', 'Three project updates. One decision about what to ship.', [
+            (0,'updates','“Three agents finished while you were in a meeting. What’s ready to ship?”'),
+            (4,'type','“Here’s the layout change. The four labels slide into a row, making room for the letter.”'),
+            (10,'code','“Your agent writes one line for that whole move. That saves tokens.”',
+             [line(demo/'lesson.pulse','say "Press'),line(demo/'lesson.pulse','transform steps.reflow')]),
+            (15,'bridge','“The Pulse compiler is written in Blood. Set the layouts in Bleed.”'),
+            (20,'row','“Bloodshot uses the same code to move between them.” Match the Pulse shot to the standalone scene.'),
+            (24,'end','“Ship the new layout. What’s next? Pulse. Keep up with your agents.”')]),
         ('The impossible line', '“Which of these dots is moving in a circle?” Let the viewer pick one before showing the path.', [
             (0,'dots','Open on the illusion. Give the viewer two seconds to follow the red dot.'),
             (2,'line','“None of them.” Draw one straight track through the spinning pattern.'),
@@ -83,6 +92,13 @@ def board():
             if asset in clips:
                 data=b64encode((out/f'{asset}.mp4').read_bytes()).decode()
                 visual=f'<video aria-label="{escape(caption)}" muted loop playsinline preload="auto" src="data:video/mp4;base64,{data}"></video>'
+            elif asset=='updates':
+                visual='<div class="updates">'+''.join(
+                    '<video muted loop playsinline preload="auto" aria-label="'+name+'" src="data:video/mp4;base64,'+
+                    b64encode((out/f'{name}.mp4').read_bytes()).decode()+'"></video>'
+                    for name in ('dots','type','trace'))+'</div>'
+            elif asset=='bridge':
+                visual='<pre><span>Bleed · layout.bleed\n\nColumn → Row\n\n\nBlood · layout.blood\n\n'+escape(line(demo/'placement/layout.blood','pub fn between_slots').rstrip(' {'))+'</span></pre>'
             elif asset=='error':
                 visual='<pre><span>change wheel.ratio\n  to <em>3</em> at swap\n  over 1s\n\n<em>Line 43 · T12</em>\nwheel.pen is outside the box at frame 698</span></pre>'
             elif asset=='end':

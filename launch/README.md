@@ -1,5 +1,11 @@
 # Pulse v1 launch storyboards
 
+The lead cut is **Keep up with your agents**. The first storyboard contains the 30-second voiceover. The other three are earlier studies. Open on three finished clips, pick the layout update, then carry the same four labels through the edit. The closing decision is spoken by the reviewer.
+
+At 10 seconds, highlight only `transform steps.reflow after key over 1.4s`. This one-line cue uses an existing component. Token savings refer to reusing that motion instead of generating its implementation each time. No measured ratio or generation speed is claimed.
+
+At 15 seconds, cut from the [Blood compiler](../pulse/src/main.blood) to the Column and Row frames in [Bleed](../pulse/prototypes/reflow/layout.bleed). Match the same label positions in [Blood placement code](../pulse/prototypes/reflow/placement/layout.blood) and the [Bloodshot director](../pulse/prototypes/reflow/standalone.blood). The gold loop is a Pulse timing reference. Use the standalone render for the final match cut. The directors share geometry and can use different timing. Replace guide captions and record the public voiceover with full Gemini Flash TTS.
+
 Run `python3 launch/boards.py --render` from a built checkout with a fresh `out/pulse-v1` directory, a configured Bloodshot SDK, Bleed and FFmpeg. Open `out/pulse-v1/storyboards.html`. The page embeds stills and silent motion excerpts. Play motion starts the visible loops. To revise copy without rendering again, run `python3 launch/boards.py`.
 
 These are proposed edits. The frame grabs retain the example films’ captions. Script excerpts come directly from the checked sources. The narration, cuts and final title treatment are proposals for review.

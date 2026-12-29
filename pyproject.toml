@@ -11,10 +11,6 @@ demo = ["playwright>=1.50", "pyyaml>=6"]
 [project.scripts]
 pulse = "pulse_deck.cli:main"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = ["render: runs the real fast-explainer renderer"]
-
 [tool.setuptools]
 packages = ["pulse_deck", "pulse_deck.motifs", "pulse_deck.welch_assets"]
 

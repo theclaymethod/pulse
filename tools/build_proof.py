@@ -95,17 +95,15 @@ def evidence_capture(text: str):
 
 
 def run_tests() -> dict:
-    result = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "pytest", "-v", "--color=no"], cwd=ROOT, capture_output=True, text=True)
-    cases = re.findall(r"^tests/(test_\w+)\.py::(\w+) (PASSED|FAILED|ERROR|SKIPPED)", result.stdout, re.M)
-    passed = [(module, name) for module, name, state in cases if state == "PASSED"]
-    caught = lambda part: sum("rejects" in name and part in module for module, name in passed)
-    metrics = {
-        "tests": {"total": len(cases), "passed": len(passed)},
-        "caught": {"budget": caught("budget") + caught("parser"), "provenance": caught("provenance"), "story": caught("narrative")},
-        "bad_programs": {"caught": sum("rejects" in name for _, name in passed)},
-    }
-    (EVIDENCE / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
-    return metrics
+    # The original example decks cite dated rejection counts. Preserve that evidence.
+    result = subprocess.run([ROOT / "tests/run"], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
+    reports = re.findall(r"^(\d+) scenarios, (\d+) failed$", result.stdout, re.M)
+    if not reports or any(int(failed) for _, failed in reports):
+        raise RuntimeError(f"Incomplete Blood journey report: {result.stdout}")
+    total = sum(int(count) for count, _ in reports)
+    if not total or total != len(re.findall(r"^PASS ", result.stdout, re.M)):
+        raise RuntimeError("Blood scenario count disagrees with the passing journeys")
+    return {"tests": {"total": total, "passed": total}}
 
 
 def frame(video: Path, at: float, out: Path) -> Path:

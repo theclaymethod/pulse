@@ -11,7 +11,7 @@ The first scenario compiles and runs a [greeter](greeter/src/main.blood) with a 
 
 ## Run Pulse end to end
 
-On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq, Poppler (pdftotext) and uv. Set `BLOODSHOT_SDK` to the absolute SDK directory if outside `$HOME/dev/bloodshot`. The build and linker need the SDK even when `BLOOD_BIN` is set.
+On a Mac with Metal, configure the [Bloodshot SDK](../pulse/README.md) with its pinned Blood toolchain. Install Chrome, FFmpeg (including ffprobe), jq, Poppler (pdftotext) and uv. Set `BLOODSHOT_SDK` to the absolute SDK directory to override the pinned checkout under `pulse/.build/stack` or its fallback `$HOME/dev/bloodshot`. The build and linker need the SDK even when `BLOOD_BIN` is set.
 
 ```sh
 uv sync --all-extras

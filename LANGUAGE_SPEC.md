@@ -212,7 +212,7 @@ deck "Smallest honest deck" {
   use m "evidence/metrics.json"
   hook "Typed explainers *work*": "This deck passed the typechecker."
   proof diag "Real compiler *output*": "This capture is real compiler output.", badge "Real"
-  callout "Tests *passing*": "Every test in the suite passes.", stat m.tests.passed, source "pytest"
+  callout "Tests *passing*": "Every test in the suite passes.", stat m.tests.passed, source "Blood E2E"
   stamp "Compiled": "Parsed, checked and rendered.", done "Parsed" "Checked", live "Rendered"
 }
 ```

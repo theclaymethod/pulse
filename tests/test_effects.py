@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 from conftest import BASE, edit
 
-from explainer_dsl.checker import check
-from explainer_dsl.effects import HANDLERS, SIGNATURES, DryRun, Handler, UnhandledEffect, op, register, run
-from explainer_dsl.geometry import proof_viewport, unproject_point, visible_rect
-from explainer_dsl.pages import CHROME, Essay, Sheet
-from explainer_dsl.publish import PublishDrop
-from explainer_dsl.video import Landscape, Reel, Square, Wide
+from pulse_deck.checker import check
+from pulse_deck.effects import HANDLERS, SIGNATURES, DryRun, Handler, UnhandledEffect, op, register, run
+from pulse_deck.geometry import proof_viewport, unproject_point, visible_rect
+from pulse_deck.pages import CHROME, Essay, Sheet
+from pulse_deck.publish import PublishDrop
+from pulse_deck.video import Landscape, Reel, Square, Wide
 
 LOUPE = '{ loupe (0.2, 0.3) -> (0.6, 0.6) zoom 2 size 0.4; say "This capture'
 
@@ -155,9 +155,9 @@ def test_publish_handler_execute_runs_curl_and_parses_receipt(accepts, tmp_path)
             stderr = ""
         return R()
 
-    built = run(deck, PublishDrop("https://example.invalid/drop", artifact, text="Beat v1.0", execute=True, runner=fake_run))
+    built = run(deck, PublishDrop("https://example.invalid/drop", artifact, text="Pulse v1", execute=True, runner=fake_run))
     assert built.ok and len(seen) == 1
-    assert seen[0][:4] == ["curl", "-fsS", "-F", "text=Beat v1.0"]
+    assert seen[0][:4] == ["curl", "-fsS", "-F", "text=Pulse v1"]
     assert seen[0][4:7] == ["-F", f"file=@{artifact}", "https://example.invalid/drop"]
     assert built.receipt["drops"][0]["response"] == {"id": "drop_42", "ok": True}
 

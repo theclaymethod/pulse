@@ -1,0 +1,95 @@
+/// A native consumer of pulsecheck.inspect. Each odd number adds one border to a square.
+namespace bloodshot.pulse_film
+
+priv struct Borders { widths: Vec<f64>, sums: Vec<str>, paper: bool, slide: bool, cut: u64 }
+
+impl bloodshot.Painter for Borders {
+    fn draw(r: Borders, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        let time = sample.t_ns.to_f64()/1.0e9
+        let w = stage.canvas.w.to_f64()
+        let h = stage.canvas.h.to_f64()
+        let unit = std.num.min(w,h*0.75)
+        let night = ui.Color.srgb(18u8,27u8,45u8,1.0)
+        let page = ui.Color.srgb(255u8,247u8,228u8,1.0)
+        let colors = if r.paper {
+            [night,ui.Color.srgb(22u8,129u8,122u8,1.0),ui.Color.srgb(206u8,80u8,48u8,1.0),ui.Color.srgb(223u8,159u8,46u8,1.0)]
+        } else {
+            [page,ui.Color.srgb(59u8,198u8,194u8,1.0),ui.Color.srgb(255u8,124u8,91u8,1.0),ui.Color.srgb(251u8,196u8,74u8,1.0)]
+        }
+        let style = view.style(ui.Style { bg: .Some(if r.paper { page } else { night }) })
+        let close = sample.t_ns < r.cut
+        let step = unit * (if close { 0.33 } else { 0.185 })
+        let size = if close { 2u64 } else { 4u64 }
+        let x = 0.5*(w - step*size.to_f64())
+        let y = 0.43*h - 0.5*step*size.to_f64()
+        view.stack("borders", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
+            for row in 0..size {
+                for col in 0..size {
+                    let ring = std.num.max(row,col)
+                    let phase = if ring == 0 { 1.0 } else { (time-(ring.to_f64()*1.55-0.5))*1.6 }
+                    if phase <= 0.0 { continue }
+                    let t = std.num.min(1.0,phase)
+                    let rest = 1.0 - t*t*(3.0-2.0*t)
+                    let inset = (if r.slide { 0.024 } else { 0.024+0.466*rest })*step
+                    let drift = if r.slide { 0.34*step*rest } else { 0.0 }
+                    let left = x+col.to_f64()*step+inset+(if col == ring { drift } else { 0.0 })
+                    let top = y+row.to_f64()*step+inset+(if row == ring { drift } else { 0.0 })
+                    let side = (step-2.0*inset).to_f32()
+                    let _ = bloodshot.draw_panel(mut view, "tile$row.$col", ui.Rect.new(left.to_f32(),top.to_f32(),side,side),
+                        bloodshot.PanelSpec { fill: colors[ring].with_alpha(t.to_f32()) })
+                }
+            }
+            let font = 0.075*unit
+            for i in 0..r.sums.len() {
+                let enter = i.to_f64()*1.55-0.5
+                let a = if i == 0 { 1.0 } else { (time-enter)*4.5 }
+                let b = if i == 3 { 1.0 } else { (enter+1.55-time)*4.5 }
+                let u = std.num.max(0.0,std.num.min(1.0,std.num.min(a,b)))
+                let alpha = u*u*(3.0-2.0*u)
+                if alpha <= 0.0 { continue }
+                bloodshot.draw_text(mut view, mut stage, "sum$i", r.sums[i], bloodshot.TextSpec {
+                    x: (w*0.5-0.5*font*r.widths[i]).to_f32(), y: (h*0.79).to_f32(), size_pt: font.to_f32(),
+                    loose: 1.0, face: ui.FACE_SEMIBOLD, ink: colors[0].with_alpha(alpha.to_f32()) })
+            }
+        }
+    }
+}
+
+priv fn borders(mut p: bloodshot.FilmParams) -> bloodshot.Scene<Borders> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let style = p.choice(bloodshot.ChoiceParam { name: "style", domain: .Camera, initial: "ink", choices: ["ink","paper"], help: "Contrast and tile palette" })?
+    let enter = p.choice(bloodshot.ChoiceParam { name: "move", domain: .Camera, initial: "grow", choices: ["grow","slide"], help: "How each border arrives" })?
+    let cut = p.choice(bloodshot.ChoiceParam { name: "cut", domain: .Camera, initial: "match", choices: ["match","wide","rush"], help: "Open close, stay wide or flag a short opening" })?
+    let at = if cut == "wide" { 0u64 } else if cut == "rush" { bloodshot.ms(200) } else { bloodshot.ms(2250) }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("One")
+    if at > 0 { seq.seek(at); let _ = seq.beat("Widen") }
+    let duration = bloodshot.ms(6000)
+    seq.seek(duration)
+    let sums: Vec<str> = ["1","1 + 3 = 4","1 + 3 + 5 = 9","1 + 3 + 5 + 7 = 16"]
+    let widths = Vec.new<f64>()
+    for text in sums { widths.push(bloodshot.exact_advance(text,40.0,ui.FACE_SEMIBOLD).to_f64()/40.0) }
+    bloodshot.Scene<Borders> {
+        title: "Odd numbers make squares", duration_ns: duration, tl: seq.compile_timeline()?, audio: [],
+        spec: bloodshot.CanvasSpec { width_px: bloodshot.EvenPx(1080u32), height_px: bloodshot.EvenPx(1440u32),
+            fps: bloodshot.Fps(30u32), ..bloodshot.CanvasSpec.hd1080p60() },
+        cuts: if at == 0 { [] } else { [at] }, rig: Borders { sums: move sums, widths: move widths, paper: style == "paper", slide: enter == "slide", cut: at }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { e => return cli.report(e) }
+        try {
+            params.apply_cli_overrides()?
+            let scene = borders(mut params)?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            let fills: Vec<f64> = if scene.cuts.is_empty() { [0.74] } else { [0.66,0.74] }
+            let report = pulsecheck.inspect(pulsecheck.from_scene(scene,fills))
+            std.sys.Stdio.eprintln(std.json.encode(report))
+            if report.failed() { return 1u8 }
+            bloodshot.run_scene_cli(scene,opts)
+        } catch {
+            bloodshot.Error { detail, .. } => { std.sys.Stdio.eprintln("pulse: $detail"); 1u8 }
+        }
+    }
+}

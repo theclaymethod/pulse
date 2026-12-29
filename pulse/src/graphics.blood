@@ -1,0 +1,111 @@
+/// An imported graphic keeps its own motion. Pulse controls the layer's clock and framing.
+namespace bloodshot.pulse
+
+pub fn graphic(m: Member) -> Thing fails { Problem } {
+    let line = m.line
+    let art = Artwork { kind: m.kind.clone() }
+    let imported = false
+    for a in m.args { if a.name == "from" { imported = true } }
+    let seen = Vec.new<str>()
+    let start = 0.0
+    let opacity = 1.0
+    for a in m.args {
+        if !a.name.is_empty() && seen.contains(a.name) { fail Problem { code: "T21", line, message: "Duplicate graphic argument ${a.name}" } }
+        seen.push(a.name.clone())
+        if a.name == "from" && a.kind == "string" { art.source = a.text.clone() }
+        else if a.name == "style" && a.kind == "string" && !a.text.trim().is_empty() { art.style = a.text.clone() }
+        else if a.name == "aspect" && a.kind == "string" { art.aspect = a.text.clone() }
+        else if imported && a.name == "take" && a.kind == "number" && a.unit.is_empty() && a.number >= 1.0 && a.number <= 1000000.0 && a.number == a.number.round() { art.take = a.number.to_u64() }
+        else if a.name == "progress" || a.name == "opacity" {
+            if a.kind != "number" || !a.unit.is_empty() || a.number < 0.0 || a.number > 1.0 {
+                fail Problem { code: "T21", line, message: "${a.name} must be a number in 0..1" }
+            }
+            if a.name == "progress" { start = a.number } else { opacity = a.number }
+        }
+        else if a.name == "take" || a.name == "aspect" || a.name == "style" {
+            fail Problem { code: "T21", line, message: "Use a positive whole take with from, and strings for aspect and style" }
+        }
+        else if !imported && (a.kind == "string" || a.kind == "number") {
+            art.args.push(GraphicArg { name: a.name.clone(), kind: a.kind.clone(), text: a.text.clone(), number: a.number, unit: a.unit.clone() })
+        }
+        else { fail Problem { code: "T21", line, message: "Use from, style and aspect strings, a positive whole take, or progress in 0..1" } }
+    }
+    if imported && art.source.is_empty() { fail Problem { code: "T21", line, message: "Choose a .pulse file with from" } }
+    Thing { line, name: m.name.clone(), kind: "graphic", art: move art,
+        channels: [Channel { name: "progress", low: 0.0, high: 1.0, initial: start, over: 1.0 },
+                   Channel { name: "opacity", low: 0.0, high: 1.0, initial: opacity, over: 0.3 }] }
+}
+
+@derive(std.Json)
+priv struct LayerInfo { key: str, path: str, width: u64, height: u64, frames: u64, fps: u64, title: str, style: str, paper: Vec<u8>, ink: Vec<u8> }
+
+/// A graphic with no clock direction should display its finished drawing.
+pub fn static_art(m: Member, film: Film) -> bool {
+    for a in m.args { if a.name == "progress" { return false } }
+    let target = "${m.name}.progress"
+    for turn in film.turns {
+        for ch in turn.changes {
+            if ch.target == target { return false }
+            if !ch.key.is_empty() && ch.target == m.name {
+                for p in film.poses {
+                    if p.target == m.name && p.name == ch.key { for v in p.values { if v.name == "progress" { return false } } }
+                }
+            }
+        }
+    }
+    for eq in film.bindings { if eq.target == target { return false } }
+    true
+}
+
+/// Batch the original compiler's static checks. Actual artwork is built only for render and export.
+pub fn Cut.resolve_art(mut c: Cut, folder: str, film: Film) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let requests = Vec.new<Artwork>()
+    let ids = Vec.new<u64>()
+    for i in 0..c.things.len() {
+        if c.things[i].kind != "graphic" && !(c.things[i].motion && !c.things[i].art.style.is_empty()) { continue }
+        let art = c.things[i].art.clone()
+        if art.style.is_empty() { art.style = film.graphic_style.clone() }
+        if !art.source.is_empty() { art.source = std.path.join(folder,art.source) }
+        requests.push(move art)
+        ids.push(i)
+    }
+    if ids.is_empty() && film.style_line == 0 { return }
+    let line = if film.style_line != 0 { film.style_line } else { c.things[ids[0]].line }
+    let .Some(helper) = std.sys.Env.var("PULSE_GRAPHICS") else { fail Problem { code: "T21", line, message: "Use the pulse launcher for imported graphics" } }
+    let command = std.sys.command(std.sys.Env.var("PULSE_PYTHON") ?? "python3")
+    command.args = [helper.clone(),"--resolve",std.json.encode(requests),film.graphic_style.clone()]
+    let result = std.sys.Process.run(command) catch {
+        std.sys.Nonzero { output } => {
+            let index = std.num.parse_u64(output.stdout.trim()) ?? 0
+            fail Problem { code: "T21", line: if index < ids.len() { c.things[ids[index]].line } else { line }, message: output.stderr.trim().clone() }
+        }
+        std.sys.IoError { .. } => fail Problem { code: "T21", line, message: "Cannot start Pulse's graphics compiler" }
+    }
+    let layers = std.json.decode<Vec<LayerInfo>>(result.stdout) catch {
+        _ => fail Problem { code: "T21", line, message: "Invalid graphics compiler response" }
+    }
+    if layers.len() != ids.len() { fail Problem { code: "T21", line, message: "Incomplete graphics compiler response" } }
+    for j in 0..ids.len() {
+        let i = ids[j]
+        let a = layers[j]
+        if c.things[i].motion {
+            c.things[i].art.paper = a.paper.clone()
+            c.things[i].art.ink = a.ink.clone()
+            continue
+        }
+        if a.frames == 0 || a.fps == 0 || a.width == 0 || a.height == 0 {
+            fail Problem { code: "T21", line: c.things[i].line, message: "Empty graphic" }
+        }
+        c.things[i].art = requests[j].clone()
+        c.things[i].art.key = a.key.clone()
+        c.things[i].art.style = a.style.clone()
+        c.things[i].art.paper = a.paper.clone()
+        c.things[i].art.ink = a.ink.clone()
+        c.things[i].path = a.path.clone()
+        c.things[i].text = [a.title.clone(),a.style.clone()]
+        c.things[i].regions.push(Region { name: "", x: 0.0, y: 0.0, w: a.width.to_f64(), h: a.height.to_f64() })
+        c.things[i].channels[0].over = a.frames.to_f64()/a.fps.to_f64()
+        c.things[i].length = (a.frames-1).to_f64()/a.fps.to_f64()
+        c.things[i].media = Media { engine: "graphic", fps: a.fps, width: a.width, height: a.height, frames: a.frames, digest: a.key.clone() }
+    }
+}

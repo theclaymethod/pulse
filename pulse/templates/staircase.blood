@@ -1,0 +1,56 @@
+/// A triangular sum. Rotate a second copy about the rectangle's centre.
+namespace bloodshot.pulse
+@motion {
+    styles "3b1b", "welch", "xkcd"
+    bounds box(12, 12, 976, 976)
+    inputs(rows = control(2, 12, 6), count = control(3, 78, 21))
+    draw build over 1s ease smooth
+    travel copy over 1.5s ease smooth
+    enter measure over 400ms ease out
+    enter answer over 350ms ease out
+    anchor center = point(530, 468)
+    pose single = (copy = 0)
+    pose paired = (copy = 1)
+}
+
+pub fn paint_staircase(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, a: Controls_staircase) {
+    let pen = bloodshot.Sketch.new()
+    let n = a.rows.round().to_u64()
+    let m = n+1
+    let step = 706.0/m.to_f64()
+    let half = step*(n.to_f64()-1.0)*0.5
+    let span = step*n.to_f64()*0.5
+    let angle = a.copy*3.141592653589793
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    for i in 0..n {
+        let show = glide(a.build*n.to_f64()-i.to_f64())
+        if show < 0.001 { continue }
+        let y = step*i.to_f64()-half
+        for j in 0..i+1 {
+            let x = step*j.to_f64()-span
+            let r = step*0.345*show
+            f.dot(mut pen,530.0+x,468.0+y,r,f.cool())
+            if a.copy > 0.001 {
+                f.dot(mut pen,530.0+x*c-y*s,468.0+x*s+y*c,r,f.warm().with_alpha(cap(a.copy*5.0).to_f32()))
+            }
+        }
+    }
+    if a.measure > 0.001 {
+        let ink = f.ink.with_alpha(a.measure.to_f32())
+        let top = 468.0-span-25.0
+        f.segment(mut pen,177.0,top,177.0+706.0*a.measure,top,4.0,ink)
+        f.segment(mut pen,149.0,468.0-span,149.0,468.0-span+2.0*span*a.measure,4.0,ink)
+    }
+    view.canvas("${f.name}.array",ui.Size { w: stage.canvas.w,h: stage.canvas.h },
+        { mut canvas, _ => let _ = bloodshot.paint_sketch(pen,mut canvas) })
+    if a.measure > 0.001 {
+        let ink = f.ink.with_alpha(a.measure.to_f32())
+        f.legend(mut view,mut stage,"width","$m",530.0,365.0-span,62.0,ink)
+        f.legend(mut view,mut stage,"height","$n",81.0,428.0,62.0,ink)
+    }
+    if a.answer > 0.001 {
+        let count = a.count.round().to_u64()
+        f.legend(mut view,mut stage,"sum","$n × $m ÷ 2 = $count",500.0,834.0,72.0,f.ink.with_alpha(a.answer.to_f32()))
+    }
+}

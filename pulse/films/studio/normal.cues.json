@@ -1,0 +1,9 @@
+{
+  "schema": "pulse.cues/1",
+  "fps": 30,
+  "frames": 60,
+  "markers": {},
+  "captions": [
+    { "start": 0, "end": 60, "text": "Press play to watch the headline land." }
+  ]
+}

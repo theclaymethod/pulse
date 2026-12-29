@@ -1,8 +1,8 @@
 from conftest import BASE
 
-from explainer_dsl import syntax as s
-from explainer_dsl.diagnostics import render
-from explainer_dsl.parser import parse
+from pulse_deck import syntax as s
+from pulse_deck.diagnostics import render
+from pulse_deck.parser import parse
 
 
 def test_parses_typed_deck_header():
@@ -13,7 +13,7 @@ def test_parses_typed_deck_header():
 
 def test_parses_beats_props_and_expressions():
     deck = parse(BASE).deck
-    beats = [stmt for stmt in deck.stmts if isinstance(stmt, s.Beat)]
+    beats = [stmt for stmt in deck.stmts if isinstance(stmt, s.Pulse)]
     assert [beat.kind for beat in beats] == ["hook", "proof", "callout", "stamp"]
     stat = beats[2].props[0]
     assert stat.name == "stat" and stat.items[0].path == ("m", "tests", "passed")
@@ -41,8 +41,8 @@ def test_rejects_unterminated_string(rejects):
 def test_diagnostic_points_at_the_offending_text(rejects):
     source = BASE.replace('"Real compiler *output*"', '"A real piece of compiler *output*"')
     found = rejects(source, "E0201", 5)
-    shown = render([found], source, "deck.beat")
-    assert "deck.beat:5:14" in shown
+    shown = render([found], source, "deck.pulse")
+    assert "deck.pulse:5:14" in shown
     caret_line = shown.splitlines()[4]
     assert caret_line.index("^") == shown.splitlines()[3].index('"A real')
 

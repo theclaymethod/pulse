@@ -1,0 +1,81 @@
+/// Source tables are inert, content-pinned data. Read by row ID and field name,
+/// never by a row number that could be silently retargeted on a sort.
+namespace bloodshot.pulse
+
+@derive(std.Json)
+pub struct Datum { name: str, value: f64, unit: str = "" }
+@derive(std.Json)
+pub struct DataRow { id: str, cells: Vec<Datum> }
+@derive(std.Json)
+pub struct DataFile { schema: str, source: str, rows: Vec<DataRow> }
+pub struct SourceTable { name: str, path: str, digest: str, line: u64, data: DataFile }
+
+pub fn source_table(mut r: Reader, folder: str) -> SourceTable needs { std.sys.Fs } fails { Problem } {
+    let name = r.want("word","a table name")?.text
+    let line = r.line
+    if !identifier(name) { fail Problem { code: "T27", line, message: "Use a lowercase table name" } }
+    r.need("=")?
+    let path = r.want("string","a local JSON table")?.text
+    r.end()?
+    let file = std.path.join(folder,path)
+    let bytes = std.sys.Fs.read(file) catch { _ => fail Problem { code: "T27", line, message: "Cannot read $file" } }
+    let hash = std.hash.blake3(bytes)
+    let digest = "blake3:"
+    std.enc.push_hex(mut digest,hash,32)
+    let pin = std.path.join(folder,"$name.pin")
+    let raw = std.text.from_utf8(bytes) ?? ""
+    let data = std.json.decode<DataFile>(raw) catch {
+        _ => fail Problem { code: "T27", line, message: "Expected a pulse.table/1 object with source and rows of named numeric cells in $file" }
+    }
+    if data.schema != "pulse.table/1" || data.source.trim().is_empty() || data.rows.is_empty() {
+        fail Problem { code: "T27", line, message: "Give $file a pulse.table/1 schema, source citation and at least one row" }
+    }
+    let ids = Vec.new<str>()
+    for row in data.rows {
+        if !identifier(row.id) || ids.contains(row.id) || row.cells.is_empty() {
+            fail Problem { code: "T27", line, message: "Row ${row.id} in $name needs a unique lowercase ID and named cells" }
+        }
+        ids.push(row.id.clone())
+        let names = Vec.new<str>()
+        for cell in row.cells {
+            let units: Vec<str> = ["","deg","s","ms","%","f"]
+            if !identifier(cell.name) || names.contains(cell.name) || !std.f64.is_finite(cell.value) || !units.contains(cell.unit) ||
+               (cell.unit == "f" && (cell.value < 0.0 || cell.value != cell.value.round())) {
+                fail Problem { code: "T27", line, message: "Check $name.${row.id}.${cell.name}. Use distinct names and finite values in deg, s, ms, %, f or scalar units" }
+            }
+            names.push(cell.name.clone())
+        }
+    }
+    let expected = std.sys.Fs.read_text(pin) ?? ""
+    if expected.trim() != digest {
+        fail Problem { code: "T10", line, message: "Review $file before updating $pin to $digest" }
+    }
+    SourceTable { name, path, line, digest, data }
+}
+
+pub fn read_cell(mut r: Reader, name: str, tables: Vec<SourceTable>, mut citations: Vec<CellCitation>) -> Measure fails { Problem } {
+    let line = r.line
+    r.need("(")?
+    let table = r.want("word","a declared table")?.text
+    r.need(",")?
+    let row = r.want("word","a row ID")?.text
+    r.need(",")?
+    let column = r.want("word","a column name")?.text
+    r.need(")")?
+    for source in tables {
+        if source.name != table { continue }
+        for item in source.data.rows {
+            if item.id != row { continue }
+            for v in item.cells {
+                if v.name != column { continue }
+                citations.push(CellCitation { quantity: name.clone(), line, table: table.clone(), row: row.clone(), column: column.clone(),
+                    source: source.data.source.clone(), digest: source.digest.clone(), value: v.value, unit: v.unit.clone(), table_line: source.line })
+                if v.unit == "ms" { return Measure { value: v.value/1000.0, unit: "s" } }
+                return Measure { value: v.value, unit: v.unit.clone() }
+            }
+            fail Problem { code: "T27", line, message: "Missing field $column in $table.$row, declared on line ${source.line}" }
+        }
+        fail Problem { code: "T27", line, message: "Missing row $row in $table, declared on line ${source.line}" }
+    }
+    fail Problem { code: "T27", line, message: "Declare table $table before reading it" }
+}

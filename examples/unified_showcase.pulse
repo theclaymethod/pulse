@@ -1,0 +1,60 @@
+deck "One pipeline for Pulse" : Explainer<3:4, 15s..25s> {
+  theme "welch3d"
+  voice "studio-narrator" @ 1.00x
+  emit portrait
+
+  use m = metrics("evidence/cartridgeboy.json")
+  let tile = 0 * 64 + 1 * 16 + 2 * 4 + 3
+
+  hook "One pipeline for Pulse" {
+    request "Bring Pulse’s 3D tools and production checks into one command."
+    proves "Orbit and slice a data model."
+    proves "Read data on animated slabs."
+    proves "Follow focus and dust as narration sets the pace."
+    say "One command builds the film."
+  }
+
+  tensor_cube "Slice the data" {
+    subtitle "Look inside a font that stores a cartridge."
+    cube "Cartridge" m.storage.rom color=cobalt
+    cube "Base font" m.storage.base color=emerald
+    cutaway: true
+    slice_plane(0.5 - 0.44 * cos(u * 6.283))
+    camera_orbit(yaw=36, pitch=6)
+    takeaway "See what the font contains."
+    say "Orbit the model and slice through the cartridge as it turns."
+  }
+
+  exploded_stack "Open a slab" {
+    subtitle "Each layer can run its own program."
+    layer "ROMC" "Read cartridge banks" color=cobalt subframe=memory_banks(banks=m.font.banks, rate=3)
+    layer "COLR" "Inspect pixel tiles" color=emerald subframe=glyph_tiles(mode=atlas, tile=tile)
+    layer "CPAL" "Read the shades" color=amber subframe=glyph_tiles(mode=palette, tile=tile)
+    focus_slab "ROMC"
+    camera_orbit(yaw=22, pitch=4)
+    takeaway "The bank view runs inside the slab."
+    say "The bank reader runs on the slab itself."
+  }
+
+  pipeline_flow "Follow the signal" {
+    subtitle "Focus travels from pixel to glyph."
+    stage "Pixels" "Read the shades" color=emerald subframe=glyph_tiles(mode=patch, tile=tile)
+    stage "Tile code" "Pack the shades" color=amber subframe=glyph_tiles(mode=pack, tile=tile)
+    stage "Glyph" "Find the match" color=cobalt subframe=glyph_tiles(mode=atlas, tile=tile)
+    focus_slab "Tile code" arrive
+    camera_orbit(yaw=-24, pitch=5)
+    cinema_post(
+      motion_blur(amount=0.45),
+      dof(focus=rack_focus(from=23.2, to=7.9, start=0.05, end=0.42), aperture=0.26, anamorphic=1.4),
+      bloom(threshold=0.42, intensity=0.72), halation, grain(0.015),
+    )
+    particle_field(count=12000, mode=data_flow, seed=104, size=0.018)
+    dust_clock(2.2x)
+    takeaway "Focus and dust keep their own clocks."
+    say "Focus moves across the shot, and the narration sets the cut."
+  }
+
+  callout "One command from deck to proof" {
+    say "This walkthrough ships with a matching proof card."
+  }
+}

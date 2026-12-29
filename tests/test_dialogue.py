@@ -1,4 +1,4 @@
-"""Tests for Beat dual-host VoxCPM2-8bit dialogue reconciliation."""
+"""Tests for Pulse dual-host VoxCPM2-8bit dialogue reconciliation."""
 from __future__ import annotations
 
 import array
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.audio import (
+from pulse_deck.audio import (
     HEAD_TAIL_TRIM_FILTER,
     VOICE_ROTATION,
     VOXCPM2_CFG_VALUE,
@@ -17,9 +17,9 @@ from explainer_dsl.audio import (
     VOXCPM2_MODEL_ID,
     synth_voices,
 )
-from explainer_dsl.checker import check
-from explainer_dsl.dataviz import _card_html
-from explainer_dsl.dialogue import (
+from pulse_deck.checker import check
+from pulse_deck.dataviz import _card_html
+from pulse_deck.dialogue import (
     DIALOGUE_SAMPLE_RATE,
     build_voxcpm2_dialogue_payload,
     host_display_name,
@@ -28,7 +28,7 @@ from explainer_dsl.dialogue import (
     parse_dialogue_turns,
     synthesize_dialogue_turns,
 )
-from explainer_dsl.diagnostics import BeatError
+from pulse_deck.diagnostics import PulseError
 
 
 def _write_sine_wav(path: Path, seconds: float = 0.6, freq: float = 220.0, sr: int = DIALOGUE_SAMPLE_RATE):
@@ -196,7 +196,7 @@ deck "Dual host edu" : Explainer<1:1, 6s..20s> {
     assert deck.beats[4].card["host"] == "british-editorial"
 
     # Reject banned qwen3 / kokoro speaker in DSL.
-    with pytest.raises(BeatError) as err:
+    with pytest.raises(PulseError) as err:
         check(src.replace('speaker "british-editorial"', 'speaker "qwen3"', 1), tmp_path)
     assert "E0105" in err.value.codes
 

@@ -1,0 +1,62 @@
+import "../../templates/directing.pulse"
+
+film "Which pen draws a straight line?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x model "edge-tts/7.4.2"
+  audience "Someone who has seen a gear roll inside a ring."
+  goal "Predict how moving the pen off the rim changes its path."
+
+cast
+  rim = rolling_circle(ratio = 2, pin = 1, trail = 1)
+  inner = rolling_circle(ratio = 2, pin = 0.5, trail = 1)
+
+pose rim.start = (angle = 0deg)
+pose inner.start = (angle = 0deg)
+pose rim.lap = (angle = 360deg)
+pose inner.lap = (angle = 360deg)
+pose rim.across = (angle = 540deg)
+pose inner.across = (angle = 540deg)
+
+chapter test "The same wheels with different pens"
+
+turn outside
+  look at rim fill 82%
+  say "Two wheels, both the same size." | "This pen sits on the rim." as red
+  label rim.pen "On the rim" during red from right
+
+turn inside
+  cut to inner fill 82%
+  say "On the other wheel," | "the pen sits halfway in." as pin
+  label inner.pen "Halfway in" during pin from right
+
+turn prediction
+  cut to pair fill 98%
+  ask "Will both pens draw a straight line?"
+  think 1.4s until rim.angle
+  rest 0s
+
+use compare_motion as roll
+  panel = pair
+  left = rim
+  right = inner
+  start = start
+  destination = lap
+  line = "Roll both wheels at exactly the same speed."
+
+chapter answer "An equal rise and fall"
+
+turn line
+  cut to rim fill 82%
+  say "Only the rim pen stays level." as level | "Its rise and fall cancel."
+  keep rim fixed except angle
+  drive rim from lap to across during level
+  label rim.pen "Level" during level from left
+  expect rim.pen inside box(-1.001, -0.001, 2.002, 0.002) during level
+
+turn oval
+  cut to inner fill 82%
+  say "Move the pen inward," | "and it draws an oval." as curve
+  keep inner fixed except angle
+  drive inner from lap to across during curve
+  label inner.pen "Oval" during curve from right style "sketch"
+  rest 600ms

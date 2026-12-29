@@ -1,0 +1,67 @@
+import "../../templates/interval.pulse"
+import "../../templates/teaching.pulse"
+
+film "Half of which trail?"
+  frame 1080x1440 at 30
+  voice en-US-AndrewMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+  style "xkcd"
+  audience "A hiker planning a first walk with a friend."
+  goal "Find the distance to halfway when the total length changes."
+
+let easy = 8
+let hard = 12
+let brook = easy / 2
+let ridge = hard / 2
+
+use graduated_strip as valley
+  strip = short
+  drawing = "../../templates/interval.blood"
+  whole = @easy
+
+use graduated_strip as hill
+  strip = long
+  drawing = "../../templates/interval.blood"
+  whole = @hard
+
+layout trails = column(short, long) gap 12% match scale
+
+chapter plan "Meet in the middle"
+
+turn creek
+  look at short fill 95%
+  say "The creek trail is {easy} miles long." | "Meet me halfway." as meet
+  drive short from start to halfway during meet
+  label short.cursor "Meeting point" during meet from right style "sketch"
+  expect short.cursor inside box(97, 499, 404, 2) during meet
+
+turn count
+  say "Count the gaps." | "That's {brook} miles in." as distance
+  enter short.answer before distance over 300ms
+  claim distance from short.value equals @brook
+
+turn switch
+  cut to long fill 95%
+  say "Tomorrow we take the ridge trail." | "It's {hard} miles." as full
+  claim full from long.total equals @hard
+
+use predict as guess
+  question = "Will we meet after {brook} miles again?"
+  answer = long.position
+
+chapter answer "Change the whole"
+
+turn ridge reveals guess.guess
+  say "Walk to the middle again." as walk | "Now it's {ridge} miles." as distance
+  drive long from start to halfway during walk
+  enter long.answer before distance over 280ms
+  claim distance from long.value equals @ridge
+
+turn together
+  cut to trails fill 96%
+  say "Both halfway points line up." | "Each gap stands for a mile." as units
+  keep short fixed
+  keep long fixed
+
+turn rule
+  say "For a new trail," | "halve its length to find your meeting point."
+  rest 500ms

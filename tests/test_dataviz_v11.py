@@ -1,4 +1,4 @@
-"""Beat v1.1 tests: 5 data-viz primitives, JSON/CSV provenance, craft checks, and video-eval integration."""
+"""Pulse v1 tests: 5 data-viz primitives, JSON/CSV provenance, craft checks, and video-eval integration."""
 from __future__ import annotations
 
 import json
@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import build, main
-from explainer_dsl.craft_checks import (
+from pulse_deck.checker import check
+from pulse_deck.cli import build, main
+from pulse_deck.craft_checks import (
     BANNED_CYAN,
     PALETTE,
     check_deck_craft,
@@ -17,14 +17,14 @@ from explainer_dsl.craft_checks import (
     contrast_ratio,
     estimate_min_font_px,
 )
-from explainer_dsl.dataviz import render_dataviz_svg
-from explainer_dsl.diagnostics import BeatError, Span
-from explainer_dsl.effects import run
-from explainer_dsl.eval_runner import EvalReceipt, evaluate_video
-from explainer_dsl.geometry import margin_violations, safe_box, safe_margins
-from explainer_dsl.ir import DATAVIZ_KINDS
-from explainer_dsl.pages import Essay
-from explainer_dsl.video import Landscape, Reel, Square
+from pulse_deck.dataviz import render_dataviz_svg
+from pulse_deck.diagnostics import PulseError, Span
+from pulse_deck.effects import run
+from pulse_deck.eval_runner import EvalReceipt, evaluate_video
+from pulse_deck.geometry import margin_violations, safe_box, safe_margins
+from pulse_deck.ir import DATAVIZ_KINDS
+from pulse_deck.pages import Essay
+from pulse_deck.video import Landscape, Reel, Square
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -96,7 +96,7 @@ def wrap_deck(body: str, budget: str = "4s..24s", use_csv: bool = False) -> str:
     return (
         f'deck "DataViz Fixture" : Explainer<1:1, {budget}> {{\n'
         f"{uses}"
-        f'  hook "Beat v1.1 *charts*" {{ say "Beat checks every plotted number." }}\n'
+        f'  hook "Pulse v1 *charts*" {{ say "Pulse checks every plotted number." }}\n'
         f"{textwrap.indent(textwrap.dedent(body).strip(), '  ')}\n"
         f'  stamp "Verified" {{ item "Charts" DONE; item "Proof" DONE; item "Eval" LIVE; say "Charts, proof and eval verified." }}\n'
         f"}}\n"
@@ -215,7 +215,7 @@ def test_waterfall_delta_rejects_unbalanced_bridge(dv_base):
           say "This waterfall total does not match the steps."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0309" in caught.value.codes
 
@@ -264,7 +264,7 @@ def test_rejects_literal_value_in_bar_compare_with_e0308(dv_base):
           say "Literal bar value must fail typechecking."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0308" in caught.value.codes
 
@@ -278,7 +278,7 @@ def test_rejects_literal_bounds_in_bar_compare_with_e0308(dv_base):
           say "Literal axis bounds must fail typechecking."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert caught.value.codes.count("E0308") == 2
 
@@ -292,7 +292,7 @@ def test_rejects_literal_delta_in_bar_compare_with_e0308(dv_base):
           say "Literal delta value must fail typechecking."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0308" in caught.value.codes
 
@@ -308,7 +308,7 @@ def test_rejects_literal_point_and_axis_in_pareto_scatter_with_e0308(dv_base):
           say "Literal scatter points and bounds must fail."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert caught.value.codes.count("E0308") >= 4
 
@@ -322,7 +322,7 @@ def test_rejects_literal_confidence_band_in_spark_trend_with_e0308(dv_base):
           say "Literal confidence band must fail typechecking."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert caught.value.codes.count("E0308") == 2
 
@@ -337,7 +337,7 @@ def test_rejects_literal_waterfall_step_with_e0308(dv_base):
           say "Literal waterfall step must fail typechecking."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0308" in caught.value.codes
 
@@ -352,7 +352,7 @@ def test_rejects_literal_heatmap_cell_and_threshold_with_e0308(dv_base):
           say "Literal heatmap cell and threshold must fail."
         }
     """, use_csv=True)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert caught.value.codes.count("E0308") == 2
 
@@ -365,7 +365,7 @@ def test_rejects_bare_numeral_in_dataviz_title_with_e0308(dv_base):
           say "Bare numeral in chart title must fail."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0308" in caught.value.codes
 
@@ -383,7 +383,7 @@ def test_rejects_point_outside_pareto_axis_bounds(dv_base):
           say "Out of range point must fail."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0105" in caught.value.codes
 
@@ -397,7 +397,7 @@ def test_rejects_spark_trend_band_not_bracketing_value(dv_base):
           say "Band that misses value must fail."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0105" in caught.value.codes
 
@@ -412,7 +412,7 @@ def test_rejects_spark_trend_out_of_range_inflect_index(dv_base):
           say "Out of range inflection index must fail."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0105" in caught.value.codes
 
@@ -446,14 +446,14 @@ def test_safe_margins_v10_fails_portrait_and_v11_passes_all_aspects():
 
 
 def test_craft_check_catches_v10_portrait_margin_violation(dv_base):
-    deck, _ = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, _ = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     diags = check_deck_craft(deck, profile="v10", aspects=("9:16",))
     assert any(d.code == "E0603" and "9:16" in d.message for d in diags)
     assert not any(d.code == "E0603" for d in check_deck_craft(deck, profile="v11"))
 
 
 def test_craft_check_catches_static_hold_over_3_5s(dv_base):
-    deck, _ = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, _ = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     deck.beats[1].seconds = 4.2
     diags = check_deck_craft(deck, profile="v11")
     assert any(d.code == "E0601" for d in diags)
@@ -481,7 +481,7 @@ def test_craft_check_catches_font_floor_overflow(dv_base):
           say "Overlong row labels shrink below the phone font floor."
         }
     """)
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(src, dv_base)
     assert "E0605" in caught.value.codes
 
@@ -489,7 +489,7 @@ def test_craft_check_catches_font_floor_overflow(dv_base):
 # --- 5. Multi-aspect SVG, Essay HTML, and Deck lowering ---
 
 def test_all_five_dataviz_primitives_render_valid_svg_without_banned_tokens():
-    deck, warnings = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, warnings = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     assert not warnings
     seen = set()
     for beat in deck.beats:
@@ -504,7 +504,7 @@ def test_all_five_dataviz_primitives_render_valid_svg_without_banned_tokens():
 
 
 def test_essay_handler_renders_all_five_dataviz_svgs(tmp_path):
-    deck, _ = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, _ = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     out_html = tmp_path / "showcase.essay.html"
     built = run(deck, Essay(out_html))
     assert built.ok and out_html.is_file()
@@ -516,7 +516,7 @@ def test_essay_handler_renders_all_five_dataviz_svgs(tmp_path):
 
 
 def test_video_handlers_lower_all_three_aspects(tmp_path):
-    deck, _ = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, _ = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     for cls, aspect in ((Square, "1:1"), (Reel, "9:16"), (Landscape, "16:9")):
         out = tmp_path / f"out.{cls.name}.mp4"
         run(deck, cls(out, render=False))
@@ -527,7 +527,7 @@ def test_video_handlers_lower_all_three_aspects(tmp_path):
         ]
 
 
-# --- 6. Closed-loop beat eval & render --eval integration ---
+# --- 6. Closed-loop pulse eval & render --eval integration ---
 
 def test_evaluate_video_parses_100_score_receipt(tmp_path):
     video = tmp_path / "sample.mp4"
@@ -589,7 +589,7 @@ def test_cli_eval_and_render_with_eval_flag(tmp_path, monkeypatch, capsys):
         video=video, score=100, ok=True, aspect="1:1", fps=60.0,
         lufs=-14.0, true_peak_dbtp=-1.8, raw={"score": 100}, report_path=tmp_path / "clip.eval.json",
     )
-    monkeypatch.setattr("explainer_dsl.cli.evaluate_video", lambda *a, **kw: fake)
+    monkeypatch.setattr("pulse_deck.cli.evaluate_video", lambda *a, **kw: fake)
     assert main(["eval", str(video), "--strict"]) == 0
     assert "score=100/100" in capsys.readouterr().out
 
@@ -598,7 +598,7 @@ def test_cli_eval_and_render_with_eval_flag(tmp_path, monkeypatch, capsys):
 
 
 def test_build_with_eval_embeds_video_eval_in_manifest(tmp_path, monkeypatch):
-    from explainer_dsl.video import Built, Video
+    from pulse_deck.video import Built, Video
 
     def fake_finish(self):
         self.out.parent.mkdir(parents=True, exist_ok=True)
@@ -607,21 +607,21 @@ def test_build_with_eval_embeds_video_eval_in_manifest(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Video, "finish", fake_finish)
     monkeypatch.setattr(
-        "explainer_dsl.cli.evaluate_video",
+        "pulse_deck.cli.evaluate_video",
         lambda vid, **kw: EvalReceipt(
             video=vid, score=100, ok=True, aspect="1:1", fps=60.0,
             lufs=-14.0, true_peak_dbtp=-1.8, report_path=vid.with_suffix(".eval.json"),
         ),
     )
     out_mp4 = tmp_path / "showcase.square.mp4"
-    _, built, _ = build(EXAMPLES / "font_computers_v11.beat", "square", out_mp4, run_eval=True, strict_eval=True)
+    _, built, _ = build(EXAMPLES / "font_computers_v11.pulse", "square", out_mp4, run_eval=True, strict_eval=True)
     assert built.ok and built.receipt["video_eval_score"] == "100"
     manifest_data = json.loads(out_mp4.with_suffix(".manifest.json").read_text())
     assert manifest_data["video_eval"]["score"] == 100 and manifest_data["video_eval"]["ok"] is True
 
 
 def test_real_showcase_deck_typechecks_cleanly():
-    deck, warnings = check((EXAMPLES / "font_computers_v11.beat").read_text(), EXAMPLES)
+    deck, warnings = check((EXAMPLES / "font_computers_v11.pulse").read_text(), EXAMPLES)
     assert not warnings
     assert len(deck.beats) == 7
     assert deck.evidence_share >= 5 / 7 - 1e-6
@@ -644,13 +644,13 @@ def test_csv_table_supports_sha256_pinning_and_rejects_drift(dv_base):
     assert deck.evidence["p"].sha256 == digest
 
     bad = good.replace(digest[:12], "000000000000")
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(bad, dv_base)
     assert "E0304" in caught.value.codes
 
 
 def test_cli_render_alias_with_eval_strict(tmp_path, monkeypatch, capsys):
-    from explainer_dsl.video import Built, Video
+    from pulse_deck.video import Built, Video
 
     def fake_finish(self):
         self.out.parent.mkdir(parents=True, exist_ok=True)
@@ -659,20 +659,20 @@ def test_cli_render_alias_with_eval_strict(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(Video, "finish", fake_finish)
     monkeypatch.setattr(
-        "explainer_dsl.cli.evaluate_video",
+        "pulse_deck.cli.evaluate_video",
         lambda vid, **kw: EvalReceipt(
             video=vid, score=100, ok=True, aspect="9:16", fps=60.0,
             lufs=-14.0, true_peak_dbtp=-1.9, report_path=vid.with_suffix(".eval.json"),
         ),
     )
     out = tmp_path / "out.reel.mp4"
-    rc = main(["render", str(EXAMPLES / "font_computers_v11.beat"), "--target", "reel", "--eval", "--strict", "-o", str(out)])
+    rc = main(["render", str(EXAMPLES / "font_computers_v11.pulse"), "--target", "reel", "--eval", "--strict", "-o", str(out)])
     assert rc == 0
     assert "score=100/100" in capsys.readouterr().out
 
 
 def test_parser_separates_string_label_from_negative_number():
-    from explainer_dsl.parser import parse
+    from pulse_deck.parser import parse
 
     prog = parse('deck "Neg" { waterfall_delta "T" { step "Prune" -118.4KB; for 2.4s } }')
     prop = prog.deck.stmts[0].props[0]
@@ -699,8 +699,8 @@ def test_parser_separates_string_label_from_negative_number():
     ("{m.via}", "9876 km", "E0308"),
 ])
 def test_invalid_beat_maps_fail_before_render(old, new, code):
-    source = (EXAMPLES / "pacific.beat").read_text()
-    with pytest.raises(BeatError) as exc:
+    source = (EXAMPLES / "pacific.pulse").read_text()
+    with pytest.raises(PulseError) as exc:
         check(source.replace(old, new, 1), EXAMPLES)
     assert code in exc.value.codes
 
@@ -708,9 +708,9 @@ def test_invalid_beat_maps_fail_before_render(old, new, code):
 @pytest.mark.parametrize("kind", ["map", "route_map"])
 def test_map_styles_share_evidence_geometry_and_timing(kind, tmp_path):
     from xml.etree import ElementTree
-    from explainer_dsl.json_checker import check_json
+    from pulse_deck.json_checker import check_json
 
-    source = (EXAMPLES / "pacific.beat").read_text().replace('route_map "', f'{kind} "')
+    source = (EXAMPLES / "pacific.pulse").read_text().replace('route_map "', f'{kind} "')
     direct = json.loads((EXAMPLES / "pacific.json").read_text())
     assert not check_json(direct, EXAMPLES)
     decks = [check(source, EXAMPLES, style=style)[0] for style in ("vox", "wendover")]
@@ -732,7 +732,7 @@ def test_map_styles_share_evidence_geometry_and_timing(kind, tmp_path):
 
 
 def test_great_circle_takes_short_path_across_date_line():
-    from explainer_dsl.map_svg import great_circle
+    from pulse_deck.map_svg import great_circle
 
     points = list(great_circle({"lat": 35, "lon": 140}, {"lat": 38, "lon": -122}))
     assert points[0] == pytest.approx((140, 35))

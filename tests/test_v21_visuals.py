@@ -5,12 +5,12 @@ import subprocess
 import pytest
 from conftest import BASE, edit, png
 
-from explainer_dsl.checker import check, find_bare_numerals
-from explainer_dsl.cli import build
-from explainer_dsl.dataviz import _card_html, _page_css, render_spark_trend_svg
-from explainer_dsl.geometry import ASPECT_DIMS, safe_box
-from explainer_dsl.motifs.layout import crossing, overlap
-from explainer_dsl.plates import lens_rect, plate_filter, plate_rect
+from pulse_deck.checker import check, find_bare_numerals
+from pulse_deck.cli import build
+from pulse_deck.dataviz import _card_html, _page_css, render_spark_trend_svg
+from pulse_deck.geometry import ASPECT_DIMS, safe_box
+from pulse_deck.motifs.layout import crossing, overlap
+from pulse_deck.plates import lens_rect, plate_filter, plate_rect
 
 PLATE = 'proof shot "Real compiler *output*" {'
 
@@ -83,7 +83,7 @@ def test_recropping_a_plate_counts_as_a_visual_change(base):
 
 
 def test_essay_frames_a_cropped_plate(base):
-    path = base / "essay.beat"
+    path = base / "essay.pulse"
     path.write_text(plate("crop: [0.5, 0.25, 0.5, 0.5]; loupe: [0.7, 0.5, 2]"))
     page = build(path, "essay", base / "essay.html")[1].path.read_text()
     assert "width:200.00%;margin-left:-100.00%;margin-top:-50.00%" in page and "data-loupe=" in page

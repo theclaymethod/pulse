@@ -1,4 +1,4 @@
-"""Builds the crisp before/after Beat v1.0 proof sheet at beat_v1_proof.png."""
+"""Builds the crisp before/after Pulse v1 proof sheet at pulse_v1_proof.png."""
 from __future__ import annotations
 
 import base64
@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from explainer_dsl.cli import main  # noqa: E402
-from explainer_dsl.pages import CHROME  # noqa: E402
+from pulse_deck.cli import main  # noqa: E402
+from pulse_deck.pages import CHROME  # noqa: E402
 
 OUT = ROOT / "out"
 EXAMPLES = ROOT / "examples"
@@ -59,7 +59,7 @@ def numeral_diagnostic_text() -> str:
         'deck "Launch recap" : Explainer<1:1, 6s..24s> {\n'
         '  use diag = file("diagnostics.png")\n'
         '  use m    = metrics("metrics.json")\n'
-        '  hook "Beat v1.0 *ships*" { kicker "Dec 25"; say "Beat version one ships today." }\n'
+        '  hook "Pulse v1 *ships*" { kicker "Dec 25"; say "Pulse version one ships today." }\n'
         '  proof diag "Site, *60fps shaders*" { badge "Real"; say "The site renders sixty frames per second." }\n'
         '  callout "Cuts latency by *42%*" { stat m.tests.passed; say "Latency dropped forty two percent." }\n'
         '  stamp "Shipped Dec 25" { item "Geometry" DONE; item "Numerals" DONE; item "CLI" LIVE; say "Geometry, numerals and CLI shipped." }\n'
@@ -69,13 +69,13 @@ def numeral_diagnostic_text() -> str:
         tmp = Path(work)
         (tmp / "diagnostics.png").write_bytes((EXAMPLES / "evidence/diagnostics.png").read_bytes())
         (tmp / "metrics.json").write_bytes((EXAMPLES / "evidence/metrics.json").read_bytes())
-        bad_file = tmp / "unverified_numerals.beat"
+        bad_file = tmp / "unverified_numerals.pulse"
         bad_file.write_text(sample)
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf), contextlib.redirect_stdout(io.StringIO()):
             rc = main(["check", str(bad_file)])
             assert rc == 1
-        return buf.getvalue().replace(str(bad_file), "unverified_numerals.beat").strip()
+        return buf.getvalue().replace(str(bad_file), "unverified_numerals.pulse").strip()
 
 
 def publish_dryrun_text() -> str:
@@ -83,11 +83,11 @@ def publish_dryrun_text() -> str:
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
         rc = main([
             "publish",
-            str(EXAMPLES / "beat_ships.beat"),
+            str(EXAMPLES / "pulse_ships.pulse"),
             "--drop-url",
             "https://context.claytonkim.com/api/drop/<token>",
             "--file",
-            "out/beat_ships.square.mp4",
+            "out/pulse_ships.square.mp4",
         ])
         assert rc == 0
     return buf.getvalue().strip()
@@ -108,7 +108,7 @@ def highlight_diag(text: str) -> str:
 
 
 def read_receipt(name: str) -> dict:
-    return json.loads((OUT / f"beat_ships.{name}.manifest.json").read_text())["receipt"]
+    return json.loads((OUT / f"pulse_ships.{name}.manifest.json").read_text())["receipt"]
 
 
 def build_proof() -> Path:
@@ -137,7 +137,7 @@ def build_proof() -> Path:
             "AFTER · v1.0 1:1 SQUARE",
             "ALIGNED",
             "ok",
-            "1080x1080@60 · same .beat loupe hits exact same Claim<Unverified> pixel.",
+            "1080x1080@60 · same .pulse loupe hits exact same Claim<Unverified> pixel.",
             OUT / "v1_frame_square.jpg",
         ),
         (
@@ -197,13 +197,13 @@ th{{background:var(--ink);color:var(--paper);font-size:10px;letter-spacing:.06em
 footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:var(--grey);display:flex;justify-content:space-between}}
 </style>
 <header>
-  <h1>Beat v1.0<span>.</span></h1>
+  <h1>Pulse v1<span>.</span></h1>
   <div class='lede'>Daily-driver visual-explanation compiler. One source compiles to aligned 1:1, 9:16 and 16:9 videos, interactive essays, contact sheets and real publish drops.
-  <small>CTX-PROD-244 · 132/132 pytest passing · CLI installed at ~/.local/bin/beat · zero em dashes, zero banned cyan</small></div>
+  <small>CTX-PROD-244 · 132/132 pytest passing · CLI installed at ~/.local/bin/pulse · zero em dashes, zero banned cyan</small></div>
 </header>
 
 <section class='band'>
-  <h2><i>01</i>Aspect-Invariant Loupe &amp; Box Geometry <span>One .beat coordinate hits the exact same source pixel across 1:1, 9:16 and 16:9</span></h2>
+  <h2><i>01</i>Aspect-Invariant Loupe &amp; Box Geometry <span>One .pulse coordinate hits the exact same source pixel across 1:1, 9:16 and 16:9</span></h2>
   <div class='four'>{panel_html}</div>
 </section>
 
@@ -215,7 +215,7 @@ footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:va
       <tr><th>String token</th><th>Verdict</th><th>Rule</th></tr>
       <tr><td class='mono'>"Site, *60fps shaders*"</td><td><span class='e'><b>E0308</b></span></td><td>Bare numeral outside interpolation</td></tr>
       <tr><td class='mono'>"Cuts latency by *42%*"</td><td><span class='e'><b>E0308</b></span></td><td>Bare percentage requires metrics or claim</td></tr>
-      <tr><td class='mono'>"Beat v4" / "Release v1.0"</td><td><span class='okc'>PASS</span></td><td>Version token opt-out</td></tr>
+      <tr><td class='mono'>"Pulse v1" / "Release v1.0"</td><td><span class='okc'>PASS</span></td><td>Version token opt-out</td></tr>
       <tr><td class='mono'>"Shipped Dec 25" / "2026-12-25"</td><td><span class='okc'>PASS</span></td><td>Calendar date token opt-out</td></tr>
       <tr><td class='mono'>"CTX-PROD-244" / "9:16"</td><td><span class='okc'>PASS</span></td><td>Ticket ID &amp; aspect token opt-out</td></tr>
       <tr><td class='mono'>"Site, *&#123;m.fps&#125; shaders*"</td><td><span class='okc'>PASS</span></td><td>Verified metric interpolation</td></tr>
@@ -225,16 +225,16 @@ footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:va
 </section>
 
 <section class='band'>
-  <h2><i>03</i>Production CLI &amp; Verified Render Receipts <span>~/.local/bin/beat · five targets + watch + publish</span></h2>
+  <h2><i>03</i>Production CLI &amp; Verified Render Receipts <span>~/.local/bin/pulse · five targets + watch + publish</span></h2>
   <div class='cli'>
     <table>
       <tr><th>Command</th><th>Behavior</th></tr>
-      <tr><td class='mono'>beat check &lt;file.beat&gt;</td><td>Static budget, provenance, numeral &amp; story check</td></tr>
-      <tr><td class='mono'>beat build &lt;f&gt; --target ...</td><td>square | reel | landscape | essay | sheet | all</td></tr>
-      <tr><td class='mono'>beat watch &lt;file.beat&gt;</td><td>Auto-rechecks &amp; rebuilds HTML essay on save</td></tr>
-      <tr><td class='mono'>beat publish &lt;f&gt; --drop-url U</td><td>Dry-run by default; real curl upload with --execute</td></tr>
+      <tr><td class='mono'>pulse check &lt;file.pulse&gt;</td><td>Static budget, provenance, numeral &amp; story check</td></tr>
+      <tr><td class='mono'>pulse build &lt;f&gt; --target ...</td><td>square | reel | landscape | essay | sheet | all</td></tr>
+      <tr><td class='mono'>pulse watch &lt;file.pulse&gt;</td><td>Auto-rechecks &amp; rebuilds HTML essay on save</td></tr>
+      <tr><td class='mono'>pulse publish &lt;f&gt; --drop-url U</td><td>Dry-run by default; real curl upload with --execute</td></tr>
     </table>
-    <pre><span class='acc'>$ beat publish examples/beat_ships.beat --drop-url ... --file out/beat_ships.square.mp4</span>
+    <pre><span class='acc'>$ pulse publish examples/pulse_ships.pulse --drop-url ... --file out/pulse_ships.square.mp4</span>
 {html.escape(pub_txt)}</pre>
   </div>
   <div class='receipts'>
@@ -245,7 +245,7 @@ footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:va
       <div class='statbox'><b>0 / 0</b><span>decode / black errs</span></div>
     </div>
     <div class='rcard'>
-      <h3><span>Real fast-explainer receipts · examples/beat_ships.beat</span><span class='okc'>ALL ok=1</span></h3>
+      <h3><span>Real fast-explainer receipts · examples/pulse_ships.pulse</span><span class='okc'>ALL ok=1</span></h3>
       <pre>square    ok={sq['ok']}  {sq['video']}  seconds={sq['seconds']}  {sq['audio']}  voice={sq['voice']}  {sq['checks']} black:0
 reel      ok={rl['ok']}  {rl['video']}  seconds={rl['seconds']}  {rl['audio']}  voice={rl['voice']}  {rl['checks']} black:0
 landscape ok={ls['ok']}  {ls['video']}  seconds={ls['seconds']}  {ls['audio']}  voice={ls['voice']}  {ls['checks']} black:0</pre>
@@ -254,16 +254,16 @@ landscape ok={ls['ok']}  {ls['video']}  seconds={ls['seconds']}  {ls['audio']}  
 </section>
 
 <footer>
-  <span>Every frame, diagnostic and render receipt on this proof sheet was generated live by Beat v1.0 in ~/dev/explainer-dsl.</span>
+  <span>Every frame, diagnostic and render receipt on this proof sheet was generated live by Pulse v1 in ~/dev/pulse.</span>
   <span>Dec 25, 2026</span>
 </footer>
 </html>"""
 
     assert "\u2014" not in page, "em dash found in proof HTML!"
     assert ("#00" + "ffff") not in page.lower(), "banned cyan found in proof HTML!"
-    html_out = OUT / "beat_v1_proof.html"
+    html_out = OUT / "pulse_v1_proof.html"
     html_out.write_text(page)
-    png_out = ROOT / "beat_v1_proof.png"
+    png_out = ROOT / "pulse_v1_proof.png"
     capture(html_out.as_uri(), png_out, 1600, 1425, scale=2)
     return png_out
 

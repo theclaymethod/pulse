@@ -1,4 +1,4 @@
-"""Builds the Beat v1.1 multi-aspect data-viz + video-eval hill-climb proof sheet."""
+"""Builds the Pulse v1 multi-aspect data-viz + video-eval hill-climb proof sheet."""
 from __future__ import annotations
 
 import base64
@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from explainer_dsl.cli import main  # noqa: E402
-from explainer_dsl.pages import CHROME  # noqa: E402
+from pulse_deck.cli import main  # noqa: E402
+from pulse_deck.pages import CHROME  # noqa: E402
 
 OUT = ROOT / "out"
 EXAMPLES = ROOT / "examples"
@@ -67,7 +67,7 @@ def provenance_diag_text() -> str:
     bad_deck = (
         'deck "Bad Chart" : Explainer<1:1, 4s..24s> {\n'
         '  use m = metrics("font_benchmarks.json")\n'
-        '  hook "Chart *provenance*" { say "Beat blocks invented chart values." }\n'
+        '  hook "Chart *provenance*" { say "Pulse blocks invented chart values." }\n'
         '  bar_compare "Shaping *latency*" {\n'
         '    bounds (0, 420)\n'
         '    row "Habit" 55.67us\n'
@@ -87,13 +87,13 @@ def provenance_diag_text() -> str:
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         (tmp / "font_benchmarks.json").write_bytes((EXAMPLES / "evidence/font_benchmarks.json").read_bytes())
-        bad_file = tmp / "bad_chart.beat"
+        bad_file = tmp / "bad_chart.pulse"
         bad_file.write_text(bad_deck)
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf), contextlib.redirect_stdout(io.StringIO()):
             rc = main(["check", str(bad_file)])
             assert rc == 1
-        return buf.getvalue().replace(str(bad_file), "bad_chart.beat").strip()
+        return buf.getvalue().replace(str(bad_file), "bad_chart.pulse").strip()
 
 
 def highlight_diag(text: str) -> str:
@@ -245,23 +245,23 @@ th{{background:var(--ink);color:var(--paper);font-size:9.8px;letter-spacing:.06e
 footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:var(--grey);display:flex;justify-content:space-between}}
 </style>
 <header>
-  <h1>Beat v1.1<span>.</span></h1>
+  <h1>Pulse v1<span>.</span></h1>
   <div class='lede'>Five typed, aspect-independent Swiss data-viz primitives with compile-time JSON/CSV provenance (E0308/E0309), static pre-render craft checks (E0601-E0605), and closed-loop <b>100/100</b> video-eval receipts across 1:1, 9:16 and 16:9.
   <small>CTX-PROD-274 · 168/168 pytest passing · Real FontCC + OpenType benchmark data · zero em dashes, zero banned cyan</small></div>
 </header>
 
 <section class='band'>
-  <h2><i>01</i>Five Typed Swiss-Editorial Data-Viz Primitives <span>Real settled 60fps MP4 frames from examples/font_computers_v11.beat (every number traced to JSON/CSV)</span></h2>
+  <h2><i>01</i>Five Typed Swiss-Editorial Data-Viz Primitives <span>Real settled 60fps MP4 frames from examples/font_computers_v11.pulse (every number traced to JSON/CSV)</span></h2>
   <div class='five'>{five_html}</div>
 </section>
 
 <section class='band'>
-  <h2><i>02</i>Multi-Aspect Hill Climb: 9:16 Safe-Zone Fix &amp; Cross-Aspect Parity <span>Same .beat source rendered at 1080x1080, 1080x1920 and 1920x1080 with zero edge collisions</span></h2>
+  <h2><i>02</i>Multi-Aspect Hill Climb: 9:16 Safe-Zone Fix &amp; Cross-Aspect Parity <span>Same .pulse source rendered at 1080x1080, 1080x1920 and 1920x1080 with zero edge collisions</span></h2>
   <div class='four'>{four_html}</div>
 </section>
 
 <section class='band'>
-  <h2><i>03</i>Compile-Time Provenance &amp; Verified video-eval 100/100 Receipt Ledger <span>beat render --eval --strict closes the loop against ~/.local/bin/video-eval</span></h2>
+  <h2><i>03</i>Compile-Time Provenance &amp; Verified video-eval 100/100 Receipt Ledger <span>pulse render --eval --strict closes the loop against ~/.local/bin/video-eval</span></h2>
   <div class='diag'><pre>{highlight_diag(diag_txt)}</pre></div>
   <div class='ledgercol'>
     <div class='stats'>
@@ -281,16 +281,16 @@ footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:va
 </section>
 
 <footer>
-  <span>Generated live from real Beat v1.1 renders + ~/.local/bin/video-eval receipts in /Users/claytonkim/dev/explainer-dsl.</span>
+  <span>Generated live from real Pulse v1 renders + ~/.local/bin/video-eval receipts in /Users/claytonkim/dev/pulse.</span>
   <span>Dec 25, 2026</span>
 </footer>
 </html>"""
 
     assert "\u2014" not in page, "em dash found in proof HTML!"
     assert ("#00" + "ffff") not in page.lower(), "banned cyan found in proof HTML!"
-    html_out = OUT / "beat_v11_dataviz_hillclimb_proof.html"
+    html_out = OUT / "pulse_v11_dataviz_hillclimb_proof.html"
     html_out.write_text(page)
-    png_out = ROOT / "beat_v11_dataviz_hillclimb_proof.png"
+    png_out = ROOT / "pulse_v11_dataviz_hillclimb_proof.png"
     capture(html_out.resolve().as_uri(), png_out, 1680, 1460, scale=2)
     return png_out
 

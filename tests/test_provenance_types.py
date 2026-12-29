@@ -4,7 +4,7 @@ import pytest
 
 from conftest import BASE, edit, png
 
-from explainer_dsl.json_checker import check_json
+from pulse_deck.json_checker import check_json
 
 CLAIM = '  let speedup = claim(3x)\n  hook'
 USE_CLAIM = '  callout "Feels *faster*" { stat speedup; say "It feels three times faster." }\n  stamp'
@@ -23,9 +23,9 @@ def test_rejects_missing_proof_file(rejects):
 
 
 def test_missing_evidence_reports_once_not_at_every_use(base):
-    from explainer_dsl.checker import check
-    from explainer_dsl.diagnostics import BeatError
-    with pytest.raises(BeatError) as caught:
+    from pulse_deck.checker import check
+    from pulse_deck.diagnostics import PulseError
+    with pytest.raises(PulseError) as caught:
         check(edit('file("shot.png")', 'file("never_captured.png")'), base)
     assert caught.value.codes == ["E0302", "E0402"]
 
@@ -117,7 +117,7 @@ def test_beat_identity_follows_evidence_bytes_not_paths(accepts, base):
 
 
 def test_unused_evidence_is_a_warning(base):
-    from explainer_dsl.checker import check
+    from pulse_deck.checker import check
     _, warnings = check(edit("  hook", '  use spare = file("shot.png")\n  hook'), base)
     assert [(w.code, w.severity) for w in warnings] == [("W0306", "warning")]
 
@@ -151,25 +151,25 @@ def test_rejects_bare_numeral_in_delta_chip_and_proof_badge(rejects):
 
 
 def test_rejects_bare_numeral_with_exact_column_span(rejects):
-    from explainer_dsl.diagnostics import render
+    from pulse_deck.diagnostics import render
     source = edit('"Real compiler *output*"', '"Site, *60fps shaders*"')
     found = rejects(source, "E0308", 5)
-    shown = render([found], source, "deck.beat")
+    shown = render([found], source, "deck.pulse")
     caret_line = shown.splitlines()[4]
     code_line = shown.splitlines()[3]
     assert caret_line.index("^") == code_line.index("60fps")
 
 
 def test_rejects_bare_numeral_even_alongside_valid_version_token(rejects):
-    found = rejects(edit('"Tests *passing*"', '"Beat v4 is *3x faster*"'), "E0308", 6)
+    found = rejects(edit('"Tests *passing*"', '"Pulse v1 is *3x faster*"'), "E0308", 6)
     assert "3x" in found.message
 
 
 def test_allows_version_tokens_in_headlines_and_kickers(accepts):
-    src = edit('"Typed explainers *work*"', '"Beat v4 *ships*"')
+    src = edit('"Typed explainers *work*"', '"Pulse v1 *ships*"')
     src = edit('{ say "This deck', '{ kicker "Release v1.0"; say "This deck', src)
     deck = accepts(src)
-    assert deck.beats[0].card["text"] == "Beat v4 *ships*"
+    assert deck.beats[0].card["text"] == "Pulse v1 *ships*"
     assert deck.beats[0].card["kicker"] == "Release v1.0"
 
 
@@ -365,7 +365,7 @@ def test_a_stat_repeated_at_the_start_of_its_caption_prints_once(accepts):
 
 
 def test_a_stat_repeated_later_in_its_caption_is_a_warning(base):
-    from explainer_dsl.checker import check
+    from pulse_deck.checker import check
     _, warnings = check(edit('"Tests *passing*"', '"All {m.tests.passed} *passing*"'), base)
     assert [w.code for w in warnings] == ["W0311"]
 
@@ -442,13 +442,13 @@ def test_a_count_on_the_card_never_backs_a_spoken_ratio(rejects, line):
     ('"Drew {m.tests.passed} x 12 tiles" {', "It is 12x faster.", False),
 ])
 def test_a_spoken_ratio_matches_the_unit_the_card_shows(accepts, base, card, line, ok):
-    from explainer_dsl.diagnostics import BeatError
-    from explainer_dsl.checker import check
+    from pulse_deck.diagnostics import PulseError
+    from pulse_deck.checker import check
     source = say(line, edit('"Tests *passing*" { stat m.tests.passed;', card)).replace("x 12 tiles", "x {m.tests.total} tiles")
     if ok:
         accepts(source)
     else:
-        with pytest.raises(BeatError) as caught:
+        with pytest.raises(PulseError) as caught:
             check(source, base)
         assert caught.value.codes == ["E0308"]
 
@@ -485,7 +485,7 @@ def test_json_rejects_interpolation_even_with_matching_evidence(base, field):
     deck = {"cards": [card], "evidence": {"m": "metrics.json"}}
     error, = check_json(deck, base)
     assert (error.code, error.path) == ("E0105", f"cards[0].{field}")
-    assert "literal" in error.help and "evidence" in error.help and ".beat" in error.help
+    assert "literal" in error.help and "evidence" in error.help and ".pulse" in error.help
     card[field] = "Wait 120 ms"
     assert not check_json(deck, base)
 

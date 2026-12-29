@@ -1,10 +1,10 @@
-# Beat: a typed language for visual explanation
+# Pulse: a typed language for visual explanation
 
 Research memo and language spec for `CTX-PROD-236`. Written Dec 24, 2026, alongside a working prototype in this folder.
 
-**The idea in one line:** an explainer video has no compiler, so bad ones ship. Beat gives it one. A deck with an ungrounded number, an overlong headline, a voice line that overruns its card, or no ending is a compile error with a line number, not a bad video.
+**The idea in one line:** an explainer video has no compiler, so bad ones ship. Pulse gives it one. A deck with an ungrounded number, an overlong headline, a voice line that overruns its card, or no ending is a compile error with a line number, not a bad video.
 
-**What exists today:** a parser, a static typechecker with 25 diagnostic codes, an effect-handler runtime, and five handlers. One `.beat` file compiles to a `fast-explainer` v2 deck and renders a real 1080x1080 Kokoro video (`ok=1`), a 9:16 reel, a static interactive essay and a contact-sheet PDF. 77 tests pass. Proof: `explainer_dsl_proof.png`.
+**What exists today:** a parser, a static typechecker with 25 diagnostic codes, an effect-handler runtime, and five handlers. One `.pulse` file compiles to a `fast-explainer` v2 deck and renders a real 1080x1080 Kokoro video (`ok=1`), a 9:16 reel, a static interactive essay and a contact-sheet PDF. 77 tests pass. Proof: `pulse_deck_proof.png`.
 
 ---
 
@@ -14,7 +14,7 @@ Research memo and language spec for `CTX-PROD-236`. Written Dec 24, 2026, alongs
 
 I searched the local X bookmark snapshot in `~/dev/bookmarks/.local-real/snapshot/d1` (3,682 saved posts and links). The video and language threads you saved point the same way:
 
-| Saved | What it says | What Beat takes |
+| Saved | What it says | What Pulse takes |
 |---|---|---|
 | [fframes recreation post](https://x.com/neogoose_btw/status/2107587250481717336), Oct 6 | A video is a Rust function from frame to SVG tree | A deck is a program, and the host type system should do work |
 | [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes), Apr 16, plus two HyperFrames how-to articles | HTML with `data-start`, `data-duration`, linted before render | Declarative timeline, and a lint step that fails before pixels |
@@ -33,11 +33,11 @@ Blood is not in the snapshot (its newest entry is Nov 11), so that part comes fr
 [fframes](https://github.com/dmtrKovalenko/fframes) is a Rust framework: implement a `Video` trait with `FPS`, `WIDTH`, `HEIGHT`, `duration()`, and a `render_frame(frame, ctx)` that returns an SVG tree built with the `svgr!` macro. Motion comes from `frame.animate(timeline!(at 0., animate A => B, Easing::Linear, ...))`. Its README claims rendering over 30x faster than Remotion and targets agent iteration with a native preview.
 
 Steal:
-- **A frame is a pure function of time.** Beat keeps this: a deck lowers to a flat, deterministic program with no hidden state.
+- **A frame is a pure function of time.** Pulse keeps this: a deck lowers to a flat, deterministic program with no hidden state.
 - **A `timeline!` sublanguage** that is declarative inside an imperative host.
-- **The host type system catches mistakes before render.** fframes gets Rust's types for free but they are about pixels (a transform is a transform). Beat's types are about the explanation.
+- **The host type system catches mistakes before render.** fframes gets Rust's types for free but they are about pixels (a transform is a transform). Pulse's types are about the explanation.
 
-Leave: frame-level control. An explainer at 2.5x has no use for per-frame SVG. Beat's unit is the beat, 1.2 to 2.8 seconds, not the frame.
+Leave: frame-level control. An explainer at 2.5x has no use for per-frame SVG. Pulse's unit is the beat, 1.2 to 2.8 seconds, not the frame.
 
 ### 1.3 HyperFrames
 
@@ -45,8 +45,8 @@ Leave: frame-level control. An explainer at 2.5x has no use for per-frame SVG. B
 
 Steal:
 - **Declarative timing as data**, readable by an agent without running anything.
-- **Lint before render.** HyperFrames lints structure. Beat extends the same move to meaning: evidence, claims, story shape.
-- **Parameterized compositions.** Beat's `use` and `let` are typed versions of composition variables.
+- **Lint before render.** HyperFrames lints structure. Pulse extends the same move to meaning: evidence, claims, story shape.
+- **Parameterized compositions.** Pulse's `use` and `let` are typed versions of composition variables.
 
 Leave: HTML as the source language. HTML can say anything, so it can promise nothing. `fast-explainer` already uses HTML as a render target, which is the right place for it.
 
@@ -54,16 +54,16 @@ Leave: HTML as the source language. HTML can say anything, so it can promise not
 
 [Blood](https://github.com/jkindrix/blood) is a one-person research compiler, self-hosting (103K lines), that asks what happens when five ideas share one systems language. The README is candid about status, which I have mirrored in section 9.
 
-| Blood idea | Origin | Status in Blood | What Beat does with it |
+| Blood idea | Origin | Status in Blood | What Pulse does with it |
 |---|---|---|---|
-| Algebraic effects: `effect Counter { op tick() -> i32 }`, `perform`, `with H handle { ... }` | Koka | Partial, no multi-shot resume | The core of Beat. A deck performs `Voice`, `Camera`, `Render`, `Publish`. A handler decides if that means an MP4, a web page or a PDF |
+| Algebraic effects: `effect Counter { op tick() -> i32 }`, `perform`, `with H handle { ... }` | Koka | Partial, no multi-shot resume | The core of Pulse. A deck performs `Voice`, `Camera`, `Render`, `Publish`. A handler decides if that means an MP4, a web page or a PDF |
 | Undeclared effect is a compile error | Koka | Working | `emit target` is rejected when the target's handler leaves an effect unhandled (`E0501`) |
 | Linear and affine types | | Working | A claim is a linear resource: used, then discharged by exactly one caveat. The deck itself is a typestate that is consumed from open to closed |
 | Generational references: stale reference detected | Vale | Partial | Evidence pins: `file("x.png", sha "ab12")` fails when the artifact changed after the proof was written (`E0304`) |
 | Content-addressed definitions | Unison | Partial | Every evidence file is hashed, every beat gets an id derived from its content and its evidence bytes |
 | Multiple dispatch | Julia | Partial, compile time only | Card drawing dispatches on (beat kind, handler) |
 
-The name fits too. Blood is named after regulations "written in blood", rules that exist because something failed. Every Beat type below is a rule from the `fast-explainer` skill that exists because a bad explainer shipped.
+The name fits too. Blood is named after regulations "written in blood", rules that exist because something failed. Every Pulse type below is a rule from the `fast-explainer` skill that exists because a bad explainer shipped.
 
 ### 1.5 The synthesis
 
@@ -75,8 +75,8 @@ fframes and HyperFrames answer "how do I make frames from code". Neither can tel
 
 ## 2. The language at a glance
 
-```beat
-deck "Beat ships" : Explainer<1:1, 12s..30s> {
+```pulse
+deck "Pulse ships" : Explainer<1:1, 12s..30s> {
   voice af_heart @ 1.65x
   emit square, reel, essay, sheet
 
@@ -84,7 +84,7 @@ deck "Beat ships" : Explainer<1:1, 12s..30s> {
   use m        = metrics("evidence/metrics.json")
   let speedup  = claim(3x)
 
-  hook "Explainers that *typecheck*" { kicker "Beat v0"; say "Explainers now fail at compile time." }
+  hook "Explainers that *typecheck*" { kicker "Pulse v1"; say "Explainers now fail at compile time." }
   proof diag "Bad claims *fail to compile*" { badge "Real"; loupe (0.50, 0.74) -> (0.66, 0.34) zoom 2 size 0.52; say "Here the compiler rejects an unverified claim." }
   callout "Bad decks caught *before render*" { stat m.bad_programs.caught; say "Every bad deck was caught before rendering." }
   callout "Authoring feels *faster*" { stat speedup; say "Writing decks feels about three times faster." }
@@ -95,7 +95,7 @@ deck "Beat ships" : Explainer<1:1, 12s..30s> {
 }
 ```
 
-The full version is `examples/beat_ships.beat`, 24 lines. Delete the `flag` line and the deck stops compiling.
+The full version is `examples/pulse_ships.pulse`, 24 lines. Delete the `flag` line and the deck stops compiling.
 
 ### Visual styles
 
@@ -131,7 +131,7 @@ property adjusts one scene. At deck level it applies to the scenes after it, and
 `map` and `route_map` share the same checked fields and 2.0 to 3.4 second hold range.
 A regional map can use an empty route list. The deck supplies `use m = metrics("evidence/pacific.json")`.
 
-```beat
+```pulse
 route_map "The *shortest* crossing" {
   region pacific
   hub hnd "Tokyo" (35.549678, 139.786958) highlight
@@ -166,7 +166,7 @@ The corresponding Direct JSON card uses deck evidence `{"m":"evidence/pacific.js
 - Both route endpoints must name declared hubs. Optional named fields are `label="Direct"`,
   `value=m.direct` and `style=primary` or `style=secondary`. A shared `unit` formats route values.
   Focus names an existing directed pair, highlights its hubs and relegates other routes to the secondary color.
-- A visible numeric label or route value requires evidence. Use `{m.direct}` inside Beat strings.
+- A visible numeric label or route value requires evidence. Use `{m.direct}` inside Pulse strings.
   Direct JSON uses literal readings matched to attached measurements. `callout` and `source` are optional text.
 - The equirectangular view clips at its geographic bounds. Routes interpolate on the sphere,
   with continuous longitude across the date line. The bundled public-domain
@@ -200,13 +200,13 @@ expr      := expr ("+" | "-" | "*" | "/") expr | Number unit? | String | "."? na
 
 One statement per line or `;` between. `//` starts a comment. `*stars*` highlight a phrase. `{name}` interpolates a value into text.
 
-The original twelve Beat kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
+The original twelve Pulse kinds are the `fast-explainer` cards: `hook delta proof split rank flow code timeline callout matrix flag stamp`.
 
 ### Compact scenes
 
-The following form compiles to the same deck as [minimal.beat](examples/minimal.beat) when saved beside it.
+The following form compiles to the same deck as [minimal.pulse](examples/minimal.pulse) when saved beside it.
 
-```beat
+```pulse
 deck "Smallest honest deck" {
   use diag "evidence/diagnostics.png"
   use m "evidence/metrics.json"
@@ -236,7 +236,7 @@ The parser expands these forms before checking evidence, scene lengths and narra
 
 For example, the following fragment uses a shared path and a silent hold. The first dot in each row selects a field in the JSON object named by `from`.
 
-```beat
+```pulse
 hold 2.5s
 bar_compare "Shaping latency" {
   from m.latency
@@ -248,9 +248,9 @@ bar_compare "Shaping latency" {
 
 ### Say each number once
 
-Write the number where it reads naturally. Beat decides how to draw it.
+Write the number where it reads naturally. Pulse decides how to draw it.
 
-```beat
+```pulse
 deck "Render check" {
   use m "evidence/metrics.json"
   hook "Did the checker *work*?": "Did the checker do its job?"
@@ -271,13 +271,13 @@ deck "Render check" {
 
 The hero form applies to a `callout` without media whose text starts with its only number, unless the next word is a unit such as "times", "percent", "ms" or "frames". Write `stat` when you want the bare number large anyway. In a `hook`, `proof`, `callout` or `flag`, the first number is highlighted unless you star a phrase yourself. Stars also highlight words in `flow` labels and `delta` captions. A stat repeated at the start of its caption prints once. Repeated later in the caption, it raises `W0311`. A unit the metric already carries is not doubled.
 
-`flag "Limit": "The spoken caveat."` has no separate card text, so Beat uses the single word as the label and shows the spoken sentence under it.
+`flag "Limit": "The spoken caveat."` has no separate card text, so Pulse uses the single word as the label and shows the spoken sentence under it.
 
 ### Kinetic type and motion
 
-A repeatable `motion` property belongs to a beat. The checker resolves the beat's text, evidence and voice line before checking its motions. Video handlers receive the checked declarations with `Render.show`. Print and essay handlers retain the final text and values.
+A repeatable `motion` property belongs to a beat. The checker resolves the pulse's text, evidence and voice line before checking its motions. Video handlers receive the checked declarations with `Render.show`. Print and essay handlers retain the final text and values.
 
-```beat
+```pulse
 hook "One *second.*" {
   motion: word_slam enter ease=weighty stagger(120ms, from=start)
   motion: camera_dolly(1.05, 0, -12) duration=1.35s
@@ -321,7 +321,7 @@ The first five primitives target the headline or title, including educational SV
 
 **Timing.** Choose one cue per motion. `enter` is the default at beat time zero. The existing beat property `enter cut` or `enter wipe` still controls the cut between cards. `at` is an offset within the beat. `exit` starts early enough for the duration and final stagger delay to finish on the last frame before the cut. Exiting type, counters and paths reverse their reveal. An exiting dolly moves toward its specified destination.
 
-`on=word("spring")` matches the first whole word in the beat's `say` line, ignoring case and surrounding punctuation. A renderer may supply beat-relative alignment entries in `card["_word_timings"]`, such as `[{"word":"spring","start":0.42}]`. Without a matching alignment Beat uses the zero-based word index divided by the word count, multiplied by measured speech duration. A preview without recorded speech uses the beat duration.
+`on=word("spring")` matches the first whole word in the pulse's `say` line, ignoring case and surrounding punctuation. A renderer may supply pulse-relative alignment entries in `card["_word_timings"]`, such as `[{"word":"spring","start":0.42}]`. Without a matching alignment Pulse uses the zero-based word index divided by the word count, multiplied by measured speech duration. A preview without recorded speech uses the beat duration.
 
 **Curves.** Each primitive has a default, so most motions need no `ease`. Presets are named for how they feel.
 
@@ -346,13 +346,13 @@ A preset with a spring runs on its physical clock. Adding `duration` swaps in th
 
 **Capture.** After `window.ready`, call `await window.seek(frame / 60)` in any order. The first frame on a motion card is time zero. The renderer evaluates position and velocity directly, sets existing template animations to the requested time, and waits for any moving media plate to decode.
 
-Render the [showcase](examples/kinetic_type_showcase.beat) with `bin/beat render examples/kinetic_type_showcase.beat -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `BEAT_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `BEAT_VOICE_CACHE` sets the local speech cache directory.
+Render the [showcase](examples/kinetic_type_showcase.pulse) with `bin/pulse render examples/kinetic_type_showcase.pulse -o .scratch/beat_kinetic_type_showcase.mp4`. Its `emit portrait` target selects 1080 by 1440 at 60 fps. Voice packs in `VOICE_ROTATION` accept native `@ 1.00x` narration. For legacy renders using the default voice, `PULSE_NATIVE_VOICE=kinetic-creator` selects that pack at native speed. `PULSE_VOICE_CACHE` sets the local speech cache directory.
 
 ### Welch 3D studio
 
-Create a complete deck with `beat new --template welch3d storage.beat`. This opening uses the generated measurements.
+Create a complete deck with `pulse new --template welch3d storage.pulse`. This opening uses the generated measurements.
 
-```beat
+```pulse
 deck "Packed weights" : Explainer<3:4, 3s..8s> {
   theme "welch3d"
   welch_stage { camera_dolly(1.04, 12, 2) }
@@ -380,7 +380,7 @@ The four kinds share a stage with a perspective camera, an obsidian floor grid, 
 
 Choose `ivory`, `cobalt`, `emerald`, `vermilion` or `amber`. Layer and stage faces optionally take `matrix`, `wave`, `bell`, `sliders` or `route`. For memory and display diagrams, use `banks` (8×8 addresses), `bits` (a sample byte), `quad` (its four two-bit shades), `swatches`, `atlas` (all 256 quad patterns) or `raster` (an abstract 160×144 image). For example, `layer "Output" "Prediction" color=amber face=wave` is the named form.
 
-Give cubes and bars positive finite measurements from evidence. Use the same units or compatible scales. For example, JSON values `{"value":16,"unit":"GB"}` and `{"value":545,"unit":"KB"}` use powers of 1000. KiB, MiB and GiB use powers of 1024. Counts can use K and M, or a shared noun as in `M tokens` and `K tokens`. Beat keeps the supplied units on the labels. Studio text preserves small fractions and groups thousands. Use `round` on a measurement or bind a rounded expression before interpolating it. It rejects a comparison if a linear dimension falls below 0.6% of the largest, so the smaller object remains visible without exaggerating its size.
+Give cubes and bars positive finite measurements from evidence. Use the same units or compatible scales. For example, JSON values `{"value":16,"unit":"GB"}` and `{"value":545,"unit":"KB"}` use powers of 1000. KiB, MiB and GiB use powers of 1024. Counts can use K and M, or a shared noun as in `M tokens` and `K tokens`. Pulse keeps the supplied units on the labels. Studio text preserves small fractions and groups thousands. Use `round` on a measurement or bind a rounded expression before interpolating it. It rejects a comparison if a linear dimension falls below 0.6% of the largest, so the smaller object remains visible without exaggerating its size.
 
 Use one `welch_stage` per deck to set the default orbit. A scene can override it with `camera_dolly(zoom=1.03, yaw=-12, pitch=3)`. Zoom is a factor from 0.90 to 1.08. Yaw and pitch are angle changes in degrees within ±18 and ±6. The defaults are `(1.035, 12, 2)`. Pose, light, packet position and annotations are evaluated directly from local time. After `window.ready`, `window.seek(frame / 60)` accepts forward and backward seeks.
 
@@ -390,7 +390,7 @@ Each scene needs a quoted title and either `say` or `for` (1.2–8 seconds). The
 
 Each `layer` or `stage` accepts either a static `face` or a `subframe` call. The renderer uploads each animated surface at 1536×1024 to a WebGPU texture array. It stays on the slab as the camera moves. The studio needs native WebGPU in Chromium. If the browser lacks a usable hardware adapter, the page displays “WebGPU required” and capture stops.
 
-```beat
+```pulse
 exploded_stack "Inside a lookup" {
   subtitle "A bank stores one section of data."
   layer "ROMC" "Bank reads" color=cobalt subframe=memory_banks(banks=64, rate=3)
@@ -423,13 +423,13 @@ The table lists positional options in order. For instance, `subframe=glyph_tiles
 
 All calls also accept named `rate` (0.05–32, default 2) and `phase` (0–1, default 0). At the default rate, a stepper advances twice per second, a glyph sequence spans one shot, and custom expressions see elapsed seconds as `t`. Changing the rate scales those clocks, and phase adds an initial offset. The adjacent bus lanes use the sending and receiving clocks. By default `u` measures shot progress from zero to one.
 
-Custom coordinates and slice planes accept numbers, bindings, `t`, `u`, arithmetic, and the functions `sin`, `cos`, `abs` and `fract`. Divide only by a nonzero constant. Beat checks the expression tree before rendering and clamps the resulting coordinates to 0–1. Scripts cannot run arbitrary JavaScript. See the [full walkthrough](examples/welch3d_cartridgeboy_v2_subframes.beat) for a four-shade patch packed in reading order into the byte `00 01 10 11`, selecting glyph 27.
+Custom coordinates and slice planes accept numbers, bindings, `t`, `u`, arithmetic, and the functions `sin`, `cos`, `abs` and `fract`. Divide only by a nonzero constant. Pulse checks the expression tree before rendering and clamps the resulting coordinates to 0–1. Scripts cannot run arbitrary JavaScript. See the [full walkthrough](examples/welch3d_cartridgeboy_v2_subframes.pulse) for a four-shade patch packed in reading order into the byte `00 01 10 11`, selecting glyph 27.
 
 #### Cinema optics, particle fields and shutter exposure
 
 Add these calls to `welch_stage` for deck defaults or to any of the four Welch scene kinds for shot overrides. Options accept positional values in the order shown or named values. The calls affect the WebGPU scene. Titles, labels and annotations are composited afterward at the output time.
 
-```beat
+```pulse
 welch_stage {
   cinema_post(
     motion_blur(0.7),
@@ -459,28 +459,28 @@ Only the listed effects run. `cinema_post()` uses the filmic curve alone. Bare `
 `sim_clock(geometry, particles)` sets independently inherited clock multipliers from 0× to 32× and both default to 1×. Use a named argument to set just one multiplier. Write a multiplier as `0.12x` or `0.12`. Geometry and camera use the first clock, capped at the end of the shot. The second clock drives the particle field, the data rail packets and animated slab surfaces. Animated surfaces receive that clock's seconds and progress, which can advance beyond one at rates above 1×. `dust_clock(3x)` sets just the particle multiplier and takes precedence over `sim_clock(..., particles=...)` in the same scope. Lens focus uses presentation time regardless of either clock. Invalid options, bounds or directions produce checker diagnostics.
 
 ```sh
-beat render deck.beat --shutter-samples 3 -o cinema.mp4
+pulse render deck.pulse --shutter-samples 3 -o cinema.mp4
 ```
 
-`--shutter-samples N` accepts 1–32 for a Welch browser video. The default of one evaluates at the output timestamp. Multiple samples divide a centered 180° shutter interval into equal parts and evaluate the camera and particle clocks at each midpoint, clamping at shot boundaries. Beat averages the subframes in linear light before bloom, tone mapping and grain. There is no history buffer between output frames. On the same renderer and GPU, direct `window.seek(f / 60)` and sequential capture evaluate the same pixels.
+`--shutter-samples N` accepts 1–32 for a Welch browser video. The default of one evaluates at the output timestamp. Multiple samples divide a centered 180° shutter interval into equal parts and evaluate the camera and particle clocks at each midpoint, clamping at shot boundaries. Pulse averages the subframes in linear light before bloom, tone mapping and grain. There is no history buffer between output frames. On the same renderer and GPU, direct `window.seek(f / 60)` and sequential capture evaluate the same pixels.
 
-The optical passes and subframe exposure take inspiration from [Relate Studio's Arrow Over Black Sand](https://github.com/arsrelate/arrow-over-black-sand). Beat implements those techniques in native WebGPU and WGSL.
+The optical passes and subframe exposure take inspiration from [Relate Studio's Arrow Over Black Sand](https://github.com/arsrelate/arrow-over-black-sand). Pulse implements those techniques in native WebGPU and WGSL.
 
 ### Product demos
 
-A product demo has two halves in one file. A `capture` block says how to drive a live page. `demo_stage` beats film what was recorded. [The Font Lab demo](examples/font_lab_demo.beat) holds both.
+A product demo has two halves in one file. A `capture` block says how to drive a live page. `demo_stage` beats film what was recorded. [The Font Lab demo](examples/font_lab_demo.pulse) holds both.
 
 ```
-beat demo capture examples/font_lab_demo.beat    # drive the page, write captures/<name>/
-beat demo inspect examples/captures/font-lab     # list recorded states and targets
-beat render examples/font_lab_demo.beat -o out/font_lab_demo.mp4
+pulse demo capture examples/font_lab_demo.pulse    # drive the page, write captures/<name>/
+pulse demo inspect examples/captures/font-lab     # list recorded states and targets
+pulse render examples/font_lab_demo.pulse -o out/font_lab_demo.mp4
 ```
 
 No primitive takes a pixel position. A deck names a target, and its place comes from the box the browser reported at that step.
 
-**Capture.** Needs Playwright (`pip install 'explainer-dsl[demo]'`). It uses the installed Chrome when there is one.
+**Capture.** Needs Playwright (`pip install 'pulse[demo]'`). It uses the installed Chrome when there is one.
 
-```beat
+```pulse
 capture "site" {
   url "https://example.com"
   viewport desktop                 // desktop is 1440x900 @2x, mobile is 390x844 @3x, or (width, height)
@@ -498,19 +498,19 @@ capture "site" {
 
 The other steps are `wait(ms)`, `hover(target)` and `key("Enter")`. A targeted step also accepts a CSS selector in quotes. Optional settings include `device`, `deviceScaleFactor` (also `scale`) and `color_scheme`. Set `cmd` to an argument list or a quoted command and `url` to a loopback page to run a server during capture. The command runs from the deck or script directory. The same settings work in YAML and JSON, with `selectors` and `steps` mappings or a top-level `captures` list. Blocks that share a name become devices of one capture.
 
-**End-to-end capture.** Run `beat capture --from-e2e tour.e2e.yaml` or `beat ship --from-e2e tour.e2e.yaml` with a narrated `tour.beat` beside it. Both run the steps again and require the deck's demo stages to use the freshly recorded captures. An explicit deck path overrides the naming convention. The script owns the server working directory. The deck owns the `captures/` directory and output paths.
+**End-to-end capture.** Run `pulse capture --from-e2e tour.e2e.yaml` or `pulse ship --from-e2e tour.e2e.yaml` with a narrated `tour.pulse` beside it. Both run the steps again and require the deck's demo stages to use the freshly recorded captures. An explicit deck path overrides the naming convention. The script owns the server working directory. The deck owns the `captures/` directory and output paths.
 
 Use `expect_visible(target)` to wait for a control and `expect_value(target, "text")` to check a form field. A failed check stops the recording before it replaces existing evidence. Use `snapshot(name, target)` to frame that element on the proof card. The video keeps the full screenshot. Without a target, the card fits the entire viewport. With more than three demo beats, the card uses the first, middle and last.
 
 Explicit `key("w")`, `key("Backspace")` and `key("Cmd+K")` steps show up in a short history of at most four keys. Use `type` for prose without key labels. The capture manifest stores explicit keys and pointer coordinates. Use sample data suitable for sharing in the recorded page.
 
-Recording writes PNG states, a 60 fps MP4 plate for each device and a `selectors.json` manifest (`beat.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. The browser disables WebGL and WebGL2. A WebGL request or a target that is missing, covered or outside the viewport stops the capture. Render and ship reuse verified plate and state files when the capture declaration matches. Use `beat ship --refresh-capture` after changes to a live app.
+Recording writes PNG states, a 60 fps MP4 plate for each device and a `selectors.json` manifest (`pulse.capture/1`). A click records the hover state and the result. Typing records every key. Each state holds the box `{x, y, w, h, visible}` of every selector present, the URL, the scroll position and the SHA-256 of its image. The browser disables WebGL and WebGL2. A WebGL request or a target that is missing, covered or outside the viewport stops the capture. Render and ship reuse verified plate and state files when the capture declaration matches. Use `pulse ship --refresh-capture` after changes to a live app.
 
-**Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Beat holds the cover for three seconds. Keep the optional `say` line within that limit or move it to the first demonstration. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
+**Proof cover.** Give the first `hook` a `request` string and three to five `proves` strings. Each numbered claim corresponds to one body beat. Pulse holds the cover for three seconds. Keep the optional `say` line within that limit or move it to the first demonstration. A final `callout` may close a deck with this cover. Ship derives the other voiced holds from the synthesized clips and writes the exact frame starts and lengths in its render manifest.
 
 **Stage.** `demo_stage` is a beat. Its budget is 1.6 to 3.4 seconds and its title holds 5 words on one line.
 
-```beat
+```pulse
 use site = capture("captures/site")
 
 demo_stage(capture=site, frame=browser, tilt_x=9, tilt_y=-13) "Find *anything*" {
@@ -557,7 +557,7 @@ The checker walks every shot at every size the deck emits.
 
 ### Educational SVG cards
 
-[The showcase deck](examples/templates_20_showcase.beat) runs all twenty forms. Each takes a quoted title of up to six words and 36 characters, plus `say` or `for` with a 2.0 to 3.4 second budget. The same source drives square, portrait, landscape, essay and print output.
+[The showcase deck](examples/templates_20_showcase.pulse) runs all twenty forms. Each takes a quoted title of up to six words and 36 characters, plus `say` or `for` with a 2.0 to 3.4 second budget. The same source drives square, portrait, landscape, essay and print output.
 
 | Kind | Fields | Repeated row arguments |
 | --- | --- | --- |
@@ -598,7 +598,7 @@ Three families. Each one turns a prose rule into a check.
 |---|---|---|
 | `Text<Words <= n>` | On-card text is a label. Caps per field: hook 6, headline 5, callout 8, flag 10, and so on | `E0201` |
 | `Text<Chars <= 30>` | A code line fits the card | `E0201` |
-| `Beat<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically. Documentary cards extend to fit measured narration plus a pause | `E0202` |
+| `Pulse<Sec in lo..hi>` | Each kind has a time budget. The voice line is clocked statically. Documentary cards extend to fit measured narration plus a pause | `E0202` |
 | `WPM<220..310>` | Speech rate implied by `voice ... @ tempo`. Documentary decks default to Studio Narrator at native speed | `E0203` |
 | `Explainer<Sec in lo..hi>` | Whole-deck budget from the header. Checked before the render, then again once the speech is locked | `E0204` |
 | `Aspect<1:1 \| 9:16 \| 16:9>` | | `E0205` |
@@ -606,9 +606,9 @@ Three families. Each one turns a prose rule into a check.
 
 Interpolated values count toward word caps after expansion. The lexer rejects an em dash and the banned cyan anywhere in the file, comments included (`E0001`).
 
-Two clocks, kept apart on purpose. `Beat<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Beat never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). Retired voices retain text-only timing estimates for archived decks and cannot render. After a render the video handler compares the measured wpm with the range and warns if it drifted.
+Two clocks, kept apart on purpose. `Pulse<Sec>` uses the renderer's own conservative pace (255 wpm at 1.75x), so Pulse never accepts a deck the renderer would reject. `WPM` uses the measured rate from real receipts (289 wpm at 1.65x, 316 at 1.75x). Retired voices retain text-only timing estimates for archived decks and cannot render. After a render the video handler compares the measured wpm with the range and warns if it drifted.
 
-The renderer's pace reads slow, so a whole deck can finish shorter than planned. For the macOS `say` voice, `beat check` prints an expected `runtime=lo..hi` and holds a declared deck budget to it. A budget that misses the middle of the range is an error, and one that only cuts across an edge is warning `W0204`. The rate is fitted to 115 measured Samantha lines. Predicting each brief from the others, the ±5% range covered 19 of 20 finished videos. Other voices have no whole-deck fit yet, so they keep the planning clock. For every voice, a declared budget is checked again on the locked speech and a miss fails the build with `E0204`. The native renderer does this before it captures a frame. An external renderer reports its timing only after encoding. A deck with no declared budget is not held to one at render time, except by `beat ship`, which has always applied the default 6s to 32s.
+The renderer's pace reads slow, so a whole deck can finish shorter than planned. For the macOS `say` voice, `pulse check` prints an expected `runtime=lo..hi` and holds a declared deck budget to it. A budget that misses the middle of the range is an error, and one that only cuts across an edge is warning `W0204`. The rate is fitted to 115 measured Samantha lines. Predicting each brief from the others, the ±5% range covered 19 of 20 finished videos. Other voices have no whole-deck fit yet, so they keep the planning clock. For every voice, a declared budget is checked again on the locked speech and a miss fails the build with `E0204`. The native renderer does this before it captures a frame. An external renderer reports its timing only after encoding. A deck with no declared budget is not held to one at render time, except by `pulse ship`, which has always applied the default 6s to 32s.
 
 ### 3.2 Provenance types
 
@@ -671,9 +671,9 @@ Deck<Open>  --hook-->  Deck<Body>  --stamp | takeaway_stamp | flag with chosen--
 
 ## 4. Effects and handlers
 
-The prelude is written in Beat and parsed by the same parser (`explainer_dsl/prelude.beat`):
+The prelude is written in Pulse and parsed by the same parser (`pulse_deck/prelude.pulse`):
 
-```beat
+```pulse
 effect Voice   { speak(text: Spoken) -> Duration }
 effect Camera  { cut()  wipe()  loupe(origin: Point, at: Point, zoom: Number, size: Number)
                  pan(to: Point, side: Side)  box(rect: Rect, label: Text) }
@@ -681,7 +681,7 @@ effect Render  { target(aspect: Aspect) -> Aspect   show(card: Card) }
 effect Publish { drop(card_id: Text) }
 ```
 
-A checked deck lowers to a flat effect program. `beat trace file.beat` prints it:
+A checked deck lowers to a flat effect program. `pulse trace file.pulse` prints it:
 
 ```
   0.0s  Render.target(aspect='1:1')
@@ -721,7 +721,7 @@ Every error has a code, a line and column, a caret under the offending text, the
 
 ```
 error[E0301]: unverified claim `speedup` used as stat with no caveat
-  --> bad_claim.beat:19:45
+  --> bad_claim.pulse:19:45
    |
 19 | ... eels *faster*" { stat speedup; say "Writing decks feels about three times faster." }
    |                           ^^^^^^^ Claim<Unverified>, expected Number<Verified>
@@ -734,7 +734,7 @@ Unknown beat kinds, fields, motion primitives, options and easings suggest a leg
 
 ### Local authoring feedback
 
-`beat check`, `build`, `render` and `eval` append local JSONL observations to `~/.beat/evals/traces.jsonl`. Set `BEAT_EVAL_LOG` to a custom path or `off`. Run `beat eval report` to inspect first attempts, retries, failing rules, warnings and primitive coverage. Record owner feedback with `beat eval score --video clip.mp4 --scores 4/5/5/4/5 --beat story.beat`. Score in the order Hook / Type&Motion / Voice / Pacing / Visuals. Each axis ranges from 1 to 5. Run `beat eval meta` to compare the scores with successful source revisions and inspect which errors preceded retries.
+`pulse check`, `build`, `render` and `eval` append local JSONL observations to `~/.pulse/evals/traces.jsonl`. Set `PULSE_EVAL_LOG` to a custom path or `off`. Run `pulse eval report` to inspect first attempts, retries, failing rules, warnings and primitive coverage. Record owner feedback with `pulse eval score --video clip.mp4 --scores 4/5/5/4/5 --pulse story.pulse`. Score in the order Hook / Type&Motion / Voice / Pacing / Visuals. Each axis ranges from 1 to 5. Run `pulse eval meta` to compare the scores with successful source revisions and inspect which errors preceded retries.
 
 See [the evidence and measurement rules](docs/AGENT_USABILITY_EVAL.md) for sample limits, rubric metadata, opt-out behavior and a reproducible benchmark.
 
@@ -743,17 +743,17 @@ See [the evidence and measurement rules](docs/AGENT_USABILITY_EVAL.md) for sampl
 ## 6. The prototype
 
 ```
-explainer_dsl/
+pulse_deck/
   lexer.py        tokens, banned tokens
   parser.py       recursive descent, syntax tree in syntax.py
   checker.py      the three type families, lowering to effect operations
-  ir.py           budgets per kind, BeatIR, DeckIR
+  ir.py           budgets per kind, PulseIR, DeckIR
   effects.py      prelude signatures, handler protocol, multimethod, dry handler
-  prelude.beat    the four effects, in Beat
+  prelude.pulse    the four effects, in Pulse
   video.py        square, reel, wide: lower to fast-explainer v2 JSON, render
   pages.py        essay and sheet
-  cli.py          beat check | trace | build | targets
-examples/         beat_ships.beat, bad_claim.beat, minimal.beat, evidence/
+  cli.py          pulse check | trace | build | targets
+examples/         pulse_ships.pulse, bad_claim.pulse, minimal.pulse, evidence/
 tests/            77 tests
 tools/build_proof.py   regenerates evidence, all four targets and the proof sheet
 ```
@@ -761,11 +761,11 @@ tools/build_proof.py   regenerates evidence, all four targets and the proof shee
 Standard library only, apart from pytest for the tests.
 
 ```
-bin/beat check  examples/beat_ships.beat
-bin/beat trace  examples/minimal.beat
-bin/beat build  examples/beat_ships.beat --target square -o out/ships.mp4
-bin/beat build  examples/beat_ships.beat --target essay
-bin/beat targets
+bin/pulse check  examples/pulse_ships.pulse
+bin/pulse trace  examples/minimal.pulse
+bin/pulse build  examples/pulse_ships.pulse --target square -o out/ships.mp4
+bin/pulse build  examples/pulse_ships.pulse --target essay
+bin/pulse targets
 .venv/bin/python -m pytest -q
 .venv/bin/python tools/build_proof.py
 ```
@@ -776,11 +776,11 @@ bin/beat targets
 |---|---|
 | Test suite | 77 passed |
 | Bad programs rejected by tests | 36 (budget and syntax 17, provenance 11, narrative 6, effects 2) |
-| `beat_ships.beat` to square | `ok=1`, 1080x1080 at 60, 16.7 s, 10 cards, Kokoro `af_heart`, -14.0 LUFS, 301 wpm, decode 0, black 0 |
+| `pulse_ships.pulse` to square | `ok=1`, 1080x1080 at 60, 16.7 s, 10 cards, Kokoro `af_heart`, -14.0 LUFS, 301 wpm, decode 0, black 0 |
 | Same file to reel | `ok=1`, 1080x1920 at 60, 16.7 s |
 | Same file to essay | one self-contained HTML file |
 | Same file to sheet | PDF printed by Chrome |
-| `bad_claim.beat` | rejected with exactly `E0302`, `E0201`, `E0301` at lines 8, 14, 19 |
+| `bad_claim.pulse` | rejected with exactly `E0302`, `E0201`, `E0301` at lines 8, 14, 19 |
 | Lowered JSON | accepted by `fast-explainer validate` |
 | Budget table | a test asserts it equals `render_deck.TEMPLATES` |
 
@@ -796,7 +796,7 @@ Following Blood's example, a status table instead of a pitch.
 | Budget types | Working | All seven |
 | Provenance types | Working | Three-point lattice, units, pins, linear claims |
 | Narrative typestate | Working | Fixed shape. The share is 1/3 and not yet configurable |
-| Effects | Partial | Declared in the prelude and checked. One-shot, no resume into deck code, because decks have no control flow yet. Users cannot declare new effects or handlers in Beat; handlers are Python classes |
+| Effects | Partial | Declared in the prelude and checked. One-shot, no resume into deck code, because decks have no control flow yet. Users cannot declare new effects or handlers in Pulse; handlers are Python classes |
 | Multiple dispatch | Partial | Used for card drawing in the page handlers only |
 | Content addressing | Partial | Ids and manifest exist. Nothing caches on them yet; the renderer's own voice cache is keyed by text |
 | Compute language | Small | Arithmetic, units, `round`, interpolation. No functions, loops or conditionals |
@@ -807,7 +807,7 @@ Following Blood's example, a status table instead of a pitch.
 | Clip crops | Stills only | `crop` on a video proof is not lowered correctly |
 | "Verified" | Means bound, not true | The checker proves a number came from a file that exists. It cannot prove the file is honest |
 
-That last row is the important limit. Beat makes fabrication a deliberate act (you would have to forge a metrics file) instead of an accident (typing a number that felt right). It does not make it impossible.
+That last row is the important limit. Pulse makes fabrication a deliberate act (you would have to forge a metrics file) instead of an accident (typing a number that felt right). It does not make it impossible.
 
 ---
 
@@ -817,14 +817,14 @@ In rough order of value:
 
 1. **Evidence with a recipe.** `use m = metrics("m.json") from run("pytest -q")` so the compiler can re-derive the number and `Verified` starts to mean reproduced. This is the Unison idea taken seriously.
 2. **Media-relative camera.** Loupe and box in media coordinates, with each handler reprojecting, so one source really is aspect-proof.
-3. **Handlers in Beat.** `handler Essay for Voice, Camera { speak(text) { emit paragraph(text); resume(0s) } }`. This needs functions and resumable continuations, and it is the step that makes Beat a language and not a checked config format.
-4. **Motifs.** `motif before_after(a: Evidence, b: Evidence) -> Beat*` for reusable two or three beat patterns, typed by the narrative states they consume and produce.
+3. **Handlers in Pulse.** `handler Essay for Voice, Camera { speak(text) { emit paragraph(text); resume(0s) } }`. This needs functions and resumable continuations, and it is the step that makes Pulse a language and not a checked config format.
+4. **Motifs.** `motif before_after(a: Evidence, b: Evidence) -> Pulse*` for reusable two or three beat patterns, typed by the narrative states they consume and produce.
 5. **A real fframes or Raea backend.** The effect boundary is already the right seam. A handler that emits a Rust `Video` impl would test whether it holds.
 6. **Agent loop.** Use the local attempt ledger to compare changes in recovery over time. A controlled study would still be needed to attribute a change to the checker.
 
 ## 9. Open questions for you
 
-- **Name.** I used Beat because the unit of the language is the beat and every budget is about time. Prism and Scribe are free if you prefer.
+- **Name.** I used Pulse because the unit of the language is the beat and every budget is about time. Prism and Scribe are free if you prefer.
 - **How strict should `E0402` be?** One third is the skill's rule. Metric-backed callouts count toward it today, which the skill's wording ("proof or split with real media") does not strictly allow.
 - **Is the essay a first-class target or a demo?** If first-class, prose needs its own budget types, since `say` lines tuned for 2.5x speech read as terse on a page.
 

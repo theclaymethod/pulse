@@ -1,10 +1,10 @@
 # Say each number once
 
-Candidate 1, branch `feat/arena-beat-c1`, based on `main@affc626`.
+Candidate 1, branch `feat/arena-pulse-c1`, based on `main@affc626`.
 
 ## Thesis
 
-Beat lost to Direct JSON in `CTX-PROD-433` because its rules worked against good cards.
+Pulse lost to Direct JSON in `CTX-PROD-433` because its rules worked against good cards.
 
 - `stat m.bench.speedup` printed `2.34` and could not attach the `x`. Authors moved the number into the caption to get the unit, and the big red number disappeared.
 - The evidence rule counted caveats against the deck and accepted a repeated number as new evidence. The cheapest way to pass was to pad.
@@ -12,7 +12,7 @@ Beat lost to Direct JSON in `CTX-PROD-433` because its rules worked against good
 
 The author now writes each fact once, in the place it reads naturally. The compiler works out which part is the evidence, draws it large, and holds the speech to it.
 
-```beat
+```pulse
 callout "{m.bench.speedup}x WebGPU speedup over Playwright": "WebGPU rendered more than twice as fast."
 flag "Limit": "This covers one machine.": "Both ran on the same laptop."
 ```
@@ -43,7 +43,7 @@ No keyword was added and no existing form was removed.
 - **Declared budgets (`E0204`).** For the `say` voice, the check uses a rate fitted to 115 measured lines, ±5%. For every voice, a finished video outside its declared budget now fails the build.
 - **Errors give the line to paste.** A typed number that exists in the metrics file returns its `{path}`. Two `rank` bars return the `delta` line. A long flag label returns the corrected flag. `E0402` names the beats to cut and an unused metric.
 
-The number rules live in one new module, `explainer_dsl/figures.py`, with the numeral patterns moved out of `checker.py`.
+The number rules live in one new module, `pulse_deck/figures.py`, with the numeral patterns moved out of `checker.py`.
 
 ## Alternatives rejected
 
@@ -58,7 +58,7 @@ The number rules live in one new module, `explainer_dsl/figures.py`, with the nu
 
 ## Compatibility
 
-I checked 223 distinct `.beat` files found on this machine with the old and new compilers.
+I checked 223 distinct `.pulse` files found on this machine with the old and new compilers.
 
 | Result | Decks |
 |---|---|
@@ -71,7 +71,7 @@ I checked 223 distinct `.beat` files found on this machine with the old and new 
 - The other five speak a number they never show: `medical`, `sherpa_medvault_beat_demo`, `generations_big_explainer`, `how_beat_works_explainer` and `night_shift_morning`. Each needs a bound number or a cut line.
 - 15 of the 152 draw differently. The changes are hero numbers, highlighted numbers and full caveat text.
 - `night_shift_morning` also rendered at 33.2s against a declared 24s to 32s, so its build would now fail for that too.
-- `DeckIR.evidence_share` now follows the new count. `beat check` prints `evidence=shown/total` with flags left out, and adds `runtime=lo..hi` for `say`.
+- `DeckIR.evidence_share` now follows the new count. `pulse check` prints `evidence=shown/total` with flags left out, and adds `runtime=lo..hi` for `say`.
 
 ## Verification
 
@@ -87,7 +87,7 @@ I checked 223 distinct `.beat` files found on this machine with the old and new 
 
 Measured with `o200k_base`. All six pass the eval's strict task gate.
 
-| Case | New Beat | Original Beat | Direct JSON | New vs JSON |
+| Case | New Pulse | Original Pulse | Direct JSON | New vs JSON |
 |---|---|---|---|---|
 | G-B2 | 181 | 200 | 217 | -16.6% |
 | G-D1 | 353 | 364 | 429 | -17.7% |
@@ -97,7 +97,7 @@ Measured with `o200k_base`. All six pass the eval's strict task gate.
 | H-D2 | 156 | 198 | 264 | -40.9% |
 | Total | 1,187 | 1,260 | 1,538 | -22.8% |
 
-`D1` in the brief is `G-D1`. G-D2 and H-A1 use 8 and 4 more tokens than the original Beat because the new captions say more.
+`D1` in the brief is `G-D1`. G-D2 and H-A1 use 8 and 4 more tokens than the original Pulse because the new captions say more.
 
 ### Controls
 
@@ -115,9 +115,9 @@ Measured with `o200k_base`. All six pass the eval's strict task gate.
 
 ### Renders
 
-All six rewrites and the two unchanged original drafts rendered at 60fps with exit 0, no black frames and -14 LUFS. Every finished length fell inside the predicted range. G-D1 runs 21.2s against its 20s to 24s budget. Six scored 100 in `video-eval`. G-D1 and H-C1 scored 94 with a `margins*` note. The native Beat renderer was checked separately on one deck.
+All six rewrites and the two unchanged original drafts rendered at 60fps with exit 0, no black frames and -14 LUFS. Every finished length fell inside the predicted range. G-D1 runs 21.2s against its 20s to 24s budget. Six scored 100 in `video-eval`. G-D1 and H-C1 scored 94 with a `margins*` note. The native Pulse renderer was checked separately on one deck.
 
-The strips below are in the untracked `.scratch/verify/` folder of this worktree. G-B2 and G-D2 show the original Beat, the original draft under the new compiler, the rewrite, and Direct JSON.
+The strips below are in the untracked `.scratch/verify/` folder of this worktree. G-B2 and G-D2 show the original Pulse, the original draft under the new compiler, the rewrite, and Direct JSON.
 
 - `.scratch/verify/G-B2-before-after.png`
 - `.scratch/verify/G-D2-before-after.png`
@@ -131,5 +131,5 @@ In G-B2 and G-D2 the hero numbers and flow now match the JSON layout. A starred 
 - **Right number, wrong sentence.** "Playwright was 2.34x faster" passes when WebGPU was faster. "Up 13.6%" passes for a fall.
 - **Unchecked words.** "Twice", "half" and plain counts such as "twelve tests" are not checked.
 - **No new preference judging.** I wrote the rewrites after seeing the JSON decks, so they show what the language can express. They do not show what a model writes unaided. Rerun the blind comparison before claiming a win over JSON.
-- **Small-model ease is untested live.** Replaying 49 saved Beat drafts removed the flag syntax failure in H-C2 and the false evidence failure in G-B2. No model was prompted with the new language.
+- **Small-model ease is untested live.** Replaying 49 saved Pulse drafts removed the flag syntax failure in H-C2 and the false evidence failure in G-B2. No model was prompted with the new language.
 - **Runtime prediction covers one voice.** Other voices are caught only after the render.

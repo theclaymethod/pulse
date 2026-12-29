@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse v1 launch storyboards</title>
+<style>
+body{margin:0 auto;max-width:1120px;color:var(--foreground, #201e1d);font:15px/1.4 var(--font-sans,system-ui)}
+label{display:flex;gap:10px;align-items:center;flex-wrap:wrap}select{background:var(--secondary,#f4f3f1);color:inherit;border:1px solid var(--border,#ccc);border-radius:6px;padding:6px 9px;font:inherit;font-weight:600}
+p{margin:12px 0 18px}article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 14px}figure{margin:0;container-type:inline-size}
+img,pre,.end{width:100%;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;box-sizing:border-box;margin:0}
+pre,.end{background:#111113;color:#f7f2e8}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:8%;font:5.65cqw/1.55 ui-monospace,monospace;letter-spacing:-.03em}
+.end{flex-direction:column;font-size:7cqw}.end strong{font:700 29cqw/1.1 system-ui;letter-spacing:-.078em}.end span{color:#f54838}#r1 .end span{color:#fac84e}#r2 .end span{color:#74d8df}
+figcaption{font-size:13px;line-height:1.42;margin-top:8px}time{font-weight:650;font-variant-numeric:tabular-nums;margin-right:4px}
+@media(max-width:570px){article{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}}
+@media print{section[hidden]{display:block}section{break-before:page}label{display:none}}
+</style>
+<label>Storyboard <select>OPTIONS</select></label>
+SECTIONS
+<script>document.querySelector("select").onchange=function(){document.querySelectorAll("section").forEach((s,i)=>s.hidden=i!==this.selectedIndex)}</script></html>

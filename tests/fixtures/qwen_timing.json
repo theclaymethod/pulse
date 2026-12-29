@@ -107,12 +107,12 @@
    ["stamp", 2.31363, "Three playable fonts, all verified with zero wrong pixels."]]},
   {"slug": "beat-storyboard-ide", "tempo": 1.45, "lines": [
    ["hook", 1.08825, "Does that last line feel rushed?"],
-   ["flow", 2.02417, "In Beat Studio, scrub straight to the problem."],
+   ["flow", 2.02417, "In Pulse Studio, scrub straight to the problem."],
    ["callout", 1.87917, "Pick a starter deck and edit the narration."],
    ["code", 2.02021, "Watch the pacing bars change with every word."],
    ["callout", 2.32579, "Check the safe margins before cropping for phones."],
    ["callout", 2.67963, "Find long holds, small type, and banned styles."],
-   ["flow", 2.18962, "Check contrast, then copy the source into Beat."],
+   ["flow", 2.18962, "Check contrast, then copy the source into Pulse."],
    ["stamp", 1.66987, "Make each cut count before you render."]]},
   {"slug": "color-oklch-organ", "tempo": 1.26, "lines": [
    ["hook", 2.05946, "One color, an entire interface."],

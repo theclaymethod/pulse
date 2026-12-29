@@ -12,7 +12,7 @@
     {
       "type": "hook",
       "text": "Vox and Wendover *maps*",
-      "request": "Check route data in JSON and Beat before rendering.",
+      "request": "Check route data in JSON and Pulse before rendering.",
       "proves": [
         "Trace the direct flight.",
         "Measure a stop in Hawaii.",

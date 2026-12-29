@@ -1,0 +1,86 @@
+// Pulse v1 showcase: 5 typed data-viz primitives grounded in real FontCC & OpenType benchmark JSON + CSV.
+deck "OpenType Font Computers" : Explainer<1:1, 12s..26s> {
+  voice af_heart @ 1.65x
+  emit square, reel, landscape, essay, sheet
+
+  use m = metrics("evidence/font_benchmarks.json")
+  use p = table("evidence/engine_parity.csv")
+
+  hook "Zero-JS *font computers*" {
+    kicker "Pulse v1"
+    say "Five verified charts prove zero-JS font computers."
+  }
+
+  bar_compare "Shaping p95 *latency*" {
+    unit "us"
+    bounds (m.bounds.zero, m.bounds.latency_max)
+    row "HabitCounter" m.latency.habit
+    row "MiniMaze" m.latency.minimaze
+    row "TypeMan" m.latency.typeman
+    row "RayMono" m.latency.raymono
+    row "FontDOOM" m.latency.fontdoom
+    winner min
+    delta m.latency.fontdoom -> m.latency.habit "Faster"
+    source "HarfBuzz, Dec 25"
+    say "HabitCounter shapes in fifty five microseconds, seven times faster than FontDOOM."
+  }
+
+  pareto_scatter "OpenType *Pareto frontier*" {
+    x_axis "WOFF2 KB" (m.bounds.kb_min, m.bounds.kb_max)
+    y_axis "Accuracy %" (m.bounds.acc_min, m.bounds.acc_max)
+    optimize (min, max)
+    point "BitNet v1" (m.pareto.bitnet1_kb, m.pareto.bitnet1_acc) frontier
+    point "BitNet v2" (m.pareto.bitnet2_kb, m.pareto.bitnet2_acc) frontier
+    point "Distilled" (m.pareto.student_kb, m.pareto.student_acc) winner
+    point "Dense GSUB" (m.pareto.dense_kb, m.pareto.dense_acc)
+    point "Unpruned" (m.pareto.unpruned_kb, m.pareto.unpruned_acc)
+    source "Neural Foundry, Dec 25"
+    say "Distilled student leads the Pareto frontier at ninety four percent accuracy."
+  }
+
+  spark_trend "TypeMan *frame rate*" {
+    unit "fps"
+    bounds (m.bounds.fps_min, m.bounds.fps_max)
+    point "Raw" m.fps_trend.s0 (m.fps_trend.s0_lo, m.fps_trend.s0_hi)
+    point "Pruned" m.fps_trend.s1 (m.fps_trend.s1_lo, m.fps_trend.s1_hi)
+    point "MarkSet" m.fps_trend.s2 (m.fps_trend.s2_lo, m.fps_trend.s2_hi)
+    point "Packed" m.fps_trend.s3 (m.fps_trend.s3_lo, m.fps_trend.s3_hi)
+    point "Shipped" m.fps_trend.s4 (m.fps_trend.s4_lo, m.fps_trend.s4_hi)
+    inflect 3 "MarkFilter cut"
+    delta m.fps_trend.s0 -> m.fps_trend.s4 "Gain"
+    source "Chromium, Dec 25"
+    say "Mark filtering pushes TypeMan past fifty nine frames per second."
+  }
+
+  waterfall_delta "TypeMan *size bridge*" {
+    unit "KB"
+    base "Raw TTF" m.bridge.raw_kb
+    step "Prune" m.bridge.prune_kb
+    step "Share" m.bridge.share_kb
+    step "Intern" m.bridge.intern_kb
+    step "Brotli" m.bridge.brotli_kb
+    total "WOFF2" m.bridge.shipped_kb
+    source "fontcc, Dec 25"
+    say "Pruning, sharing and brotli compress three hundred twelve kilobytes to seventy five."
+  }
+
+  matrix_heatmap "Cross-engine *parity*" {
+    unit "%"
+    bounds (m.bounds.parity_min, m.bounds.parity_max)
+    cols "HarfBuzz" "HarfRust" "Chrome"
+    row "MiniMaze" p.MiniMaze.harfbuzz p.MiniMaze.harfrust p.MiniMaze.chrome
+    row "HabitCounter" p.HabitCounter.harfbuzz p.HabitCounter.harfrust p.HabitCounter.chrome
+    row "TypeMan" p.TypeMan.harfbuzz p.TypeMan.harfrust p.TypeMan.chrome
+    row "FontDOOM" p.FontDOOM.harfbuzz p.FontDOOM.harfrust p.FontDOOM.chrome
+    threshold m.bounds.pass_floor
+    source "JS-off CSV, Dec 25"
+    say "All four fonts clear ninety nine percent pixel parity across every engine."
+  }
+
+  stamp "Pulse v1 Verified" {
+    item "Five charts" DONE
+    item "JSON CSV proof" DONE
+    item "Video eval" LIVE
+    say "Five charts, verified provenance, and video eval."
+  }
+}

@@ -1,0 +1,144 @@
+/// The script and its visual evidence, before any renderer or model runs.
+/// Deliberately leave file paths, recording bytes, source excerpts and take IDs out.
+namespace bloodshot.pulse
+
+@derive(std.Json)
+pub struct Setting { name: str, value: f64, unit: str }
+@derive(std.Json)
+pub struct Subject {
+    controls: Vec<Channel> = [], parts: Vec<str> = [],
+    layout: str = "", position: Vec<f64> = [],
+    name: str, kind: str, line: u64, count: u64, labels: Vec<str> = [], initial: Vec<Setting> = [],
+}
+@derive(std.Json)
+pub struct Direction {
+    layout: str = "", curve: str = "", reprise: str = "",
+    line: u64, at: u64, over: u64, subjects: Vec<str>, azimuth: f64, elevation: f64, fill: f64,
+}
+/// A frame is an exact sample. A passage has a navigation anchor and a half-open interval.
+@derive(std.Json)
+pub struct Check {
+    stage: str, name: str, question: str, line: u64, threshold: f64,
+    anchor: str, frame: u64, start: u64, end: u64, phrase: str = "", requires_audio: bool = false,
+}
+@derive(std.Json)
+pub struct Passage {
+    evidence: Vec<Evidence> = [],
+    reveals: str = "", fixed: Vec<str> = [],
+    name: str, line: u64, text: str, start: u64, frames: u64, speech_end: u64, timing: str,
+    ask: bool, think_end: u64, until: str, phrases: Vec<Span>, captions: Vec<Caption>,
+    checks: Vec<Check> = [], moves: Vec<Move> = [], looks: Vec<Direction> = [],
+}
+@derive(std.Json)
+pub struct Plan {
+    leaders: Vec<Leader> = [],
+    cells: Vec<CellCitation> = [],
+    actions: Vec<Action> = [], chapters: Vec<Chapter> = [],
+    sources: Vec<SourceInfo> = [], poses: Vec<Pose> = [], drives: Vec<Drive> = [], placements: Vec<Placement> = [],
+    diagnostics: pulsecheck.Report,
+    signals: Vec<Signal> = [],
+    quantities: Vec<Measure> = [],
+    schema: str = "pulse.plan/1", title: str, audience: str, goal: str,
+    width: u64, height: u64, fps: u64, frames: u64,
+    cast: Vec<Subject> = [], turns: Vec<Passage> = [],
+}
+
+priv fn Passage.suggest(mut p: Passage, stage: str, name: str, question: str) {
+    p.checks.push(Check { stage: stage.clone(), name: name.clone(), question: question.clone(),
+        line: p.line, threshold: 0.75, anchor: "turn_start", frame: p.start,
+        start: p.start, end: p.start+p.frames, requires_audio: name == "@sync" })
+}
+
+priv fn Passage.schedule(mut p: Passage, r: Review) {
+    let lo = p.start
+    let hi = p.start+p.frames
+    if r.stage == "frame" { lo = r.frame; hi = lo+1 }
+    else if !r.phrase.is_empty() {
+        for span in p.phrases {
+            if span.name == r.phrase { lo = span.start; hi = span.end }
+        }
+    }
+    p.checks.push(Check { stage: r.stage.clone(), name: r.name.clone(), question: r.question.clone(),
+        line: r.line, threshold: r.threshold, anchor: "cue", frame: r.frame,
+        start: lo, end: hi, phrase: r.phrase.clone() })
+}
+
+pub fn review_plan(c: Cut) -> Plan {
+    let s = c.score
+    let plan = Plan { diagnostics: diagnostics(s), title: s.title.clone(), audience: s.audience.clone(), goal: s.goal.clone(),
+        width: s.width, height: s.height, fps: s.fps, frames: s.frames }
+    plan.quantities = s.quantities.clone()
+    plan.cells = s.cells.clone()
+    for leader in s.leaders { let item = leader.clone(); item.points = []; plan.leaders.push(move item) }
+    plan.actions = s.actions.clone()
+    plan.chapters = s.chapters.clone()
+    plan.sources = s.sources.clone()
+    plan.poses = s.poses.clone()
+    plan.drives = s.drives.clone()
+    plan.placements = s.placements.clone()
+    for item in s.signals {
+        plan.signals.push(Signal { target: item.target.clone(), formula: item.formula.clone(), line: item.line })
+    }
+    for t in c.things {
+        let item = Subject { layout: t.layout.clone(), position: [t.desk_x,t.desk_y,t.desk_scale], name: t.name.clone(), kind: t.kind.clone(), line: t.line, count: t.count }
+        item.controls = t.channels.clone()
+        item.parts = t.parts.clone()
+        if t.kind == "fifo" { item.labels = t.names.clone() }
+        if t.kind == "graphic" { item.kind = t.art.kind.clone(); item.labels = t.text.clone() }
+        for ch in t.channels {
+            item.initial.push(Setting { name: ch.name.clone(), value: ch.initial, unit: ch.unit.clone() })
+        }
+        plan.cast.push(move item)
+    }
+    for b in s.turns {
+        let part = Passage { evidence: b.evidence.clone(), reveals: b.reveals.clone(), fixed: b.fixed.clone(), name: b.name.clone(), line: b.line, text: b.text.clone(), start: b.start,
+            frames: b.frames, speech_end: b.speech_end, timing: b.timing.clone(), ask: b.ask,
+            think_end: b.think_end, until: b.until.clone(), phrases: b.phrases.clone(),
+            captions: b.captions.clone() }
+        if b.timing == "source" {
+            part.suggest("story","@insert","Does this independent scene interrupt the explanation before the viewer has enough context?")
+            part.suggest("cut","@resume","Is the viewer likely to lose track of the previous subject or its state after this insert?")
+            plan.turns.push(move part)
+            continue
+        }
+        part.suggest("story", "@setup",
+            "Does understanding this line depend on a specific concept the audience has not learned yet? Count earlier demonstrations and visible labels as context. Allow hooks, predictions, answers to a prediction and terms explained in the next passage.")
+        part.suggest("story", "@economy",
+            "Could this entire passage be removed without losing any explanation, evidence, emphasis, prediction, orientation, transition or payoff? Flag only clear repetition.")
+        part.suggest("story", "@load",
+            "Does this line force the intended viewer to learn several unfamiliar relationships at once, without a visible example or time to connect them? Allow a concise recap, one precise new idea and a list of familiar things.")
+        part.suggest("story", "@evidence",
+            "Does this specific spoken line directly contradict its own planned visual changes in direction, quantity or order? Do not judge neighboring lines. Missing detail, abstract descriptions and facts requiring unseen pixels do not count.")
+        if b.ask {
+            part.suggest("story", "@spoiler",
+                "Has the preceding narration or this question already stated the answer, removing the chance to predict? Exclude later speech and metadata.")
+        }
+        if b.start+b.frames == s.frames && !s.goal.is_empty() {
+            part.suggest("story", "@payoff",
+                "After the full script and demonstration, is a key part of the stated learning goal still unexplained?")
+        }
+        part.suggest("cut", "@picture",
+            "Does a blank, obscured, illegible or incorrect visual prevent the viewer from following the spoken idea? Allow deliberate pauses and sparse compositions.")
+        part.suggest("cut", "@transition",
+            "Does a discontinuity in this passage or at its entrance make it unclear which object or relationship the viewer is supposed to follow?")
+        part.suggest("cut", "@sync",
+            "Does the audible narration drop out mid-sentence or clearly describe a different step than the one visible now? Allow deliberate silence and small leads or lags.")
+        if b.ask {
+            part.suggest("cut", "@spoiler",
+                "Does the viewer see or hear the answer before the prediction pause ends? Ignore the subsequent reveal.")
+        }
+        for rule in b.reviews { part.schedule(rule) }
+        // 'before' can put a move in the preceding passage. Keep its actual time and source line.
+        for m in s.moves {
+            if m.at >= b.start && m.at < b.start+b.frames { part.moves.push(m.clone()) }
+        }
+        for shot in s.shots {
+            if shot.at >= b.start && shot.at < b.start+b.frames {
+                part.looks.push(Direction { layout: shot.layout.clone(), curve: shot.curve.clone(), reprise: shot.reprise.clone(), line: shot.line, at: shot.at, over: shot.over,
+                    subjects: shot.subjects.clone(), azimuth: shot.azimuth, elevation: shot.elevation, fill: shot.fill })
+            }
+        }
+        plan.turns.push(move part)
+    }
+    move plan
+}

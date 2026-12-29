@@ -27,7 +27,7 @@ def main():
     def rule(y, col=INK, width=2):
         pen.line((56 * scale, y * scale, 1024 * scale, y * scale), fill=col, width=width * scale)
 
-    text(51, 51, "Beat rendered 300 frames", 89, 9)
+    text(51, 51, "Pulse rendered 300 frames", 89, 9)
     text(51, 146, f"{dom['wall'] / gpu['wall']:.2f}× as fast as Playwright.", 82, 9, VIOLET)
     for index, t in enumerate((7.1, 10.85, 12.48, 21.36)):
         still = subprocess.check_output(
@@ -61,7 +61,7 @@ def main():
     for x, label in [(586, "fps"), (792, "ms/frame"), (1024, "Elapsed")]:
         text(x, 749, label, 29, 1, right=True)
     for i, (label, row) in enumerate(
-        [("Playwright DOM", dom), ("Beat via Chrome CDP", cdp), ("Beat via WebGPU", gpu)]
+        [("Playwright DOM", dom), ("Pulse via Chrome CDP", cdp), ("Pulse via WebGPU", gpu)]
     ):
         y = 811 + i * 65
         rule(y - 20, "#c6c0b9", 1)
@@ -76,7 +76,7 @@ def main():
     rule(997)
     text(56, 1032, f"PNG capture took {dom['capture_png']:.2f} of Playwright’s {dom['wall']:.2f} seconds.", 36, 1)
     text(56, 1087, "WebGPU streams pixels from Metal directly into FFmpeg.", 32)
-    for x, label in [(56, ".beat"), (249, "WGSL"), (462, "Metal"), (669, "RGBA"), (879, "H.264")]:
+    for x, label in [(56, ".pulse"), (249, "WGSL"), (462, "Metal"), (669, "RGBA"), (879, "H.264")]:
         text(x, 1169, label, 44, 1, VIOLET)
     for x in [179, 394, 603, 811]:
         pen.line([x * scale, 1187 * scale, (x + 48) * scale, 1187 * scale], fill=INK, width=3 * scale)

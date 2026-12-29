@@ -11,15 +11,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from explainer_dsl import syntax as s
-from explainer_dsl.checker import check
-from explainer_dsl.cli import ALL_TARGETS, manifest
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.ir import WELCH_KINDS, WELCH_ROWS
-from explainer_dsl.kinetic import DEFAULT_CURVE
-from explainer_dsl.lexer import lex
-from explainer_dsl.parser import parse
-from explainer_dsl.subframes import PARAMETERS
+from pulse_deck import syntax as s
+from pulse_deck.checker import check
+from pulse_deck.cli import ALL_TARGETS, manifest
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.ir import WELCH_KINDS, WELCH_ROWS
+from pulse_deck.kinetic import DEFAULT_CURVE
+from pulse_deck.lexer import lex
+from pulse_deck.parser import parse
+from pulse_deck.subframes import PARAMETERS
 
 EXAMPLES = ROOT / "examples"
 
@@ -63,17 +63,17 @@ def compact(source):
     """Rewrite card properties, preserving grouped calls and strings."""
     program = parse(source)
     deck = program.deck
-    if any(isinstance(b, s.Beat) and b.kind == "scene" for b in deck.stmts):
+    if any(isinstance(b, s.Pulse) and b.kind == "scene" for b in deck.stmts):
         # The GPU layer language has no card properties to abbreviate.
         return source
     lines = source.splitlines()
     tokens, _ = lex(source)
     indices = {(token.span.line, token.span.col): i for i, token in enumerate(tokens)}
     title = lines[deck.span.line - 1].split("{")[0].strip()
-    default_aspect = "3:4" if any(isinstance(b, s.Beat) and b.kind in WELCH_KINDS for b in deck.stmts) else "1:1"
+    default_aspect = "3:4" if any(isinstance(b, s.Pulse) and b.kind in WELCH_KINDS for b in deck.stmts) else "1:1"
     title = re.sub(rf" : Explainer<{default_aspect}, (.+)>$", r" \1", title)
     output = lines[:deck.span.line - 1] + [title + " {"] if program.captures else [title + " {"]
-    holds = Counter(p.items[0].value for b in deck.stmts if isinstance(b, s.Beat) for p in b.props if p.name == "for")
+    holds = Counter(p.items[0].value for b in deck.stmts if isinstance(b, s.Pulse) for p in b.props if p.name == "for")
     hold = next((v for v, count in holds.most_common(1) if count > 1), None)
     if hold:
         output.append(f"  hold {hold:g}s")
@@ -94,7 +94,7 @@ def compact(source):
                     block = "\n".join(stage)
             output.extend(block.splitlines())
             continue
-        if not isinstance(b, s.Beat):
+        if not isinstance(b, s.Pulse):
             if line == "voice af_heart @ 1.65x":
                 continue
             line = re.sub(r'^use (\w+)\s*= (?:file|table|metrics)\((".*")\)$', r'use \1 \2', line)
@@ -203,7 +203,7 @@ def measure(source):
 def result(source):
     try:
         deck, warnings = check(source, EXAMPLES)
-    except BeatError as err:
+    except PulseError as err:
         return [(d.code, d.message) for d in err.diagnostics]
     return (manifest(deck), deck.emits, [d.code for d in warnings])
 
@@ -226,7 +226,7 @@ CASES = {
 
 
 def recovery():
-    base = (EXAMPLES / "minimal.beat").read_text()
+    base = (EXAMPLES / "minimal.pulse").read_text()
     for group, cases in CASES.items():
         for typo, answer in cases:
             source = base
@@ -241,7 +241,7 @@ def recovery():
             broken = re.sub(r"\b" + answer + r"\b", typo, source, count=1)
             try:
                 check(broken, EXAMPLES)
-            except BeatError as err:
+            except PulseError as err:
                 for d in err.diagnostics:
                     if f"Did you mean `{answer}`?" not in d.help:
                         continue
@@ -263,10 +263,10 @@ def recovery():
 def benchmark():
     totals = [Counter(), Counter()]
     decks, gpu_decks = {}, {}
-    for path in sorted(EXAMPLES.glob("*.beat")):
+    for path in sorted(EXAMPLES.glob("*.pulse")):
         original = path.read_text()
-        if any(isinstance(b, s.Beat) and b.kind == "scene" for b in parse(original).deck.stmts):
-            from explainer_dsl.webgpu_compiler import parse_scenes
+        if any(isinstance(b, s.Pulse) and b.kind == "scene" for b in parse(original).deck.stmts):
+            from pulse_deck.webgpu_compiler import parse_scenes
             gpu_decks[path.name] = dict(scenes=len(parse_scenes(original)), **measure(original))
             continue
         short = compact(original)

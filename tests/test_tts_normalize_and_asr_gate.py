@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.asr_gate import (
+from pulse_deck.asr_gate import (
     DEFAULT_MAX_WER,
     DEFAULT_MIN_NUMERIC_RECALL,
     canonicalize_for_asr,
@@ -20,10 +20,10 @@ from explainer_dsl.asr_gate import (
     run_asr_gate,
     score_transcript,
 )
-from explainer_dsl.audio import SR, synth_voices, verify_cards_asr
-from explainer_dsl.cli import main
-from explainer_dsl.eval_runner import evaluate_video
-from explainer_dsl.tts_normalize import (
+from pulse_deck.audio import SR, synth_voices, verify_cards_asr
+from pulse_deck.cli import main
+from pulse_deck.eval_runner import evaluate_video
+from pulse_deck.tts_normalize import (
     int_to_words,
     normalize_for_tts,
     ordinal_to_words,
@@ -108,8 +108,8 @@ def test_synth_voices_normalizes_only_tts_input_not_display_fields(tmp_path, mon
         for job in jobs:
             _write_wav(Path(job["out"]), seconds=0.4)
 
-    monkeypatch.setattr("explainer_dsl.audio.mlx_audio_ready", lambda *a, **k: True)
-    monkeypatch.setattr("explainer_dsl.audio._mlx_synth_batch", fake_mlx_batch)
+    monkeypatch.setattr("pulse_deck.audio.mlx_audio_ready", lambda *a, **k: True)
+    monkeypatch.setattr("pulse_deck.audio._mlx_synth_batch", fake_mlx_batch)
 
     card = {
         "type": "callout",
@@ -216,15 +216,15 @@ def test_score_transcript_exact_pass_across_spoken_and_digit_forms():
             "Web Audio previews every ping liv before you print.",
             False,
         ),
-        # 6. beat_v12 (0:07 & 0:13)
+        # 6. pulse_v12 (0:07 & 0:13)
         (
-            "beat_v12_export",
+            "pulse_v12_export",
             "Gravity Press fits the frame, right down to the export button.",
             "Gravity Press fits the frame, right down to the expert button.",
             False,
         ),
         (
-            "beat_v12_build",
+            "pulse_v12_build",
             "One build puts the whole story together.",
             "One view puts the whole story together.",
             False,
@@ -320,8 +320,8 @@ def test_verify_cards_asr_and_synth_voices_asr_gate(tmp_path, monkeypatch):
         for job in jobs:
             _write_wav(Path(job["out"]), seconds=0.35)
 
-    monkeypatch.setattr("explainer_dsl.audio.mlx_audio_ready", lambda *a, **k: True)
-    monkeypatch.setattr("explainer_dsl.audio._mlx_synth_batch", fake_mlx_batch)
+    monkeypatch.setattr("pulse_deck.audio.mlx_audio_ready", lambda *a, **k: True)
+    monkeypatch.setattr("pulse_deck.audio._mlx_synth_batch", fake_mlx_batch)
 
     cards = [{"type": "hook", "voice": "Three. Groceries sync: 4 added, 6 updated."}]
     synth_voices(
@@ -398,11 +398,11 @@ def test_evaluate_video_flags_asr_failure_even_when_old_score_is_100(tmp_path):
 def test_cli_asr_subcommand_pass_and_fail(tmp_path, monkeypatch, capsys):
     wav = _write_wav(tmp_path / "line.wav")
     monkeypatch.setattr(
-        "explainer_dsl.asr_gate.transcribe_local",
+        "pulse_deck.asr_gate.transcribe_local",
         lambda *a, **k: "Three. Groceries sync. Sir, added. Loose, updated.",
     )
     monkeypatch.setattr(
-        "explainer_dsl.asr_gate.detect_asr_backend",
+        "pulse_deck.asr_gate.detect_asr_backend",
         lambda *a, **k: (
             type("B", (), {"name": "mlx-whisper", "available": True, "binary": "/bin/mlx", "model": "tiny", "reason": "ok", "to_dict": lambda self: {"name": "mlx-whisper", "available": True}})(),
             [],
@@ -415,7 +415,7 @@ def test_cli_asr_subcommand_pass_and_fail(tmp_path, monkeypatch, capsys):
     assert "numeric entity recall" in captured.err
 
     monkeypatch.setattr(
-        "explainer_dsl.asr_gate.transcribe_local",
+        "pulse_deck.asr_gate.transcribe_local",
         lambda *a, **k: "Three. Groceries sync: four added, six updated.",
     )
     rc_pass = main(["asr", str(wav), "--text", "Three. Groceries sync: 4 added, 6 updated.", "--json"])

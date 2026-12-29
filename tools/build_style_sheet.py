@@ -10,12 +10,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from explainer_dsl.cli import compile_file
-from explainer_dsl.dataviz import CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP, _card_html, _page_css
-from explainer_dsl.effects import run
-from explainer_dsl.plates import plate_filter
-from explainer_dsl.styles import STYLES
-from explainer_dsl.video import Square
+from pulse_deck.cli import compile_file
+from pulse_deck.dataviz import CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP, _card_html, _page_css
+from pulse_deck.effects import run
+from pulse_deck.plates import plate_filter
+from pulse_deck.styles import STYLES
+from pulse_deck.video import Square
 
 
 def capture(deck_file: Path, work: Path, dest: Path):
@@ -62,7 +62,7 @@ def capture(deck_file: Path, work: Path, dest: Path):
         h2{font-size:23px;line-height:40px;letter-spacing:-.6px}
         section{height:209px}
         div{display:flex;gap:8px}img{display:block;width:164px;height:164px}
-        </style>""" + f"<h1>{html.escape(deck.title)} in {len(rows)} Beat styles</h1>" + "".join(rows) + "<script>window.ready=1</script>")
+        </style>""" + f"<h1>{html.escape(deck.title)} in {len(rows)} Pulse styles</h1>" + "".join(rows) + "<script>window.ready=1</script>")
         browser.open(sheet)
         browser.evaluate("Promise.all([...document.images].map(i=>i.decode())).then(()=>true)")
         dest.parent.mkdir(parents=True, exist_ok=True)

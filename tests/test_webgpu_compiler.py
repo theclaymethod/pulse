@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.cli import main
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.webgpu_compiler import Compiled, compile_beat, parse_scenes, spring
-from explainer_dsl.webgpu_renderer import CLOCK, Renderer
+from pulse_deck.cli import main
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.webgpu_compiler import Compiled, compile_beat, parse_scenes, spring
+from pulse_deck.webgpu_renderer import CLOCK, Renderer
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -57,7 +57,7 @@ def test_scene_timing_and_defaults():
     ],
 )
 def test_diagnostics_before_device_creation(bad):
-    with pytest.raises(BeatError) as error:
+    with pytest.raises(PulseError) as error:
         compile_beat('deck "Bad" {\n scene 2s { ' + bad + " }\n}")
     assert error.value.diagnostics[0].span.line == 2
     assert "E0900" in error.value.codes
@@ -81,7 +81,7 @@ def test_spring_analytic_limits():
 
 def test_write_shader_and_atlas(tmp_path):
     pytest.importorskip("PIL")
-    source = EXAMPLES / "webgpu_showcase.beat"
+    source = EXAMPLES / "webgpu_showcase.pulse"
     path = tmp_path / "hero.wgsl"
     assert main(["webgpu", str(source), "-o", str(path)]) == 0
     info = json.loads(path.with_suffix(".json").read_text())
@@ -96,9 +96,9 @@ def test_write_shader_and_atlas(tmp_path):
 
 
 def test_cli_checks_scenes_and_rejects_mixed_decks(tmp_path, capsys):
-    assert main(["check", str(EXAMPLES / "webgpu_benchmark.beat")]) == 0
+    assert main(["check", str(EXAMPLES / "webgpu_benchmark.pulse")]) == 0
     assert "scenes=1 seconds=5" in capsys.readouterr().out
-    source = tmp_path / "mixed.beat"
+    source = tmp_path / "mixed.pulse"
     source.write_text('deck "X" { scene 1s { gpu_particles(16) }; hook "unhandled" }')
     assert main(["check", str(source)]) == 1
     assert "E0900" in capsys.readouterr().err
@@ -176,7 +176,7 @@ def test_boolean_operations_produce_different_masks(device):
 
 def test_full_pipeline_at_delivery_resolution(device):
     pytest.importorskip("PIL")
-    program = compile_beat((EXAMPLES / "webgpu_showcase.beat").read_text())
+    program = compile_beat((EXAMPLES / "webgpu_showcase.pulse").read_text())
     r = Renderer(program, device=device)
     intro, morph, cloud, repeat = r.frames([2.5, 8.5, 13.5, 13.5])
     assert len(intro) == 1080 * 1440 * 4

@@ -6,24 +6,24 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl import effects, syntax, video
-from explainer_dsl.checker import check
-from explainer_dsl.cli import compile_file, main
-from explainer_dsl.dataviz import (
+from pulse_deck import effects, syntax, video
+from pulse_deck.checker import check
+from pulse_deck.cli import compile_file, main
+from pulse_deck.dataviz import (
     CHROME_CANDIDATES,
     PAGE_SEEK_JS,
     _card_html,
     _ChromeCDP,
 )
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.ir import swiss_beat_seconds
-from explainer_dsl.parser import parse
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.ir import swiss_beat_seconds
+from pulse_deck.parser import parse
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples/welch3d_clarity_steering.beat"
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples/welch3d_clarity_steering.pulse"
 
 
 def test_new_portable_deck(tmp_path):
-    out = tmp_path / "drafts" / "A new film.beat"
+    out = tmp_path / "drafts" / "A new film.pulse"
     args = ["new", "--template", "welch3d", str(out)]
     assert main(args) == 0
     deck, warnings = compile_file(out)
@@ -75,7 +75,7 @@ def test_ast_to_render_handler(tmp_path):
     ],
 )
 def test_cubic_volume_from_compatible_units(tmp_path, left, right, ratio):
-    path = tmp_path / "input.beat"
+    path = tmp_path / "input.pulse"
     assert main(["new", "--template", "welch3d", str(path)]) == 0
     data_path = path.with_suffix(".metrics.json")
     metrics = json.loads(data_path.read_text())
@@ -125,13 +125,13 @@ def test_cubic_volume_from_compatible_units(tmp_path, left, right, ratio):
 def test_bad_studio_declaration(old, new, code):
     source = EXAMPLE.read_text()
     assert old in source
-    with pytest.raises(BeatError) as error:
+    with pytest.raises(PulseError) as error:
         check(source.replace(old, new, 1), EXAMPLE.parent)
     assert code in error.value.codes
 
 
 def test_cartridge_measurements_keep_units_and_subpercent_precision():
-    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_cartridgeboy.beat"))
+    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_cartridgeboy.pulse"))
     assert not warnings
     cards = [beat.card for beat in deck.beats]
     assert [row["display"] for row in cards[0]["studio"]["rows"]] == ["1,048,576 B", "335,984 B"]
@@ -146,7 +146,7 @@ def test_cartridge_measurements_keep_units_and_subpercent_precision():
 
 
 def test_medgemma_specialist_and_shards_have_separate_comparisons():
-    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_font_compute_medgemma.beat"))
+    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_font_compute_medgemma.pulse"))
     assert not warnings
     base = deck.beats[0].card
     assert base["studio"]["ratio"] == "" and "29,330×" in base["detail"]

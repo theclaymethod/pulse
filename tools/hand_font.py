@@ -1,4 +1,4 @@
-"""Draw Beat Hand, the comic lettering behind `style "xkcd"`, from single pen strokes.
+"""Draw Pulse Hand, the comic lettering behind `style "xkcd"`, from single pen strokes.
 
     uv run --with fonttools --with brotli --with shapely tools/hand_font.py
 
@@ -18,7 +18,7 @@ from shapely import union_all
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 
-OUT = Path(__file__).resolve().parents[1] / "explainer_dsl/faces/hand.woff2"
+OUT = Path(__file__).resolve().parents[1] / "pulse_deck/faces/hand.woff2"
 SCALE, WIDEN, PEN, TAKES = 7.0, 1.17, 10.0, 3
 BOWL_P = "~8 99 36 99 50 76 38 50 9 46"
 ROUND_A = "~42 50 28 62 10 48 8 18 22 0 38 16 43 46"
@@ -163,7 +163,7 @@ def main():
     table = builder.font["glyf"]
     builder.setupHorizontalMetrics({k: (advance, getattr(table[k], "xMin", 0)) for k, (advance, _) in metrics.items()})
     builder.setupHorizontalHeader(ascent=880, descent=-260)
-    builder.setupNameTable({"familyName": "Beat Hand", "styleName": "Regular"})
+    builder.setupNameTable({"familyName": "Pulse Hand", "styleName": "Regular"})
     builder.setupOS2(sTypoAscender=880, sTypoDescender=-260, sTypoLineGap=0, usWinAscent=900, usWinDescent=280, sCapHeight=700, sxHeight=434)
     builder.setupPost(underlinePosition=-90, underlineThickness=70)
 

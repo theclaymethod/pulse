@@ -9,20 +9,20 @@ import pytest
 from conftest import BASE, edit
 
 from evals.agent_ergonomics_bench import EXAMPLES, benchmark, compact, result
-from explainer_dsl.cli import main
-from explainer_dsl.eval_runner import EvalReceipt
-from explainer_dsl.ir import ALL_KINDS
-from explainer_dsl.kinetic import PRIMITIVES
-from explainer_dsl.parser import parse
+from pulse_deck.cli import main
+from pulse_deck.eval_runner import EvalReceipt
+from pulse_deck.ir import ALL_KINDS
+from pulse_deck.kinetic import PRIMITIVES
+from pulse_deck.parser import parse
 
-MINIMAL = EXAMPLES / "minimal.beat"
-BAD = EXAMPLES / "bad_claim.beat"
+MINIMAL = EXAMPLES / "minimal.pulse"
+BAD = EXAMPLES / "bad_claim.pulse"
 
 
 @pytest.fixture
 def log(tmp_path, monkeypatch):
     path = tmp_path / "evals" / "traces.jsonl"
-    monkeypatch.setenv("BEAT_EVAL_LOG", str(path))
+    monkeypatch.setenv("PULSE_EVAL_LOG", str(path))
     return path
 
 
@@ -37,32 +37,32 @@ def report(capsys, action="report"):
 
 
 def test_default_test_run_never_creates_owner_ledgers(monkeypatch, tmp_path):
-    monkeypatch.delenv("BEAT_EVAL_LOG", raising=False)
+    monkeypatch.delenv("PULSE_EVAL_LOG", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert main(["check", str(MINIMAL)]) == 0
-    assert not (tmp_path / ".beat").exists()
+    assert not (tmp_path / ".pulse").exists()
 
 
 @pytest.mark.parametrize("setting", ["off", "0", "false", ""])
 def test_explicit_opt_out_is_inherited_by_cli(tmp_path, setting):
-    env = dict(os.environ, HOME=str(tmp_path), BEAT_EVAL_LOG=setting)
+    env = dict(os.environ, HOME=str(tmp_path), PULSE_EVAL_LOG=setting)
     env.pop("PYTEST_CURRENT_TEST", None)
-    subprocess.run([sys.executable, "-m", "explainer_dsl.cli", "check", str(MINIMAL)], check=True, env=env)
-    assert not (tmp_path / ".beat").exists()
+    subprocess.run([sys.executable, "-m", "pulse_deck.cli", "check", str(MINIMAL)], check=True, env=env)
+    assert not (tmp_path / ".pulse").exists()
 
 
 def test_normal_invocation_uses_private_home_ledger(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path))
-    for key in ("BEAT_EVAL_LOG", "PYTEST_CURRENT_TEST"):
+    for key in ("PULSE_EVAL_LOG", "PYTEST_CURRENT_TEST"):
         env.pop(key, None)
-    subprocess.run([sys.executable, "-m", "explainer_dsl.cli", "check", str(MINIMAL)], check=True, env=env)
-    path = tmp_path / ".beat/evals/traces.jsonl"
+    subprocess.run([sys.executable, "-m", "pulse_deck.cli", "check", str(MINIMAL)], check=True, env=env)
+    path = tmp_path / ".pulse/evals/traces.jsonl"
     assert rows(path)[0]["scene_count"] == 4
     assert path.stat().st_mode & 0o077 == 0
 
 
 def test_trace_records_hash_and_vocabulary_without_source(log):
-    path = EXAMPLES / "kinetic_type_showcase.beat"
+    path = EXAMPLES / "kinetic_type_showcase.pulse"
     assert main(["check", str(path)]) == 0
     row, = rows(log)
     assert row["ts"] and row["duration_ms"] >= 0
@@ -106,12 +106,12 @@ def test_rejected_source_logs_once_even_for_nested_commands(cmd, log):
 
 
 def test_missing_source_diagnosed_and_recorded(log, tmp_path):
-    assert main(["check", str(tmp_path / "none.beat")]) == 1
+    assert main(["check", str(tmp_path / "none.pulse")]) == 1
     assert rows(log)[0]["error_codes"] == ["IO"]
 
 
 def test_invalid_utf8_still_records_failure(log, tmp_path):
-    path = tmp_path / "binary.beat"
+    path = tmp_path / "binary.pulse"
     path.write_bytes(b"\xff")
     assert main(["check", str(path)]) == 1
     assert not rows(log)[0]["success"]
@@ -131,7 +131,7 @@ def test_video_eval_keeps_machine_output_and_failed_checks(log, capsys, monkeypa
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"video")
     receipt = EvalReceipt(video, 83, False, failed_checks=["decode"], raw={"score": 83})
-    monkeypatch.setattr("explainer_dsl.cli.evaluate_video", lambda *a, **k: receipt)
+    monkeypatch.setattr("pulse_deck.cli.evaluate_video", lambda *a, **k: receipt)
     assert main(["eval", str(video), "--deck", str(MINIMAL), "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {"score": 83}
     row, = rows(log)
@@ -140,14 +140,14 @@ def test_video_eval_keeps_machine_output_and_failed_checks(log, capsys, monkeypa
 
 
 def test_eval_from_source_uses_actual_failure_even_without_report(log, monkeypatch, tmp_path, capsys):
-    from explainer_dsl.video import Built, Video
+    from pulse_deck.video import Built, Video
 
     def finish(self):
         self.out.write_bytes(b"local video")
         return Built(self.name, self.out, True)
 
     monkeypatch.setattr(Video, "finish", finish)
-    monkeypatch.setattr("explainer_dsl.cli.evaluate_video",
+    monkeypatch.setattr("pulse_deck.cli.evaluate_video",
                         lambda path, **kw: EvalReceipt(path, 0, False, error="missing binary"))
     assert main(["eval", str(MINIMAL), "-o", str(tmp_path / "clip.mp4")]) == 1
     assert "Hook / Type&Motion / Voice / Pacing / Visuals" in capsys.readouterr().err
@@ -156,14 +156,14 @@ def test_eval_from_source_uses_actual_failure_even_without_report(log, monkeypat
 
 
 def test_failed_log_write_cannot_change_compiler_result(log, monkeypatch):
-    monkeypatch.setenv("BEAT_EVAL_LOG", str(log.parent))
+    monkeypatch.setenv("PULSE_EVAL_LOG", str(log.parent))
     log.parent.mkdir()
     assert main(["check", str(MINIMAL)]) == 0
     assert main(["check", str(BAD)]) == 1
 
 
 def test_retry_across_edits_and_interleaved_paths(log, base, capsys):
-    path = base / "story.beat"
+    path = base / "story.pulse"
     path.write_text('deck "unfinished" {')
     assert main(["check", str(path)]) == 1
     assert main(["check", str(MINIMAL)]) == 0
@@ -202,7 +202,7 @@ def test_partial_log_tail_and_unrelated_large_rows(log, capsys):
 
 
 def test_parallel_failures_have_one_ordered_attempt_each(log):
-    procs = [subprocess.Popen([sys.executable, "-m", "explainer_dsl.cli", "check", str(BAD)],
+    procs = [subprocess.Popen([sys.executable, "-m", "pulse_deck.cli", "check", str(BAD)],
                               stderr=subprocess.DEVNULL) for _ in range(5)]
     assert [p.wait(timeout=30) for p in procs] == [1] * 5
     assert [r["attempt_index"] for r in rows(log)] == [1, 2, 3, 4, 5]
@@ -230,20 +230,20 @@ def test_multiline_note_rejected(log):
 
 def test_owner_axes_provenance_and_separate_trace(log, tmp_path):
     video = tmp_path / "mobile.mp4"
-    assert main(["eval", "score", "--video", str(video), "--scores", "1/2/3/4/5", "--beat", str(MINIMAL),
+    assert main(["eval", "score", "--video", str(video), "--scores", "1/2/3/4/5", "--pulse", str(MINIMAL),
                  "--note", "tighter cut", "--commit", "abc", "--voice", "studio-narrator", "--backend", "reel"]) == 0
     row, = rows(log.with_name("owner_scores.jsonl"))
     assert row["scores"] == {"Hook": 1, "Type&Motion": 2, "Voice": 3, "Pacing": 4, "Visuals": 5}
     assert row["voice"] == "studio-narrator" and row["commit"] == "abc" and row["backend"] == "reel"
-    assert row["video"] == str(video) and row["beat"] == str(MINIMAL) and row["note"] == "tighter cut"
+    assert row["video"] == str(video) and row["pulse"] == str(MINIMAL) and row["note"] == "tighter cut"
     assert "tighter cut" not in log.read_text()
     assert rows(log)[0]["command"] == "eval score"
 
 
 def test_meta_only_links_matching_revisions_and_counts_each_video_once(log, base, capsys):
-    path = base / "deck.beat"
+    path = base / "deck.pulse"
     path.write_text(BASE)
-    cmd = ["eval", "score", "--video", "clip.mp4", "--beat", str(path), "--scores", "4/5/5/3/5"]
+    cmd = ["eval", "score", "--video", "clip.mp4", "--pulse", str(path), "--scores", "4/5/5/3/5"]
     assert main(["check", str(path)]) == main(["check", str(path)]) == 0
     assert main(cmd) == 0
     path.write_text(BASE.replace("Fixture", "Unseen edit"))
@@ -258,9 +258,9 @@ def test_meta_only_links_matching_revisions_and_counts_each_video_once(log, base
 
 def test_meta_separates_strong_visuals_from_weak_pacing(log, capsys):
     for name, scores in (("minimal", "4/4/3/3/4"), ("kinetic_type_showcase", "5/5/5/4/5")):
-        path = EXAMPLES / (name + ".beat")
+        path = EXAMPLES / (name + ".pulse")
         assert main(["check", str(path)]) == 0
-        assert main(["eval", "score", "--video", name + ".mp4", "--beat", str(path), "--scores", scores]) == 0
+        assert main(["eval", "score", "--video", name + ".mp4", "--pulse", str(path), "--scores", scores]) == 0
     data = report(capsys, "meta")
     assert data["by_primitive"]["word_slam"] == {"reviews": 1, "visuals_5": 1, "pacing_low": 0}
     assert data["by_primitive"]["proof"] == {"reviews": 1, "visuals_5": 0, "pacing_low": 1}
@@ -268,7 +268,7 @@ def test_meta_separates_strong_visuals_from_weak_pacing(log, capsys):
     assert rows(log.with_name("owner_scores.jsonl"))[-1]["voice"] == "kinetic-creator"
 
 
-@pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.beat")), ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.pulse")), ids=lambda p: p.stem)
 def test_examples_keep_manifest_or_all_rejection_reasons(path):
     source = path.read_text()
     assert result(compact(source)) == result(source)
@@ -330,12 +330,12 @@ def test_syntax_help_for_quotes_and_blocks(rejects):
 
 
 def test_prelude_still_parses():
-    effects = parse((EXAMPLES.parent / "explainer_dsl/prelude.beat").read_text()).effects
+    effects = parse((EXAMPLES.parent / "pulse_deck/prelude.pulse").read_text()).effects
     assert [e.name for e in effects] == ["Voice", "Camera", "Render", "Publish"]
 
 
 def test_render_receipt_follows_video_bytes_but_not_a_replaced_file(log, tmp_path, monkeypatch, capsys):
-    from explainer_dsl.video import Built, Video
+    from pulse_deck.video import Built, Video
 
     def finish(self):
         self.out.write_bytes(b"first cut")
@@ -357,7 +357,7 @@ def test_render_receipt_follows_video_bytes_but_not_a_replaced_file(log, tmp_pat
 
 
 def test_meta_distinguishes_syntax_errors_from_unretried_attempts(log, base, capsys):
-    path = base / "copy.beat"
+    path = base / "copy.pulse"
     for source in ['deck "Unclosed', 'deck "Unclosed', 'deck "Missing brace" {']:
         path.write_text(source)
         assert main(["check", str(path)]) == 1
@@ -368,7 +368,7 @@ def test_meta_distinguishes_syntax_errors_from_unretried_attempts(log, base, cap
 
 def test_low_ratings_produce_axis_specific_recommendations(log, capsys):
     assert main(["check", str(MINIMAL)]) == 0
-    assert main(["eval", "score", "--video", "a.mp4", "--beat", str(MINIMAL), "--scores", "2/3/1/4/4"]) == 0
+    assert main(["eval", "score", "--video", "a.mp4", "--pulse", str(MINIMAL), "--scores", "2/3/1/4/4"]) == 0
     tips = report(capsys, "meta")["recommendations"]
     assert all(any(tip.startswith(axis) for tip in tips) for axis in ("Hook", "Type&Motion", "Voice"))
     assert not any("shorter cut" in tip for tip in tips)

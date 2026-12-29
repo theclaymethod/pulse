@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from conftest import BASE, edit, png
 
-from explainer_dsl.effects import run
-from explainer_dsl.geometry import (
+from pulse_deck.effects import run
+from pulse_deck.geometry import (
     media_size,
     project_point,
     proof_viewport,
@@ -16,7 +16,7 @@ from explainer_dsl.geometry import (
     unproject_point,
     visible_rect,
 )
-from explainer_dsl.video import Landscape, Reel, Square, renderer_path
+from pulse_deck.video import Landscape, Reel, Square, renderer_path
 
 ENGINE = Path.home() / "dev/explainer-cards/render_deck.py"
 needs_renderer = pytest.mark.skipif(not renderer_path(), reason="fast-explainer is not installed")

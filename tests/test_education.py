@@ -8,10 +8,10 @@ from xml.etree import ElementTree
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import main
-from explainer_dsl.craft_checks import BANNED_CYAN, contrast_ratio
-from explainer_dsl.dataviz import (
+from pulse_deck.checker import check
+from pulse_deck.cli import main
+from pulse_deck.craft_checks import BANNED_CYAN, contrast_ratio
+from pulse_deck.dataviz import (
     CHROME_CANDIDATES,
     PAGE_SEEK_JS,
     _card_html,
@@ -19,8 +19,8 @@ from explainer_dsl.dataviz import (
     _page_css,
     render_dataviz_svg,
 )
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.educational_svg import (
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.educational_svg import (
     BLUE,
     GRAY,
     GREEN,
@@ -30,13 +30,13 @@ from explainer_dsl.educational_svg import (
     WHITE,
     YELLOW,
 )
-from explainer_dsl.effects import run
-from explainer_dsl.geometry import ASPECT_DIMS, safe_box
-from explainer_dsl.ir import EDUCATION_KINDS
-from explainer_dsl.pages import Essay
-from explainer_dsl.video import Landscape, Reel, Square
+from pulse_deck.effects import run
+from pulse_deck.geometry import ASPECT_DIMS, safe_box
+from pulse_deck.ir import EDUCATION_KINDS
+from pulse_deck.pages import Essay
+from pulse_deck.video import Landscape, Reel, Square
 
-SOURCE = Path(__file__).parents[1] / "examples/templates_20_showcase.beat"
+SOURCE = Path(__file__).parents[1] / "examples/templates_20_showcase.pulse"
 
 
 @pytest.fixture(scope="module")
@@ -100,7 +100,7 @@ def test_print_and_motion_svg(deck, kind, aspect):
     ],
 )
 def test_reject_invalid_arguments(original, bad, code):
-    with pytest.raises(BeatError) as error:
+    with pytest.raises(PulseError) as error:
         check(SOURCE.read_text().replace(original, bad, 1), SOURCE.parent)
     assert code in error.value.codes
 

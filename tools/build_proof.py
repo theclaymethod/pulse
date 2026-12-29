@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from explainer_dsl.cli import build, main  # noqa: E402
-from explainer_dsl.pages import CHROME  # noqa: E402
+from pulse_deck.cli import build, main  # noqa: E402
+from pulse_deck.pages import CHROME  # noqa: E402
 
 EXAMPLES, OUT, EVIDENCE = ROOT / "examples", ROOT / "out", ROOT / "examples/evidence"
-GOOD, BAD = EXAMPLES / "beat_ships.beat", EXAMPLES / "bad_claim.beat"
+GOOD, BAD = EXAMPLES / "pulse_ships.pulse", EXAMPLES / "bad_claim.pulse"
 KEYWORDS = "deck voice emit use let hook flow proof callout rank split code flag stamp publish"
 PALETTE = ":root{--paper:#f2f0ea;--ink:#1d1d1b;--grey:#716f68;--mute:#c9c6bc;--accent:#e5431f;--flag:#ffd21f;--ok:#1f8f55}"
 FONTS = ("body{margin:0;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased;"
@@ -53,7 +53,7 @@ def diagnostics_text() -> str:
     captured = io.StringIO()
     with contextlib.redirect_stderr(captured), contextlib.redirect_stdout(io.StringIO()):
         assert main(["check", str(BAD)]) == 1
-    return captured.getvalue().replace(str(BAD), "bad_claim.beat").strip()
+    return captured.getvalue().replace(str(BAD), "bad_claim.pulse").strip()
 
 
 def diagnostics_html(text: str) -> str:
@@ -89,7 +89,7 @@ def evidence_capture(text: str):
             "body{padding:40px 48px}h1{font-size:34px;letter-spacing:-.02em;margin:0 0 6px;border-top:6px solid var(--ink);padding-top:14px}"
             ".sub{font-size:20px;color:var(--grey);margin-bottom:30px}pre{font-size:25px;line-height:1.5;margin:0}"
             ".e{color:var(--accent)}.g{color:var(--grey)}</style>"
-            "<h1>$ beat check bad_claim.beat</h1><div class='sub'>Three mistakes. None of them reach the renderer.</div>"
+            "<h1>$ pulse check bad_claim.pulse</h1><div class='sub'>Three mistakes. None of them reach the renderer.</div>"
             f"<pre>{diagnostics_html(text)}</pre>")
     shoot(page, EVIDENCE / "diagnostics.png", 1600, 1156, 1)
 
@@ -130,13 +130,13 @@ def proof_sheet(text: str, metrics: dict, builds: dict):
         ("--target square", f"{receipt['video']} · {receipt['seconds']}s · Kokoro · ok={receipt['ok']}", OUT / "frame_02.jpg"),
         ("--target reel", f"{reel.receipt['video']} · {reel.receipt['seconds']}s · ok={reel.receipt['ok']}", reel_still),
         ("--target essay", "static page · voice becomes prose · hover loupe", essay_png),
-        ("--target sheet", "contact sheet · PDF · one cell per beat", sheet_png),
+        ("--target sheet", "contact sheet · PDF · one cell per pulse", sheet_png),
     ]
     cells = "".join(f"<figure class='h'><div class='crop'><img src='{uri(path)}'></div><figcaption><b class='mono'>{name}</b><br>{note}</figcaption></figure>"
                     for name, note, path in handlers)
     rules = [
         ("Text&lt;Words &lt;= 5&gt;", "A headline is a label. Six words do not compile."),
-        ("Beat&lt;Sec in 2.0..2.8&gt;", "A voice line that overruns its card is rejected."),
+        ("Pulse&lt;Sec in 2.0..2.8&gt;", "A voice line that overruns its card is rejected."),
         ("Evidence&lt;Verified&gt;", "A proof binds to a real file, hashed at compile time."),
         ("Claim&lt;Unverified&gt;", "A guess needs exactly one flag that caveats it."),
         ("Deck&lt;Open → Closed&gt;", "Cold open at t = 0, a third evidence, then a resolution."),
@@ -168,17 +168,17 @@ figcaption{{font-size:10.5px;margin-top:4px;line-height:1.3;color:var(--grey)}}f
 .crop{{height:300px;overflow:hidden;border:1px solid var(--ink);background:#fff}}.crop img{{border:0;width:100%;height:100%;object-fit:cover;object-position:left top}}
 footer{{border-top:1px solid var(--ink);padding-top:10px;font-size:11px;color:var(--grey);display:flex;justify-content:space-between}}
 </style>
-<header><h1>Beat<span>.</span></h1><div class='lede'>A typed language for visual explanation. A deck with an ungrounded claim,
+<header><h1>Pulse<span>.</span></h1><div class='lede'>A typed language for visual explanation. A deck with an ungrounded claim,
 an overlong headline or no ending is a compile error, not a bad video.
 <small>CTX-PROD-236 · prototype · {metrics['tests']['passed']} of {metrics['tests']['total']} tests pass · inspired by fframes, HyperFrames and Blood</small></div></header>
-<section class='band'><div class='src'><h2><i>01</i>Source · beat_ships.beat · 24 lines</h2><pre>{source_html(GOOD)}</pre></div>
+<section class='band'><div class='src'><h2><i>01</i>Source · pulse_ships.pulse · 24 lines</h2><pre>{source_html(GOOD)}</pre></div>
 <div class='rules'><h2><i>&nbsp;</i>What the types enforce</h2><ul>{listed}</ul></div></section>
 <section class='band'><div class='diag'><h2><i>02</i>Typecheck · the same deck with three mistakes</h2><pre>{diagnostics_html(text)}</pre></div>
 <div class='frames'><h2><i>03</i>Compile · real frames from the rendered 1080x1080 MP4</h2><div class='grid'>{''.join(shots)}</div>
 <div class='receipt mono'>ok={receipt['ok']} video={receipt['video']} seconds={receipt['seconds']} cards={receipt['cards']}<br>audio={receipt['audio']} voice={receipt['voice']} wpm={receipt['wpm']} checks={receipt['checks']}</div></div></section>
 <section class='band'><div class='four'><div style='grid-column:1/5'><h2><i>04</i>One source, four handlers · only the effect handler changes</h2></div>{cells}</div></section>
-<footer><span>Every frame, number and diagnostic on this sheet was produced by the prototype in ~/dev/explainer-dsl.</span><span>Dec 24, 2026</span></footer>"""
-    shoot(page, ROOT / "explainer_dsl_proof.png", 1600, 1745)
+<footer><span>Every frame, number and diagnostic on this sheet was produced by the prototype in ~/dev/pulse.</span><span>Dec 24, 2026</span></footer>"""
+    shoot(page, ROOT / "pulse_deck_proof.png", 1600, 1745)
 
 
 def run():
@@ -191,19 +191,19 @@ def run():
     text = diagnostics_text()
     evidence_capture(text)
     metrics = run_tests()
-    _, minimal, _ = build(EXAMPLES / "minimal.beat", "square", OUT / "minimal.mp4")
+    _, minimal, _ = build(EXAMPLES / "minimal.pulse", "square", OUT / "minimal.mp4")
     assert minimal.ok, minimal.log
     shutil.copy(minimal.files["contact"], EVIDENCE / "compiled.png")
     builds = {}
-    for target, name in (("square", "beat_ships.square.mp4"), ("reel", "beat_ships.reel.mp4"),
-                         ("essay", "beat_ships.essay.html"), ("sheet", "beat_ships.sheet.pdf")):
+    for target, name in (("square", "pulse_ships.square.mp4"), ("reel", "pulse_ships.reel.mp4"),
+                         ("essay", "pulse_ships.essay.html"), ("sheet", "pulse_ships.sheet.pdf")):
         _, builds[target], _ = build(GOOD, target, OUT / name)
         print(f"{target}: ok={int(builds[target].ok)} {builds[target].path}")
         print(builds[target].log)
         assert builds[target].ok
     proof_sheet(text, metrics, builds)
     print(json.dumps(metrics))
-    print(ROOT / "explainer_dsl_proof.png")
+    print(ROOT / "pulse_deck_proof.png")
 
 
 if __name__ == "__main__":

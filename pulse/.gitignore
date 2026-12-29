@@ -1,0 +1,8 @@
+/.build/
+/pulse
+/examples/takes/
+*.narration.wav
+!films/intercut/legs.mp4
+!films/studio/normal.mp4
+
+!examples/studio.mp4

@@ -1,4 +1,4 @@
-"""Unit tests for Beat's local $0 voice backends, dry mastering, and graceful fallback."""
+"""Unit tests for Pulse's local $0 voice backends, dry mastering, and graceful fallback."""
 from __future__ import annotations
 
 import math
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.audio import (
+from pulse_deck.audio import (
     DEFAULT_VOICE,
     HEAD_TAIL_TRIM_FILTER,
     MLX_AUDIO_PYTHON,
@@ -28,8 +28,8 @@ from explainer_dsl.audio import (
     synth_voices,
     voice_pack_ref_path,
 )
-from explainer_dsl.checker import check
-from explainer_dsl.parser import parse
+from pulse_deck.checker import check
+from pulse_deck.parser import parse
 
 
 def _write_test_voice(path: Path, seconds: float = 1.0, freq: float = 320.0) -> Path:
@@ -101,17 +101,17 @@ def test_resolve_voice_unknown_engine_raises():
 
 @pytest.mark.parametrize("preset", ["m3", "none", '"pulse"'])
 def test_removed_music_directive_is_rejected(preset):
-    from explainer_dsl.diagnostics import BeatError
+    from pulse_deck.diagnostics import PulseError
     base = Path(__file__).resolve().parents[1] / "examples"
-    source = (base / "minimal.beat").read_text()
+    source = (base / "minimal.pulse").read_text()
     check(source, base)
-    with pytest.raises(BeatError):
+    with pytest.raises(PulseError):
         check(source.replace("{", "{ music " + preset + "\n", 1), base)
 
 
 def test_parse_quoted_voice_statements():
     examples = Path(__file__).resolve().parent.parent / "examples"
-    base_src = (examples / "minimal.beat").read_text()
+    base_src = (examples / "minimal.pulse").read_text()
     src_quoted = base_src.replace(
         'deck "Smallest honest deck" {',
         'deck "Smallest honest deck" {\n  voice "chatterbox" @ 1.65x',
@@ -343,7 +343,7 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
     def fake_run(cmd, stdin=None):
         recorded_runs.append((cmd, stdin))
 
-    monkeypatch.setattr("explainer_dsl.audio._run", fake_run)
+    monkeypatch.setattr("pulse_deck.audio._run", fake_run)
     _mlx_synth_batch(
         [{"text": "Hello world.", "out": str(tmp_path / "out.wav")}],
         "voxcpm2",
@@ -380,8 +380,8 @@ def test_voxcpm2_backend_wiring_and_head_tail_trim(tmp_path: Path, monkeypatch):
         for job in jobs:
             _write_test_voice(Path(job["out"]), seconds=0.6)
 
-    monkeypatch.setattr("explainer_dsl.audio.mlx_audio_ready", lambda *a, **k: True)
-    monkeypatch.setattr("explainer_dsl.audio._mlx_synth_batch", fake_mlx_batch)
+    monkeypatch.setattr("pulse_deck.audio.mlx_audio_ready", lambda *a, **k: True)
+    monkeypatch.setattr("pulse_deck.audio._mlx_synth_batch", fake_mlx_batch)
     cards = [{"type": "callout", "voice": "Local narration at forty eight kilohertz."}]
     label = synth_voices(cards, "", 1.0, None, tmp_path / "work", cache_dir=tmp_path / "cache")
     assert label == "voxcpm2:studio-narrator"

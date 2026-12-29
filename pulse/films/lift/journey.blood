@@ -1,0 +1,110 @@
+namespace bloodshot.pulse
+@motion {
+    styles "welch", "xkcd", "3b1b"
+    inputs(top = control(1, 12, 8), stop = control(1, 11, 3), descent = control(1, 11, 5))
+    inputs(floor = control(0, 12, 0), distance = control(0, 24, 0))
+    draw up over 1.4s ease smooth
+    draw down over 800ms ease smooth
+    point arrow over 500ms ease out
+    enter note over 300ms ease out
+    enter first over 360ms ease out
+    enter second over 360ms ease out
+    enter answer over 420ms ease out
+    travel replay over 1.3s ease linear
+}
+
+/// The car, chart and annotations use the same vertical scale.
+priv fn segment(mut pen: bloodshot.Sketch, f: ShotFrame, x: f64, y: f64, x2: f64, y2: f64, width: f64, color: ui.Color) {
+    let stroke = ui.canvas.StrokeStyle { width: (f.scale*width).to_f32(), ink: color }
+    if f.style == "xkcd" && width < 20.0 {
+        let n = std.f64.sin(x*0.1+y2*0.1)*4.0
+        pen.bezier(f.pt(x,y), f.pt((x+x2)*0.5+n,(y+y2)*0.5-n), f.pt(x2,y2), stroke)
+    } else { pen.line(f.pt(x,y), f.pt(x2,y2), stroke) }
+}
+
+priv fn dot_at(mut pen: bloodshot.Sketch, f: ShotFrame, x: f64, y: f64, radius: f64, color: ui.Color) {
+    let r = (f.scale*radius).to_f32()
+    pen.arc(bloodshot.ArcSpec { center: f.pt(x,y), radius: r*0.49 },
+        ui.canvas.StrokeStyle { width: r*1.02, ink: color })
+}
+
+priv fn lettering(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame,
+                  key: str, text: str, x: f64, y: f64, size: f64, color: ui.Color, weight: f64) {
+    if weight < 0.001 { return }
+    let p = f.pt(x,y+24.0*(1.0-weight))
+    bloodshot.draw_text(mut view,mut stage,"${f.name}.$key",text,
+        bloodshot.TextSpec { x: p.x, y: p.y, loose: 1.0, size_pt: (f.scale*size).to_f32(),
+            face: ui.FACE_SEMIBOLD, ink: color.with_alpha(weight.to_f32()) })
+}
+
+pub fn paint_journey(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, a: Controls_journey) {
+    let ink = f.ink
+    let up = if f.style == "xkcd" { ui.Color.srgb(27u8,94u8,167u8,1.0) }
+        else if f.style == "3b1b" { ui.Color.srgb(244u8,225u8,77u8,1.0) }
+        else { ui.Color.srgb(255u8,205u8,85u8,1.0) }
+    let down = if f.style == "xkcd" { ui.Color.srgb(179u8,53u8,33u8,1.0) }
+        else { ui.Color.srgb(94u8,202u8,220u8,1.0) }
+    let base = 695.0
+    let peak = 205.0
+    let step = (base-peak)/a.top
+    let end = base-step*a.stop
+    let y = base-step*(a.top*a.up-a.descent*a.down)
+    let x = 222.0+326.0*a.up+244.0*a.down
+    let current = if a.down > 0.0 { down } else { up }
+    let pen = bloodshot.Sketch.new()
+    // A cutaway shaft, floor landings and a cab mechanically linked to the plotted point.
+    for side in [35.0f64,157.0] {
+        segment(mut pen,f,side,peak-63.0,side,base+62.0,4.0,ink.with_alpha(0.55))
+    }
+    for i in 0..a.top.round().to_u64()+1 {
+        let h = base-i.to_f64()*step
+        segment(mut pen,f,35.0,h,49.0,h,4.0,ink.with_alpha(0.58))
+        segment(mut pen,f,143.0,h,157.0,h,4.0,ink.with_alpha(0.58))
+        segment(mut pen,f,222.0,h,800.0,h,1.6,ink.with_alpha(0.17))
+    }
+    for cable in [91.0f64,101.0] { segment(mut pen,f,cable,peak-63.0,cable,y-48.0,2.7,ink.with_alpha(0.53)) }
+    segment(mut pen,f,54.0,y,138.0,y,102.0,current)
+    for door in [77.0f64,115.0] {
+        segment(mut pen,f,door-17.0,y+4.0,door+17.0,y+4.0,81.0,ui.Color.srgb(12u8,22u8,32u8,0.37))
+        segment(mut pen,f,door-13.0,y-29.0,door-13.0,y+42.0,2.4,ink.with_alpha(0.6))
+    }
+    segment(mut pen,f,158.0,y,x,y,2.0,current.with_alpha(0.55))
+    segment(mut pen,f,222.0,base,800.0,base,3.0,ink.with_alpha(0.7))
+    if a.up > 0.0 { segment(mut pen,f,222.0,base,222.0+326.0*a.up,base-(base-peak)*a.up,11.0,up) }
+    if a.down > 0.0 { segment(mut pen,f,548.0,peak,x,y,11.0,down) }
+    dot_at(mut pen,f,222.0,base,11.0,up)
+    if a.up >= 1.0 { dot_at(mut pen,f,548.0,peak,13.0,up) }
+    dot_at(mut pen,f,x,y,16.0,current)
+    // Replay the two lengths in order without moving the car or changing its reading.
+    if a.replay > 0.0 && a.replay < 1.0 {
+        let walked = a.replay*(a.top+a.descent)
+        let rx = 222.0+326.0*cap(walked/a.top)+244.0*cap((walked-a.top)/a.descent)
+        let ry = base-step*(a.top-std.f64.abs(walked-a.top))
+        dot_at(mut pen,f,rx,ry,36.0,ink.with_alpha(0.18))
+        dot_at(mut pen,f,rx,ry,17.0,ink)
+    }
+    if a.arrow > 0.0 {
+        let h = base+(end-base)*a.arrow
+        let w = ink.with_alpha(a.arrow.to_f32())
+        segment(mut pen,f,862.0,base,862.0,h,5.0,w)
+        segment(mut pen,f,847.0,h+19.0,862.0,h,5.0,w)
+        segment(mut pen,f,877.0,h+19.0,862.0,h,5.0,w)
+    }
+    view.canvas("${f.name}.ride",ui.Size { w: stage.canvas.w, h: stage.canvas.h },
+        { mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })
+    let top = a.top.to_u64()
+    let stop = a.stop.to_u64()
+    let drop = a.descent.to_u64()
+    let floor = a.floor.to_u64()
+    let travel = a.distance.to_u64()
+    lettering(mut view,mut stage,f,"floor","Floor $floor",31.0,6.0,83.0,ink,1.0)
+    lettering(mut view,mut stage,f,"start","0",207.0,715.0,43.0,ink,1.0)
+    lettering(mut view,mut stage,f,"peak","$top",528.0,130.0,53.0,up,cap(8.0*(a.up-0.875)))
+    lettering(mut view,mut stage,f,"stop","$stop",778.0,end-80.0,53.0,down,cap(8.0*(a.down-0.875)))
+    lettering(mut view,mut stage,f,"difference","+$stop",884.0,(base+end)*0.5-24.0,44.0,ink,a.note)
+    lettering(mut view,mut stage,f,"time","Time →",655.0,717.0,39.0,ink,1.0)
+    lettering(mut view,mut stage,f,"first","$top",96.0,824.0,97.0,up,a.first)
+    lettering(mut view,mut stage,f,"plus","+",224.0,824.0,97.0,ink,a.second)
+    lettering(mut view,mut stage,f,"second","$drop",342.0,824.0,97.0,down,a.second)
+    lettering(mut view,mut stage,f,"equals","= $travel floors",468.0,824.0,97.0,ink,a.answer)
+}

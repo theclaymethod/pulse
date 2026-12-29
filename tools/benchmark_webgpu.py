@@ -8,18 +8,18 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-from explainer_dsl import dataviz as dom
-from explainer_dsl.demo_capture import WEBGL_AUDIT
-from explainer_dsl.webgpu_compiler import parse_scenes
-from explainer_dsl.webgpu_renderer import encoder
+from pulse_deck import dataviz as dom
+from pulse_deck.demo_capture import WEBGL_AUDIT
+from pulse_deck.webgpu_compiler import parse_scenes
+from pulse_deck.webgpu_renderer import encoder
 
-SOURCE = Path("examples/webgpu_benchmark.beat")
+SOURCE = Path("examples/webgpu_benchmark.pulse")
 OUT = Path(".scratch")
 W, H, FPS, N = 1080, 1440, 60, 300
 
 
 def html(scene):
-    """Mirror the benchmark's text subset with actual DOM text and Beat's seek clock."""
+    """Mirror the benchmark's text subset with actual DOM text and Pulse's seek clock."""
     assert scene.seconds == N / FPS and all(l.kind == "gpu_text_layer" for l in scene.layers)
     layers = json.dumps([l.args for l in scene.layers]).replace("<", r"\u003c")
     return (
@@ -89,7 +89,7 @@ def capture(kind):
             seek += perf_counter() - t
             screenshot(frames / f"{i:04d}.png")
         captured = perf_counter()
-        assert evaluate("window.beatWebGLAttempts") == 0
+        assert evaluate("window.pulseWebGLAttempts") == 0
         subprocess.run(encoder(W, H, FPS, N, out, frames / "%04d.png"), check=True)
         done = perf_counter()
     finally:
@@ -107,8 +107,8 @@ def capture(kind):
 
 
 def check_repeatability():
-    from explainer_dsl.webgpu_compiler import compile_beat
-    from explainer_dsl.webgpu_renderer import Renderer
+    from pulse_deck.webgpu_compiler import compile_beat
+    from pulse_deck.webgpu_renderer import Renderer
 
     results = {}
     program = compile_beat(SOURCE.read_text(), W, H)
@@ -125,7 +125,7 @@ def check_repeatability():
     assert next(frames, None) is None
     results["direct_vs_sequential"] = {"frames": N, "total_pixels": W * H * N, "different": 0}
     for name, t in (("benchmark", 2.5), ("showcase", 2.5), ("showcase", 13.5)):
-        program = compile_beat(Path(f"examples/webgpu_{name}.beat").read_text(), W, H)
+        program = compile_beat(Path(f"examples/webgpu_{name}.pulse").read_text(), W, H)
         renderer = Renderer(program)
         first = renderer.frame(t)
         later = renderer.frame(t + 0.25)
@@ -153,8 +153,8 @@ def main():
     kinds = sys.argv[1:] or ["playwright", "cdp", "gpu"]
     for kind in kinds:
         if kind == "gpu":
-            from explainer_dsl.webgpu_compiler import compile_beat
-            from explainer_dsl.webgpu_renderer import render_video
+            from pulse_deck.webgpu_compiler import compile_beat
+            from pulse_deck.webgpu_renderer import render_video
 
             start = perf_counter()
             program = compile_beat(SOURCE.read_text(), W, H)

@@ -1,0 +1,52 @@
+namespace bloodshot.pulse
+
+@derive(Copy)
+pub struct Director { sketch: bool }
+impl bloodshot.Painter for Director {
+    fn draw(d: Director, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        let paper = if d.sketch { paper_xkcd() } else { paper_welch() }
+        let style = view.style(ui.Style { bg: .Some(paper) })
+        view.stack("page", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
+            let w = stage.canvas.w.to_f64()
+            let offset = (stage.canvas.h.to_f64()-w)*0.5
+            let frame = Board { key: "pipeline", x: 0.0, y: offset, scale: w/1000.0 }
+            let t = sample.t_ns
+            let cues = Steps {
+                reflow: bloodshot.ramp(t,0,bloodshot.ms(1000)).to_f64()
+                shape: bloodshot.ramp(t,bloodshot.ms(1000),bloodshot.ms(600)).to_f64()
+                grid: bloodshot.ramp(t,bloodshot.ms(1600),bloodshot.ms(600)).to_f64()
+                coverage: bloodshot.ramp(t,bloodshot.ms(2200),bloodshot.ms(1000)).to_f64()
+                paint: bloodshot.ramp(t,bloodshot.ms(3200),bloodshot.ms(750)).to_f64()
+            }
+            diagram(mut view,mut stage,frame,cues,d.sketch)
+        }
+    }
+}
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args = std.os.args()
+        let sketch = !args.is_empty() && args[0]=="--sketch"
+        let rest = if sketch { args.slice(1,args.len()) } else { args.clone() }
+        let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let seq = bloodshot.Seq.new()
+            let _ = seq.beat("column")
+            seq.seek(bloodshot.ms(1000))
+            let _ = seq.beat("row")
+            seq.seek(bloodshot.ms(4000))
+            let spec = bloodshot.CanvasSpec {
+                width_px: bloodshot.EvenPx(1080u32), height_px: bloodshot.EvenPx(1440u32)
+                fps: bloodshot.Fps(30u32), ..bloodshot.CanvasSpec.hd1080p60()
+            }
+            let scene = bloodshot.Scene<Director> {
+                title: "How letters become pixels", duration_ns: bloodshot.ms(4000), spec,
+                tl: seq.compile_timeline()?, rig: Director { sketch }, audio: []
+            }
+            match params.finish()? {
+                .Some(opts) => bloodshot.run_scene_cli(scene, opts)
+                .None => 0u8
+            }
+        } catch { e => { std.sys.Stdio.eprintln(e.detail); 1u8 } }
+    }
+}

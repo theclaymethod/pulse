@@ -7,7 +7,7 @@ import pytest
 from conftest import edit
 from test_kinetic_primitives import chrome, hook, open_card  # noqa: F401
 
-from explainer_dsl.kinetic import CASCADE_MS, CURVES, DEFAULT_CURVE, EXIT_BEZIER, TIMED_EASES, TYPE_MOTIONS
+from pulse_deck.kinetic import CASCADE_MS, CURVES, DEFAULT_CURVE, EXIT_BEZIER, TIMED_EASES, TYPE_MOTIONS
 
 SPRINGS = [name for name, curve in CURVES.items() if curve.spring]
 STATE = """(() => JSON.stringify([...document.querySelectorAll('.stage, .stage *')].map(el =>
@@ -151,7 +151,7 @@ def test_split_rule_leads_the_text(accepts, chrome, tmp_path):  # noqa: F811
     open_card(chrome, tmp_path, accepts(hook("split_reveal; motion: split_reveal exit")).beats[0].card)
     rows = chrome.evaluate("""[0, .05, .1, .9, 1.6 - 1/60].map(t => {
       window.seek(t);
-      const rule = document.querySelector('[data-beat-divider]');
+      const rule = document.querySelector('[data-pulse-divider]');
       return [new DOMMatrix(rule.style.transform).a, +rule.style.opacity, document.querySelector('.hero').style.clipPath];
     })""")
     closed = rows[0][2]

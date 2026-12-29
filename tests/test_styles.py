@@ -1,4 +1,4 @@
-"""Style selection, color contrast and browser-rendered Beat frames."""
+"""Style selection, color contrast and browser-rendered Pulse frames."""
 import json
 import shutil
 import subprocess
@@ -7,20 +7,20 @@ from xml.etree import ElementTree
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import compile_file, main
-from explainer_dsl.craft_checks import BANNED_CYAN, check_palette_contrast, contrast_ratio
-from explainer_dsl.dataviz import (
+from pulse_deck.checker import check
+from pulse_deck.cli import compile_file, main
+from pulse_deck.craft_checks import BANNED_CYAN, check_palette_contrast, contrast_ratio
+from pulse_deck.dataviz import (
     CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP, _card_html, _page_css, render_dataviz_svg,
 )
-from explainer_dsl.demo_capture import WEBGL_AUDIT
-from explainer_dsl.diagnostics import BeatError, Span
-from explainer_dsl.effects import run
-from explainer_dsl.ir import DATAVIZ_KINDS
-from explainer_dsl.motion import build_xfade_filter
-from explainer_dsl.motifs import MOTIFS, PLAIN, motif_for
-from explainer_dsl.styles import STYLES
-from explainer_dsl.video import Portrait, Square
+from pulse_deck.demo_capture import WEBGL_AUDIT
+from pulse_deck.diagnostics import PulseError, Span
+from pulse_deck.effects import run
+from pulse_deck.ir import DATAVIZ_KINDS
+from pulse_deck.motion import build_xfade_filter
+from pulse_deck.motifs import MOTIFS, PLAIN, motif_for
+from pulse_deck.styles import STYLES
+from pulse_deck.video import Portrait, Square
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain", "fireship")
@@ -31,7 +31,7 @@ NAMES = ("real_engineering", "swiss", "obsidian", "hinoki", "braun", "glass", "r
 def test_style_registry_and_unknown_style():
     assert set(STYLES) == set(NAMES)
     with pytest.raises(SystemExit) as exc:
-        main(["render", str(EXAMPLES / "minimal.beat"), "--style", "missing"])
+        main(["render", str(EXAMPLES / "minimal.pulse"), "--style", "missing"])
     assert exc.value.code == 2
 
 
@@ -43,7 +43,7 @@ def test_readable_styles_and_chart_colors(name):
         for text in ("ink", "grey", "accent_dark", "ok"):
             assert contrast_ratio(colors[text], colors[background]) >= 4.5
         assert contrast_ratio(colors["accent"], colors[background]) >= 3
-    deck, _ = compile_file(EXAMPLES / "font_computers_v11.beat", style=name)
+    deck, _ = compile_file(EXAMPLES / "font_computers_v11.pulse", style=name)
     charts = [b.card for b in deck.beats if b.kind in DATAVIZ_KINDS]
     assert len(charts) == 5
     for card in charts:
@@ -59,7 +59,7 @@ def test_readable_styles_and_chart_colors(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_style_selection_preserves_evidence_and_content(name, tmp_path):
-    path = EXAMPLES / "minimal.beat"
+    path = EXAMPLES / "minimal.pulse"
     out = tmp_path / "pitch.html"
     assert main(["build", str(path), "--style", name, "--target", "essay", "-o", str(out)]) == 0
     manifest = json.loads(out.with_suffix(".manifest.json").read_text())
@@ -82,9 +82,9 @@ def test_all_styles_in_chromium(tmp_path):
         pytest.skip("Chrome required to check rendered frames")
     browser = _ChromeCDP(chrome, 1080, 1080)
     try:
-        deck, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
+        deck, _ = compile_file(EXAMPLES / "font_computers_v11.pulse")
         seen = set()
-        legacy, _ = compile_file(EXAMPLES / "beat_ships.beat")
+        legacy, _ = compile_file(EXAMPLES / "pulse_ships.pulse")
         for name in NAMES:
             css = _page_css(1080, 1080, name)
             for i, beat in enumerate(deck.beats):
@@ -133,7 +133,7 @@ def test_all_styles_in_chromium(tmp_path):
 
 @pytest.mark.parametrize("name", [*ILLUSTRATED, *EDITORIAL])
 def test_one_line_style_reaches_video_and_print(name, tmp_path):
-    path = EXAMPLES / "style_switch.beat"
+    path = EXAMPLES / "style_switch.pulse"
     original, _ = compile_file(path)
     source = path.read_text().replace('style "xkcd"', f'style "{name}"')
     deck, _ = check(source, EXAMPLES)
@@ -147,20 +147,20 @@ def test_one_line_style_reaches_video_and_print(name, tmp_path):
     assert lowered["cards"] == [beat.card for beat in original.beats]
     assert check(source, EXAMPLES, style="swiss")[0].style == "swiss"
     essay = tmp_path / f"{name}.html"
-    draft = tmp_path / "switch.beat"
+    draft = tmp_path / "switch.pulse"
     draft.write_text(source.replace("evidence/", str(EXAMPLES / "evidence") + "/"))
     assert main(["build", str(draft), "--target", "essay", "-o", str(essay)]) == 0
     assert json.loads(essay.with_suffix(".manifest.json").read_text())["receipt"]["style"] == name
 
 
 def test_visual_and_studio_directives_are_independent():
-    source = (EXAMPLES / "welch3d_clarity_steering.beat").read_text()
+    source = (EXAMPLES / "welch3d_clarity_steering.pulse").read_text()
     deck, _ = check(source.replace('theme "welch3d"', 'theme "welch3d"; style "welch"'), EXAMPLES)
     assert deck.theme == "welch3d" and deck.style == "welch"
-    source = (EXAMPLES / "style_switch.beat").read_text()
+    source = (EXAMPLES / "style_switch.pulse").read_text()
     assert check(source.replace('style "xkcd"', 'theme "3b1b"'), EXAMPLES)[0].style == "3b1b"
     for directive, code in [('style "other"', "E0901"), ('style "welch"; theme "xkcd"', "E0102")]:
-        with pytest.raises(BeatError) as exc:
+        with pytest.raises(PulseError) as exc:
             check(source.replace('style "xkcd"', directive), EXAMPLES)
         assert code in exc.value.codes
 
@@ -181,11 +181,11 @@ def test_styled_frames_seek_exactly(name, tmp_path):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
         pytest.skip("Chrome required for frame comparisons")
-    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
-    edu, _ = compile_file(EXAMPLES / "templates_20_showcase.beat")
-    maps, _ = compile_file(EXAMPLES / "pacific.beat")
-    charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
-    minimal, _ = compile_file(EXAMPLES / "minimal.beat")
+    deck, _ = compile_file(EXAMPLES / "style_switch.pulse")
+    edu, _ = compile_file(EXAMPLES / "templates_20_showcase.pulse")
+    maps, _ = compile_file(EXAMPLES / "pacific.pulse")
+    charts, _ = compile_file(EXAMPLES / "font_computers_v11.pulse")
+    minimal, _ = compile_file(EXAMPLES / "minimal.pulse")
     beats = (*deck.beats, *(next(b for b in source.beats if b.kind == kind) for source, kind in (
         (edu, "equation_morph"), (charts, "bar_compare"), (minimal, "callout"))), *maps.beats[1:3])
     browser = _ChromeCDP(chrome, 1080, 1440)
@@ -216,7 +216,7 @@ def test_styled_frames_seek_exactly(name, tmp_path):
                     browser.shot(shot)
                 if at in direct:
                     assert shot.read_bytes() == direct[at], (name, beat.kind, at)
-            assert browser.evaluate("window.beatWebGLAttempts") == 0
+            assert browser.evaluate("window.pulseWebGLAttempts") == 0
             if name == "welch" and beat.kind == "hook":
                 turned = {browser.evaluate(f"window.seek({at}) && document.querySelector('[data-orbit] path').getAttribute('d')") for at in (.2, .6, .2)}
                 assert len(turned) == 2
@@ -225,7 +225,7 @@ def test_styled_frames_seek_exactly(name, tmp_path):
 
 
 def test_every_illustrated_scene_has_its_own_drawing():
-    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
+    deck, _ = compile_file(EXAMPLES / "style_switch.pulse")
     for beat in deck.beats:
         assert len({_scene(beat.card, name) for name in ILLUSTRATED}) == len(ILLUSTRATED), beat.kind
 
@@ -241,7 +241,7 @@ def test_motifs_cover_every_semantic_role():
 
 
 def test_illustrated_type_is_embedded_and_licensed():
-    faces = Path(__file__).resolve().parents[1] / "explainer_dsl" / "faces"
+    faces = Path(__file__).resolve().parents[1] / "pulse_deck" / "faces"
     bundled = {name for name in NAMES if STYLES[name].faces}
     assert bundled == {"xkcd", "3b1b", "welch", "fireship"}
     for name in NAMES:
@@ -257,7 +257,7 @@ def _scene(card, style):
 
 
 def test_motif_overrides_stay_optional_and_checked():
-    source = (EXAMPLES / "style_switch.beat").read_text()
+    source = (EXAMPLES / "style_switch.pulse").read_text()
     hook = 'hook "Can TypeMan run *smoother?*" { for 1.4s'
     plain, _ = check(source, EXAMPLES)
     assert all("motif" not in beat.card for beat in plain.beats)
@@ -286,7 +286,7 @@ def test_motif_overrides_stay_optional_and_checked():
 
     for bad, code in (('motif pose="moonwalk"', "E0105"), ('motif hat="red"', "E0103"), ("motif", "E0105"),
                       ('motif pose="think" pose="shrug"', "E0105")):
-        with pytest.raises(BeatError) as exc:
+        with pytest.raises(PulseError) as exc:
             check(source.replace(hook, f"{hook}; {bad}"), EXAMPLES)
         assert code in exc.value.codes
 
@@ -318,7 +318,7 @@ def test_figures_never_touch_words_or_data(tmp_path):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
         pytest.skip("Chrome required to measure drawn figures")
-    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
+    deck, _ = compile_file(EXAMPLES / "style_switch.pulse")
     trend = deck.beats[1].card
     shapes = {"falling": (58, 44, 41, 33, 31), "peaked": (34, 58, 36, 41, 35), "dipped": (55, 34, 32, 45, 57)}
     cards = [beat.card for beat in deck.beats] + [
@@ -362,8 +362,8 @@ def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
         pytest.skip("Chrome required to measure lettering")
-    deck, _ = compile_file(EXAMPLES / "style_switch.beat")
-    charts, _ = compile_file(EXAMPLES / "font_computers_v11.beat")
+    deck, _ = compile_file(EXAMPLES / "style_switch.pulse")
+    charts, _ = compile_file(EXAMPLES / "font_computers_v11.pulse")
     trend = deck.beats[1].card
     shapes = ((58, 44, 41, 33, 31), (34, 58, 36, 41, 35), (55, 34, 32, 45, 57))
     cards = [beat.card for beat in deck.beats] + [beat.card for beat in charts.beats if beat.kind in ("bar_compare", "spark_trend")] + [
@@ -397,9 +397,9 @@ def test_scenes_without_a_named_transition_cut_when_defaults_are_off():
 
 
 def test_documentary_shorthand_in_both_front_ends(tmp_path):
-    from explainer_dsl.json_checker import load_checked_json
+    from pulse_deck.json_checker import load_checked_json
 
-    source = tmp_path / "ready.beat"
+    source = tmp_path / "ready.pulse"
     assert main(["new", "--template", "real_engineering", str(source)]) == 0
     assert main(["new", "--template", "real_engineering", str(source)]) == 1
     deck, warnings = compile_file(source)
@@ -432,7 +432,7 @@ def test_documentary_screenshot_and_labels_fit(tmp_path, aspect, height):
     chrome = next((c for c in CHROME_CANDIDATES if shutil.which(c)), None)
     if not chrome:
         pytest.skip("Chrome required for layout checks")
-    deck, _ = compile_file(EXAMPLES / "real_engineering.beat")
+    deck, _ = compile_file(EXAMPLES / "real_engineering.pulse")
     browser = _ChromeCDP(chrome, 1080, height)
     try:
         shot = deck.beats[2].card
@@ -444,7 +444,7 @@ def test_documentary_screenshot_and_labels_fit(tmp_path, aspect, height):
                             f"<style>{_page_css(1080, height, deck.style)}</style>{body}<script>{PAGE_SEEK_JS}</script>")
             browser.open(page)
             browser.evaluate("window.seek(2.5)")
-            assert browser.evaluate("window.beatWebGLAttempts") == 0
+            assert browser.evaluate("window.pulseWebGLAttempts") == 0
             assert not browser.evaluate(COLLISIONS)["clipped"]
             if card["type"] == "proof":
                 width, gap, bottom = browser.evaluate("""(() => {

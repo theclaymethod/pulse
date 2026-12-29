@@ -1,7 +1,7 @@
 import pytest
 from conftest import BASE, edit
 
-from explainer_dsl.lexer import BANNED_CYAN, EM_DASH
+from pulse_deck.lexer import BANNED_CYAN, EM_DASH
 
 
 def test_accepts_the_base_deck(accepts):
@@ -26,7 +26,7 @@ def test_rejects_code_line_over_thirty_characters(rejects):
 def test_rejects_voice_line_past_the_beat_budget(rejects):
     long = "This hook line keeps talking for far too long to fit"
     found = rejects(edit("This deck passed the typechecker.", long), "E0202", 4)
-    assert found.label == "Beat<Sec in 1.2..1.6>" and "words or fewer" in found.help
+    assert found.label == "Pulse<Sec in 1.2..1.6>" and "words or fewer" in found.help
 
 
 def test_rejects_held_beat_outside_range(rejects):
@@ -155,7 +155,7 @@ def test_a_declared_budget_is_held_to_the_expected_runtime(accepts, rejects):
 
 
 def test_a_narrow_budget_warns_at_its_edges_and_rejects_past_its_middle(rejects, base):
-    from explainer_dsl.checker import check
+    from pulse_deck.checker import check
     shortest, longest = check(SAY.replace("{low}", "4"), base)[0].runtime
     middle = (shortest + longest) / 2
     narrow = lambda low, high: edit("{low}s..30s", f"{low:.2f}s..{high:.2f}s", SAY)

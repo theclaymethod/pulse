@@ -13,17 +13,17 @@ from pathlib import Path
 import pytest
 from conftest import png
 
-from explainer_dsl.audio import master_narration
-from explainer_dsl.checker import check
-from explainer_dsl.dataviz import CHROME_CANDIDATES, DEMO_CSS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css, attach_shots
-from explainer_dsl.demo import DemoError, bow, compile_shot, group_shots, stage_boxes
-from explainer_dsl.demo_capture import CaptureError, build_script, capture_all, cursor_point, describe, load_manifest, load_scripts
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.effects import run
-from explainer_dsl.geometry import ASPECT_DIMS
-from explainer_dsl.pages import Essay
-from explainer_dsl.parser import parse
-from explainer_dsl.video import Portrait
+from pulse_deck.audio import master_narration
+from pulse_deck.checker import check
+from pulse_deck.dataviz import CHROME_CANDIDATES, DEMO_CSS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css, attach_shots
+from pulse_deck.demo import DemoError, bow, compile_shot, group_shots, stage_boxes
+from pulse_deck.demo_capture import CaptureError, build_script, capture_all, cursor_point, describe, load_manifest, load_scripts
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.effects import run
+from pulse_deck.geometry import ASPECT_DIMS
+from pulse_deck.pages import Essay
+from pulse_deck.parser import parse
+from pulse_deck.video import Portrait
 
 SITE = "https://example.test/"
 LINK = {"x": 100, "y": 300, "w": 120, "h": 40, "visible": True}
@@ -75,7 +75,7 @@ def site(tmp_path):
         {"action": "snapshot", "name": "typed", "rects": small},
     ]
     (folder / "selectors.json").write_text(json.dumps({
-        "schema": "beat.capture/1", "name": "site", "captured_at": "2026-01-01T00:00:00Z",
+        "schema": "pulse.capture/1", "name": "site", "captured_at": "2026-01-01T00:00:00Z",
         "devices": {"desktop": record(folder, "desktop", False, desktop), "mobile": record(folder, "mobile", True, mobile)}}))
     return tmp_path
 
@@ -98,7 +98,7 @@ def compiled(root, *beats, aspect="3:4", emit="portrait"):
 
 
 def fails(root, code, *beats, says=""):
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(deck(*beats), root)
     found = [d for d in caught.value.diagnostics if d.code == code]
     assert found, caught.value.codes
@@ -159,14 +159,14 @@ def test_one_script_reads_the_same_from_beat_yaml_and_json(tmp_path):
     yaml = pytest.importorskip("yaml")
     (tmp_path / "tour.json").write_text(json.dumps(SCRIPT))
     (tmp_path / "tour.yaml").write_text(yaml.safe_dump(SCRIPT))
-    (tmp_path / "tour.beat").write_text(f'''capture "tour" {{
+    (tmp_path / "tour.pulse").write_text(f'''capture "tour" {{
   url "{SITE}"
   viewport mobile
   js_enabled false
   select field "#f"
   goto; click(field); type(field, "hi", 45); scroll(300); hover(field); wait(20ms); snapshot("end")
 }}''')
-    scripts = [load_scripts(tmp_path / f"tour.{kind}") for kind in ("json", "yaml", "beat")]
+    scripts = [load_scripts(tmp_path / f"tour.{kind}") for kind in ("json", "yaml", "pulse")]
     assert scripts[0] == scripts[1] == scripts[2]
     assert scripts[0][0].viewport == (390, 844) and scripts[0][0].scale == 3
     assert scripts[0][0].steps[2].args == {"target": "field", "text": "hi", "cadence_ms": 45}
@@ -190,9 +190,9 @@ def test_bad_scripts_are_rejected(change, says):
 
 
 def test_a_script_error_in_beat_points_at_its_line(tmp_path):
-    (tmp_path / "tour.beat").write_text(f'capture "tour" {{\n  url "{SITE}"\n  goto\n  drag(field)\n}}')
-    with pytest.raises(BeatError) as caught:
-        load_scripts(tmp_path / "tour.beat")
+    (tmp_path / "tour.pulse").write_text(f'capture "tour" {{\n  url "{SITE}"\n  goto\n  drag(field)\n}}')
+    with pytest.raises(PulseError) as caught:
+        load_scripts(tmp_path / "tour.pulse")
     assert caught.value.diagnostics[0].span.line == 4
 
 
@@ -206,7 +206,7 @@ def test_two_scripts_cannot_record_the_same_device(tmp_path):
 
 def test_a_missing_capture_names_the_command_that_records_it(site):
     shutil.rmtree(site / "captures")
-    assert "beat demo capture" in fails(site, "E0802", beat("play()")).help
+    assert "pulse demo capture" in fails(site, "E0802", beat("play()")).help
 
 
 def test_an_edited_screenshot_no_longer_passes(site):
@@ -222,7 +222,7 @@ def test_a_deleted_screenshot_no_longer_passes(site):
 def test_a_stage_needs_a_capture_and_not_another_kind_of_evidence(site):
     png(site / "shot.png")
     source = deck(beat("play()", stage="demo_stage(capture=shot)")).replace("  use site", '  use shot = file("shot.png")\n  use site')
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(source, site)
     assert "E0802" in caught.value.codes
 
@@ -636,7 +636,7 @@ def test_capture_records_a_real_visit_with_javascript_off(live, tmp_path):
 
 
 def test_capture_says_which_target_was_not_found(live, tmp_path, monkeypatch):
-    monkeypatch.setattr("explainer_dsl.demo_capture.MAX_TIMEOUT_MS", 400)
+    monkeypatch.setattr("pulse_deck.demo_capture.MAX_TIMEOUT_MS", 400)
     script = build_script({"url": live, "steps": ["goto", {"click": "#gone"}]}, "tour")
     with pytest.raises(CaptureError, match="tour on desktop"):
         capture_all([script], tmp_path / "out")
@@ -680,12 +680,12 @@ def test_capture_rejects_webgl_requests_in_the_live_document(tmp_path):
 def test_the_cli_reports_a_bad_script_without_a_traceback(tmp_path):
     (tmp_path / "tour.json").write_text('{"url": "nope", "steps": ["goto"]}')
     root = Path(__file__).parents[1]
-    done = subprocess.run([sys.executable, "-m", "explainer_dsl.cli", "demo", "capture", str(tmp_path / "tour.json")],
+    done = subprocess.run([sys.executable, "-m", "pulse_deck.cli", "demo", "capture", str(tmp_path / "tour.json")],
                           capture_output=True, text=True, cwd=root)
     assert done.returncode == 1 and done.stderr.startswith("error[E0802]") and "Traceback" not in done.stderr
 
 
 def test_playwright_is_only_needed_to_record():
-    assert importlib.util.find_spec("explainer_dsl.demo_capture")
-    code = "import sys; import explainer_dsl.checker, explainer_dsl.dataviz; sys.exit('playwright' in sys.modules)"
+    assert importlib.util.find_spec("pulse_deck.demo_capture")
+    code = "import sys; import pulse_deck.checker, pulse_deck.dataviz; sys.exit('playwright' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1]).returncode == 0

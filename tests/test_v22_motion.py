@@ -1,4 +1,4 @@
-"""Beat v2.2 Motion & SVG Animation Engine tests."""
+"""Pulse v1 Motion & SVG Animation Engine tests."""
 from __future__ import annotations
 
 import json
@@ -8,9 +8,9 @@ from xml.etree import ElementTree
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.craft_checks import BANNED_CYAN
-from explainer_dsl.dataviz import (
+from pulse_deck.checker import check
+from pulse_deck.craft_checks import BANNED_CYAN
+from pulse_deck.dataviz import (
     _card_html,
     _page_css,
     render_bar_compare_svg,
@@ -19,8 +19,8 @@ from explainer_dsl.dataviz import (
     render_spark_trend_svg,
     render_waterfall_delta_svg,
 )
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.motion import (
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.motion import (
     TRANSITIONS,
     anim_num_attrs,
     animated_num_span,
@@ -33,8 +33,8 @@ from explainer_dsl.motion import (
     resolve_beat_transition,
     transition_duration_frames,
 )
-from explainer_dsl.plates import plate_filter
-from explainer_dsl.styles import STYLES
+from pulse_deck.plates import plate_filter
+from pulse_deck.styles import STYLES
 
 
 # --- 1. Animated number interpolation & tabular-nums ---
@@ -236,7 +236,7 @@ def test_checker_accepts_transition_prop_and_rejects_invalid(tmp_path: Path):
     assert deck.beats[2].card["transition"] == "fadeblack"
 
     bad = good.replace("slideup", "tornado")
-    with pytest.raises(BeatError) as caught:
+    with pytest.raises(PulseError) as caught:
         check(bad, tmp_path)
     assert "E0105" in caught.value.codes
 

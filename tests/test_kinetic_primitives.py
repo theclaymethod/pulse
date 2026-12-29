@@ -1,4 +1,4 @@
-"""Exercise real checked Beat programs through the seekable Chromium renderer."""
+"""Exercise real checked Pulse programs through the seekable Chromium renderer."""
 import json
 import math
 import shutil
@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from conftest import BASE, edit
 
-from explainer_dsl import syntax as s
-from explainer_dsl.checker import check
-from explainer_dsl.dataviz import CHROME_CANDIDATES, FPS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css
-from explainer_dsl.effects import run
-from explainer_dsl.ir import Spring, Stagger
-from explainer_dsl.kinetic import PRIMITIVES, bind_motion
-from explainer_dsl.parser import parse
-from explainer_dsl.video import Portrait, Square
+from pulse_deck import syntax as s
+from pulse_deck.checker import check
+from pulse_deck.dataviz import CHROME_CANDIDATES, FPS, PAGE_SEEK_JS, _card_html, _ChromeCDP, _page_css
+from pulse_deck.effects import run
+from pulse_deck.ir import Spring, Stagger
+from pulse_deck.kinetic import PRIMITIVES, bind_motion
+from pulse_deck.parser import parse
+from pulse_deck.video import Portrait, Square
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
 
@@ -51,7 +51,7 @@ def test_motion_ir_is_part_of_identity_and_render_show(accepts, tmp_path):
 
 
 def test_showcase_is_grounded_and_covers_all_primitives(tmp_path):
-    deck, warnings = check((EXAMPLES / "kinetic_type_showcase.beat").read_text(), EXAMPLES)
+    deck, warnings = check((EXAMPLES / "kinetic_type_showcase.pulse").read_text(), EXAMPLES)
     assert not warnings and deck.evidence_share >= 1 / 3
     assert (deck.voice, deck.tempo) == ("kinetic-creator", 1)
     assert {m.kind for beat in deck.beats for m in beat.motion} == set(PRIMITIVES)
@@ -90,7 +90,7 @@ def test_word_cues_use_first_aligned_match_then_measured_proportion(accepts):
     ("mask_rise stagger(-1)", "0..1000ms"),
     ("mask_rise stagger(1001ms)", "0..1000ms"),
     ("mask_rise stagger(0.1s)", "milliseconds"),
-    ("char_cascade stagger(200ms)", "outside this beat"),
+    ("char_cascade stagger(200ms)", "outside this pulse"),
     ("split_reveal stagger(1)", "no words or letters"),
     ("word_slam enter exit", "duplicate"),
     ("word_slam at=0s enter", "one motion cue"),
@@ -193,7 +193,7 @@ def test_counter_and_path_seek_before_during_after_and_back(accepts, chrome, tmp
     open_card(chrome, tmp_path, accepts(src).beats[2].card)
     state = chrome.evaluate("""[0, .7, 1.4, .7].map(t => {
       window.seek(t);
-      const stat = document.querySelector('.anim-num'), path = document.querySelector('.beat-stroke path');
+      const stat = document.querySelector('.anim-num'), path = document.querySelector('.pulse-stroke path');
       return [stat.textContent, +path.style.strokeDashoffset, getComputedStyle(stat).fontVariantNumeric];
     })""")
     assert state == [[n, offset, "tabular-nums"] for n, offset in [("0", 1), ("6", 0.5), ("12", 0), ("6", 0.5)]]
@@ -215,7 +215,7 @@ def test_dolly_keeps_velocity_when_retargeted(accepts, chrome, tmp_path):
 
 @pytest.mark.render
 def test_educational_svg_headline_works_with_kinetic_type(chrome, tmp_path):
-    source = (EXAMPLES / "templates_20_showcase.beat").read_text()
+    source = (EXAMPLES / "templates_20_showcase.pulse").read_text()
     start = source.index("{", source.index("active_evidence "))
     deck, _ = check(source[:start + 1] + " motion: char_cascade stagger(20ms);" + source[start + 1:], EXAMPLES)
     card = next(b.card for b in deck.beats if b.kind == "active_evidence")
@@ -229,7 +229,7 @@ def test_educational_svg_headline_works_with_kinetic_type(chrome, tmp_path):
 
 @pytest.mark.render
 def test_educational_counter_replaces_stepped_numbers(chrome, tmp_path):
-    source = (EXAMPLES / "templates_20_showcase.beat").read_text()
+    source = (EXAMPLES / "templates_20_showcase.pulse").read_text()
     start = source.index("{", source.index("stat_odometer "))
     deck, _ = check(source[:start + 1] + " motion: morph_num duration=1s ease=linear;" + source[start + 1:], EXAMPLES)
     card = next(b.card for b in deck.beats if b.kind == "stat_odometer")
@@ -246,7 +246,7 @@ def test_educational_counter_replaces_stepped_numbers(chrome, tmp_path):
 @pytest.mark.render
 def test_dolly_moves_decoded_clip_and_headline_together(base, chrome):
     import subprocess
-    from explainer_dsl.dataviz import _dolly_plate
+    from pulse_deck.dataviz import _dolly_plate
 
     clip = base / "colors.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=120x80:d=0.2:r=60",

@@ -1,0 +1,62 @@
+/// The authoring adapter. A camera instruction starts a new view interval.
+/// Neither a caption change nor a new sentence counts as an edit.
+namespace bloodshot.pulse
+
+pub fn timeline(s: Score) -> pulsecheck.Timeline {
+    let t = pulsecheck.Timeline { fps: s.fps, frames: s.frames, shots: [] }
+    let view = 0u64
+    let f = 0u64
+    while f < s.frames {
+        while view+1 < s.shots.len() && s.shots[view+1].at <= f { view += 1 }
+        let shot = s.shots[view]
+        let next = if view+1 < s.shots.len() { s.shots[view+1].at } else { s.frames }
+        let fill = shot.fill
+        let line = shot.line
+        for p in s.placements {
+            if !p.insert() || p.end <= f { continue }
+            if p.at <= f { line = p.line; fill = 1.0; next = p.end }
+            else { next = std.num.min(next,p.at) }
+            break
+        }
+        t.shots.push(pulsecheck.Shot { start: f, line, fill })
+        f = next
+    }
+    for b in s.turns {
+        if !b.text.is_empty() {
+            t.speech.push(pulsecheck.Phrase { start: b.start, end: b.speech_end, line: b.line, words: words(b.text).len() })
+        }
+    }
+    move t
+}
+
+pub fn diagnostics(s: Score) -> pulsecheck.Report {
+    let r = pulsecheck.inspect(timeline(s))
+    for n in s.notes {
+        r.findings.push(pulsecheck.Diagnostic { code: n.code.clone(), severity: "LOOK", line: n.line, frame: n.frame, message: n.message.clone() })
+    }
+    move r
+}
+
+pub fn faults(errors: Vec<Problem>) -> pulsecheck.Report {
+    let r = pulsecheck.Report {}
+    for e in errors {
+        r.findings.push(pulsecheck.Diagnostic { code: e.code.clone(), severity: "FAULT", line: e.line, frame: e.frame,
+            message: if e.help.is_empty() { e.message.clone() } else { "${e.message}. ${e.help}" } })
+    }
+    move r
+}
+
+pub fn foreign(path: str) -> pulsecheck.Report needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text(if path == "-" { "/dev/stdin" } else { path.clone() }) catch {
+        _ => return faults([Problem { code: "T0", line: 0, message: "Cannot read $path" }])
+    }
+    let t = std.json.decode<pulsecheck.Timeline>(raw) catch {
+        _ => return faults([Problem { code: "timeline", line: 0, message: "Expected fps, frames, shots [{start,fill}] and optional speech [{start,end,words}] in timeline JSON" }])
+    }
+    pulsecheck.inspect(t)
+}
+
+pub fn emit(r: pulsecheck.Report) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${std.json.encode(r)}\n") ?? ()
+    if r.failed() { 1u8 } else { 0u8 }
+}

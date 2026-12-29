@@ -1,6 +1,6 @@
-# Beat language arena: synthesis
+# Pulse language arena: synthesis
 
-`CTX-PROD-436`, branch `feat/arena-beat-v3-synthesized`, based on `feat/arena-beat-c1` at `960705a`. `ARENA_RATIONALE.md` is Candidate 1's own note from before this synthesis. Where the two differ, this file is current.
+`CTX-PROD-436`, branch `feat/arena-pulse-v3-synthesized`, based on `feat/arena-pulse-c1` at `960705a`. `ARENA_RATIONALE.md` is Candidate 1's own note from before this synthesis. Where the two differ, this file is current.
 
 ## Base and why
 
@@ -81,7 +81,7 @@ I wrote most of these around the judge's findings, so they show the holes are cl
 
 ### Local decks
 
-223 distinct `.beat` files, the same list C1 used. One cannot be read by any version.
+223 distinct `.pulse` files, the same list C1 used. One cannot be read by any version.
 
 | | main | C1 | Synthesis |
 |---|---|---|---|
@@ -105,5 +105,5 @@ Strips and logs are in the untracked `.scratch/verify/`.
 - **A bound number can still carry the wrong unit.** `"{m.bench.frames}x faster"` passes on a card or in speech, because the author bound it. The compiler does not know that 300 is a count.
 - **Right number, wrong sentence.** "Playwright was 2.34x faster" still passes.
 - **Unchecked words.** "Twice", "half" and "hundreds of times" are not read as numbers.
-- **`beat ship` keeps its existing default budget.** It already held undeclared decks to 6s to 32s on `main`, and that is unchanged.
+- **`pulse ship` keeps its existing default budget.** It already held undeclared decks to 6s to 32s on `main`, and that is unchanged.
 - **No model has written the new language yet.** The replay shows compatibility. A win over direct JSON needs a fresh blind comparison.

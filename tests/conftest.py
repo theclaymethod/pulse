@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl import pages, video  # noqa: F401
-from explainer_dsl.checker import check
-from explainer_dsl.diagnostics import BeatError
+from pulse_deck import pages, video  # noqa: F401
+from pulse_deck.checker import check
+from pulse_deck.diagnostics import PulseError
 
 BASE = '''deck "Fixture" {
   use shot = file("shot.png")
@@ -51,7 +51,7 @@ def accepts(base):
 @pytest.fixture
 def rejects(base):
     def run(source, code, line=None):
-        with pytest.raises(BeatError) as caught:
+        with pytest.raises(PulseError) as caught:
             check(source, base)
         found = [d for d in caught.value.diagnostics if d.code == code]
         assert found, f"expected {code}, got {caught.value.codes}"

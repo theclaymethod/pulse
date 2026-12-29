@@ -2,9 +2,9 @@
   "style": "real_engineering",
   "aspect": "1:1",
   "cards": [
-    {"type": "hook", "text": "Reading *compiler errors*", "description": "How Beat fits a full report on a phone.",
+    {"type": "hook", "text": "Reading *compiler errors*", "description": "How Pulse fits a full report on a phone.",
      "say": "A compiler error can be hard to spot on a phone."},
-    {"type": "exploded_layers", "title": "Inside Beat", "layers": ["Source", "Checks", "Frames"],
+    {"type": "exploded_layers", "title": "Inside Pulse", "layers": ["Source", "Checks", "Frames"],
      "say": "Three labels give us this exploded view."},
     {"type": "proof", "headline": "The *compiler report*", "media": "evidence/diagnostics.png",
      "say": "The screenshot now fills nearly the entire width."},

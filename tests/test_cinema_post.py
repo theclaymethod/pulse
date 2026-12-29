@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import main
-from explainer_dsl.dataviz import CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP
-from explainer_dsl.diagnostics import BeatError
-from explainer_dsl.welch3d import stage_html
+from pulse_deck.checker import check
+from pulse_deck.cli import main
+from pulse_deck.dataviz import CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP
+from pulse_deck.diagnostics import PulseError
+from pulse_deck.welch3d import stage_html
 
 
 EVIDENCE = Path(__file__).resolve().parents[1] / 'examples/evidence'
@@ -77,13 +77,13 @@ def test_stage_defaults_and_shot_overrides():
     ("seed=104", 'seed="#00' + 'ffff"', "E0001"),
 ])
 def test_invalid_cinema_declarations(old, new, code):
-    with pytest.raises(BeatError) as error:
+    with pytest.raises(PulseError) as error:
         check(SOURCE.replace(old, new, 1), EVIDENCE)
     assert code in error.value.codes
 
 
 def test_shutter_cli_rejects_invalid_samples(tmp_path, capsys):
-    path = tmp_path / "scene.beat"
+    path = tmp_path / "scene.pulse"
     path.write_text(SOURCE)
     assert main(["render", str(path), "--shutter-samples", "0"]) == 1
     assert "must be in 1..32" in capsys.readouterr().err
@@ -149,7 +149,7 @@ def test_render_shutter_samples_on_silent_portrait(tmp_path):
     if not shutil.which("ffmpeg") or not any(Path(p).exists() or shutil.which(p) for p in CHROME_CANDIDATES):
         pytest.skip("FFmpeg and Chrome required")
     shutil.copy2(EVIDENCE / "clarity_steering.json", tmp_path)
-    deck = tmp_path / "cinema.beat"
+    deck = tmp_path / "cinema.pulse"
     deck.write_text(SOURCE.replace("for 4s", "for 1.5s"))
     output = tmp_path / "cinema.mp4"
     assert main(["render", str(deck), "--shutter-samples", "3", "-o", str(output)]) == 0

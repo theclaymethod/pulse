@@ -1,0 +1,98 @@
+// A product demo of a live page. Record it, then render it:
+//   beat demo capture examples/font_lab_demo.pulse
+//   pulse render examples/font_lab_demo.pulse -o out/font_lab_demo.mp4
+
+capture "font-lab" {
+  url "https://claytonkim.com/experiments/font-lab"
+  viewport desktop
+  js_enabled false
+  select fontlm ".fl-row:nth-child(4) .fl-title a"
+  select prompt "label[for=flt-p4]"
+  select field "#fl-blank"
+  select card ".flt-card"
+  select toggle ".flt-seg"
+  select raw ".flt-seg-raw"
+
+  goto
+  snapshot("hub")
+  click(fontlm)
+  click(prompt)
+  click(field)
+  type(field, "shall i compare ", 60)
+  type(field, "................................................................................................................", 30)
+  snapshot("written")
+  click(raw)
+  snapshot("raw")
+}
+
+capture "font-lab" {
+  url "https://claytonkim.com/experiments/font-lab/fontlm-v3/"
+  viewport mobile
+  js_enabled false
+  select prompt "label[for=flt-p4]"
+  select field "#fl-blank"
+
+  goto
+  click(prompt)
+  click(field)
+  type(field, "shall i compare ", 30)
+  snapshot("prompt")
+  type(field, "................................................................................................................", 30)
+  snapshot("written")
+}
+
+deck "Font Lab, live" : Explainer<1:1, 15s..24s> {
+  voice "founder-engineer" @ 1.00x
+  emit portrait
+  use lab = capture("captures/font-lab")
+
+  hook "This font is a *language model.*" {
+    motion: camera_dolly(1.05, 0, 0) duration=1.7s
+    motion: mask_rise exit
+    say "This font is a language model."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Font Lab, *live*" {
+    zoom_focus(target="fontlm", scale=2.2) on=word("live")
+    cursor_path(to="fontlm") on=word("with")
+    click_ripple(at="fontlm")
+    zoom_focus(target="card", scale=1.9, curve=editorial) duration=0.8s
+    say "Here's Font Lab, live, with JavaScript turned off."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Type a *prompt*" {
+    cursor_path(to="prompt") at=0.2s
+    click_ripple(at="prompt", style=press)
+    cursor_path(to="field")
+    click_ripple(at="field")
+    play()
+    say "Open a blank page and type a prompt."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Then just *periods*" {
+    play()
+    say "Now every period makes the font write more."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "One *switch*" {
+    zoom_focus(target="toggle", scale=2.7, curve=glide) duration=0.7s
+    cursor_path(to="raw") at=0.35s
+    spotlight_mask(target="toggle", dim=0.55, radius=22) at=0.4s
+    callout_pin(target="toggle", label="Pure CSS toggle", side=bottom) at=0.55s
+    say "Now switch it to raw text."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Only *periods*" {
+    click_ripple(at="raw", style=press) at=0.08s
+    zoom_focus(target="card", scale=1.9) at=0.35s duration=0.8s
+    say "All that red was just periods."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Same page, *your phone*" {
+    device_switch(from=desktop, to=mobile, state="prompt") at=0.1s
+    say "Same page, on a phone."
+  }
+  demo_stage(capture=lab, frame=browser, tilt_x=9, tilt_y=-13) "Still *zero JavaScript*" {
+    zoom_focus(target="field", scale=1.2, curve=glide)
+    play() at=0.25s
+    say "Still no JavaScript, just one font file."
+  }
+  stamp "Font Lab" {
+    item "One font file" DONE; item "Zero JavaScript" DONE; item "claytonkim.com" LIVE
+    say "Try it at Clayton Kim dot com."
+  }
+}

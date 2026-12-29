@@ -1,0 +1,11 @@
+{
+  "schema": "pulse.table/1",
+  "source": "Illustrative sailing and lock times in hours for two fictional ports. The map is schematic.",
+  "rows": [
+    {"id": "voyage", "cells": [
+      {"name": "sea", "value": 8},
+      {"name": "canal", "value": 6},
+      {"name": "queue", "value": 4}
+    ]}
+  ]
+}

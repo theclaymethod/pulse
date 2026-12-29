@@ -105,8 +105,8 @@ wheels = [
 ]
 
 [[package]]
-name = "explainer-dsl"
-version = "2.1.0"
+name = "pulse"
+version = "1.0.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]

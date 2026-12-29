@@ -1,6 +1,0 @@
-/// Built-in films need no external code. The linker replaces this file in its private build.
-namespace bloodshot.beat3
-
-pub fn native_linked(t: Thing) -> bool { false }
-pub fn native_seq(t: Thing) -> bloodshot.Seq { bloodshot.Seq.new() }
-pub fn draw_native(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, frame: ShotFrame, t: Thing, values: Vec<f64>, timeline: bloodshot.CompiledTimeline) {}

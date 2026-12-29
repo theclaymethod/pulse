@@ -1,0 +1,10 @@
+{
+  "schema": "pulse.table/1",
+  "source": "The original three-by-three floor in the square lesson, measured in tile widths.",
+  "rows": [
+    { "id": "floor", "cells": [
+      { "name": "side", "value": 3 },
+      { "name": "separate", "value": 900, "unit": "ms" }
+    ] }
+  ]
+}

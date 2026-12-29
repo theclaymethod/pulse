@@ -1,0 +1,256 @@
+/// The library: what a filmmaker can cast. Each kind owns its channels, its geometry at any state,
+/// what frames it, and what proves on screen that a channel changed. No time and no camera here.
+/// The renderer and the sight checker both read `pose`, so they cannot disagree about the world.
+namespace bloodshot.pulse
+
+pub fn v(x: f64, y: f64, z: f64) -> bloodshot.V3 { bloodshot.v3(x.to_f32(), y.to_f32(), z.to_f32()) }
+
+@derive(Copy)
+pub enum Shape {
+    Ring { inner: f64, outer: f64, height: f64 }
+    Ball { radius: f64 }
+    Block { x: f64, y: f64, z: f64 }
+    Cap { radius: f64 }
+}
+@derive(Copy)
+pub struct Part { shape: Shape, pose: bloodshot.Transform3D, paint: u64, glow: f64 = 0.0 }
+pub struct Label { text: str, at: bloodshot.V3, alpha: f64, size: f64 = 17.0 }
+pub struct World { parts: Vec<Part> = [], labels: Vec<Label> = [] }
+
+@derive(std.Json)
+pub struct Channel {
+    verb: str = "", curve: str = "",
+    name: str, initial: f64, low: f64, high: f64, over: f64,
+    unit: str = "", natural: bool = false, identity: bool = false,
+}
+@derive(std.Json)
+pub struct Region { name: str, x: f64, y: f64, w: f64, h: f64 }
+@derive(std.Json)
+pub struct GraphicArg { name: str, kind: str, text: str, number: f64, unit: str }
+@derive(std.Json)
+pub struct Artwork {
+    args: Vec<GraphicArg> = [],
+    paper: Vec<u8> = [], ink: Vec<u8> = [],
+    kind: str = "", source: str = "", take: u64 = 0, style: str = "", aspect: str = "1:1", key: str = "",
+}
+@derive(std.Json)
+pub struct Thing {
+    anchors: Vec<Anchor> = [], styles: Vec<str> = [],
+    media: Media = Media {}, mix: str = "", cues: str = "", poses: Vec<Pose> = [],
+    motion: bool = false,
+    art: Artwork = Artwork {},
+    digest: str = "", source_line: u64 = 0, module: str = "", code: str = "",
+    layout: str = "", desk_x: f64 = 0.0, desk_y: f64 = 0.0, desk_scale: f64 = 1.0,
+    name: str, kind: str, line: u64, channels: Vec<Channel> = [], parts: Vec<str> = [], count: u64 = 0,
+    names: Vec<str> = [], path: str = "", text: Vec<str> = [], place: str = "", regions: Vec<Region> = [], length: f64 = 0.0,
+}
+/// What must be seen for a change to be seen, or for a named part to count as looked at.
+/// A group is seen when all its points are. The whole is seen when `need` groups are.
+pub struct Witness { groups: Vec<Vec<bloodshot.V3>> = [], need: u64 = 1 }
+
+pub const STEEL: u64 = 0
+pub const BRASS: u64 = 1
+pub const DARK: u64 = 2
+pub const HEAT: u64 = 3
+pub const PALE: u64 = 4
+pub const PEOPLE: u64 = 5
+
+pub fn Thing.external(t: Thing) -> bool { t.kind == "scene" || t.kind == "clip" }
+pub fn Thing.flat(t: Thing) -> bool { t.external() || t.kind == "recording" || t.kind == "source" || t.kind == "rolling_circle" || t.kind == "blood" || t.kind == "graphic" }
+pub fn Thing.channel(t: Thing, name: str) -> Option<u64> {
+    for i in 0..t.channels.len() { if t.channels[i].name == name { return .Some(i) } }
+    .None
+}
+pub fn cap(x: f64) -> f64 { std.num.clamp<f64>(x, 0.0, 1.0) }
+pub fn glide(x: f64) -> f64 { let u = cap(x); u * u * u * (u * (u * 6.0 - 15.0) + 10.0) }
+priv const TAU: f64 = 6.283185307179586
+
+// ── thrust_bearing(balls = 14, load, gap, turned) ─────────────────────────────────────────────
+// Flat-race thrust bearing. Bottom ring centred on y = 0. No cage: declared simplification.
+priv const PITCH: f64 = 0.9
+priv const BALL: f64 = 0.17
+priv const RING_H: f64 = 0.24
+priv fn radial(a: f64) -> bloodshot.V3 { v(std.f64.cos(a), 0.0, -std.f64.sin(a)) }
+priv fn along(a: f64) -> bloodshot.V3 { v(-std.f64.sin(a), 0.0, -std.f64.cos(a)) }
+priv fn turned_at(p: bloodshot.V3, a: f64) -> bloodshot.Transform3D { bloodshot.Transform3D.at(p).yaw(a.to_f32()) }
+priv fn ball_y(gap: f64) -> f64 { RING_H * 0.5 + BALL + gap * 0.55 }
+priv fn top_y(gap: f64) -> f64 { RING_H + 2.0 * BALL + gap * 1.1 }
+
+priv fn bearing(t: Thing, at: Vec<f64>) -> World {
+    let load = at[0]
+    let gap = at[1]
+    let turn = at[2] * TAU / 360.0
+    let w = World {}
+    let ring = Shape.Ring { inner: 0.6, outer: 1.2, height: RING_H }
+    w.parts.push(Part { shape: ring, pose: bloodshot.Transform3D {}, paint: STEEL })
+    w.parts.push(Part { shape: ring, pose: turned_at(v(0.0, top_y(gap), 0.0), turn), paint: STEEL })
+    for i in 0..12 {
+        let a = turn + TAU * i.to_f64() / 12.0
+        let p = radial(a).mul(1.199).add(v(0.0, top_y(gap), 0.0))
+        w.parts.push(Part { shape: Shape.Block { x: 0.012, y: 0.15, z: 0.035 }, pose: turned_at(p, a), paint: DARK })
+    }
+    // The shaft hangs clear of the ring until it is loaded.
+    let seat = top_y(gap) + RING_H * 0.5 + (1.0 - load) * 0.4
+    w.parts.push(Part { shape: Shape.Ring { inner: 0.0, outer: 1.0, height: 0.16 }, pose: turned_at(v(0.0, seat + 0.08, 0.0), turn), paint: DARK })
+    w.parts.push(Part { shape: Shape.Ring { inner: 0.0, outer: 0.5, height: 5.0 }, pose: turned_at(v(0.0, seat + 2.6, 0.0), turn), paint: DARK })
+    for i in 0..5 {
+        let a = turn + TAU * i.to_f64() / 5.0
+        w.parts.push(Part { shape: Shape.Block { x: 0.012, y: 5.0, z: 0.05 }, pose: turned_at(radial(a).mul(0.5).add(v(0.0, seat + 2.68, 0.0)), a), paint: PALE })
+    }
+    // Rolling without slip between a still ring and a turning one: centres travel half the angle.
+    let orbit = turn * 0.5
+    let roll = orbit * PITCH / BALL
+    // Force passes only while everything touches: shaft seated, rings closed.
+    let press = cap((load - 0.97) / 0.03) * cap(1.0 - gap / 0.02)
+    let up = v(0.0, 1.0, 0.0)
+    for i in 0..t.count {
+        let a = orbit + TAU * (i.to_f64() + 0.5) / t.count.to_f64()
+        let p = radial(a).mul(PITCH.to_f32()).add(v(0.0, ball_y(gap), 0.0))
+        w.parts.push(Part { shape: Shape.Ball { radius: BALL }, pose: bloodshot.Transform3D.at(p), paint: BRASS })
+        let axis = along(a).mul(std.f64.cos(roll).to_f32()).add(up.mul(-std.f64.sin(roll).to_f32()))
+        w.parts.push(Part { shape: Shape.Ring { inner: BALL - 0.02, outer: BALL + 0.0015, height: 0.028 },
+            pose: bloodshot.Transform3D { x: radial(a), y: axis, z: radial(a).cross(axis), origin: p }, paint: DARK })
+        if press > 0.001 {
+            w.parts.push(Part { shape: Shape.Cap { radius: BALL + 0.003 }, pose: bloodshot.Transform3D.at(p), paint: HEAT, glow: press })
+            w.parts.push(Part { shape: Shape.Cap { radius: BALL + 0.003 }, pose: bloodshot.Transform3D.at(p).scaled(1.0, -1.0, -1.0), paint: HEAT, glow: press })
+        }
+    }
+    move w
+}
+priv fn bearing_witness(t: Thing, channel: str, at: Vec<f64>) -> Witness {
+    let w = Witness { need: 3 }
+    let turn = at[2] * TAU / 360.0
+    if channel == "contacts" {
+        for i in 0..t.count {
+            let a = turn * 0.5 + TAU * (i.to_f64() + 0.5) / t.count.to_f64()
+            let edge = radial(a).mul((PITCH + (BALL + 0.004) * 0.5).to_f32())
+            let rise = (BALL + 0.004) * 0.866
+            w.groups.push([edge.add(v(0.0, ball_y(at[1]) + rise, 0.0)), edge.add(v(0.0, ball_y(at[1]) - rise, 0.0))])
+        }
+    } else {
+        for i in 0..12 {
+            let a = turn + TAU * i.to_f64() / 12.0
+            let top = radial(a).mul(1.21).add(v(0.0, top_y(at[1]), 0.0))
+            let collar = radial(a).mul(1.01).add(v(0.0, top_y(at[1]) + RING_H * 0.5 + (1.0 - at[0]) * 0.4 + 0.08, 0.0))
+            w.groups.push(if channel == "gap" { [top, radial(a).mul(1.21)] } else if channel == "load" { [collar] } else { [top] })
+        }
+    }
+    move w
+}
+priv fn bearing_extent(part: str, at: Vec<f64>, azimuth: f64) -> Vec<bloodshot.V3> {
+    let out = Vec.new<bloodshot.V3>()
+    if part == "contacts" {
+        let front = TAU / 4.0 - azimuth * TAU / 360.0
+        for i in 0..7 {
+            let a = -front + TAU * (i.to_f64() - 3.0) / 20.0
+            for y in [ball_y(at[1]) - 0.3, ball_y(at[1]) + 0.3] { out.push(radial(a).add(v(0.0, y, 0.0))) }
+        }
+        return move out
+    }
+    for i in 0..16 {
+        let ring = radial(TAU * i.to_f64() / 16.0).mul(1.2)
+        out.push(ring.add(v(0.0, -0.12, 0.0)))
+        out.push(ring.add(v(0.0, top_y(at[1]) + 0.12, 0.0)))
+        if part.is_empty() { out.push(ring.mul(0.42).add(v(0.0, top_y(at[1]) + 1.1, 0.0))) }
+    }
+    move out
+}
+
+// ── fifo("Ana", "Ben", ..., joined, buffer, served) ───────────────────────────────────────────
+// The front of the line is +x. One item is the same two parts and the same name from first frame to last.
+priv const PITCH_X: f64 = 0.86
+priv fn slot_x(t: Thing, slot: f64) -> f64 { ((t.count.to_f64() - 1.0) * 0.5 - slot) * PITCH_X }
+priv fn item_slot(i: u64, at: Vec<f64>) -> f64 {
+    let n = i.to_f64()
+    let done = std.f64.floor(at[2])
+    let part = at[2] - done
+    let late = glide(cap(at[0] - n))
+    let slot = n - done
+    // Leave the newest departure in view. Earlier messages continue off the
+    // end of the track while the next one takes the exit position.
+    if n < done { return -1.5 - 3.0 * (at[2] - n - 1.0) }
+    if n == done { slot = -1.5 * glide(part / 0.6) } else { slot -= glide((part - 0.4) / 0.6) }
+    slot + (1.0 - late) * AWAY
+}
+priv const AWAY: f64 = 7.0
+priv fn item_height(buffer: f64) -> f64 { 0.92 - 0.42 * buffer }
+priv fn fifo(t: Thing, at: Vec<f64>) -> World {
+    let w = World {}
+    let b = at[1]
+    for i in 0..t.count {
+        let x = slot_x(t, item_slot(i, at))
+        let h = item_height(b)
+        let bob = 0.05 * std.f64.abs(std.f64.sin(item_slot(i, at) * 6.0)) * (1.0 - b)
+        let base = 0.05 * b * cap((item_slot(i, at) + 1.0) * 2.0) + bob
+        let paint = PEOPLE + i % 6
+        w.parts.push(Part { shape: Shape.Block { x: 0.5, y: 1.0, z: 0.5 },
+            pose: bloodshot.Transform3D.at(v(x, base + h * 0.5, 0.0)).scaled((0.8 + 0.36 * b).to_f32(), h.to_f32(), (0.62 + 0.54 * b).to_f32()), paint })
+        // The head sinks into the shoulders. Nothing is swapped, so there is no frame where Ana is gone.
+        let r = 0.2 - 0.08 * b
+        w.parts.push(Part { shape: Shape.Ball { radius: 0.2 },
+            pose: bloodshot.Transform3D.at(v(x, base + h + 0.17 - 0.45 * b, 0.0)).scaled((r / 0.2).to_f32(), (r / 0.2).to_f32(), (r / 0.2).to_f32()), paint })
+        w.labels.push(Label { text: t.names[i].clone(), at: v(x, base + h + 0.5 - 0.32 * b, -0.5 * b), alpha: 1.0 })
+    }
+    let width = t.count.to_f64() * PITCH_X + 0.06
+    let y = -0.4 + 0.425 * b
+    w.parts.push(Part { shape: Shape.Block { x: width, y: 0.05, z: 0.9 }, pose: bloodshot.Transform3D.at(v(0.0, y, 0.0)), paint: DARK })
+    for i in 0..t.count + 1 {
+        let x = slot_x(t, i.to_f64() - 0.5)
+        w.parts.push(Part { shape: Shape.Block { x: 0.03, y: 0.12, z: 0.9 }, pose: bloodshot.Transform3D.at(v(x, y + 0.05, 0.0)), paint: DARK })
+    }
+    w.labels.push(Label { text: "out", at: v(slot_x(t, -0.5), 0.0, 0.75), alpha: glide(b * 3.0 - 2.0) * glide(cap(at[2] * 4.0)), size: 15.0 })
+    w.labels.push(Label { text: "in", at: v(slot_x(t, t.count.to_f64() - 0.5), 0.0, 0.75), alpha: glide(b * 3.0 - 2.0) * glide(cap(at[2] * 4.0)), size: 15.0 })
+    move w
+}
+priv fn fifo_witness(t: Thing, channel: str, at: Vec<f64>) -> Witness {
+    let w = Witness {}
+    for i in 0..t.count {
+        let n = i.to_f64()
+        if channel == "joined" && n + 1.0 != std.f64.ceil(at[0]) { continue }
+        if n + 1.0 > std.f64.ceil(at[0]) { continue }
+        if n + 1.0 < at[2] { continue }
+        let x = slot_x(t, item_slot(i, at))
+        let crown = std.num.max(0.0, 0.39 - 0.54 * at[1])
+        w.groups.push([v(x, 0.05 * at[1] + item_height(at[1]) + crown + 0.07, 0.0)])
+    }
+    w.need = std.num.max(1u64, w.groups.len())
+    move w
+}
+priv fn fifo_extent(t: Thing, part: str) -> Vec<bloodshot.V3> {
+    let out = Vec.new<bloodshot.V3>()
+    let ends = if part == "front" { [slot_x(t, -0.5), slot_x(t, 0.5)] } else { [slot_x(t, -2.0), slot_x(t, t.count.to_f64() - 0.5)] }
+    for x in ends { for y in [0.0f64, 1.45] { for z in [-0.3f64, 0.45] { out.push(v(x, y, z)) } } }
+    move out
+}
+
+// ── dispatch ──────────────────────────────────────────────────────────────────────────────────
+/// Numbers a line can speak or show, so the picture and the words share one source.
+pub fn Thing.fact(t: Thing, name: str) -> Option<u64> {
+    if (t.kind == "thrust_bearing" && name == "balls") || (t.kind == "fifo" && name == "count") { .Some(t.count) } else { .None }
+}
+pub fn Thing.pose(t: Thing, at: Vec<f64>) -> World {
+    if t.kind == "thrust_bearing" { bearing(t, at) } else if t.kind == "fifo" { fifo(t, at) } else { World {} }
+}
+pub fn Thing.witness(t: Thing, channel: str, at: Vec<f64>) -> Witness {
+    if t.kind == "thrust_bearing" { bearing_witness(t, channel, at) } else { fifo_witness(t, channel, at) }
+}
+pub fn Thing.extent(t: Thing, part: str, at: Vec<f64>, azimuth: f64) -> Vec<bloodshot.V3> {
+    if t.kind == "thrust_bearing" { bearing_extent(part, at, azimuth) } else { fifo_extent(t, part) }
+}
+
+/// Is `p` inside this part? Used to march a sight line from a witness point to the eye.
+pub fn Part.holds(part: Part, p: bloodshot.V3) -> bool {
+    let d = p.sub(part.pose.origin)
+    let x = (d.dot(part.pose.x) / part.pose.x.dot(part.pose.x)).to_f64()
+    let y = (d.dot(part.pose.y) / part.pose.y.dot(part.pose.y)).to_f64()
+    let z = (d.dot(part.pose.z) / part.pose.z.dot(part.pose.z)).to_f64()
+    match part.shape {
+        Shape.Ring { inner, outer, height } => {
+            let r = x * x + z * z
+            r >= inner * inner && r <= outer * outer && std.f64.abs(y) * 2.0 <= height
+        }
+        Shape.Ball { radius } => x * x + y * y + z * z <= radius * radius
+        Shape.Block { x: w, y: h, z: l } => std.f64.abs(x) * 2.0 <= w && std.f64.abs(y) * 2.0 <= h && std.f64.abs(z) * 2.0 <= l
+        Shape.Cap { .. } => false
+    }
+}

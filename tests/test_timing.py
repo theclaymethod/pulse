@@ -5,15 +5,15 @@ from statistics import mean
 import pytest
 from conftest import BASE
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import main
-from explainer_dsl.ir import ALL_KINDS, VOICE_GRACE, swiss_beat_seconds
-from explainer_dsl.timing import (AUTO_TEMPO_RANGE, STRESSED_WORD_SECONDS, SYLLABLE_SECONDS, auto_tempo, deck_wpm,
+from pulse_deck.checker import check
+from pulse_deck.cli import main
+from pulse_deck.ir import ALL_KINDS, VOICE_GRACE, swiss_beat_seconds
+from pulse_deck.timing import (AUTO_TEMPO_RANGE, STRESSED_WORD_SECONDS, SYLLABLE_SECONDS, auto_tempo, deck_wpm,
                                   is_spelled, number_words, qwen_seconds, spelled_number, spoken_words, syllables, words)
 
 DATA = json.loads((Path(__file__).parent / "fixtures/qwen_timing.json").read_text())
 LEDGER, UNSEEN = DATA["calibration"], DATA["unseen"]
-PITCH_DECKS = Path.home() / "dev/exports/beat-pitch-empirical/decks"
+PITCH_DECKS = Path.home() / "dev/exports/pulse-pitch-empirical/decks"
 
 
 def limits(deck):
@@ -154,10 +154,10 @@ def test_checker_warns_before_audio_exists(base, monkeypatch):
 
 def test_historical_estimate_over_cut_warns(base, monkeypatch):
     """v1.2 rejected decks 06 and 10 once their audio was cached, though both had rendered."""
-    monkeypatch.setattr("explainer_dsl.checker.qwen_seconds", lambda *args: 3.65)
+    monkeypatch.setattr("pulse_deck.checker.qwen_seconds", lambda *args: 3.65)
     deck, warnings = check(BASE.replace("  use shot", "  voice qwen3 @ 1.8x\n  use shot"), base, profile="v11")
     assert all(beat.seconds == pytest.approx(3.4) for beat in deck.beats)
-    assert any(w.label == "Narration overlaps the next beat" for w in warnings if w.code == "W0608")
+    assert any(w.label == "Narration overlaps the next pulse" for w in warnings if w.code == "W0608")
 
 
 def test_chart_line_past_the_renderer_cut_is_reported(base, monkeypatch):
@@ -165,8 +165,8 @@ def test_chart_line_past_the_renderer_cut_is_reported(base, monkeypatch):
     chart = ('  bar_compare "Tests" { bounds (m.tests.passed - m.tests.total, m.tests.total); row "A" m.tests.passed; '
              'row "B" m.tests.total; say "Every test passes." }\n  stamp')
     source = BASE.replace("  use shot", "  voice qwen3 @ 1.8x\n  use shot").replace("  stamp", chart)
-    for seconds, codes in ((3.31, []), (3.45, ["Narration overlaps the next beat"])):
-        monkeypatch.setattr("explainer_dsl.checker.qwen_seconds",
+    for seconds, codes in ((3.31, []), (3.45, ["Narration overlaps the next pulse"])):
+        monkeypatch.setattr("pulse_deck.checker.qwen_seconds",
                             lambda text, tempo, value=seconds: value if text == "Every test passes." else 1.0)
         warnings = check(source, base)[1]
         assert [w.label for w in warnings if w.code == "W0608"] == codes
@@ -180,11 +180,11 @@ def test_qwen_still_rejects_a_line_the_renderer_would_cut(rejects):
 
 
 def test_legacy_auto_tempo_ignores_per_line_estimate(base, capsys, monkeypatch):
-    path = base / "auto.beat"
+    path = base / "auto.pulse"
     path.write_text(BASE.replace("  use shot", "  voice qwen3 @ 1.3x\n  use shot"))
     outputs = []
     for estimate in (1.0, 1.2):
-        monkeypatch.setattr("explainer_dsl.checker.qwen_seconds", lambda *args, value=estimate: value)
+        monkeypatch.setattr("pulse_deck.checker.qwen_seconds", lambda *args, value=estimate: value)
         assert main(["check", str(path), "--profile", "v11", "--auto-tempo"]) == 0
         outputs.append(capsys.readouterr().out.split("tempo=")[1].split()[0])
     assert outputs[0] == outputs[1] != "1.3x"
@@ -198,7 +198,7 @@ def test_auto_tempo_leaves_other_voices_alone(base):
 @pytest.mark.skipif(not PITCH_DECKS.is_dir(), reason="needs the CTX-PROD-322 export")
 @pytest.mark.parametrize("ledger", LEDGER, ids=lambda deck: deck["slug"])
 def test_real_pitch_decks_typecheck_with_low_drift(ledger, monkeypatch):
-    source = (PITCH_DECKS / f"{ledger['slug']}.beat").read_text()
+    source = (PITCH_DECKS / f"{ledger['slug']}.pulse").read_text()
     # The archived score directive has no bearing on measured speech timing.
     source = source.replace("  music m3\n", "")
     deck, _ = check(source, PITCH_DECKS, engine="qwen3", profile="v11")

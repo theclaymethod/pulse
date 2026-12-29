@@ -1,0 +1,94 @@
+/// A citation identifies a source interval. Only an equality is a mechanical assertion.
+namespace bloodshot.pulse
+
+priv fn Cut.bind_claim(c: Cut, t: Pulse, claim: Evidence) -> Evidence fails { Problem } {
+    let e = claim.clone()
+    let line = e.line
+    for span in t.phrases {
+        if span.name == e.phrase { e.start = span.start; e.end = span.end }
+    }
+    if e.end <= e.start { fail Problem { code: "T19", line, message: "No spoken cue ${e.phrase} in ${t.name}" } }
+    let (who, part) = split_name(e.target)
+    let .Some(k) = c.thing(who) else { fail Problem { code: "T19", line, message: "Unknown evidence subject $who" } }
+    let item = c.things[k]
+    e.digest = item.digest.clone()
+    if e.kind == "source" {
+        if item.kind != "source" || !part.is_empty() || item.source_line == 0 {
+            fail Problem { code: "T19", line, message: "Cite a pinned source, a recording between two times, or a channel with equals" }
+        }
+        e.source_line = item.source_line
+    } else if e.kind == "recording" {
+        if item.kind != "recording" || (!part.is_empty() && !item.parts.contains(part)) {
+            fail Problem { code: "T19", line, message: "${e.target} must name a recording or a region in it" }
+        }
+        if e.to_s <= e.from_s || e.to_s > item.length {
+            fail Problem { code: "T19", line, message: "Choose an increasing interval inside the ${item.length}s recording" }
+        }
+    } else {
+        let .Some(j) = item.channel(part) else { fail Problem { code: "T19", line, message: "Unknown measured channel ${e.target}" } }
+        if e.unit != item.channels[j].unit { fail Problem { code: "T19", line, message: "Claim unit disagrees with ${e.target}" } }
+        for f in e.start..e.end {
+            let actual = c.state(k,f.to_f64())[j]
+            if std.f64.abs(actual-e.value) > 1.0e-8 {
+                fail Problem { code: "T19", line, frame: f, message: "At frame $f, ${e.target} is $actual${e.unit}, expected ${e.value}${e.unit}" }
+            }
+            let seen = false
+            for target in c.score.shots[c.eye(f.to_f64()).shot].subjects {
+                if split_name(target).0 == who { seen = true }
+            }
+            if !seen { fail Problem { code: "T19", line, frame: f, message: "The camera leaves $who during ${e.phrase} at frame $f" } }
+        }
+    }
+    move e
+}
+
+pub fn Cut.verify_claims(mut c: Cut, film: Film) {
+    for i in 0..film.turns.len() {
+        for source in film.turns[i].claims {
+            let checked = try { c.bind_claim(c.score.turns[i],source)? } catch {
+                p => { c.errors.push(move p); continue }
+            }
+            c.score.turns[i].evidence.push(move checked)
+        }
+    }
+}
+
+/// A local edit list for fact checking. File paths never enter the model-facing plan.
+@derive(std.Json)
+pub struct Citation {
+    turn: str, say_line: u64, text: str, reference: Evidence, file: str,
+}
+@derive(std.Json)
+pub struct Ledger { schema: str = "pulse.evidence/1", fps: u64, claims: Vec<Citation> = [], cells: Vec<CellCitation> = [] }
+
+pub fn ledger(c: Cut) -> Ledger {
+    let book = Ledger { fps: c.score.fps, cells: c.score.cells.clone() }
+    for t in c.score.turns {
+        for e in t.evidence {
+            let k = c.thing(split_name(e.target).0) ?? 0
+            book.claims.push(Citation { turn: t.name.clone(), say_line: t.line,
+                text: t.text.clone(), reference: e.clone(), file: c.things[k].path.clone() })
+        }
+    }
+    move book
+}
+
+@derive(std.Json)
+pub struct Trace { schema: str = "pulse.trace/1", fps: u64, frames: u64, channels: Vec<Signal> = [], placements: Vec<Placement> = [], drives: Vec<Drive> = [] }
+pub fn trace(c: Cut, targets: Vec<str>) -> Trace fails { Problem } {
+    let out = Trace { fps: c.score.fps, frames: c.score.frames, placements: c.score.placements.clone(), drives: c.score.drives.clone() }
+    for target in targets {
+        let (name, prop) = split_name(target)
+        let .Some(k) = c.thing(name) else { fail Problem { code: "T2", line: 0, message: "Unknown subject $name" } }
+        let .Some(j) = c.things[k].channel(prop) else {
+            fail Problem { code: "T2", line: c.things[k].line, message: "Unknown channel $target" }
+        }
+        let signal = Signal { target: target.clone(), formula: "", line: c.things[k].line }
+        for s in c.score.signals {
+            if s.target == target { signal.formula = s.formula.clone(); signal.line = s.line }
+        }
+        for f in 0..c.score.frames { signal.samples.push(c.state(k,f.to_f64())[j]) }
+        out.channels.push(move signal)
+    }
+    move out
+}

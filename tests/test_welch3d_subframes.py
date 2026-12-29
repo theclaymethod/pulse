@@ -1,4 +1,4 @@
-"""Check Beat syntax, native adapter, real animated surface pixels and camera framing."""
+"""Check Pulse syntax, native adapter, real animated surface pixels and camera framing."""
 
 import platform
 import shutil
@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from explainer_dsl.checker import check
-from explainer_dsl.cli import compile_file, main
-from explainer_dsl.dataviz import (
+from pulse_deck.checker import check
+from pulse_deck.cli import compile_file, main
+from pulse_deck.dataviz import (
     CHROME_CANDIDATES,
     PAGE_SEEK_JS,
     _card_html,
     _ChromeCDP,
 )
-from explainer_dsl.diagnostics import BeatError
+from pulse_deck.diagnostics import PulseError
 
-FILM = Path(__file__).resolve().parents[1] / "examples/welch3d_cartridgeboy_v2_subframes.beat"
+FILM = Path(__file__).resolve().parents[1] / "examples/welch3d_cartridgeboy_v2_subframes.pulse"
 
 
 def test_showcase_binds_evidence_and_tracks_the_same_byte():
@@ -44,7 +44,7 @@ def test_showcase_binds_evidence_and_tracks_the_same_byte():
 
 
 def test_portable_starter_uses_programmable_faces_and_cutaway(tmp_path):
-    path = tmp_path / "weights.beat"
+    path = tmp_path / "weights.pulse"
     assert main(["new", "--template", "welch3d", str(path)]) == 0
     deck, warnings = compile_file(path)
     assert not warnings
@@ -106,7 +106,7 @@ def test_each_kind_binds_to_either_surface(call):
 )
 def test_invalid_subframes_have_diagnostics(invalid, code):
     source = FILM.read_text().replace("memory_banks(banks=m.font.banks, rate=3)", invalid, 1)
-    with pytest.raises(BeatError) as err:
+    with pytest.raises(PulseError) as err:
         check(source, FILM.parent)
     assert code in err.value.codes
 
@@ -129,7 +129,7 @@ def test_invalid_subframes_have_diagnostics(invalid, code):
     ],
 )
 def test_bad_cameras_and_materials(before, after, code):
-    with pytest.raises(BeatError) as err:
+    with pytest.raises(PulseError) as err:
         check(FILM.read_text().replace(before, after, 1), FILM.parent)
     assert code in err.value.codes
 

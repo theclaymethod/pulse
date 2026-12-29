@@ -1,0 +1,40 @@
+import "../../templates/graphics.pulse"
+
+film "What does a screen actually draw?"
+  frame 1080x1440 at 30
+  style "swiss"
+  voice en-US-AvaMultilingualNeural at 1.5x
+  audience "Someone who types every day."
+  goal "Explain how letters become shapes before the screen can light its pixels."
+
+cast
+  steps = step_pipeline(from = "../../../examples/templates_20_showcase.pulse", opacity = 0)
+  stack = layer_stack("The rendering stack", "Application", "Layout", "Rasterizer", "Display", active = 3, opacity = 0)
+
+use spread as page
+  heading = title
+  title = "Letters become *pixels.*"
+  left = steps
+  right = stack
+  pair = diagrams
+  whole = poster
+
+use introduce as start
+  whole = poster
+  heading = title
+  left = steps
+  right = stack
+  first = "Press a key."
+  next = "Which part draws the letter?"
+
+turn shape
+  say "Shaping picks the outline. | It can even join two letters."
+  look at steps fill 100% over 850ms
+
+turn light
+  say "The rasterizer works out | how much of each pixel it covers."
+  look at stack fill 100% over 1.1s
+
+turn both
+  say "The display gets the pixels. | It never has to read the word."
+  return to start.open over 1s

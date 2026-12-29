@@ -1,0 +1,189 @@
+/// Resolve visibility after framing. Keep the named camera intact beneath each cover.
+namespace bloodshot.pulse
+
+priv fn divisor(x: u64, y: u64) -> u64 {
+    let a = x
+    let b = y
+    while b != 0 { let r = a%b; a = b; b = r }
+    a
+}
+priv fn Shot.includes(s: Shot, subject: str) -> bool {
+    for name in s.subjects { if split_name(name).0 == subject { return true } }
+    false
+}
+
+priv fn Cut.check_screen(c: Cut, film: Film) fails { Problem } {
+    for p in c.score.placements {
+        if !p.insert() { continue }
+        for m in c.score.moves {
+            if m.at >= p.end || m.at+std.num.max(1u64,m.over) <= p.at { continue }
+            let frame = std.num.max(m.at,p.at)
+            fail Problem { code: "T25", line: p.line, frame, message: "${p.source} [${p.at},${p.end}) hides ${m.target} from line ${m.line} at frame $frame", help: "Move the cutaway to words after the move" }
+        }
+        for s in c.score.shots {
+            if s.at >= p.end || s.at+std.num.max(1u64,s.over) <= p.at { continue }
+            if s.over == 0 && s.at == 0 { continue }
+            let frame = std.num.max(p.at,s.at)
+            fail Problem { code: "T25", line: p.line, frame, message: "${p.source} covers a camera direction on line ${s.line} at frame $frame", help: "Place the cut after the insert" }
+        }
+        for i in 0..c.score.turns.len() {
+            let b = c.score.turns[i]
+            if p.end <= b.start || p.at >= b.start+b.frames { continue }
+            if b.ask && p.at < b.think_end && p.end > b.speech_end {
+                fail Problem { code: "T6", line: p.line, frame: b.speech_end, message: "Insert interrupts thinking time in ${b.name}" }
+            }
+            for cue in b.phrases {
+                if cue.start >= p.end || cue.end <= p.at { continue }
+                let line = 0u64
+                for e in film.turns[i].expects { if e.phrase == cue.name { line = e.line } }
+                for e in film.turns[i].claims { if e.phrase == cue.name { line = e.line } }
+                if line > 0 {
+                    let frame = std.num.max(cue.start,p.at)
+                    fail Problem { code: "T25", line: p.line, frame, message: "Insert hides required evidence for ${cue.name} on line $line at frame $frame", help: "Choose a later cue without a demonstration" }
+                }
+            }
+        }
+    }
+    for d in c.score.drives {
+        let who = split_name(d.target).0
+        let end = d.at + d.over
+        if end >= c.score.frames {
+            fail Problem { code: "T24", line: d.line, frame: end, message: "No visible frame for ${d.to_key} at $end", help: "Add a short rest after the drive" }
+        }
+        for s in c.score.shots {
+            if d.at < s.at && s.at < end {
+                fail Problem { code: "T24", line: d.line, frame: s.at, message: "Camera direction on line ${s.line} interrupts ${d.target} before ${d.to_key} at frame $end", help: "Cut after it lands, or split the passage at an authored key" }
+            }
+        }
+        for f in [d.at,end] {
+            let s = c.score.shots[c.eye(f.to_f64()).shot]
+            if !s.includes(who) {
+                fail Problem { code: "T24", line: d.line, frame: f, message: "${d.target} is outside the view from line ${s.line} at frame $f", help: "Show the subject throughout the drive and its landing" }
+            }
+            if c.score.cover(f) is .Some(i) {
+                fail Problem { code: "T25", line: c.score.placements[i].line, frame: f, message: "Insert hides ${d.to_key} on line ${d.line} at frame $f", help: "Leave a visible frame at the destination" }
+            }
+        }
+    }
+}
+
+priv fn even(n: f64) -> u64 { 2*(std.num.max(0.0,n)*0.5).round().to_u64() }
+
+/// Translate a solved flat camera to the even-pixel rectangle required by the project renderer.
+priv fn Cut.screen_rect(c: Cut, t: Thing, s: Shot) -> Vec<u64> fails { Problem } {
+    let zoom = c.score.width.to_f64()/s.distance
+    let w = t.media.width.to_f64()*t.desk_scale*zoom
+    let h = t.media.height.to_f64()*t.desk_scale*zoom
+    let x = c.score.width.to_f64()*0.5 + (t.desk_x-s.aim[0])*zoom
+    let y = c.score.height.to_f64()*0.41 + (t.desk_y-s.aim[1])*zoom
+    if t.external() && (x < -0.01 || y < -0.01 || even(w) < 2 || even(h) < 2 || even(x)+even(w) > c.score.width || even(y)+even(h) > c.score.height*4/10*2) {
+        fail Problem { code: "T23", line: s.line, frame: s.at, message: "${t.name} would be cropped or cover captions at frame ${s.at}", help: "Reduce fill, or put it in a separate shot" }
+    }
+    [even(x),even(y),even(w),even(h)]
+}
+
+/// Each intact motion gets one rational map. Only a frozen section may split around a cover.
+priv fn Cut.visible_run(mut c: Cut, t: Thing, s: Shot, first: u64, limit: u64) fails { Problem } {
+    if t.external() && s.over > 0 {
+        fail Problem { code: "T23", line: s.line, frame: s.at, message: "A live child needs a fixed parent frame. Cut to ${t.name} or move the camera in its own project" }
+    }
+    let rect = c.screen_rect(t,s)?
+    let start = first
+    let held = t.media.start.clone()
+    let line = t.line
+    let turn = s.turn.clone()
+    for d in c.score.drives {
+        if d.target != t.name { continue }
+        if d.at+d.over <= start { held = d.to_key.clone(); line = d.line; continue }
+        if d.at >= limit { break }
+        if d.at < start || d.at+d.over > limit {
+            fail Problem { code: "T24", line: d.line, frame: start, message: "Partial playback of ${t.name} would skip a key" }
+        }
+        let a = t.media.key(held,t.name,line)?
+        let b = t.media.key(d.to_key,t.name,d.line)?
+        if start < d.at {
+            c.score.placements.push(Placement { source: t.name.clone(), instance: t.name.clone(), line, view_line: s.line, kind: "hold",
+                turn: turn.clone(), at: start, end: d.at, local_from: a, local_to: a, from_key: held.clone(), to_key: held.clone(), rect: rect.clone() })
+        }
+        let g = divisor(b-a,d.over)
+        c.score.placements.push(Placement { source: t.name.clone(), instance: t.name.clone(), line: d.line, view_line: s.line, kind: "drive",
+            turn: d.turn.clone(), at: d.at, end: d.at+d.over, local_from: a, local_to: b, from_key: held.clone(), to_key: d.to_key.clone(),
+            numerator: (b-a)/g, denominator: d.over/g, relation: d.relation.clone(), cue: d.cue.clone(), rect: rect.clone() })
+        start = d.at+d.over
+        held = d.to_key.clone()
+        line = d.line
+        turn = d.turn.clone()
+    }
+    if start < limit {
+        let a = t.media.key(held,t.name,line)?
+        c.score.placements.push(Placement { source: t.name.clone(), instance: t.name.clone(), line, view_line: s.line, kind: "hold",
+            turn, at: start, end: limit, local_from: a, local_to: a, from_key: held.clone(), to_key: held.clone(), rect })
+    }
+}
+
+/// A Bloodshot canvas belongs to a packaged project for the whole film. Two placements of
+/// that same project share a canvas only if their visible intervals do not overlap.
+priv struct ChildCanvas { thing: u64, end: u64 }
+priv fn Cut.check_canvases(c: Cut) fails { Problem } {
+    let slots = Vec.new<ChildCanvas>()
+    let owners = Vec.new<str>()
+    let pixels = 0u64
+    for p in c.score.placements {
+        let .Some(k) = c.thing(p.source) else { continue }
+        let t = c.things[k]
+        if t.media.engine != "bloodshot" { continue }
+        let reused = false
+        for i in 0..slots.len() {
+            let prior = c.things[slots[i].thing]
+            if prior.path == t.path && prior.digest == t.digest && slots[i].end <= p.at {
+                slots[i].end = p.end
+                reused = true
+                break
+            }
+        }
+        if reused { continue }
+        pixels += t.media.width*t.media.height
+        slots.push(ChildCanvas { thing: k, end: p.end })
+        owners.push(t.name.clone())
+        if slots.len() > 4 || pixels > 3840*2160 {
+            let names = std.text.join(owners,", ")
+            fail Problem { code: "T23", line: p.line, frame: p.at,
+                message: "${p.source} at frame ${p.at} needs ${slots.len()} child canvases ($names), $pixels pixels. Bloodshot allows four across the film totaling 3840×2160 pixels",
+                help: "Only nonoverlapping shots of the same project share a canvas. Explicitly render a child as a clip or split the film" }
+        }
+    }
+}
+
+pub fn Cut.compose(mut c: Cut, film: Film) fails { Problem } {
+    c.check_screen(film)?
+    let inserts = c.score.placements.clone()
+    for i in 0..c.score.shots.len() {
+        let s = c.score.shots[i].clone()
+        let limit = if i+1 < c.score.shots.len() { c.score.shots[i+1].at } else { c.score.frames }
+        for k in 0..c.things.len() {
+            if !c.things[k].timeline() || !s.includes(c.things[k].name) { continue }
+            let t = c.things[k].clone()
+            let from = s.at
+            while from < limit {
+                let end = limit
+                for p in inserts {
+                    if p.end <= from || p.at >= limit { continue }
+                    if p.at <= from { from = p.end; end = from; break }
+                    end = std.num.min(end,p.at)
+                }
+                if end > from { c.visible_run(t,s,from,end)?; from = end }
+            }
+        }
+    }
+    // Keep the public score in editorial order, including inline covers written out of order.
+    for i in 1..c.score.placements.len() {
+        let j = i
+        while j > 0 && c.score.placements[j-1].at > c.score.placements[j].at {
+            let tmp = c.score.placements[j-1].clone()
+            c.score.placements[j-1] = c.score.placements[j].clone()
+            c.score.placements[j] = move tmp
+            j -= 1
+        }
+    }
+    c.check_canvases()?
+}

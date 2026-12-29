@@ -422,6 +422,9 @@ priv fn trace(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,
     }
 }
 
+/// The body layouts keep one title and evidence block across a cut. A brief or a rig has its own page.
+priv fn shares_page(a:str,b:str)->bool { a!="brief" && a!="rig" && b!="brief" && b!="rig" }
+
 impl bloodshot.Painter for Story {
     fn draw(s:Story,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
         let frame=sample.t_ns.to_f64()*0.00000003+0.00001
@@ -450,8 +453,8 @@ impl bloodshot.Painter for Story {
             }
             let enter=if prev.is_empty() {1.0} else {appear(frame,since)}
             let leave=if next.is_empty() {1.0} else {ease(until.to_f64()-1.0-frame,0,5.0)}
-            let page=(if !prev.is_empty() && (prev=="brief")!=(layout=="brief") {enter} else {1.0})
-                *(if !next.is_empty() && (next=="brief")!=(layout=="brief") {leave} else {1.0})
+            let page=(if !prev.is_empty() && shares_page(prev,layout) {1.0} else {enter})
+                *(if !next.is_empty() && shares_page(next,layout) {1.0} else {leave})
             let body=enter*leave
             if layout=="brief" { brief(s,frame,page,mut view,mut stage,mut pen) }
             else if layout=="rig" {

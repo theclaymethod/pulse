@@ -1,0 +1,90 @@
+namespace bloodshot.pulse
+
+pub struct Issue { line: u64, detail: str }
+pub struct Node { key: str, x: f64, y: f64, label: str }
+pub struct Event { frame: u64, kind: str, from: str, to: str = "", x: f64 = 0.0, y: f64 = 0.0 }
+pub struct Story {
+    nodes: Vec<Node> = [], events: Vec<Event> = [],
+    title: str = "", frames: u64 = 0,
+}
+priv fn coord(w: str, limit: u64, line: u64) -> u64 fails { Issue } {
+    let n = std.num.parse_u64(w) ?? limit
+    if n >= limit { fail Issue { line, detail: "Expected a whole number below $limit, got $w" } }
+    n
+}
+priv fn node_id(story: Story, key: str, line: u64) -> u64 fails { Issue } {
+    for i in 0..story.nodes.len() { if story.nodes[i].key == key { return i } }
+    fail Issue { line, detail: "Unknown node $key" }
+}
+priv fn rest(words: Vec<str>, start: u64) -> str {
+    std.text.join(words.slice(start,words.len())," ")
+}
+
+pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails { Issue } {
+    let s = Story {}
+    let line = 0u64
+    let last = 0u64
+    let seen = Vec.new<str>()
+    for raw in text.lines() {
+        line += 1
+        let row = raw.trim()
+        if row.is_empty() || row.starts_with("#") { continue }
+        let w = row.split(" ")
+        if w.len() < 2 || w.contains("") { fail Issue { line, detail: "Separate words with one space" } }
+        if w[0]=="update" && s.title.is_empty() { s.title = rest(w,1); continue }
+        if s.title.is_empty() { fail Issue { line, detail: "Open with update TITLE" } }
+        if s.frames>0 { fail Issue { line, detail: "Nothing can follow end" } }
+        if w[0]=="node" && w.len()>=5 {
+            for n in s.nodes { if n.key==w[1] { fail Issue { line, detail: "Duplicate node ${n.key}" } } }
+            let x=coord(w[2],931,line)?
+            let y=coord(w[3],1181,line)?
+            let label=rest(w,4)
+            if x<150 || y<370 || label.len()>16 { fail Issue { line, detail: "Node needs x 150..930, y 370..1180 and a short label" } }
+            s.nodes.push(Node { key:w[1].clone(), x:x.to_f64(), y:y.to_f64(), label:move label })
+            continue
+        }
+        if w[0]=="end" && w.len()==2 {
+            s.frames=coord(w[1],108001,line)?
+            if s.frames<=last { fail Issue { line, detail:"End after the last cue" } }
+            continue
+        }
+        if w.len()<3 { fail Issue {line,detail:"Expected FRAME action subject"} }
+        let frame=coord(w[0],108000,line)?
+        if frame<last { fail Issue {line,detail:"Cues must follow presentation order"} }
+        last=frame
+        let kind=w[1]
+        let key=w[2]
+        let e=Event { frame, kind:kind.clone(), from:key.clone() }
+        if "goal change before after criterion limit decision mechanism".split(" ").contains(kind) {
+            e.from=rest(w,2)
+            if e.from.len()>38 { fail Issue {line,detail:"Shorten this cue to 38 bytes"} }
+        } else if kind=="proof" && w.len()>=4 {
+            let needle=rest(w,3)
+            let body=std.sys.Fs.read_text(std.path.join(folder,key)) ?? ""
+            if !body.lines().contains(needle) { fail Issue {line,detail:"No matching evidence line in $key"} }
+            e.from=needle.clone()
+        } else {
+            let _=node_id(s,key,line)?
+            if kind=="flow" && w.len()==4 {
+                let _=node_id(s,w[3],line)?
+                if key==w[3] { fail Issue {line,detail:"Choose a different destination"} }
+                e.to=w[3].clone()
+            } else if kind=="state" && w.len()==4 && "ready running failed passed".split(" ").contains(w[3]) {
+                e.to=w[3].clone()
+            } else if kind=="move" && w.len()==5 {
+                e.x=coord(w[3],931,line)?.to_f64()
+                e.y=coord(w[4],1181,line)?.to_f64()
+                if e.x<150.0 || e.y<370.0 { fail Issue {line,detail:"Move outside safe area"} }
+            } else { fail Issue {line,detail:"Use flow A B, move A X Y or state A ready|running|failed|passed"} }
+        }
+        if kind=="proof" && !seen.contains("criterion") { fail Issue {line,detail:"State a criterion before proof"} }
+        if kind=="decision" && !seen.contains("proof") { fail Issue {line,detail:"Show proof before deciding"} }
+        seen.push(kind.clone())
+        s.events.push(move e)
+    }
+    for required in ["goal","change","criterion","proof","decision"] {
+        if !seen.contains(required) { fail Issue {line,detail:"Missing $required"} }
+    }
+    if s.frames==0 { fail Issue {line,detail:"Missing end FRAME"} }
+    move s
+}

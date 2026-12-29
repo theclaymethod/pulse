@@ -7,7 +7,6 @@ import pytest
 
 from pulse_deck import pages, video  # noqa: F401
 from pulse_deck.checker import check
-from pulse_deck.diagnostics import PulseError
 
 BASE = '''deck "Fixture" {
   use shot = file("shot.png")
@@ -45,19 +44,6 @@ def base(tmp_path):
 def accepts(base):
     def run(source):
         return check(source, base)[0]
-    return run
-
-
-@pytest.fixture
-def rejects(base):
-    def run(source, code, line=None):
-        with pytest.raises(PulseError) as caught:
-            check(source, base)
-        found = [d for d in caught.value.diagnostics if d.code == code]
-        assert found, f"expected {code}, got {caught.value.codes}"
-        if line is not None:
-            assert found[0].span.line == line
-        return found[0]
     return run
 
 

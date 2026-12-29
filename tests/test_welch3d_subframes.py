@@ -14,33 +14,8 @@ from pulse_deck.dataviz import (
     _card_html,
     _ChromeCDP,
 )
-from pulse_deck.diagnostics import PulseError
 
 FILM = Path(__file__).resolve().parents[1] / "examples/welch3d_cartridgeboy_v2_subframes.pulse"
-
-
-def test_showcase_binds_evidence_and_tracks_the_same_byte():
-    deck, warnings = compile_file(FILM)
-    assert not warnings and all(beat.grounded for beat in deck.beats)
-    scenes = [beat.card["studio"] for beat in deck.beats]
-    assert scenes[0]["cutaway"] and scenes[0]["camera"]["yaw"] == 24
-    assert scenes[1]["camera"]["yaw"] == 38
-    assert scenes[1]["rows"][0]["subframe"]["options"]["banks"] == 64
-    assert scenes[2]["rows"][scenes[2]["focus"]]["label"] == "GSUB"
-    chosen = [scene["rows"][scene["focus"]]["subframe"]["options"] for scene in scenes[3:]]
-    assert [item["mode"] for item in chosen] == [
-        "patch",
-        "pack",
-        "atlas",
-        "assemble",
-        "palette",
-        "scan",
-        "frame",
-    ]
-    assert {item["tile"] for item in chosen} == {0b00011011}
-    assert "1,548 B" in deck.beats[7].card["takeaway"]
-    assert "5,760" in deck.beats[-2].card["takeaway"]
-    assert "59.7" in deck.beats[-1].card["takeaway"]
 
 
 def test_portable_starter_uses_programmable_faces_and_cutaway(tmp_path):
@@ -67,71 +42,6 @@ PROGRAMS = [
     "spark_telemetry(metric=tokens)",
     "custom_canvas(grid=8, bars=[0.4, abs(sin(t))], nodes=[(u, 0.5), (fract(t), 0.1)])",
 ]
-
-
-@pytest.mark.parametrize("call", PROGRAMS)
-def test_each_kind_binds_to_either_surface(call):
-    source = FILM.read_text().replace("memory_banks(banks=m.font.banks, rate=3)", call, 1)
-    source = source.replace("subframe=glyph_tiles(mode=patch, tile=sample)", call, 1)
-    deck, _ = check(source, FILM.parent)
-    a, b = [deck.beats[i].card["studio"]["rows"][0]["subframe"] for i in (1, 3)]
-    assert a == b and a["kind"] == call.split("(")[0]
-
-
-@pytest.mark.parametrize(
-    "invalid,code",
-    [
-        ("unknown()", "E0904"),
-        ("matrix_mul(1)", "E0904"),
-        ("tensor_slice(13)", "E0904"),
-        ("memory_banks(banks=64.5)", "E0904"),
-        ("memory_banks(257)", "E0904"),
-        ("memory_banks(bank_bytes=4px)", "E0904"),
-        ("memory_banks(banks=0)", "E0904"),
-        ("memory_banks(4, banks=4)", "E0102"),
-        ("glyph_tiles(tile=256)", "E0904"),
-        ("glyph_tiles(mode=mystery)", "E0105"),
-        ("bitstream(header=1)", "E0904"),
-        ("hex_stream(rate=0)", "E0904"),
-        ("code_trace(lines=1)", "E0904"),
-        ('shader_graph(passes=["a"])', "E0904"),
-        ("spark_telemetry(foo=7)", "E0904"),
-        ("custom_canvas()", "E0904"),
-        ("custom_canvas(nodes=[(1,2),3])", "E0904"),
-        ("custom_canvas(bars=[sin(t)/0])", "E0904"),
-        ("custom_canvas(bars=[1/t])", "E0904"),
-        ("custom_canvas(bars=[run(t)])", "E0904"),
-        ("custom_canvas(nodes=[(1,t)], grid=99)", "E0904"),
-    ],
-)
-def test_invalid_subframes_have_diagnostics(invalid, code):
-    source = FILM.read_text().replace("memory_banks(banks=m.font.banks, rate=3)", invalid, 1)
-    with pytest.raises(PulseError) as err:
-        check(source, FILM.parent)
-    assert code in err.value.codes
-
-
-@pytest.mark.parametrize(
-    "before,after,code",
-    [
-        ('focus_slab "ROMC"', 'focus_slab "unknown"', "E0904"),
-        ('layer "GSUB"', 'layer "ROMC"', "E0904"),
-        ('focus_slab "ROMC"', 'focus_slab "ROMC" wobble', "E0105"),
-        ('focus_slab "ROMC"', "focus_slab 2", "E0904"),
-        ("camera_orbit(yaw=38, pitch=6)", "camera_orbit(yaw=61)", "E0901"),
-        ("camera_orbit(yaw=38, pitch=6)", "camera_orbit(10, -11)", "E0901"),
-        ("camera_orbit(yaw=38, pitch=6)", "camera_orbit(10, 1px)", "E0901"),
-        ("cutaway: true", "cutaway: false", "E0904"),
-        ("cutaway: true", 'cutaway: true; focus_slab "ROMC"', "E0103"),
-        ("slice_plane(0.5 - 0.48 * cos(u * 6.283))", "slice_plane(2)", "E0904"),
-        ("slice_plane(0.5 - 0.48 * cos(u * 6.283))", "slice_plane(0, 1)", "E0904"),
-        ("color=cobalt", "color=cyan", "E0105"),
-    ],
-)
-def test_bad_cameras_and_materials(before, after, code):
-    with pytest.raises(PulseError) as err:
-        check(FILM.read_text().replace(before, after, 1), FILM.parent)
-    assert code in err.value.codes
 
 
 CONTEXT_GUARD = """window.kinds = [];

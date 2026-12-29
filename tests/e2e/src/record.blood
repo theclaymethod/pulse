@@ -1,0 +1,82 @@
+namespace e2e
+
+// Use an explicit public action stream. Never infer assertions from child output.
+pub struct Recorder {
+    scenario: Scenario, app: str, fixtures: str, lines: str = "",
+}
+
+priv fn literal(s: str) -> str {
+    // Blood interpolates dollar signs even inside quoted strings.
+    std.json.encode(s).replace("$$", "$$$$")
+}
+
+/// An @ argument is a path relative to the fixture root supplied at replay.
+pub fn Recorder.act(mut r: Recorder, args: [str], code: u8)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if r.scenario.failed { return }
+    let actual = Vec.new<str>()
+    let source = Vec.new<str>()
+    for arg in args {
+        if arg.starts_with("@") {
+            let path = arg[1..arg.len()]
+            actual.push("${r.fixtures}/$path")
+            source.push("std.path.join(fixtures, ${literal(path)})")
+        } else {
+            actual.push(arg.clone())
+            source.push(literal(arg))
+        }
+    }
+    r.scenario.step(r.app, actual.view_of(), code, [])?
+    if r.scenario.failed { return }
+    r.lines.push("        flow.step(app, [${std.text.join(source, ", ")}], $code, [])?\n")
+    if r.scenario.last is .Some(got) {
+        std.sys.Stdio.write_err_bytes(got.stdout)?
+        std.sys.Stdio.write_err_bytes(got.stderr)?
+    }
+}
+
+/// Verify against the most recent action, without running it twice.
+pub fn Scenario.expect(mut t: Scenario, check: Expect)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if t.failed { return }
+    let reason = if t.last is .Some(got) { mismatch(check, t.dir, got)? } else { "no previous action" }
+    if !reason.is_empty() {
+        t.failed = true
+        std.sys.Stdio.write_err_bytes("FAIL ${t.title} step ${t.steps}: $reason in ${t.dir}\n")?
+        if t.last is .Some(got) { std.sys.Stdio.write_err_bytes("stdout: ${got.stdout}\nstderr: ${got.stderr}\n")? }
+    }
+}
+
+pub fn Recorder.verify(mut r: Recorder, check: Expect)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    r.scenario.expect(check)?
+    if r.scenario.failed { return }
+    let expression = match check {
+        .Out(s) => ".Out(${literal(s)})",
+        .Err(s) => ".Err(${literal(s)})",
+        .NoErr(s) => ".NoErr(${literal(s)})",
+        .Exact(s) => ".Exact(${literal(s)})",
+        .Save(s) => ".Save(${literal(s)})",
+        .File(s) => ".File(${literal(s)})",
+        .Absent(s) => ".Absent(${literal(s)})",
+        .Text { path, contains } => ".Text { path: ${literal(path)}, contains: ${literal(contains)} }",
+    }
+    r.lines.push("        flow.expect($expression)?\n")
+}
+
+pub fn Recorder.test_lines(r: Recorder) -> str {
+    "namespace replay
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let suite = e2e.Suite { root: args[0].clone() }
+        let app = args[1]
+        let fixtures = args[2]
+        let flow = suite.test(${literal(r.scenario.title)})?
+${r.lines}        suite.record(flow)?
+        suite.finish()?
+    }
+}
+"
+}

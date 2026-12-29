@@ -1,0 +1,7 @@
+check minimal.pulse
+expect out beats=4
+build minimal.pulse --target essay -o guide.html
+expect file guide.manifest.json
+expect text guide.html This capture is real compiler output.
+reject bad_claim.pulse
+expect err E0301

@@ -487,10 +487,10 @@ pulse targets
 - **Local voices** are selected with `--voice` or `voice "studio-narrator" @ 1x` inside a deck. Use `studio-narrator` for VoxCPM2 8-bit, `ainthony` or `chatterbox` for Chatterbox, and `am_michael` or `af_heart` for Kokoro.
 Pulse masters one dry mono narration track to −14 LUFS. Add the score and sound effects in the editor after export.
 
-Tests and proof build:
+Run the [Blood end-to-end suite](tests/README.md) to check the compiler and rendered outputs. The guide also covers recording and replaying CLI journeys and running the retained Python integrations.
 
-```
-PYTHONPATH=. .venv/bin/pytest -q
+```sh
+tests/run
 .venv/bin/python tools/build_v11_proof.py
 ```
 

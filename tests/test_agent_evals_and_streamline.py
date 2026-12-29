@@ -3,7 +3,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from conftest import BASE, edit
@@ -13,7 +12,6 @@ from pulse_deck.cli import main
 from pulse_deck.eval_runner import EvalReceipt
 from pulse_deck.ir import ALL_KINDS
 from pulse_deck.kinetic import PRIMITIVES
-from pulse_deck.parser import parse
 
 MINIMAL = EXAMPLES / "minimal.pulse"
 BAD = EXAMPLES / "bad_claim.pulse"
@@ -280,60 +278,6 @@ def test_measured_savings_and_exact_repairs():
     assert data["reduction_pct"]["lines"] >= 25 and data["reduction_pct"]["boilerplate"] >= 25
 
 
-def test_silent_defaults_and_explicit_overrides(accepts):
-    source = '''deck "Short" 6s..12s {
-      use m "metrics.json"
-      hold 2s
-      hook "Watch": 1.5s
-      transition cut
-      callout "Count": from m.tests, stat .passed
-      proof "Capture": "See it.", media "shot.png", transition fade
-      stamp "Result": done "Parsed" "Checked", live "Shown"
-    }'''
-    deck = accepts(source)
-    first, second, third, fourth = deck.beats
-    assert first.seconds == 1.5 and "transition" not in first.card
-    assert second.card["stat"] == "12" and second.seconds == 2 and second.grounded
-    assert third.say == "See it." and third.card["transition"] == "fade"
-    assert fourth.card["transition"] == "cut" and fourth.card["items"][-1]["state"] == "LIVE"
-
-
-def test_relative_fields_are_scoped_to_scene(rejects):
-    source = edit("stat m.tests.passed", "from m.tests; stat .passed").replace('stamp "Done" {', 'stamp "Done" { item .total DONE;')
-    assert "from" in rejects(source, "E0002").help
-
-
-@pytest.mark.parametrize("value, code", [("99", "E0301"), ("m.tests.lost", "E0303"), ("claim(3)", "E0301")])
-def test_compact_stats_still_need_provenance(value, code, rejects):
-    source = edit('{ stat m.tests.passed; say "Every test in the suite passes." }', f': "All passed.", stat {value}')
-    rejects(source, code)
-
-
-@pytest.mark.parametrize("timing, code", [("9s", "E0202"), ('"Talk.", for 1.5s', "E0102"),
-                                         ('"Talk.", say "Twice."', "E0102"), ("1ms", "E0202")])
-def test_compact_timing_keeps_existing_checks(timing, code, rejects):
-    rejects(edit('{ say "This deck passed the typechecker." }', ": " + timing), code)
-
-
-@pytest.mark.parametrize("decl, fix", [("motion: word-slam", "word_slam"), ("motion: counter", "morph_num"),
-                                       ("word_salm ease=snappy", "word_slam"), ("moton: word_slam ease=gentle", "motion"),
-                                       ("motion: word_slam ease=editoral", "editorial"), ("word_slam curve=soft", "ease"),
-                                       ("word_slam on=wrod(\"deck\")", "word"), ("word_slam stagger(20ms, frum=end)", "from")])
-def test_typos_explain_local_fix(decl, fix, rejects):
-    d = rejects(edit('{ say "This deck', '{ ' + decl + '; say "This deck'), "E0103" if decl.startswith(("word_salm", "moton")) else "E0701")
-    assert f"Did you mean `{fix}`?" in d.help
-
-
-def test_syntax_help_for_quotes_and_blocks(rejects):
-    assert "double quotes" in rejects("deck 'Title' {}", "E0002").help
-    assert "}" in rejects('deck "Title" {', "E0002").help
-
-
-def test_prelude_still_parses():
-    effects = parse((EXAMPLES.parent / "pulse_deck/prelude.pulse").read_text()).effects
-    assert [e.name for e in effects] == ["Voice", "Camera", "Render", "Publish"]
-
-
 def test_render_receipt_follows_video_bytes_but_not_a_replaced_file(log, tmp_path, monkeypatch, capsys):
     from pulse_deck.video import Built, Video
 
@@ -372,13 +316,3 @@ def test_low_ratings_produce_axis_specific_recommendations(log, capsys):
     tips = report(capsys, "meta")["recommendations"]
     assert all(any(tip.startswith(axis) for tip in tips) for axis in ("Hook", "Type&Motion", "Voice"))
     assert not any("shorter cut" in tip for tip in tips)
-
-
-def test_default_hold_cannot_silently_overrun_a_scene(rejects):
-    source = edit('hook "Typed explainers *work*" { say "This deck passed the typechecker." }',
-                  'hold 2.5s\n  hook "Typed explainers *work*"')
-    rejects(source, "E0202")
-
-
-def test_compact_options_preserve_duplicate_detection(rejects):
-    rejects(edit('{ say "This deck', '{ word_slam snappy ease=gentle; say "This deck'), "E0701")

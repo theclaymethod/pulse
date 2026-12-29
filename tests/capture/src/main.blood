@@ -1,0 +1,74 @@
+namespace capture
+
+priv fn safe_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with("-") || name.contains("..") { return false }
+    for c in std.bytes.of_str(name) {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+             c == '.' || c == '_' || c == '-') { return false }
+    }
+    true
+}
+
+// This adapter accepts public, local fixtures and a narrow set of read/build commands.
+// There is no shell, environment capture, arbitrary option forwarding or upload.
+priv fn handle(mut r: e2e.Recorder, line: str) -> bool
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let lower = std.text.lower(line)
+    for marker in ["password", "token", "secret", "authorization", "bearer ", "api_key", "api-key", "sk-", "ghp_", "://"] {
+        if lower.contains(marker) { return false }
+    }
+    let words = line.split(" ")
+    if words.len() < 2 { return false }
+    let verb = words[0]
+    let file = words[1]
+    if verb == "expect" {
+        if words.len() < 3 || r.scenario.steps == 0 { return false }
+        let value = std.text.join(words.slice(2, words.len()), " ")
+        if file == "out" { r.verify(.Out(value.clone()))? }
+        else if file == "err" { r.verify(.Err(value.clone()))? }
+        else if file == "file" && safe_name(value) { r.verify(.File(value.clone()))? }
+        else if file == "text" && words.len() >= 4 && safe_name(words[2]) {
+            r.verify(.Text { path: words[2].clone(), contains: std.text.join(words.slice(3, words.len()), " ") })?
+        } else { return false }
+    } else {
+        if !safe_name(file) || !(file.ends_with(".pulse") || file.ends_with(".json")) { return false }
+        if words.len() == 2 && (verb == "check" || verb == "trace" || verb == "reject") {
+            if verb == "reject" { r.act(["check", "@$file"], 1)? }
+            else { r.act([verb.clone(), "@$file"], 0)? }
+        } else if verb == "build" && words.len() == 6 && words[2] == "--target" &&
+            (words[3] == "essay" || words[3] == "sheet") && words[4] == "-o" && safe_name(words[5]) {
+            r.act(["build", "@$file", "--target", words[3].clone(), "-o", words[5].clone()], 0)?
+        } else { return false }
+    }
+    true
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let suite = e2e.Suite { root: args[0].clone() }
+        let r = e2e.Recorder { scenario: suite.test("Recorded CLI journey")?, app: args[1].clone(), fixtures: args[2].clone() }
+        let line = std.bytes.Bytes.new()
+        loop {
+            let n = std.sys.Stdio.read_in_max(mut line, 1)?
+            if line.len() > 4096 { std.sys.Process.exit(2) }
+            if n > 0 && line.byte(line.len()-1) != '\n' { continue }
+            let text = line.to_str()?
+            let input = text.trim()
+            if input == "done" { break }
+            if !input.is_empty() {
+                let start = r.lines.len()
+                if !handle(mut r, input)? {
+                    std.sys.Stdio.eprintln("Refused input. Use a public check, reject, trace, build or expect line. See tests/README.md.")
+                    std.sys.Process.exit(2)
+                }
+                if r.scenario.failed { std.sys.Process.exit(1) }
+                std.sys.Stdio.eprintln("Recorded: ${r.lines[start..r.lines.len()].trim()}")
+            }
+            if n == 0 { break }
+            line = std.bytes.Bytes.new()
+        }
+        if r.scenario.steps == 0 { std.sys.Stdio.eprintln("No actions recorded"); std.sys.Process.exit(2) }
+        std.sys.Stdio.write_out(r.test_lines())?
+    }
+}

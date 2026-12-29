@@ -1,0 +1,1 @@
+Package { name: "smoke", entry: "smoke.main", deps: [Dep { name: "e2e" }] }

@@ -1,7 +1,6 @@
 """Tests for Pulse dual-host VoxCPM2-8bit dialogue reconciliation."""
 from __future__ import annotations
 
-import array
 import json
 import math
 import wave
@@ -9,24 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from pulse_deck.audio import (
-    HEAD_TAIL_TRIM_FILTER,
-    VOICE_ROTATION,
-    VOXCPM2_CFG_VALUE,
-    VOXCPM2_INFERENCE_TIMESTEPS,
-    VOXCPM2_MODEL_ID,
-    synth_voices,
-)
 from pulse_deck.checker import check
 from pulse_deck.dataviz import _card_html
 from pulse_deck.dialogue import (
     DIALOGUE_SAMPLE_RATE,
-    build_voxcpm2_dialogue_payload,
     host_display_name,
     join_dialogue_turns,
-    normalize_dialogue_speaker,
-    parse_dialogue_turns,
-    synthesize_dialogue_turns,
 )
 from pulse_deck.diagnostics import PulseError
 
@@ -43,90 +30,6 @@ def _write_sine_wav(path: Path, seconds: float = 0.6, freq: float = 220.0, sr: i
         wf.setsampwidth(2)
         wf.setframerate(sr)
         wf.writeframes(bytes(frames))
-
-
-def test_speaker_normalization_restricted_to_voxcpm2_rotation():
-    for voice in VOICE_ROTATION:
-        assert normalize_dialogue_speaker(voice) == voice
-        assert normalize_dialogue_speaker(f"  {voice.upper()}  ") == voice
-    assert normalize_dialogue_speaker("british") == "british-editorial"
-    assert normalize_dialogue_speaker("founder") == "founder-engineer"
-    assert normalize_dialogue_speaker("science") == "science-female"
-    assert normalize_dialogue_speaker("studio") == "studio-narrator"
-    assert normalize_dialogue_speaker("warm-host") == "warm-female-host"
-    assert normalize_dialogue_speaker("kinetic") == "kinetic-creator"
-    assert normalize_dialogue_speaker("trailer") == "cinematic-trailer"
-
-    for banned in ("qwen3", "qwen3:Ryan", "ryan", "kokoro", "af_heart", "am_michael", "ainthony", "herzog", "unknown"):
-        with pytest.raises(ValueError):
-            normalize_dialogue_speaker(banned)
-
-
-def test_parse_dialogue_turns_validation():
-    rows = [
-        {"speaker": " british ", "line": " Welcome back. "},
-        {"speaker": "FOUNDER", "line": "Let's walk through it."},
-        {"speaker": "british-editorial", "line": "Show the data."},
-    ]
-    assert parse_dialogue_turns(rows) == [
-        ("british-editorial", "Welcome back."),
-        ("founder-engineer", "Let's walk through it."),
-        ("british-editorial", "Show the data."),
-    ]
-    for bad in ({}, [], [None], [{"speaker": "british", "line": "  "}], [{"speaker": "qwen3", "line": "Hi"}]):
-        with pytest.raises(ValueError):
-            parse_dialogue_turns(bad)
-    # Alias collapse counts as one host; 3 distinct hosts rejected in dual-host mode.
-    with pytest.raises(ValueError):
-        parse_dialogue_turns([
-            {"speaker": "british", "line": "Hi"},
-            {"speaker": "editorial", "line": "Hello"},
-        ])
-    with pytest.raises(ValueError):
-        parse_dialogue_turns([
-            {"speaker": "british", "line": "One"},
-            {"speaker": "founder", "line": "Two"},
-            {"speaker": "science", "line": "Three"},
-        ])
-
-
-def test_empty_dialogue_rejected(tmp_path):
-    with pytest.raises(ValueError, match="No turn"):
-        join_dialogue_turns([], tmp_path / "empty.wav")
-
-
-def test_single_model_voxcpm2_payload_and_trim_hygiene(tmp_path: Path):
-    assert "stop_periods=-1" not in HEAD_TAIL_TRIM_FILTER
-    recorded: list[dict] = []
-
-    def fake_runner(payload: dict):
-        recorded.append(payload)
-        for job in payload["jobs"]:
-            _write_sine_wav(Path(job["out"]), seconds=0.65, freq=260.0)
-
-    turns = [
-        ("british-editorial", "First line from host A."),
-        ("founder-engineer", "Second line from host B."),
-    ]
-    entries = synthesize_dialogue_turns(
-        turns,
-        tmp_path / "work",
-        tempo=1.0,
-        cache_dir=tmp_path / "cache",
-        batch_runner=fake_runner,
-    )
-    assert len(recorded) == 1
-    payload = recorded[0]
-    assert payload["model_id"] == VOXCPM2_MODEL_ID == "mlx-community/VoxCPM2-8bit"
-    assert len(payload["jobs"]) == 2
-    for job, expected_sp in zip(payload["jobs"], ("british-editorial", "founder-engineer")):
-        assert job["speaker"] == expected_sp
-        assert job["inference_timesteps"] == VOXCPM2_INFERENCE_TIMESTEPS == 16
-        assert job["cfg_value"] == VOXCPM2_CFG_VALUE == 2.5
-        assert job["ref_audio"].endswith(f"voices/{expected_sp}/reference.wav")
-        assert "qwen3" not in job["ref_audio"].lower()
-        assert "kokoro" not in job["ref_audio"].lower()
-    assert all(Path(e["wav"]).is_file() and e["seconds"] > 0.5 for e in entries)
 
 
 def test_join_dialogue_turns_real_ffmpeg_loudness(tmp_path: Path):

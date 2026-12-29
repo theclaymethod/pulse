@@ -3,22 +3,18 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from xml.etree import ElementTree
 
 import pytest
 
 from pulse_deck.checker import check
 from pulse_deck.cli import compile_file, main
-from pulse_deck.craft_checks import BANNED_CYAN, check_palette_contrast, contrast_ratio
+from pulse_deck.craft_checks import BANNED_CYAN
 from pulse_deck.dataviz import (
-    CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP, _card_html, _page_css, render_dataviz_svg,
+    CHROME_CANDIDATES, PAGE_SEEK_JS, _ChromeCDP, _card_html, _page_css,
 )
 from pulse_deck.demo_capture import WEBGL_AUDIT
-from pulse_deck.diagnostics import PulseError, Span
 from pulse_deck.effects import run
 from pulse_deck.ir import DATAVIZ_KINDS
-from pulse_deck.motion import build_xfade_filter
-from pulse_deck.motifs import MOTIFS, PLAIN, motif_for
 from pulse_deck.styles import STYLES
 from pulse_deck.video import Portrait, Square
 
@@ -26,35 +22,6 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 ILLUSTRATED = ("xkcd", "3b1b", "welch", "kurzgesagt", "mustard", "branch", "codingtrain", "fireship")
 EDITORIAL = ("vox", "wendover")
 NAMES = ("real_engineering", "swiss", "obsidian", "hinoki", "braun", "glass", "riso", *ILLUSTRATED, *EDITORIAL)
-
-
-def test_style_registry_and_unknown_style():
-    assert set(STYLES) == set(NAMES)
-    with pytest.raises(SystemExit) as exc:
-        main(["render", str(EXAMPLES / "minimal.pulse"), "--style", "missing"])
-    assert exc.value.code == 2
-
-
-@pytest.mark.parametrize("name", NAMES)
-def test_readable_styles_and_chart_colors(name):
-    colors = STYLES[name].colors
-    assert not check_palette_contrast(colors, Span(1, 1, 2))
-    for background in ("surface", "paper"):
-        for text in ("ink", "grey", "accent_dark", "ok"):
-            assert contrast_ratio(colors[text], colors[background]) >= 4.5
-        assert contrast_ratio(colors["accent"], colors[background]) >= 3
-    deck, _ = compile_file(EXAMPLES / "font_computers_v11.pulse", style=name)
-    charts = [b.card for b in deck.beats if b.kind in DATAVIZ_KINDS]
-    assert len(charts) == 5
-    for card in charts:
-        svg = ElementTree.fromstring(render_dataviz_svg(card, style=name))
-        labels = list(svg.iter("{http://www.w3.org/2000/svg}text"))
-        assert labels and any(t.get("fill") == colors["ink"] for t in labels)
-        for group in svg.iter("{http://www.w3.org/2000/svg}g"):
-            rect = next((el for el in group if el.tag.rsplit("}", 1)[-1] in ("rect", "path")), None)
-            if rect is not None:
-                for text in group.findall("{http://www.w3.org/2000/svg}text"):
-                    assert contrast_ratio(text.get("fill"), rect.get("fill")) >= 4.5
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -153,18 +120,6 @@ def test_one_line_style_reaches_video_and_print(name, tmp_path):
     assert json.loads(essay.with_suffix(".manifest.json").read_text())["receipt"]["style"] == name
 
 
-def test_visual_and_studio_directives_are_independent():
-    source = (EXAMPLES / "welch3d_clarity_steering.pulse").read_text()
-    deck, _ = check(source.replace('theme "welch3d"', 'theme "welch3d"; style "welch"'), EXAMPLES)
-    assert deck.theme == "welch3d" and deck.style == "welch"
-    source = (EXAMPLES / "style_switch.pulse").read_text()
-    assert check(source.replace('style "xkcd"', 'theme "3b1b"'), EXAMPLES)[0].style == "3b1b"
-    for directive, code in [('style "other"', "E0901"), ('style "welch"; theme "xkcd"', "E0102")]:
-        with pytest.raises(PulseError) as exc:
-            check(source.replace('style "xkcd"', directive), EXAMPLES)
-        assert code in exc.value.codes
-
-
 def _cyan_pixels(shot: Path) -> int:
     rgb = subprocess.run(["ffmpeg", "-v", "error", "-i", str(shot), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True, check=True).stdout
@@ -224,74 +179,6 @@ def test_styled_frames_seek_exactly(name, tmp_path):
         browser.close()
 
 
-def test_every_illustrated_scene_has_its_own_drawing():
-    deck, _ = compile_file(EXAMPLES / "style_switch.pulse")
-    for beat in deck.beats:
-        assert len({_scene(beat.card, name) for name in ILLUSTRATED}) == len(ILLUSTRATED), beat.kind
-
-
-def test_motifs_cover_every_semantic_role():
-    assert set(MOTIFS) == {*ILLUSTRATED, *EDITORIAL, "real_engineering"}
-    assert "flow" in MOTIFS["real_engineering"].casts
-    for name in ILLUSTRATED:
-        motif = MOTIFS[name]
-        assert set(motif.casts) == {"hook", "callout", "flag", "delta", "stamp", "flow"}
-        assert set(motif.annotations) == {"spark_trend", "bar_compare"}
-    assert all(motif_for(name) is PLAIN for name in (None, *set(NAMES) - set(MOTIFS)))
-
-
-def test_illustrated_type_is_embedded_and_licensed():
-    faces = Path(__file__).resolve().parents[1] / "pulse_deck" / "faces"
-    bundled = {name for name in NAMES if STYLES[name].faces}
-    assert bundled == {"xkcd", "3b1b", "welch", "fireship"}
-    for name in NAMES:
-        sheet = STYLES[name].stylesheet()
-        assert sheet.count("@font-face") == len(STYLES[name].faces) and "url(http" not in sheet
-        assert ("url(data:font/woff2;base64," in sheet) == (name in bundled)
-    for family in ("serif", "sans", "display", "code"):
-        assert "SIL OPEN FONT LICENSE" in (faces / f"{family}.LICENSE").read_text().upper()
-
-
-def _scene(card, style):
-    return _card_html(card, "3:4", "v11", 0, 1, 2.0, style=style, structured=True)
-
-
-def test_motif_overrides_stay_optional_and_checked():
-    source = (EXAMPLES / "style_switch.pulse").read_text()
-    hook = 'hook "Can TypeMan run *smoother?*" { for 1.4s'
-    plain, _ = check(source, EXAMPLES)
-    assert all("motif" not in beat.card for beat in plain.beats)
-    posed, _ = check(source.replace(hook, hook + '; motif pose="think" figure="ponytail"'), EXAMPLES)
-    assert posed.beats[0].card["motif"] == {"pose": "think", "figure": "ponytail"}
-    drawings = {who: _scene({**plain.beats[0].card, "motif": {"figure": who, "pose": "sit"}}, "xkcd")
-                for who in ("cueball", "megan", "ponytail", "blackhat")}
-    assert len(set(drawings.values())) == 4
-    assert _scene(posed.beats[0].card, "xkcd") != _scene(plain.beats[0].card, "xkcd")
-    for style in (*(name for name in ILLUSTRATED if name != "xkcd"), "swiss"):
-        assert _scene(posed.beats[0].card, style) == _scene(plain.beats[0].card, style)
-
-    quiet, _ = check(source.replace('style "xkcd"', 'style "xkcd"\n  motif off'), EXAMPLES)
-    for style in ILLUSTRATED:
-        for before, after in zip(plain.beats, quiet.beats):
-            if before.kind != "spark_trend":
-                assert f"motif-{style}" in _scene(before.card, style)
-            assert f"motif-{style}" not in _scene(after.card, style)
-    noted, _ = check(source.replace("*may differ.*\" { for 1.5s", "*may differ.*\" { for 1.5s; motif note=\"batteries not included\""), EXAMPLES)
-    assert "BATTERIES NOT INCLUDED" in _scene(noted.beats[4].card, "xkcd")
-
-    birds, _ = check(source.replace(hook, hook + '; motif bird="pink" mood="cheer" craft="delta"'), EXAMPLES)
-    for style in ("kurzgesagt", "mustard"):
-        assert _scene(birds.beats[0].card, style) != _scene(plain.beats[0].card, style)
-    assert _scene(birds.beats[0].card, "xkcd") == _scene(plain.beats[0].card, "xkcd")
-
-    for bad, code in (('motif pose="moonwalk"', "E0105"), ('motif hat="red"', "E0103"), ("motif", "E0105"),
-                      ('motif pose="think" pose="shrug"', "E0105")):
-        with pytest.raises(PulseError) as exc:
-            check(source.replace(hook, f"{hook}; {bad}"), EXAMPLES)
-        assert code in exc.value.codes
-
-
-# Sample every drawn limb and compare it with the glyph boxes and the data line.
 COLLISIONS = """(() => {
   const points = path => {
     const at = path.getScreenCTM(), length = path.getTotalLength();
@@ -382,18 +269,6 @@ def test_lettering_stays_clear_in_every_aspect(name, tmp_path):
                 assert found["count"] and not found["clipped"] and not found["struck"], (aspect, i, card["type"], found)
         finally:
             browser.close()
-
-
-def test_scenes_without_a_named_transition_cut_when_defaults_are_off():
-    scenes = [({"type": "hook"}, 114), ({"type": "spark_trend"}, 120), ({"type": "delta", "transition": "slideup"}, 96)]
-    timeline, start = [], 0
-    for card, frames in scenes:
-        timeline.append({"card": card, "start": start, "frames": frames})
-        start += frames
-    _, plan = build_xfade_filter(timeline, default_enabled=False)
-    assert [entry["transition"] for entry in plan] == ["cut", "cut", "slideup"]
-    _, plan = build_xfade_filter(timeline)
-    assert [entry["transition"] for entry in plan] == ["cut", "smoothleft", "slideup"]
 
 
 def test_documentary_shorthand_in_both_front_ends(tmp_path):

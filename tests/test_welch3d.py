@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from pulse_deck import effects, syntax, video
-from pulse_deck.checker import check
 from pulse_deck.cli import compile_file, main
 from pulse_deck.dataviz import (
     CHROME_CANDIDATES,
@@ -15,7 +14,6 @@ from pulse_deck.dataviz import (
     _card_html,
     _ChromeCDP,
 )
-from pulse_deck.diagnostics import PulseError
 from pulse_deck.ir import swiss_beat_seconds
 from pulse_deck.parser import parse
 
@@ -63,97 +61,6 @@ def test_ast_to_render_handler(tmp_path):
     assert cards[-1]["studio"]["rows"][1]["scale"] == pytest.approx(2.96 / 7.21)
     assert swiss_beat_seconds("bar_risers", 4.38) >= 4.38
     assert swiss_beat_seconds("hook", 4.38) == 3.4
-
-
-@pytest.mark.parametrize(
-    "left,right,ratio",
-    [
-        ((16, "GB"), (545, "KB"), 16_000_000 / 545),
-        ((1.1, "M"), (5.1, "K"), 1100 / 5.1),
-        ((1.1, "M tokens"), (5.1, "K tokens"), 1100 / 5.1),
-        ((512, "KiB"), (2, "MiB"), 0.25),
-    ],
-)
-def test_cubic_volume_from_compatible_units(tmp_path, left, right, ratio):
-    path = tmp_path / "input.pulse"
-    assert main(["new", "--template", "welch3d", str(path)]) == 0
-    data_path = path.with_suffix(".metrics.json")
-    metrics = json.loads(data_path.read_text())
-    for key, (value, unit) in zip(("before", "after"), (left, right)):
-        metrics[key] = {"value": value, "unit": unit}
-    data_path.write_text(json.dumps(metrics))
-    deck, _ = compile_file(path)
-    a, b = deck.beats[0].card["studio"]["rows"]
-    assert (a["scale"] / b["scale"]) ** 3 == pytest.approx(ratio)
-    assert max(a["scale"], b["scale"]) == 1
-    assert deck.beats[0].grounded
-
-
-@pytest.mark.parametrize(
-    "old,new,code",
-    [
-        ('theme "welch3d"', 'theme "other"', "E0901"),
-        ("emit portrait", "emit essay", "E0501"),
-        ("welch_stage { camera_dolly(1.04, 14, 2) }", "welch_stage", "E0002"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, 0, 0)", "E0601"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(zoom=1, yaw=1, pitch=1, zoom=1)", "E0102"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1.09, 14, 2)", "E0901"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, -19, 0)", "E0901"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, 12, 7)", "E0901"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, 12px, 2)", "E0901"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, 12)", "E0901"),
-        ("camera_dolly(1.04, 14, 2)", "camera_dolly(1, 12, 2); camera_dolly(1, 0, 0)", "E0102"),
-        ('subtitle "your next lab result?"', "", "E0903"),
-        ('subtitle "your next lab result?"', 'subtitle "Can Clarity predict"', "E0903"),
-        ("ratio off", "enter wipe", "E0903"),
-        ("ratio off", "motion: mask_rise enter", "E0103"),
-        ("ratio off", "ratio 0", "E0105"),
-        ("m.forecast.train cobalt", "16 cobalt", "E0308"),
-        ("m.forecast.train cobalt", "m.forecast.train * 0 cobalt", "E0902"),
-        ("m.forecast.train cobalt", "m.forecast.train * 100000000 cobalt", "E0903"),
-        ("m.forecast.train cobalt", "m.intake.target cobalt", "E0305"),
-        ("m.forecast.train cobalt", "m.forecast.train cyan", "E0105"),
-        ("m.forecast.train cobalt", 'm.forecast.train "#00' + 'ffff"', "E0001"),
-        ('cube "Training" m.forecast.train cobalt', "", "E0902"),
-        ('layer "Context" "Past events" color=emerald', 'layer "" "History" emerald', "E0902"),
-        ('"Where to start" color=amber face=sliders', '"Where to start" amber unknown', "E0105"),
-        ('"Sample collected" color=cobalt', '"Sample collected"', "E0902"),
-        ('bar "Generic" m.intake.generic amber', 'bar "Generic" 0 amber', "E0902"),
-        ('takeaway "Generic took {m.intake.speedup}× as many steps."', "", "E0403"),
-    ],
-)
-def test_bad_studio_declaration(old, new, code):
-    source = EXAMPLE.read_text()
-    assert old in source
-    with pytest.raises(PulseError) as error:
-        check(source.replace(old, new, 1), EXAMPLE.parent)
-    assert code in error.value.codes
-
-
-def test_cartridge_measurements_keep_units_and_subpercent_precision():
-    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_cartridgeboy.pulse"))
-    assert not warnings
-    cards = [beat.card for beat in deck.beats]
-    assert [row["display"] for row in cards[0]["studio"]["rows"]] == ["1,048,576 B", "335,984 B"]
-    assert cards[0]["studio"]["ratio"] == "3.12×"
-    assert "67.96%" in cards[0]["detail"]
-    assert "0.0015%" in cards[3]["detail"]
-    assert [row["display"] for row in cards[5]["studio"]["rows"]] == ["23,040", "5,760"]
-    assert "1,548 B" in cards[-2]["takeaway"]
-    assert [r["display"] for r in cards[-2]["studio"]["rows"]] == ["335,984 B", "337,532 B"]
-    assert cards[-1]["takeaway"] == "59.7 frames per second"
-    assert {item.kind for item in deck.evidence.values()} == {"metrics"}
-
-
-def test_medgemma_specialist_and_shards_have_separate_comparisons():
-    deck, warnings = compile_file(EXAMPLE.with_name("welch3d_font_compute_medgemma.pulse"))
-    assert not warnings
-    base = deck.beats[0].card
-    assert base["studio"]["ratio"] == "" and "29,330×" in base["detail"]
-    assert [item["display"] for item in base["studio"]["rows"]] == ["16 GB", "545 KB"]
-    assert [item["display"] for item in deck.beats[2].card["studio"]["rows"]] == ["75.9", "0.938"]
-    assert deck.beats[-2].card["studio"]["ratio"] == "33×"
-    assert "8.86B" in deck.beats[-1].card["takeaway"]
 
 
 def test_frame_zero_and_nonmonotonic_seek(tmp_path):

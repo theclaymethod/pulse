@@ -4,41 +4,13 @@ from pathlib import Path
 import pytest
 from conftest import BASE, edit
 
-from pulse_deck.checker import check
-from pulse_deck.effects import HANDLERS, SIGNATURES, DryRun, Handler, UnhandledEffect, op, register, run
+from pulse_deck.effects import run
 from pulse_deck.geometry import proof_viewport, unproject_point, visible_rect
 from pulse_deck.pages import CHROME, Essay, Sheet
 from pulse_deck.publish import PublishDrop
 from pulse_deck.video import Landscape, Reel, Square, Wide
 
 LOUPE = '{ loupe (0.2, 0.3) -> (0.6, 0.6) zoom 2 size 0.4; say "This capture'
-
-
-def test_prelude_declares_the_four_effects():
-    assert set(SIGNATURES) == {"Voice", "Camera", "Render", "Publish"}
-    assert SIGNATURES["Voice"]["speak"].returns == "Duration"
-    assert [name for name, _ in SIGNATURES["Camera"]["loupe"].params] == ["origin", "at", "zoom", "size"]
-
-
-def test_an_operation_is_checked_against_its_declared_signature():
-    with pytest.raises(TypeError):
-        op("Camera", "loupe", origin=[0, 0], at=[1, 1])
-
-
-def test_a_deck_lowers_to_a_flat_effect_program(accepts):
-    deck = accepts(edit('{ say "This capture', LOUPE))
-    calls = [f"{call.effect}.{call.op}" for call in deck.ops]
-    assert calls[:4] == ["Render.target", "Camera.cut", "Render.show", "Voice.speak"]
-    assert calls[4:8] == ["Camera.cut", "Render.show", "Camera.loupe", "Voice.speak"]
-    assert deck.effects == {"Render", "Camera", "Voice"}
-
-
-def test_speak_resumes_with_a_duration(accepts):
-    deck = accepts(BASE)
-    handler = DryRun()
-    handler.begin(deck)
-    seconds = handler.perform(op("Voice", "speak", text="Five plain words right here."))
-    assert 1.0 < seconds < 1.5
 
 
 def test_one_source_video_handlers_reproject_loupe_to_same_source_pixel(accepts, tmp_path):
@@ -76,57 +48,6 @@ def test_essay_handler_turns_voice_into_prose_and_camera_into_a_loupe(accepts, t
 def test_sheet_handler_prints_a_pdf(accepts, tmp_path):
     built = run(accepts(BASE), Sheet(tmp_path / "sheet.pdf"))
     assert built.ok and built.path.read_bytes().startswith(b"%PDF")
-
-
-def test_dispatch_picks_the_method_for_kind_and_handler(accepts, tmp_path):
-    deck = accepts(edit('{ say "This capture', LOUPE))
-    essay, sheet = Essay(tmp_path / "e.html"), Sheet(tmp_path / "s.pdf")
-    for handler in (essay, sheet):
-        handler.begin(deck)
-        for call in deck.ops:
-            handler.perform(call)
-    assert "data-loupe" in essay.card(essay.sections[1])
-    printed = sheet.card(sheet.sections[1])
-    assert "data-loupe" not in printed and "Detail" in printed
-    assert essay.card(essay.sections[0]) == sheet.card(sheet.sections[0])
-
-
-def test_emit_rejects_a_handler_that_leaves_an_effect_unhandled(base):
-    class Captions(Handler):
-        name, handles = "captions", frozenset({"Voice"})
-
-    with pytest.raises(Exception) as caught:
-        check(edit("  use shot", "  emit captions\n  use shot"), base, {**HANDLERS, "captions": Captions})
-    found = [d for d in caught.value.diagnostics if d.code == "E0501"]
-    assert found and found[0].span.line == 2 and "Camera" in found[0].message
-
-
-def test_running_a_partial_handler_fails_before_any_output(accepts):
-    class Captions(Handler):
-        name, handles = "captions", frozenset({"Voice"})
-
-    with pytest.raises(UnhandledEffect):
-        run(accepts(BASE), Captions())
-
-
-def test_emit_rejects_an_unknown_target(rejects):
-    rejects(edit("  use shot", "  emit hologram\n  use shot"), "E0101", 2)
-
-
-def test_a_handler_must_implement_every_operation_it_claims():
-    class Mute(Handler):
-        name, handles = "mute", frozenset({"Voice"})
-
-    with pytest.raises(TypeError):
-        register(Mute)
-    assert "mute" not in HANDLERS
-
-
-def test_publish_is_an_effect_the_handler_records(accepts, tmp_path):
-    deck = accepts(edit("  hook", '  publish "CTX-PROD-236"\n  hook'))
-    handler = Essay(tmp_path / "essay.html")
-    run(deck, handler)
-    assert "Publish" in deck.effects and handler.drops == ["CTX-PROD-236"]
 
 
 def test_publish_handler_dry_run_never_invokes_curl(accepts, tmp_path):

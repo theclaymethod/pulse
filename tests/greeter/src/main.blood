@@ -1,0 +1,12 @@
+namespace greeter
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.write_err_bytes("usage: greeter NAME\n")?
+            std.sys.Process.exit(2)
+        }
+        std.sys.Stdio.write_out("Hello, ${args[0]}!\n")?
+    }
+}

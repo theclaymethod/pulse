@@ -1,0 +1,26 @@
+film "What carries the load?"
+  frame 1080x1440 at 30
+  voice studio-narrator at 1.5x
+
+cast
+  bearing = thrust_bearing(balls = 14)
+
+turn press
+  say "This shaft [presses down hard](press), and it [still has to spin](spin)."
+  change bearing.load to 1 during press
+  change bearing.turned to 70deg during spin
+  look at bearing from 35 right 26 high
+
+turn apart
+  say "[Lift the top ring](lift). Between the steel rings sit {bearing.balls} brass balls."
+  change bearing.gap to 1 during lift
+  look at bearing from 60 left 24 high
+
+turn touch
+  say "[Close it](close), and each ball [touches both rings](touch). The weight goes through those points."
+  change bearing.gap to 0 at close
+  look at bearing.contacts from 50 left 3 high at close over 1.2s
+
+turn roll
+  say "Now [turn the top](roll). The balls roll, and the contact never breaks."
+  change bearing.turned to 220deg at roll over 3.2s

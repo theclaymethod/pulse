@@ -1,0 +1,510 @@
+/// The compiler: turns become a clock, one curve per channel, and one framed look at a time.
+/// Then it asks the questions a filmmaker asks at a rough cut, with geometry instead of taste.
+/// These are proxy checks. None of them measures whether a viewer understood.
+namespace bloodshot.beat3
+
+@derive(std.Json)
+pub struct HeardWord { start: f64, end: f64, heard: bool }
+@derive(std.Json)
+pub struct Take { text: str, voice: str, rate: f64, wav: str, seconds: f64, words: Vec<HeardWord> }
+@derive(std.Json)
+pub struct Takes { takes: Vec<Take> = [] }
+
+@derive(std.Json)
+pub struct Span { name: str, start: u64, end: u64 }
+@derive(std.Json)
+pub struct Beat {
+    name: str, start: u64, frames: u64, text: str, speech_end: u64, timing: str, wav: str = "",
+    phrases: Vec<Span> = [], ask: bool = false, think_end: u64 = 0,
+}
+/// One move of one channel, in absolute frames. Between moves a channel holds, across turns and cuts.
+@derive(std.Json)
+pub struct Move { target: str, turn: str, at: u64, over: u64, from: f64, to: f64, line: u64 }
+@derive(std.Json)
+pub struct Shot {
+    turn: str, subjects: Vec<str>, at: u64, over: u64, azimuth: f64, elevation: f64, fill: f64, flat: bool,
+    distance: f64 = 0.0, aim: Vec<f64> = [0.0, 0.0, 0.0], rect: Vec<f64> = [0.0, 0.0, 0.0, 0.0], line: u64,
+}
+@derive(std.Json)
+pub struct Score {
+    schema: str = "beat.score/3", title: str, width: u64, height: u64, fps: u64, frames: u64 = 0,
+    turns: Vec<Beat> = [], moves: Vec<Move> = [], shots: Vec<Shot> = [], notes: Vec<Problem> = [],
+}
+pub struct Cut { score: Score, things: Vec<Thing> = [], errors: Vec<Problem> = [] }
+
+pub const FOV: f64 = 24.0
+/// Captions own the bottom fifth. A look is framed into what is left.
+priv const CLEAR: f64 = 0.80
+priv const MIDDLE: f64 = 0.41
+priv const FILM_LOOK: f64 = 0.9
+
+pub fn split_name(target: str) -> (str, str) {
+    let dot = target.find(".") ?? target.len()
+    (target[0..dot].clone(), if dot < target.len() { target[dot + 1..target.len()].clone() } else { "" })
+}
+pub fn Cut.thing(c: Cut, name: str) -> Option<u64> {
+    for i in 0..c.things.len() { if c.things[i].name == name { return .Some(i) } }
+    .None
+}
+priv fn Cut.wrong(mut c: Cut, code: str, line: u64, message: str, help: str) {
+    c.errors.push(Problem { code: code.clone(), line, message: message.clone(), help: help.clone() })
+}
+/// Channel values of one thing at one frame. Everything downstream is a function of this.
+pub fn Cut.state(c: Cut, thing: u64, frame: f64) -> Vec<f64> {
+    let t = c.things[thing]
+    let out = Vec.new<f64>()
+    for ch in t.channels {
+        let value = ch.initial
+        let target = "${t.name}.${ch.name}"
+        for m in c.score.moves {
+            if m.target != target || frame < m.at.to_f64() { continue }
+            let u = cap((frame - m.at.to_f64()) / std.num.max<f64>(1.0, m.over.to_f64()))
+            value = m.from + (m.to - m.from) * (if ch.natural { u } else { glide(u) })
+        }
+        out.push(value)
+    }
+    move out
+}
+
+@derive(Copy)
+pub struct Eye { flat: bool, shot: u64, azimuth: f64, elevation: f64, distance: f64, aim: bloodshot.V3, rect: [f64; 4], left: [f64; 4], arrived: f64 }
+priv fn Shot.eye(s: Shot, index: u64) -> Eye {
+    Eye { flat: s.flat, shot: index, azimuth: s.azimuth, elevation: s.elevation, distance: s.distance,
+        aim: v(s.aim[0], s.aim[1], s.aim[2]), rect: [s.rect[0], s.rect[1], s.rect[2], s.rect[3]], left: [0.0, 0.0, 0.0, 0.0], arrived: 1.0 }
+}
+pub fn Cut.eye(c: Cut, frame: f64) -> Eye {
+    let now = c.score.shots[0].eye(0)
+    for i in 1..c.score.shots.len() {
+        let s = c.score.shots[i]
+        if frame < s.at.to_f64() { break }
+        let next = s.eye(i)
+        let u = if s.over == 0 { 1.0 } else { glide((frame - s.at.to_f64()) / s.over.to_f64()) }
+        now = Eye {
+            flat: next.flat, shot: i, azimuth: mix(now.azimuth, next.azimuth, u), elevation: mix(now.elevation, next.elevation, u)
+            distance: now.distance * std.f64.exp(std.f64.ln(next.distance / now.distance) * u)
+            aim: now.aim.lerp(next.aim, u.to_f32())
+            rect: next.rect, left: now.rect, arrived: u
+        }
+    }
+    now
+}
+priv fn mix(a: f64, b: f64, u: f64) -> f64 { a + (b - a) * u }
+priv fn toward(azimuth: f64, elevation: f64) -> bloodshot.V3 {
+    let a = azimuth * std.f64.PI / 180.0
+    let e = elevation * std.f64.PI / 180.0
+    v(std.f64.sin(a) * std.f64.cos(e), std.f64.sin(e), std.f64.cos(a) * std.f64.cos(e))
+}
+pub fn Eye.camera(e: Eye) -> bloodshot.Camera3D {
+    let eye = e.aim.add(toward(e.azimuth, e.elevation).mul(e.distance.to_f32()))
+    bloodshot.Camera3D { eye, target: e.aim, fov_y_deg: FOV.to_f32(), focus_distance: e.distance.to_f32() }
+}
+pub fn Score.aspect(s: Score) -> f64 { s.width.to_f64() / s.height.to_f64() }
+
+// ── framing ───────────────────────────────────────────────────────────────────────────────────
+/// The closest distance at which the subject stays in frame for the whole look, whatever it does.
+/// The author names a subject and an angle. A lens distance is never written down.
+priv fn Cut.frame_solid(mut c: Cut, i: u64, from: u64, to: u64) {
+    let s = c.score.shots[i].clone()
+    let points = Vec.new<bloodshot.V3>()
+    for name in s.subjects {
+        let (who, part) = split_name(name)
+        let k = c.thing(who) ?? 0
+        for step in 0..13 {
+            let f = from.to_f64() + (to - from).to_f64() * step.to_f64() / 12.0
+            for p in c.things[k].extent(part, c.state(k, f), s.azimuth) { points.push(p) }
+        }
+    }
+    let back = toward(s.azimuth, s.elevation)
+    let right = v(back.z.to_f64(), 0.0, -back.x.to_f64()).unit()
+    let up = back.cross(right)
+    let tall = std.f64.tan(FOV * std.f64.PI / 360.0)
+    let wide = tall * c.score.aspect()
+    let center = v(0.0, 0.0, 0.0)
+    let distance: f64 = 1.0
+    for _ in 0..8 {
+        distance = 0.5
+        for p in points {
+            let d = p.sub(center)
+            let near = d.dot(back).to_f64()
+            distance = std.num.max(distance, std.f64.abs(d.dot(right).to_f64()) / (wide * 0.94 * s.fill) + near)
+            distance = std.num.max(distance, std.f64.abs(d.dot(up).to_f64()) / (tall * (CLEAR - 0.04) * s.fill) + near)
+        }
+        let low: [f64; 2] = [1.0e9, 1.0e9]
+        let high: [f64; 2] = [-1.0e9, -1.0e9]
+        for p in points {
+            let d = p.sub(center)
+            let depth = distance - d.dot(back).to_f64()
+            let at = [d.dot(right).to_f64() / depth, d.dot(up).to_f64() / depth]
+            for k in 0..2 { low[k] = std.num.min(low[k], at[k]); high[k] = std.num.max(high[k], at[k]) }
+        }
+        center = center.add(right.mul(((low[0] + high[0]) * 0.5 * distance).to_f32())).add(up.mul(((low[1] + high[1]) * 0.5 * distance).to_f32()))
+    }
+    let aim = center.sub(up.mul((tall * 2.0 * (0.5 - MIDDLE) * distance).to_f32()))
+    c.score.shots[i].distance = distance
+    c.score.shots[i].aim = [aim.x.to_f64(), aim.y.to_f64(), aim.z.to_f64()]
+}
+pub const CODE_SIZE: f64 = 34.0
+/// Flat things share one desk, measured in recording pixels. A source line sits above the recording.
+pub fn Cut.flat_rect(c: Cut, name: str) -> [f64; 4] {
+    let (who, part) = split_name(name)
+    let t = c.things[c.thing(who) ?? 0]
+    if t.kind == "source" {
+        let x = 0.0
+        for other in c.things { if other.kind == "recording" && !other.regions.is_empty() { x = other.regions[0].x } }
+        let longest = 0u64
+        for row in t.text { longest = std.num.max(longest, row.len()) }
+        let h = 30.0 + t.text.len().to_f64() * CODE_SIZE * 1.3
+        return [x, -h - 24.0, longest.to_f64() * CODE_SIZE * 0.602, h]
+    }
+    for r in t.regions { if r.name == part { return [r.x, r.y, r.w, r.h] } }
+    [0.0, 0.0, t.regions[t.regions.len() - 1].w, t.regions[t.regions.len() - 1].h]
+}
+priv fn Cut.frame_flat(mut c: Cut, i: u64) {
+    let s = c.score.shots[i].clone()
+    let r = c.flat_rect(s.subjects[0])
+    for name in s.subjects {
+        let q = c.flat_rect(name)
+        let right = std.num.max(r[0] + r[2], q[0] + q[2])
+        let bottom = std.num.max(r[1] + r[3], q[1] + q[3])
+        r[0] = std.num.min(r[0], q[0])
+        r[1] = std.num.min(r[1], q[1])
+        r[2] = right - r[0]
+        r[3] = bottom - r[1]
+    }
+    let high = r[3] * c.score.aspect() / (CLEAR - 0.04)
+    let distance = std.num.max(r[2] / 0.94, high) / s.fill
+    let y = r[1] + r[3] * 0.5
+    c.score.shots[i].rect = [r[0], r[1], r[2], r[3]]
+    for name in s.subjects {
+        let t = c.things[c.thing(split_name(name).0) ?? 0]
+        if t.kind != "recording" { continue }
+        // Light the part itself, and never frame past the bottom edge of the real screen.
+        let q = c.flat_rect(name)
+        c.score.shots[i].rect = [q[0], q[1], q[2], q[3]]
+        y = std.num.min(y, t.regions[t.regions.len() - 1].h - (CLEAR - MIDDLE) * distance / c.score.aspect())
+    }
+    c.score.shots[i].distance = distance
+    c.score.shots[i].aim = [r[0] + r[2] * 0.5, y, 0.0]
+}
+
+// ── what can be seen ──────────────────────────────────────────────────────────────────────────
+/// "" when enough of the witness is in frame and unobstructed, otherwise what is in the way.
+priv fn Cut.blocked(c: Cut, thing: u64, what: str, frame: f64, eye: Eye) -> str {
+    let at = c.state(thing, frame)
+    let w = c.things[thing].witness(what, at)
+    let camera = eye.camera()
+    let aspect = c.score.aspect().to_f32()
+    let finder = camera.finder(aspect)
+    let world = c.things[thing].pose(at)
+    let seen = 0u64
+    let outside = 0u64
+    for group in w.groups {
+        let ok = true
+        for p in group {
+            let framed = if finder.project(p, aspect) is .Some(q) { q.u > 0.01 && q.u < 0.99 && q.v > 0.01 && q.v < CLEAR.to_f32() } else { false }
+            if !framed { outside += 1; ok = false; break }
+            let step = camera.eye.sub(p).unit().mul(0.02)
+            let probe = p.add(step.mul(0.5))
+            for _ in 0..160 {
+                probe = probe.add(step)
+                for part in world.parts { if part.holds(probe) { ok = false; break } }
+                if !ok { break }
+            }
+            if !ok { break }
+        }
+        if ok { seen += 1 }
+    }
+    if seen >= w.need { "" } else if outside * 2 > w.groups.len() { "outside the frame" } else { "hidden behind something else (${seen} of ${w.need} needed points clear)" }
+}
+priv fn Cut.watch(c: Cut, thing: u64, what: str, from: f64, to: f64) -> str {
+    let good = 0u64
+    let why = ""
+    for i in 0..8 {
+        let f = from + (to - from) * (i.to_f64() + 1.0) / 8.0
+        let b = c.blocked(thing, what, f, c.eye(f))
+        if b.is_empty() { good += 1 } else { why = move b }
+    }
+    if good >= 5 { "" } else { move why }
+}
+
+// ── compile ───────────────────────────────────────────────────────────────────────────────────
+priv const NUMBERS: str = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
+priv fn Cut.spoken(mut c: Cut, turn: Turn) -> str {
+    let text = turn.text.clone()
+    while text.contains("{") {
+        let open = text.find("{") ?? 0
+        let close = text.find_from("}", open) ?? text.len()
+        if close == text.len() { break }
+        let (who, what) = split_name(text[open + 1..close])
+        let said = "?"
+        if c.thing(who) is .Some(k) { if what == "first_arrival" && c.things[k].kind == "fifo" && !c.things[k].names.is_empty() {
+            said = c.things[k].names[0].clone()
+            if said.contains("{") { said = "?" }
+        } else if c.things[k].fact(what) is .Some(n) { said = NUMBERS.split(" ")[n].clone() } }
+        if said == "?" { c.wrong("T2", turn.say_line, "Nothing in the cast can fill ${text[open..close + 1]}", "") }
+        text = "${text[0..open]}$said${text[close + 1..text.len()]}"
+    }
+    move text
+}
+/// (start, frames) of a change or a look inside its turn.
+priv fn Cut.place(mut c: Cut, when: When, beat: Beat, default_over: f64, line: u64) -> (u64, u64) {
+    let fps = c.score.fps.to_f64()
+    let over = ((if when.over >= 0.0 { when.over } else { default_over }) * fps).round().to_u64()
+    if when.relation.is_empty() { return (beat.start, over) }
+    for p in beat.phrases {
+        if p.name != when.phrase { continue }
+        if when.relation == "during" { return (p.start, if when.over >= 0.0 { over } else { p.end - p.start }) }
+        if when.relation == "at" { return (p.start, over) }
+        if when.relation == "after" { return (p.end, over) }
+        if p.start < over { c.wrong("T4", line, "There is no room before ${p.name}", "It would have to start before the film does") ; return (0, over) }
+        return (p.start - over, over)
+    }
+    let names = Vec.new<str>()
+    for p in beat.phrases { names.push(p.name.clone()) }
+    c.wrong("T3", line, "No phrase called ${when.phrase} in turn ${beat.name}",
+        if names.is_empty() { "Mark the words in the line: [the words](${when.phrase})" } else { "This line has ${std.text.join(names, ", ")}" })
+    (beat.start, over)
+}
+priv fn Cut.load(mut c: Cut, folder: str) needs { std.sys.Fs, bloodshot.Host } {
+    for i in 0..c.things.len() {
+        if !c.things[i].flat() { continue }
+        let line = c.things[i].line
+        let path = std.path.join(folder, c.things[i].path)
+        c.things[i].path = path.clone()
+        if !(std.sys.Fs.exists(path) ?? false) {
+            c.wrong("T8", line, "${c.things[i].name} points at a file that is not there: $path", "")
+            continue
+        }
+        let data = std.sys.Fs.read(path) catch { _ => { c.wrong("T8", line, "Unreadable asset $path", ""); continue } }
+        let hash = std.hash.blake3(data)
+        let actual = "blake3:"
+        std.enc.push_hex(mut actual, hash, 32)
+        let pin = std.path.join(folder, "${c.things[i].name}.pin")
+        let expected = std.sys.Fs.read_text(pin) ?? ""
+        if expected.trim() != actual {
+            c.wrong("T10", line, "Review $path before updating $pin to $actual", "")
+            continue
+        }
+        if c.things[i].kind == "source" {
+            let has = if c.things[i].text.is_empty() { "" } else { c.things[i].text[0].clone() }
+            let found = Vec.new<str>()
+            let number = 0u64
+            let hit = 0u64
+            let text = std.sys.Fs.read_text(path) ?? ""
+            for row in text.lines() {
+                number += 1
+                if row.contains(has) { found.push(row.trim().clone()); hit = number }
+            }
+            if found.len() != 1 {
+                c.wrong("T8", line, "\"$has\" is on ${found.len()} lines of $path. A source shot needs exactly one", "")
+                continue
+            }
+            let half = found[0].find_from(" ", found[0].len() / 3) ?? found[0].len()
+            c.things[i].text = if half < found[0].len() { [found[0][0..half].clone(), found[0][half + 1..found[0].len()].clone()] } else { [found[0].clone()] }
+            let parts = path.split("/")
+            c.things[i].place = "${parts[parts.len() - 1]}, line $hit"
+        } else {
+            let video = try { bloodshot.VideoSource.open(path)? } catch {
+                e => { c.wrong("T8", line, "Cannot open the recording: ${e.detail}", ""); continue }
+            }
+            let (w, h) = (video.info.width.to_f64(), video.info.height.to_f64())
+            c.things[i].length = video.info.duration_ns.to_f64() / 1.0e9
+            c.things[i].channels[0].high = c.things[i].length
+            video.close()
+            for r in c.things[i].regions.clone() {
+                if r.x < 0.0 || r.y < 0.0 || r.x + r.w > w || r.y + r.h > h {
+                    c.wrong("T8", line, "${r.name} lies outside the ${w}x$h recording", "")
+                }
+            }
+            c.things[i].regions.push(Region { name: "", x: 0.0, y: 0.0, w, h })
+        }
+    }
+}
+
+pub fn compile(film: Film, folder: str, takes: Takes) -> Cut needs { std.sys.Fs, bloodshot.Host } {
+    let c = Cut { score: Score { title: film.title.clone(), width: film.width, height: film.height, fps: film.fps } }
+    for m in film.cast {
+        if c.thing(m.name).is_some() { c.wrong("T2", m.line, "Two things are called ${m.name}", "") }
+        let made = try { cast_thing(m)? } catch { p => { c.errors.push(move p); continue } }
+        c.things.push(move made)
+    }
+    if !c.errors.is_empty() { return move c }
+    c.load(folder)
+    let fps = film.fps.to_f64()
+    let clock = 0u64
+    let azimuth: f64 = 0.0
+    let elevation: f64 = 10.0
+    for turn in film.turns {
+        let text = c.spoken(turn)
+        let list = words(text)
+        let beat = Beat { name: turn.name.clone(), start: clock, frames: 0, text: text.clone(), speech_end: 0, timing: "estimated", ask: turn.ask }
+        let edge = Vec.new<(f64, f64)>()
+        for i in 0..list.len() { edge.push((i.to_f64() / (2.5 * film.rate), (i.to_f64() + 1.0) / (2.5 * film.rate))) }
+        let seconds = 0.35 + list.len().to_f64() / (2.5 * film.rate)
+        for take in takes.takes {
+            if take.text != text || take.voice != film.voice || take.rate != film.rate || take.words.len() != list.len() { continue }
+            beat.timing = "measured"
+            beat.wav = take.wav.clone()
+            seconds = take.seconds
+            for i in 0..list.len() { edge[i] = (take.words[i].start, take.words[i].end) }
+            for p in turn.phrases {
+                if !take.words[p.first].heard || !take.words[p.last].heard {
+                    c.wrong("T3", turn.say_line, "The take does not clearly say the edges of ${p.name}", "Record this line again or move the brackets")
+                }
+            }
+        }
+        for p in turn.phrases {
+            beat.phrases.push(Span { name: p.name.clone(), start: clock + (edge[p.first].0 * fps).round().to_u64(), end: clock + (edge[p.last].1 * fps).round().to_u64() })
+        }
+        beat.speech_end = clock + (seconds * fps).ceil().to_u64()
+        beat.think_end = beat.speech_end + (turn.think * fps).round().to_u64()
+        let end = beat.think_end
+        for ch in turn.changes {
+            let (who, what) = split_name(ch.target)
+            let .Some(k) = c.thing(who) else { c.wrong("T2", ch.line, "$who is not in the cast", ""); continue }
+            let .Some(j) = c.things[k].channel(what) else {
+                let has = Vec.new<str>()
+                for x in c.things[k].channels { has.push(x.name.clone()) }
+                c.wrong("T2", ch.line, "$who has nothing called $what to change", "It has ${std.text.join(has, ", ")}")
+                continue
+            }
+            let info = c.things[k].channels[j].clone()
+            if ch.unit != info.unit { c.wrong("T2", ch.line, "${ch.target} is measured in ${if info.unit.is_empty() { "plain numbers" } else { info.unit }}", "") }
+            if ch.value < info.low || ch.value > info.high { c.wrong("T2", ch.line, "${ch.target} goes from ${info.low} to ${info.high}", "") }
+            let from = info.initial
+            let busy = 0u64
+            for m in c.score.moves { if m.target == ch.target { from = m.to; busy = m.at + m.over } }
+            let natural = std.f64.abs(ch.value - from)
+            let (at, over) = c.place(ch.when, beat, if info.natural { natural } else { info.over }, ch.line)
+            if at < busy { c.wrong("T4", ch.line, "${ch.target} is still moving from its last change", "Start this one after frame $busy, or shorten the earlier one") }
+            if info.natural && ch.value < from { c.wrong("T9", ch.line, "A recording only plays forward", "") }
+            if info.natural && over > 0 {
+                let speed = natural * fps / over.to_f64()
+                if std.f64.abs(speed - 1.0) > 0.06 { c.score.notes.push(Problem { code: "T9", line: ch.line, message: "$who plays at ${(speed * 100.0).round() / 100.0}x. Say so, or use \"at\" to keep real speed" }) }
+            }
+            c.score.moves.push(Move { target: ch.target.clone(), turn: turn.name.clone(), at, over, from, to: ch.value, line: ch.line })
+            end = std.num.max(end, at + over)
+        }
+        for look in turn.looks {
+            let flat = 0u64
+            let known = true
+            for name in look.subjects {
+                let (who, part) = split_name(name)
+                let .Some(k) = c.thing(who) else { c.wrong("T2", look.line, "$who is not in the cast", ""); known = false; continue }
+                if !part.is_empty() && !c.things[k].parts.contains(part) {
+                    c.wrong("T2", look.line, "$who has no part called $part", "It has ${std.text.join(c.things[k].parts, ", ")}")
+                    known = false
+                }
+                if c.things[k].flat() { flat += 1 }
+            }
+            if !known { continue }
+            if flat > 0 && flat < look.subjects.len() { c.wrong("T2", look.line, "One look cannot hold a solid and a flat thing", "Use two turns"); continue }
+            if look.angled { azimuth = look.azimuth; elevation = look.elevation }
+            let (at, over) = c.place(look.when, beat, FILM_LOOK, look.line)
+            let n = c.score.shots.len()
+            let jump = look.cut || n == 0 || c.score.shots[n - 1].flat != (flat > 0)
+            if n > 0 && at < c.score.shots[n - 1].at + c.score.shots[n - 1].over { c.wrong("T4", look.line, "The eye is still travelling from the last look", "") }
+            c.score.shots.push(Shot { turn: turn.name.clone(), subjects: look.subjects.clone(), at, over: if jump { 0 } else { over },
+                azimuth, elevation, fill: look.fill, flat: flat > 0, line: look.line })
+            end = std.num.max(end, at + (if jump { 0 } else { over }))
+        }
+        end += (turn.rest * fps).round().to_u64()
+        beat.frames = end - clock
+        clock = end
+        c.score.turns.push(move beat)
+    }
+    c.score.frames = clock
+    if c.score.shots.is_empty() { c.wrong("T5", film.turns[0].line, "Nothing says where to look", "Add: look at ...") }
+    if !c.errors.is_empty() { return move c }
+    if c.score.shots[0].at > 0 { c.score.shots[0].at = 0 }
+    for i in 0..c.score.shots.len() {
+        let until = if i + 1 < c.score.shots.len() { c.score.shots[i + 1].at + c.score.shots[i + 1].over } else { clock }
+        if c.score.shots[i].flat { c.frame_flat(i) } else { c.frame_solid(i, c.score.shots[i].at, until) }
+    }
+    c.rough_cut(film)
+    move c
+}
+
+// ── the rough-cut questions ───────────────────────────────────────────────────────────────────
+priv fn Cut.rough_cut(mut c: Cut, film: Film) {
+    let shots = c.score.shots.clone()
+    for m in c.score.moves.clone() {
+        let (who, what) = split_name(m.target)
+        let k = c.thing(who) ?? 0
+        let from = m.at.to_f64()
+        let to = (m.at + m.over).to_f64()
+        let on = shots[c.eye((from + to) * 0.5).shot]
+        let watched = false
+        for name in on.subjects { if split_name(name).0 == who { watched = true } }
+        if !watched { c.wrong("T5", m.line, "${m.target} changes while the viewer is looking at ${std.text.join(on.subjects, " and ")}", ""); continue }
+        if c.things[k].flat() {
+            for s in shots {
+                if s.over > 0 && m.at >= s.at && m.at + 2 < s.at + s.over {
+                    c.score.notes.push(Problem { code: "T5", line: m.line, message: "$who starts playing while the view is still travelling. Its first ${s.at + s.over - m.at} frames may be missed", help: "Try look ... before the phrase" })
+                }
+            }
+            continue
+        }
+        let why = c.watch(k, what, from, to)
+        if !why.is_empty() { c.wrong("T5", m.line, "The viewer cannot see ${m.target} change. It is $why", "") }
+        if c.things[k].channels[c.things[k].channel(what) ?? 0].identity {
+            for s in shots {
+                if s.over > 0 && s.at < m.at + m.over && m.at < s.at + s.over {
+                    c.wrong("T7", s.line, "The view moves while ${who} is changing form", "Hold still through ${m.target} so before and after can be compared")
+                }
+            }
+        }
+    }
+    // Asking someone to look at a part is a promise that the part can be seen.
+    for i in 0..shots.len() {
+        let s = shots[i]
+        let from = (s.at + s.over).to_f64()
+        let to = if i + 1 < shots.len() { shots[i + 1].at.to_f64() } else { c.score.frames.to_f64() - 1.0 }
+        if s.flat || to <= from { continue }
+        for name in s.subjects {
+            let (who, part) = split_name(name)
+            let k = c.thing(who) ?? 0
+            if part != "contacts" { continue }
+            let why = c.watch(k, part, from, to)
+            if why.is_empty() { continue }
+            let help = "No height clears it from ${s.azimuth} degrees"
+            let best: f64 = 1.0e9
+            for h in 0..67 {
+                let trial = h.to_f64() - 6.0
+                let old = c.score.shots[i].elevation
+                c.score.shots[i].elevation = trial
+                c.frame_solid(i, s.at, to.to_u64())
+                let clear = c.watch(k, part, from, to).is_empty()
+                c.score.shots[i].elevation = old
+                if clear && std.f64.abs(trial - s.elevation) < best {
+                    best = std.f64.abs(trial - s.elevation)
+                    help = "The nearest clear height from this side is $trial"
+                }
+            }
+            c.frame_solid(i, s.at, to.to_u64())
+            c.wrong("T5", s.line, "The viewer is told to look at $name, but it is $why", help)
+        }
+    }
+    for i in 0..film.turns.len() {
+        let turn = film.turns[i]
+        if !turn.ask { continue }
+        let b = c.score.turns[i].clone()
+        let (who, _) = split_name(turn.until)
+        let answered = false
+        for m in c.score.moves.clone() {
+            if m.target == turn.until && m.at >= b.think_end { answered = true }
+            else if m.at + m.over > b.start && m.at < b.think_end && m.target == turn.until {
+                c.wrong("T6", m.line, "This gives away the answer before the viewer has had time to think", "Move it to a later turn")
+            } else if m.at < b.think_end && m.at + m.over > b.speech_end { c.wrong("T6", m.line, "Something moves while the viewer is thinking", "") }
+        }
+        if !answered { c.wrong("T6", turn.say_line, "The question is never answered. ${turn.until} does not change afterwards", "") }
+        for s in shots { if s.over > 0 && s.at < b.think_end && s.at + s.over > b.speech_end { c.wrong("T6", s.line, "The view moves while the viewer is thinking", "") } }
+        let on = shots[c.eye(b.think_end.to_f64()).shot]
+        for name in on.subjects { if split_name(name).0 == who && !split_name(name).1.is_empty() { c.wrong("T6", on.line, "Looking at $name points at the answer", "Look at $who so every choice is on screen") } }
+        if c.thing(who) is .Some(k) {
+            if !c.things[k].flat() && !c.blocked(k, "choices", b.speech_end.to_f64(), c.eye(b.speech_end.to_f64())).is_empty() {
+                c.wrong("T6", turn.say_line, "Not every choice is visible while the viewer is thinking", "")
+            }
+        }
+    }
+}

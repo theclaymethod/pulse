@@ -1,0 +1,23 @@
+film "Who leaves first?"
+  frame 1080x1440 at 30
+  voice studio-narrator at 1.5x
+
+cast
+  queue = fifo("Ana", "Ben", "Cy", "Dee", joined = 2)
+
+turn join
+  say "People join a line [at the back](join)."
+  change queue.joined to 4 at join over 3.8s
+  look at queue from 60 right 30 high
+
+turn swap
+  say "[Swap each person for a message](swap), and the line is a buffer."
+  change queue.buffer to 1 during swap
+
+turn guess
+  ask "Which message leaves first?"
+  think 1.2s until queue.served
+
+turn serve
+  say "[{queue.first_arrival}'s](out). First in, first out. Then [everyone moves up](shift)."
+  change queue.served to 1 at out over 1.6s

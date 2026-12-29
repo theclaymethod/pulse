@@ -1,0 +1,128 @@
+/// Turn: a prototype language for directing explanatory films.
+namespace bloodshot.beat3
+
+priv const USAGE: str = "usage: beat3 check FILM            ask the rough-cut questions
+       beat3 score FILM            print the compiled film as JSON
+       beat3 lines FILM...         print the lines to record, one JSON object each
+       beat3 diff BEFORE AFTER     say what a revision moved and what it left alone
+       beat3 render FILM -o OUT.mp4 [bloodshot flags such as --stills DIR --at f30]
+"
+@derive(std.Json)
+priv struct Line { text: str, voice: str, rate: f64 }
+
+priv fn load(path: str) -> Result<Cut, Vec<Problem>> needs { std.sys.Fs, bloodshot.Host } {
+    let source = std.sys.Fs.read_text(path) catch { _ => return .Err([Problem { code: "T0", line: 0, message: "Cannot read $path" }]) }
+    let film = try { parse(source)? } catch { p => return .Err([move p]) }
+    let folder = std.path.parent(path) ?? "."
+    let raw = std.sys.Fs.read_text(std.path.join(folder, "takes/index.json")) ?? "{\"takes\":[]}"
+    let takes = std.json.decode<Takes>(raw) catch { _ => return .Err([Problem { code: "T0", line: 0, message: "takes/index.json is damaged" }]) }
+    let cut = compile(film, folder, takes)
+    if cut.errors.is_empty() { .Ok(move cut) } else { .Err(cut.errors.clone()) }
+}
+priv fn report(path: str, problems: Vec<Problem>) needs { std.sys.Stdio } {
+    for p in problems {
+        std.sys.Stdio.eprintln("$path:${p.line} ${p.code} ${p.message}${if p.help.is_empty() { "" } else { ". ${p.help}" }}")
+    }
+}
+priv fn seconds(c: Cut, frames: u64) -> str {
+    let ms = frames * 1000 / c.score.fps
+    let cents = ms % 1000 / 10
+    "${ms / 1000}.${if cents < 10 { "0" } else { "" }}${cents}s"
+}
+
+priv fn missing(a: str, b: str) -> u64 {
+    let have = b.lines()
+    let n = 0u64
+    for row in a.lines() { if !have.contains(row) { n += 1 } }
+    n
+}
+/// Compare two cuts on three staves: when things are said, what the world does, where the eye is.
+priv fn diff(a: Cut, b: Cut, sources: (str, str)) -> str {
+    let out = "source   ${missing(sources.0, sources.1)} line(s) replaced by ${missing(sources.1, sources.0)}\n"
+    out.push("length   ${seconds(a, a.score.frames)} -> ${seconds(b, b.score.frames)} (${b.score.frames.to_i64() - a.score.frames.to_i64()} frames)\n")
+    for i in 0..std.num.min(a.score.turns.len(), b.score.turns.len()) {
+        let x = a.score.turns[i]
+        let y = b.score.turns[i]
+        out.push("turn     ${x.name}: starts ${y.start.to_i64() - x.start.to_i64()}, lasts ${y.frames.to_i64() - x.frames.to_i64()} frames${if x.text != y.text { ", line reworded" } else { "" }}\n")
+    }
+    for i in 0..std.num.min(a.score.moves.len(), b.score.moves.len()) {
+        let x = a.score.moves[i]
+        let y = b.score.moves[i]
+        let same = x.target == y.target && x.from == y.from && x.to == y.to
+        out.push("change   ${x.target} in ${x.turn}: moved ${y.at.to_i64() - x.at.to_i64()}, stretched ${y.over.to_i64() - x.over.to_i64()} frames, ${if same { "same change" } else { "DIFFERENT CHANGE" }}\n")
+    }
+    for i in 0..std.num.min(a.score.shots.len(), b.score.shots.len()) {
+        let x = a.score.shots[i]
+        let y = b.score.shots[i]
+        let same = std.text.join(x.subjects, ",") == std.text.join(y.subjects, ",")
+        out.push("look     ${std.text.join(y.subjects, " and ")} in ${x.turn}: moved ${y.at.to_i64() - x.at.to_i64()} frames, turned ${y.azimuth - x.azimuth} and raised ${y.elevation - x.elevation} degrees, ${if same { "same subject" } else { "DIFFERENT SUBJECT" }}\n")
+    }
+    if a.score.frames == b.score.frames && a.things.len() == b.things.len() {
+        let worst = 0.0
+        for k in 0..a.things.len() {
+            for f in 0..a.score.frames {
+                let (x, y) = (a.state(k, f.to_f64()), b.state(k, f.to_f64()))
+                for j in 0..x.len() { worst = std.num.max(worst, std.f64.abs(x[j] - y[j])) }
+            }
+        }
+        out.push("world    largest difference in any channel on any of ${a.score.frames} frames: $worst\n")
+    }
+    move out
+}
+
+priv fn film(path: str, rest: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let cut = match load(path) { .Ok(c) => c, .Err(p) => { report(path, p); return 1 } }
+    let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
+    let wav = "$path.narration.wav"
+    for i in 0..rest.len() { if rest[i] == "-o" && i + 1 < rest.len() { wav = "${rest[i + 1]}.narration.wav" } }
+    let open = Vec.new_linear<bloodshot.VideoSource>()
+    let plates = Vec.new<Option<bloodshot.VideoPlate>>()
+    let code = try {
+        for t in cut.things {
+            if t.kind != "recording" { plates.push(.None); continue }
+            let video = bloodshot.VideoSource.open(t.path)?
+            plates.push(.Some(video.plate()))
+            open.push(move video)
+        }
+        let takes = std.path.join(std.path.parent(path) ?? ".", "takes")
+        let scene = stage(move cut, takes, wav, plates)?
+        match params.finish()? { .Some(opts) => bloodshot.run_scene_cli(scene, opts), .None => 0u8 }
+    } catch { e => { std.sys.Stdio.eprintln("beat3: ${e.detail}"); 1u8 } }
+    for video in move open { video.close() }
+    code
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args = std.os.args()
+        if args.len() < 2 { std.sys.Stdio.eprintln(USAGE); return 2 }
+        let path = args[1]
+        if args[0] == "render" { return film(path, args.slice(2, args.len())) }
+        if args[0] == "lines" {
+            for p in args.slice(1, args.len()) {
+                let cut = match load(p) { .Ok(c) => c, .Err(e) => { report(p, e); return 1 } }
+                let f = try { parse(std.sys.Fs.read_text(p) ?? "")? } catch { _ => return 1 }
+                for t in cut.score.turns { std.sys.Stdio.write_out("${std.json.encode(Line { text: t.text.clone(), voice: f.voice.clone(), rate: f.rate })}\n") ?? () }
+            }
+            return 0
+        }
+        let cut = match load(path) { .Ok(c) => c, .Err(e) => { report(path, e); return 1 } }
+        if args[0] == "check" {
+            report(path, cut.score.notes)
+            let measured = 0u64
+            for t in cut.score.turns { if t.timing == "measured" { measured += 1 } }
+            std.sys.Stdio.write_out("$path ok · ${cut.score.turns.len()} turns, ${seconds(cut, cut.score.frames)}, voice timing measured on $measured\n") ?? ()
+            return 0
+        }
+        if args[0] == "score" { std.sys.Stdio.write_out("${std.json.encode(cut.score)}\n") ?? (); return 0 }
+        if args[0] == "diff" && args.len() == 3 {
+            let after = match load(args[2]) { .Ok(c) => c, .Err(e) => { report(args[2], e); return 1 } }
+            std.sys.Stdio.write_out(diff(cut, after, (std.sys.Fs.read_text(path) ?? "", std.sys.Fs.read_text(args[2]) ?? ""))) ?? ()
+            return 0
+        }
+        std.sys.Stdio.eprintln(USAGE)
+        2
+    }
+}

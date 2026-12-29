@@ -1,0 +1,21 @@
+film "From one line to a preview you can scrub"
+  frame 1080x1440 at 30
+  voice studio-narrator at 1.5x
+
+cast
+  line = source("../../examples/grok_kinetic_template.beat", has = "word_slam")
+  studio = recording("studio.mp4", preview = box(192, 78, 436, 580), counter = box(410, 680, 390, 60))
+
+turn write
+  say "One line of source makes a headline slam in."
+  look at line
+
+turn play
+  say "Now watch the live preview, and [both words slam in](play)."
+  change studio.clock to 1.7s at play
+  cut to line and studio.preview at play
+
+turn stop
+  say "[Watch the counter](stop) jump when we select another beat."
+  change studio.clock to 4.1s at stop
+  cut to studio.counter at stop

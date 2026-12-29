@@ -1,0 +1,262 @@
+/// The .turn language: a film is a cast, then turns. A turn is one spoken line, the change it
+/// names, and where the viewer looks. This file only reads text. It knows no cast kinds.
+namespace bloodshot.beat3
+
+@derive(std.Json)
+pub struct Problem { code: str, line: u64, message: str, help: str = "" }
+
+pub struct Token { kind: str, text: str, number: f64 = 0.0, unit: str = "" }
+pub struct Value { name: str = "", kind: str, text: str = "", number: f64 = 0.0, unit: str = "", items: Vec<f64> = [] }
+pub struct Member { name: str, kind: str, args: Vec<Value>, line: u64 }
+
+/// When: `during lift`, `before lift`, `at lift`, `after lift`, each optionally `over 1.2s`.
+pub struct When { relation: str = "", phrase: str = "", over: f64 = -1.0 }
+pub struct Change { target: str, value: f64, unit: str, when: When, line: u64 }
+pub struct Look {
+    subjects: Vec<str>, angled: bool = false, azimuth: f64 = 0.0, elevation: f64 = 0.0,
+    fill: f64 = 0.9, cut: bool = false, when: When, line: u64,
+}
+pub struct Phrase { name: str, first: u64, last: u64 }
+pub struct Turn {
+    name: str, line: u64, text: str = "", say_line: u64 = 0, phrases: Vec<Phrase> = [],
+    ask: bool = false, think: f64 = 0.0, until: str = "", rest: f64 = 0.2,
+    changes: Vec<Change> = [], looks: Vec<Look> = [],
+}
+pub struct Film {
+    title: str = "", width: u64 = 1080, height: u64 = 1440, fps: u64 = 30,
+    voice: str = "", rate: f64 = 1.0, cast: Vec<Member> = [], turns: Vec<Turn> = [],
+}
+
+priv fn is_word(b: u8) -> bool {
+    std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || (b >= 'A' && b <= 'Z') || b == '_' || b == '-' || b == '.'
+}
+priv fn lex(row: str, line: u64) -> Vec<Token> fails { Problem } {
+    let out = Vec.new<Token>()
+    let i = 0u64
+    while i < row.len() {
+        let b = row.byte(i)
+        let start = i
+        if b == ' ' { i += 1 }
+        else if b == '#' { break }
+        else if b == '"' {
+            i += 1
+            while i < row.len() && row.byte(i) != '"' { i += 1 }
+            if i == row.len() { fail Problem { code: "T1", line, message: "This string never closes" } }
+            out.push(Token { kind: "string", text: row[start + 1..i].clone() })
+            i += 1
+        } else if std.text.is_ascii_digit(b) || (b == '-' && i + 1 < row.len() && std.text.is_ascii_digit(row.byte(i + 1))) {
+            i += 1
+            while i < row.len() && (std.text.is_ascii_digit(row.byte(i)) || row.byte(i) == '.') { i += 1 }
+            let number = std.num.parse_f64(row[start..i]) catch {
+                std.Malformed { .. } => fail Problem { code: "T1", line, message: "Not a number: ${row[start..i]}" }
+            }
+            let tail = i
+            while i < row.len() && (is_word(row.byte(i)) || row.byte(i) == '%') { i += 1 }
+            out.push(Token { kind: "number", text: row[start..i].clone(), number, unit: row[tail..i].clone() })
+        } else if is_word(b) {
+            while i < row.len() && is_word(row.byte(i)) { i += 1 }
+            out.push(Token { kind: "word", text: row[start..i].clone() })
+        } else {
+            i += 1
+            out.push(Token { kind: "mark", text: row[start..i].clone() })
+        }
+    }
+    move out
+}
+
+priv struct Reader { row: Vec<Token>, at: u64 = 0, line: u64 }
+priv fn Reader.peek(r: Reader) -> str { if r.at < r.row.len() { r.row[r.at].text.clone() } else { "" } }
+priv fn Reader.take(mut r: Reader, text: str) -> bool {
+    if r.peek() != text || r.row[r.at].kind == "string" { return false }
+    r.at += 1
+    true
+}
+priv fn Reader.want(mut r: Reader, kind: str, what: str) -> Token fails { Problem } {
+    if r.at >= r.row.len() || r.row[r.at].kind != kind {
+        fail Problem { code: "T1", line: r.line, message: "Expected $what here, found \"${r.peek()}\"" }
+    }
+    r.at += 1
+    Token { kind: r.row[r.at - 1].kind.clone(), text: r.row[r.at - 1].text.clone(),
+        number: r.row[r.at - 1].number, unit: r.row[r.at - 1].unit.clone() }
+}
+priv fn Reader.need(mut r: Reader, text: str) fails { Problem } {
+    if !r.take(text) { fail Problem { code: "T1", line: r.line, message: "Expected \"$text\" here, found \"${r.peek()}\"" } }
+}
+priv fn Reader.end(r: Reader) fails { Problem } {
+    if r.at < r.row.len() { fail Problem { code: "T1", line: r.line, message: "Unexpected \"${r.peek()}\"" } }
+}
+priv fn Reader.seconds(mut r: Reader) -> f64 fails { Problem } {
+    let n = r.want("number", "a duration such as 1.2s")?
+    if n.unit == "s" { return n.number }
+    if n.unit == "ms" { return n.number / 1000.0 }
+    fail Problem { code: "T1", line: r.line, message: "Durations need s or ms, found ${n.text}" }
+}
+priv fn Reader.when(mut r: Reader) -> When fails { Problem } {
+    let w = When {}
+    while r.at < r.row.len() {
+        let word = r.peek()
+        if word == "over" && w.over < 0.0 {
+            r.at += 1
+            w.over = r.seconds()?
+        } else if (word == "during" || word == "before" || word == "at" || word == "after") && w.relation.is_empty() {
+            r.at += 1
+            w.relation = move word
+            w.phrase = r.want("word", "a phrase name")?.text
+        } else { break }
+    }
+    move w
+}
+priv fn Reader.args(mut r: Reader) -> Vec<Value> fails { Problem } {
+    let out = Vec.new<Value>()
+    r.need("(")?
+    while !r.take(")") {
+        let v = Value { kind: "number" }
+        if r.at + 1 < r.row.len() && r.row[r.at + 1].text == "=" {
+            v.name = r.want("word", "an argument name")?.text
+            r.need("=")?
+        }
+        if r.take("box") {
+            v.kind = "box"
+            for item in r.args()? { v.items.push(item.number) }
+            if v.items.len() != 4 { fail Problem { code: "T1", line: r.line, message: "box needs x, y, width, height" } }
+        } else if r.at < r.row.len() && r.row[r.at].kind == "string" {
+            v.kind = "string"
+            v.text = r.want("string", "text")?.text
+        } else {
+            let n = r.want("number", "a number, a string or a box")?
+            v.number = n.number
+            v.unit = n.unit
+        }
+        out.push(move v)
+        if r.peek() != ")" { r.need(",")? }
+    }
+    move out
+}
+
+/// Pull `[words](name)` out of a line. Phrases become word ranges, so timing can come from a
+/// recorded take and a rewording inside the brackets keeps the name.
+priv fn phrases(raw: str, line: u64, mut turn: Turn) fails { Problem } {
+    let clean = ""
+    let rest = raw.clone()
+    loop {
+        let open = rest.find("[") ?? rest.len()
+        clean.push(rest[0..open])
+        if open == rest.len() { break }
+        let close = rest.find_from("](", open) ?? 0
+        let end = rest.find_from(")", close) ?? 0
+        if close == 0 || end == 0 { fail Problem { code: "T1", line, message: "Mark a phrase as [the words](name)" } }
+        let name = rest[close + 2..end].clone()
+        for p in turn.phrases {
+            if p.name == name { fail Problem { code: "T3", line, message: "Two phrases here are named $name" } }
+        }
+        let first = words(clean).len()
+        clean.push(rest[open + 1..close])
+        let last = words(clean).len()
+        if last == first { fail Problem { code: "T3", line, message: "The phrase $name has no words" } }
+        turn.phrases.push(Phrase { name: move name, first, last: last - 1 })
+        rest = rest[end + 1..rest.len()].clone()
+    }
+    turn.text = move clean
+}
+pub fn words(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for w in text.split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    move out
+}
+
+pub fn parse(source: str) -> Film fails { Problem } {
+    let film = Film {}
+    let section = ""
+    let line = 0u64
+    for row in source.lines() {
+        line += 1
+        let r = Reader { row: lex(row, line)?, line }
+        if r.row.is_empty() { continue }
+        if !row.starts_with(" ") {
+            if r.take("film") {
+                section = "film"
+                film.title = r.want("string", "a title")?.text
+            } else if r.take("cast") { section = "cast" }
+            else if r.take("turn") {
+                section = "turn"
+                let name = r.want("word", "a name for this turn")?.text
+                for t in film.turns {
+                    if t.name == name { fail Problem { code: "T3", line, message: "Two turns are named $name" } }
+                }
+                film.turns.push(Turn { name: move name, line })
+            } else { fail Problem { code: "T1", line, message: "A film has film, cast and turn sections, found \"${r.peek()}\"" } }
+        } else if section == "film" {
+            if r.take("frame") {
+                let size = r.want("number", "a size such as 1080x1440")?
+                film.width = size.number.to_u64()
+                film.height = std.num.parse_u64(size.unit.replace("x", "")) ?? 0
+                if film.width < 64 || film.height < 64 || film.width % 2 + film.height % 2 > 0 {
+                    fail Problem { code: "T1", line, message: "Frame needs even sizes such as 1080x1440" }
+                }
+                r.need("at")?
+                film.fps = r.want("number", "a frame rate")?.number.to_u64()
+                if film.fps < 1 || film.fps > 120 { fail Problem { code: "T1", line, message: "Frame rate must be 1 to 120" } }
+            } else if r.take("voice") {
+                film.voice = r.want("word", "a voice name")?.text
+                r.need("at")?
+                film.rate = r.want("number", "a rate such as 1.5x")?.number
+                if film.rate < 0.5 || film.rate > 3.0 { fail Problem { code: "T1", line, message: "Voice rate must be 0.5x to 3x" } }
+            } else { fail Problem { code: "T1", line, message: "film takes frame and voice, found \"${r.peek()}\"" } }
+        } else if section == "cast" {
+            let name = r.want("word", "a name")?.text
+            r.need("=")?
+            let kind = r.want("word", "what it is")?.text
+            film.cast.push(Member { name: move name, kind: move kind, args: r.args()?, line })
+        } else if section == "turn" {
+            let t = film.turns.len() - 1
+            let ask = r.peek() == "ask"
+            if r.take("say") || r.take("ask") {
+                if film.turns[t].say_line > 0 { fail Problem { code: "T1", line, message: "One spoken line per turn. Start a new turn for the next idea" } }
+                phrases(r.want("string", "the spoken line")?.text, line, mut film.turns[t])?
+                film.turns[t].ask = ask
+                film.turns[t].say_line = line
+            } else if r.take("think") {
+                film.turns[t].think = r.seconds()?
+                r.need("until")?
+                film.turns[t].until = r.want("word", "the change that answers, such as queue.served")?.text
+            } else if r.take("rest") { film.turns[t].rest = r.seconds()? }
+            else if r.take("change") {
+                let target = r.want("word", "what changes, such as bearing.gap")?.text
+                r.need("to")?
+                let v = r.want("number", "a value")?
+                film.turns[t].changes.push(Change { target: move target, value: v.number, unit: v.unit, when: r.when()?, line })
+            } else if r.peek() == "look" || r.peek() == "cut" {
+                let look = Look { subjects: [], cut: r.peek() == "cut", when: When {}, line }
+                r.at += 1
+                r.need(if look.cut { "to" } else { "at" })?
+                loop {
+                    look.subjects.push(r.want("word", "something in the cast")?.text.clone())
+                    if !r.take("and") { break }
+                }
+                if r.take("from") {
+                    look.angled = true
+                    while r.at < r.row.len() && r.row[r.at].kind == "number" {
+                        let n = r.want("number", "degrees")?.number
+                        if r.take("right") { look.azimuth = n }
+                        else if r.take("left") { look.azimuth = -n }
+                        else if r.take("high") { look.elevation = n }
+                        else if r.take("low") { look.elevation = -n }
+                        else { fail Problem { code: "T1", line, message: "Angles read as 35 right 20 high" } }
+                    }
+                }
+                if r.take("fill") { look.fill = r.want("number", "a share of the frame such as 80%")?.number / 100.0 }
+                look.when = r.when()?
+                film.turns[t].looks.push(move look)
+            } else {
+                fail Problem { code: "T1", line, message: "A turn takes say, ask, think, change, look, cut and rest, found \"${r.peek()}\"" }
+            }
+        } else { fail Problem { code: "T1", line, message: "Start with film \"...\"" } }
+        r.end()?
+    }
+    for t in film.turns {
+        if t.say_line == 0 { fail Problem { code: "T1", line: t.line, message: "Turn ${t.name} has no spoken line" } }
+        if t.ask != (t.think > 0.0) { fail Problem { code: "T6", line: t.say_line, message: "ask and think belong together: give the viewer time, or use say" } }
+    }
+    if film.turns.is_empty() { fail Problem { code: "T1", line: 1, message: "A film needs at least one turn" } }
+    move film
+}

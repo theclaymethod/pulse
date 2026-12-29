@@ -1,0 +1,38 @@
+# Procedural WGSL title cutover update
+update Texture-free WGSL titles
+
+node clock 240 520 Clock uniform
+node atlas 540 520 Font atlas
+node shader 540 820 WGSL titles
+node output 840 820 30fps MP4
+
+0 goal Cut font atlas from title shaders
+0 state clock ready
+0 state atlas running
+0 state shader ready
+0 state output ready
+15 flow atlas shader
+30 state atlas failed
+
+60 before Titles loaded a raster font atlas
+75 after One 16-byte clock drives all WGSL
+90 change Bind only group 0 clock uniform
+105 mechanism Fullscreen triangle draws vector SDF
+
+120 move atlas 240 1040
+135 move clock 240 820
+150 state clock running
+165 flow clock shader
+165 state shader running
+180 flow shader output
+180 state output running
+
+195 criterion Shader binds only a 16-byte clock
+225 proof ../../launch/shaders/titles.wgsl struct Clock { @size(16) time:f32 }
+240 state clock passed
+240 state shader passed
+255 state output passed
+
+270 limit Empty r8 sidecar still required
+300 decision Ship procedural WGSL title cards
+end 360

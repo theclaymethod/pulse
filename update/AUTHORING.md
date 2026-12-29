@@ -1,92 +1,78 @@
-# Authoring Pulse updates
+# Writing a Pulse explainer or update
 
-A Pulse update is a plain-text file checked by [story.blood](src/story.blood) and rendered at 30 fps on a 1080×1440 canvas (see [CONTRACT.md](CONTRACT.md)).
-
-## Storytelling and pacing
-
-- **Assume zero prior context.** Introduce what a tool, repo, or concept is in one plain sentence before citing metrics or internals.
-- **Focus on 2–3 key points.** Do not cram every technical fact into one update. Cut anything that does not serve the main takeaway or decision.
-- **Keep it snappy (~15–22 s).** Cut briskly across multiple layouts (`brief`, `trace`, `diff`, `compare`, `choices`, `map`, `rig`) instead of lingering on one page, leave zero dead holds, and use `--rate +60%` to `+75%` for internal briefings.
-
-## Pick the layout by the question the viewer is asking
-
-Each layout does one job. Start in `brief`. Cut to another layout only for the part of the update that asks its question, then cut back.
-
-| Layout | The viewer asks | Use when | Never use when |
-|---|---|---|---|
-| `brief` (default) | What do I need to know or decide? | Status, a decision, a tradeoff. The update is a statement. | You have a structure to show. Cut to the layout that fits it. |
-| `diff` | What changed in the code? | You can point at the source line, or at one line that was replaced by another. | The change is a number or a behavior with no line to cite. |
-| `compare` | What got better or worse? | The same measure exists before and after: counts, times, sizes, results. | There is only one side, or the two values measure different things. |
-| `choices` | What did the agent decide that I did not ask for? | A call beyond the prompt that the owner may want to overrule. | The work was required, or nothing was rejected. |
-| `map` | How do the parts connect? | A real pipeline, hierarchy, handoff or architecture. Every node feeds or is fed by another. | The items are a list, a team or a set of peers. A list is not a topology. |
-| `trace` | What happened, in what order? | Causal steps, a replay, a debugging path. Order carries meaning. | The items could be shuffled without loss. |
-
-One example of each is in [examples](examples): [brief](examples/brief.update), [diff](examples/diff.update), [compare](examples/compare.update), [choices](examples/choices.update), [map](examples/map.update), [trace](examples/trace.update).
-
-`brief` is one page that fills in as it is told, so its last frame reads as the whole update. The other layouts put the current statement at the top, their structure in the middle and the evidence and the limit below.
-
-## Focus
-
-The newest cue on screen is lit at full strength with an accent rail or, on the map, a tinted box. Earlier cues dim to stay readable behind it, and about a second after the decision lands they come back up. Cue frames are how you steer the eye: give each beat its own frame, and put two cues on one frame only when both should be read together.
-
-## File structure
-
-- Blank lines and `#` comments are ignored. Separate words with a single space.
-- Open with `update TITLE`, then an optional `layout NAME` and any `node` lines. Close with `end FRAME` (exclusive, `1..108000`, after the last cue).
-- Cues are `FRAME kind text`, in non-decreasing frame order. Presentation order breaks ties.
-- Length limits count characters, not bytes.
-
-## Statements, in every layout
-
-| Cue | Syntax | Rules |
-|---|---|---|
-| Goal, change, mechanism, limit, decision | `FRAME goal TEXT` | At most 38 characters. `goal`, `change`, `limit` and `decision` are required. |
-| Criterion | `FRAME criterion TEXT` | Required, and before the first `proof`. |
-| Proof | `FRAME proof FILE LINE` | Required, and before `decision`. `FILE` is relative to the update. `LINE` must be one whole line of it; indentation and repeated spaces are ignored. It confirms the citation, not the experiment. |
-| Spoken line | `FRAME say TEXT` | At most 240 characters. Heard, not drawn. See narration below. |
-| Cut | `FRAME layout NAME` | Switches the page. A body cue is refused unless its layout is on screen. |
-| Project rig | `FRAME rig PATH [CAPTION]` | 1-line cutaway to a pre-created project rig (`.mp4`, `.mov`, `.webm`, `.png`, `.jpg`, `.jpeg`) relative to the update file. Verified at `--check` time; stays on screen until the next `FRAME layout NAME`, `FRAME rig`, or `end`. Optional caption up to 38 characters. |
-
-## Body cues, each in its own layout
-
-| Layout | Cue | Rules |
-|---|---|---|
-| `brief`, `diff` | `FRAME before TEXT` then `FRAME after TEXT` | At most 38 characters each. `brief` sets them as a sentence pair, `diff` as a removed and an added line. |
-| `diff` | `FRAME code FILE N` | Shows line `N` of `FILE` with its number. The last four stay on screen. |
-| `compare` | `FRAME delta LABEL \| BEFORE \| AFTER` | 1 to 3 rows. Label up to 30 characters, values up to 22. Values that open with a non-negative number get bars on one scale and a percentage. |
-| `choices` | `FRAME choice CHOSEN \| INSTEAD OF \| WHY` | 1 to 3 choices, in the column order of an Assumptions Log row. Chosen and rejected up to 34 characters, the reason up to 64. All three parts are required. |
-| `map` | `node KEY LABEL` before the first cue | Label up to 20 characters. No coordinates: each node sits one level below the deepest node that feeds it. At most 5 levels and 3 nodes side by side. A node with no flow is refused. |
-| `map` | `FRAME flow A B`, `FRAME unflow A B` | Both nodes declared and different. A flow that closes a loop is drawn but moves nothing. |
-| `trace` | `FRAME step KEY TEXT` | 2 to 6 steps, up to 34 characters each, numbered in order. |
-| `map`, `trace` | `FRAME state KEY ready\|running\|failed\|passed` | `KEY` is a node or a step. |
-
-## Narration
+`pulse update --help` prints the whole format on one screen. This page says how to use it well. The checked scene is described in [CONTRACT.md](CONTRACT.md).
 
 ```sh
-bin/pulse update FILE -o out/film.mp4 --voice edge:en-US-AndrewMultilingualNeural --rate +65%
+bin/pulse update FILE --check
+bin/pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 ```
 
-`--voice edge:VOICE` speaks the `say` cues, or the statements when there are none, starting each line on its cue frame. `--rate` takes a percentage or a speed and defaults to `+50%` (`1.5x`). The mix is mastered to −14 LUFS and padded to the exact sample the last frame ends on. Dashes are spoken as pauses.
+A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, captions are drawn for every voiced film, and the film ends after the last line.
 
-Pulse asks Edge once for the whole script and keeps the take beside the film in `FILM.mp4.voice`. A render with the same script, voice and rate reuses it. Delete the folder to speak again. Edge TTS runs through `PULSE_EDGE_TTS` if set, then `edge-tts`, then `uvx edge-tts`.
-
-When a line runs past the next spoken cue, the render stops and names the frame to move it to:
-
-```text
-update.pulse:3 U2 Narration at +50% overruns its cues:
-  line 3: the cue at frame 0 speaks until frame 71; move the next spoken cue from frame 72 to 74 or later
+```
+explain Why agents need tickets
+source @hwchase17 on X
+hook Tickets sound *boring.*
+say Tickets sound boring. But for AI agents, they fix the hardest problem: talking to each other.
+stat 3 | hard problems, one old tool
+say One old tool solves three hard problems.
+stamp Give agents a *ticket.*
+say So give them a ticket.
 ```
 
-## Check and render
+Start from a template in [templates](templates): [article](templates/article.pulse) for a piece someone else wrote, [handoffs](templates/handoffs.pulse) for a system whose parts pass work along, and [report](templates/report.pulse) for work someone has to accept. Three finished explainers are in [explainers](explainers).
 
-```sh
-bin/pulse update update/examples/map.update --check
-bin/pulse update update/examples/map.update -o out/map.mp4
-bin/pulse verify out/map.mp4 --frames 500
-```
+## Write for someone who has never seen the project
 
-A failed proof names what it looked for: `U1 No matching evidence line. Expected line "PASS 8 fixes + 5 MCP" in replay.log`.
+- One idea on screen at a time. Each card fills the screen and clears the one before it.
+- Use words a child would follow. Say what a thing does, not what it is called inside the project.
+- No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
+- Two or three points. Cut the rest.
+- Keep it to about 15 to 25 seconds, with a new picture every few seconds. Use `--rate +60%` to `+75%` for internal briefings.
+- A number goes on screen only when the story needs it. Prefer a big line, a struck-out old way, or steps.
 
-## Limits
+## Choosing the picture
 
-The checker cannot tell a true flow from an invented one. Draw a flow only where one part hands something to another. `code` cites a line by number, so recheck it after the file changes. `compare` reads only the number a value opens with.
+Cards are the default. Each one is set large in the middle of the screen.
+
+| Cue | Use it for |
+| --- | --- |
+| `hook TEXT` | The claim. Stars around words stress them. |
+| `stat VALUE \| LABEL` | The one number that makes the claim real. It counts up. |
+| `versus OLD \| NEW` | A change of mind. The old way is struck out. |
+| `steps A \| B \| C` | Two to four things that happen in order. |
+| `quote TEXT \| WHO` | Someone's exact words. |
+| `stamp TEXT` | The takeaway. End on one. |
+
+A page is a picture with structure. Writing its cue cuts to it. Use one only when the story has that shape.
+
+| Cue | Page | Use it when |
+| --- | --- | --- |
+| `flow A B` | map | Parts hand work to each other. Never for a list. |
+| `step KEY TEXT` | trace | Events happened in an order and each has a result. |
+| `delta LABEL \| BEFORE \| AFTER` | compare | One measure changed. Numbers get bars. |
+| `choice CHOSEN \| INSTEAD OF \| WHY` | choices | Someone could overrule a call you made. |
+| `code FILE N`, `before`, `after` | diff | The change is a line of code. |
+| `rig PATH` | rig | A still or clip from the project shows it best. `loupe`, `hud` and `wire` point into a still. |
+
+A page opens under the last hook or statement. `headline TEXT` retitles it.
+
+## What the check refuses
+
+`--check` fails with the line to change, before anything is rendered.
+
+- Three cards of one kind in a row.
+- More than five seconds in which nothing on screen changes. Give the line another picture, or split it.
+- A page that draws nothing.
+- Project shorthand on screen or in speech.
+- For `update`: a missing goal, change, criterion, proof, limit or decision, and a proof line that is not in its file.
+
+Text longer than its place reads best at is set smaller, with a note. Twice the length is refused.
+
+## Themes
+
+`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds two modes, Paper and Signal. A design supplies up to 13 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+
+## Setting frames by hand
+
+Open every cue with its frame at 30 fps and close with `end FRAME`. A timed script cuts between pages with `FRAME layout NAME` and refuses a body cue on the wrong page. `--no-captions` leaves the captions off.

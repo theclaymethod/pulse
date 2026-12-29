@@ -1,0 +1,197 @@
+namespace bloodshot.pulse
+
+/// How every screen looks and moves. A Bleed design supplies these as tokens, one mode per theme.
+@derive(Copy)
+pub struct Theme {
+    page: ui.Color, ink: ui.Color, accent: ui.Color, good: ui.Color, bad: ui.Color, warn: ui.Color,
+    head: u8, strong: u8, text: u8,
+    radius: f64, stroke: f64, bounce: f64, wash: bool,
+}
+
+priv struct Fonts { head: str = "sans", body: str = "sans", weight: f64 = 700.0 }
+
+pub fn Theme.ember() -> Theme {
+    Theme {
+        page: ui.Color.srgb(15u8,12u8,18u8,1.0), ink: ui.Color.srgb(255u8,246u8,228u8,1.0),
+        accent: ui.Color.srgb(146u8,164u8,255u8,1.0), good: ui.Color.srgb(111u8,232u8,191u8,1.0),
+        bad: ui.Color.srgb(255u8,98u8,108u8,1.0), warn: ui.Color.srgb(255u8,186u8,81u8,1.0),
+        head: ui.FACE_BOLD, strong: ui.FACE_MEDIUM, text: ui.FACE_REGULAR,
+        radius: 18.0, stroke: 3.0, bounce: 0.5, wash: false,
+    }
+}
+
+priv fn unthemed(detail: str) -> Issue { Issue { line: 0, detail: detail.clone(), code: "U3" } }
+
+priv fn hex_byte(text: str, start: u64) -> Option<u8> {
+    let n=0u64
+    for i in start..start+2 {
+        let d="0123456789abcdefABCDEF".find(text[i..i+1]) catch { _ => return .None }
+        n=n*16+(if d>15 {d-6} else {d})
+    }
+    .Some(n.to_u8())
+}
+
+/// A Bleed color token: the hex of a design-token color object, or a bare hex string.
+priv fn color_of(v: std.json.Value) -> Option<ui.Color> {
+    let alpha=if v.get_view("alpha") is .Some(a) { a.as_f64() ?? 1.0 } else { 1.0 }
+    let hex=if v.get_view("hex") is .Some(h) { h.as_str() ?? "" } else { v.as_str() ?? "" }
+    if hex.len()!=7 || !hex.starts_with("#") { return .None }
+    let .Some(r)=hex_byte(hex,1) else { return .None }
+    let .Some(g)=hex_byte(hex,3) else { return .None }
+    let .Some(b)=hex_byte(hex,5) else { return .None }
+    .Some(ui.Color.srgb(r,g,b,alpha.to_f32()))
+}
+
+priv fn number_of(name: str, v: std.json.Value, low: f64, high: f64, range: str) -> f64 fails { Issue } {
+    let .Some(n)=v.as_f64() else { fail unthemed("Theme token $name must be a number from $range") }
+    if n<low || n>high { fail unthemed("Theme token $name must be a number from $range, got $n") }
+    n
+}
+
+/// Applies one token. Returns false for a name the screens do not use, so a design can keep other tokens.
+priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts) -> bool fails { Issue } {
+    if "page ink accent good bad warn".split(" ").contains(name) {
+        let .Some(c)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
+        if name=="page" {th.page=c} else if name=="ink" {th.ink=c} else if name=="accent" {th.accent=c}
+        else if name=="good" {th.good=c} else if name=="bad" {th.bad=c} else {th.warn=c}
+        return true
+    }
+    if name=="headline_font" || name=="body_font" {
+        let font=v.as_str() ?? ""
+        if !"sans serif rounded mono".split(" ").contains(font) { fail unthemed("Theme token $name must be sans, serif, rounded or mono, got \"$font\"") }
+        if name=="headline_font" {fonts.head=font.clone()} else {fonts.body=font.clone()}
+        return true
+    }
+    if name=="focus" {
+        let style=v.as_str() ?? ""
+        if style!="bar" && style!="wash" { fail unthemed("Theme token focus must be bar or wash, got \"$style\"") }
+        th.wash=style=="wash"
+        return true
+    }
+    if name=="headline_weight" { fonts.weight=number_of(name,v,300.0,700.0,"300 to 700")?; return true }
+    if name=="radius" { th.radius=number_of(name,v,0.0,40.0,"0 to 40")?; return true }
+    if name=="stroke" { th.stroke=number_of(name,v,1.0,8.0,"1 to 8")?; return true }
+    if name=="bounce" { th.bounce=number_of(name,v,0.0,1.0,"0 to 1")?; return true }
+    false
+}
+
+/// The first face slot a film may load a font file into. Serif type is Georgia, bold in SERIF and regular in SERIF+1.
+pub const SERIF: u8 = 16u8
+priv fn family(font: str, sans: u8) -> u8 {
+    if font=="serif" { if sans==ui.FACE_BOLD || sans==ui.FACE_SEMIBOLD {SERIF} else {SERIF+1u8} } else if font=="rounded" {bloodshot.FACE_ROUNDED} else if font=="mono" {ui.FACE_MONO} else {sans}
+}
+
+priv fn luminance(c: ui.Color) -> f64 { 0.2126*c.r.to_f64()+0.7152*c.g.to_f64()+0.0722*c.b.to_f64() }
+priv fn contrast(a: ui.Color, b: ui.Color) -> f64 {
+    let (x,y)=(luminance(a),luminance(b))
+    (std.f64.max(x,y)+0.05)/(std.f64.min(x,y)+0.05)
+}
+/// Contrast of a color against the page while it is still fading in, at 85% opacity. The render
+/// verifier reads text from that point on, so a color has to be legible there, not only at rest.
+priv fn fading(c: ui.Color, page: ui.Color) -> f64 {
+    let (x,y)=(luminance(c)*0.85+luminance(page)*0.15,luminance(page))
+    std.f64.round_ties_even((std.f64.max(x,y)+0.05)/(std.f64.min(x,y)+0.05)*10.0)/10.0
+}
+
+/// The tokens file of a Bleed document, an unpacked Bleed project folder or a bare tokens.json.
+priv fn tokens_text(path: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Issue } {
+    let inside=std.path.join(path,"tokens.json")
+    let file=if path.ends_with(".json") {path.clone()} else if std.sys.Fs.exists(inside) ?? false {inside.clone()} else {""}
+    if !file.is_empty() { return std.sys.Fs.read_text(file) catch { _ => fail unthemed("Cannot read theme $file") } }
+    if !(std.sys.Fs.exists(path) ?? false) { fail unthemed("Theme not found: $path") }
+    let cmd=std.sys.command("unzip")
+    cmd.args=["-p",path.clone(),"tokens.json"]
+    let out=std.sys.Process.run(cmd) catch { _ => fail unthemed("$path holds no tokens.json. Give --theme a Bleed design (.bleed), optionally with #MODE") }
+    out.stdout.clone()
+}
+
+/// Reads a theme from DESIGN.bleed or DESIGN.bleed#MODE. Tokens the design does not name keep
+/// their built-in values. Body text must stay readable once it is dimmed, so weak contrast is refused.
+pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Issue } {
+    let parts=spec.split("#")
+    let path=parts[0]
+    let mode=if parts.len()>1 {parts[1].clone()} else {""}
+    let doc=std.json.Value.parse(tokens_text(path)?) catch { _ => fail unthemed("The tokens in $path are not valid JSON") }
+    let th=Theme.ember()
+    let fonts=Fonts {}
+    let used=Vec.new<str>()
+    let modes=Vec.new<str>()
+    match doc {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if values[i].get_view("$$extensions") is .Some(ext) {
+                    if ext.get_view("dev.bleed.collection") is .Some(group) {
+                        if group.get_view("modes") is .Some(list) {
+                            for k in 0..list.len() {
+                                if list.at_view(k) is .Some(item) {
+                                    if item.get_view("name") is .Some(label) { modes.push((label.as_str() ?? "").clone()) }
+                                }
+                            }
+                        }
+                    }
+                }
+                match values[i] {
+                    .Object { keys: names, values: tokens } => {
+                        for j in 0..names.len() {
+                            let taken=false
+                            let known=false
+                            if !mode.is_empty() {
+                                if tokens[j].get_view("$$extensions") is .Some(ext) {
+                                    if ext.get_view("dev.bleed.modes") is .Some(by_mode) {
+                                        if by_mode.get_view(mode) is .Some(v) {
+                                            known=set_token(names[j],v,mut th,mut fonts)?
+                                            taken=true
+                                        }
+                                    }
+                                }
+                            }
+                            if !taken {
+                                if tokens[j].get_view("$$value") is .Some(v) { known=set_token(names[j],v,mut th,mut fonts)? }
+                            }
+                            if known && !used.contains(names[j]) { used.push(names[j].clone()) }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => fail unthemed("The tokens in $path are not a design-token file")
+    }
+    if !mode.is_empty() && !modes.contains(mode) {
+        fail unthemed("Theme mode $mode is not in $path. It has: ${std.text.join(modes,", ")}")
+    }
+    if used.is_empty() {
+        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, headline_font, headline_weight, body_font, radius, stroke, bounce, focus")
+    }
+    let sans=if fonts.weight<350.0 {ui.FACE_LIGHT} else if fonts.weight<450.0 {ui.FACE_REGULAR} else if fonts.weight<550.0 {ui.FACE_MEDIUM}
+        else if fonts.weight<650.0 {ui.FACE_SEMIBOLD} else {ui.FACE_BOLD}
+    th.head=family(fonts.head,sans)
+    th.text=family(fonts.body,ui.FACE_REGULAR)
+    th.strong=family(fonts.body,ui.FACE_MEDIUM)
+    let read=contrast(th.ink,th.page)
+    if read<7.0 { fail unthemed("Theme ink on page has contrast ${std.f64.round_ties_even(read*10.0)/10.0} to 1. Dimmed lines need 7 to 1 or more") }
+    let hues: Vec<str> = ["accent","good","bad","warn"]
+    let inks: Vec<ui.Color> = [th.accent,th.good,th.bad,th.warn]
+    for i in 0..4 {
+        let seen=fading(inks[i],th.page)
+        if seen<3.1 { fail unthemed("Theme ${hues[i]} is too close to page. Text in it holds $seen to 1 while it fades in, and needs 3.1 to 1. Move it further from the page color") }
+    }
+    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 13 tokens")
+    th
+}
+
+/// The theme part-way from one to another. Colors and sizes cross over; fonts and the focus style
+/// change at the midpoint, where ink and page meet.
+pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
+    if t<=0.0 { return a }
+    if t>=1.0 { return b }
+    let q=t.to_f32()
+    let late=t>=0.5
+    Theme {
+        page: ui.Color.mix_srgb(a.page,b.page,q), ink: ui.Color.mix_srgb(a.ink,b.ink,q), accent: ui.Color.mix_srgb(a.accent,b.accent,q),
+        good: ui.Color.mix_srgb(a.good,b.good,q), bad: ui.Color.mix_srgb(a.bad,b.bad,q), warn: ui.Color.mix_srgb(a.warn,b.warn,q),
+        head: if late {b.head} else {a.head}, strong: if late {b.strong} else {a.strong}, text: if late {b.text} else {a.text},
+        radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,
+        wash: if late {b.wash} else {a.wash},
+    }
+}

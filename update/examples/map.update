@@ -1,7 +1,7 @@
 # Map: parts that really connect. Pulse places each box from the flows.
 update How an update becomes a film
 layout map
-node file update.pulse
+node file The script
 node check Checker
 node paint Painter
 node voice Edge narration

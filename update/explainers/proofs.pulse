@@ -1,0 +1,17 @@
+explain Proofs get cheap. Saying what you want gets hard.
+source @alexlavaee on X
+
+hook AI will write the *proof.*
+say Soon, AI will prove that code is correct, faster than any person could.
+stat 20 years | of expert work to prove one small system
+say That used to be brutal. Proving one small operating system core took twenty person-years.
+versus Writing the proof | Saying what you want
+say So the hard part moves. It is no longer writing the proof. It is saying exactly what you want.
+hook An empty list is *sorted.*
+say Here is the trap. Ask only for a sorted list, and code that returns nothing passes.
+steps Ask for a sorted list | Get an empty list back | The proof still passes
+say You asked for sorted. You got empty. And the proof still says yes.
+quote A proof only shows that the code does what the spec says. | Alex Lavaee
+say A proof only checks the code against what you wrote down. It cannot know what you meant.
+stamp Say *exactly* what you want.
+say So start now. Pick one function, and write down exactly what it promises.

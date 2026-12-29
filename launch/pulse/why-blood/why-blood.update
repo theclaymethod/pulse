@@ -1,6 +1,6 @@
 update Why even use Blood
 
-node spec Mutex.tla
+node spec A lock spec
 node pact bloodpact
 node verdict Verdict
 node story This script

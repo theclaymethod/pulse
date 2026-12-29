@@ -3,14 +3,23 @@ namespace bloodshot.pulse
 pub struct Issue { line: u64, detail: str, code: str = "U1" }
 pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 0 }
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0 }
+/// A still image a rig shows, loaded into a texture slot, with its size in pixels.
+pub struct Still { path: str, slot: u32, w: f64, h: f64 }
 pub struct Story {
-    nodes: Vec<Node> = [], events: Vec<Event> = [],
-    title: str = "", frames: u64 = 0, opening: str = "brief",
-    box_w: f64 = 0.0, box_h: f64 = 0.0,
+    nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
+    title: str = "", frames: u64 = 0, opening: str = "kinetic",
+    box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
 }
 
-priv const LAYOUTS: str = "brief diff compare choices map trace"
+priv const LAYOUTS: str = "kinetic brief diff compare choices map trace"
 priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
+/// The cues that can title a page. On a kinetic page each one is a card of its own.
+pub const HEADS: str = "goal change mechanism decision headline hook"
+/// The cards of a kinetic page. Each fills the screen until the next one.
+pub const CARDS: str = "hook stat versus quote steps stamp"
+/// Cues that are heard or that steer the film, and draw nothing themselves.
+pub const UNSEEN: str = "say layout theme"
+priv const HELP: str = "Run pulse update --help for every cue"
 
 priv fn coord(w: str, limit: u64, line: u64) -> u64 fails { Issue } {
     let n = std.num.parse_u64(w) ?? limit
@@ -29,6 +38,21 @@ priv fn chars(text: str) -> u64 {
     for c in text.chars() { n+=1 }
     n
 }
+/// Text longer than its place was drawn for is set smaller, and the author is told. Twice the length is refused.
+priv fn fits(mut s: Story, text: str, limit: u64, what: str, line: u64) fails { Issue } {
+    let n=chars(text)
+    if n>limit*2 { fail Issue { line, detail: "Shorten this $what to $limit characters. It has $n" } }
+    if n>limit { s.notes.push("$line note This $what has $n characters and is set smaller to fit. It reads best at $limit or fewer") }
+}
+/// A flow weight without its sign.
+pub fn unsigned(text: str) -> str {
+    if text.starts_with("+") || text.starts_with("-") {text[1..text.len()].clone()} else {text.clone()}
+}
+/// The label a readout cell opens with, without the star that lights it.
+pub fn cell_label(cell: str) -> str {
+    let first=cell.trim().split(" ")[0]
+    if first.ends_with("*") {first[0..first.len()-1].clone()} else {first.clone()}
+}
 priv fn is_number(w: str) -> bool { (std.num.parse_u64(w) ?? 108001)<108001 }
 priv fn squash(text: str) -> str {
     let words=Vec.new<str>()
@@ -44,11 +68,74 @@ priv fn is_step(story: Story, key: str) -> bool {
     false
 }
 
-/// A body cue draws in exactly one layout, so it is refused while another one is on screen.
-priv fn on_screen(current: str, layout: str, kind: str, line: u64) fails { Issue } {
-    if current==layout { return }
+/// A body cue draws in exactly one layout. An untimed script cuts to that layout by itself. A timed
+/// one refuses the cue, because its author chose every frame. Returns the layout now on screen.
+priv fn on_screen(mut s: Story, current: str, layout: str, kind: str, line: u64) -> str fails { Issue } {
+    if current==layout { return layout.clone() }
+    if layout=="rig" { fail Issue { line, detail: "$kind draws over a rig. Put it after a rig PATH cue" } }
+    if s.untimed {
+        s.events.push(Event { frame: 0, kind: "layout", from: layout.clone(), line })
+        return layout.clone()
+    }
     let hint=if layout=="map" { " Use the map only when the parts really connect." } else { "" }
     fail Issue { line, detail: "$kind draws in layout $layout, but this cue is in layout $current. Open with layout $layout or cut with FRAME layout $layout.$hint" }
+}
+priv fn plain(text: str) -> str { text.replace("*","") }
+/// The page a layout name opens. brief is the old name for the page of one statement at a time.
+priv fn page_of(name: str) -> str { if name=="brief" {"kinetic"} else {name.clone()} }
+priv fn letter(b: u8) -> bool { (b>='a' && b<='z') || (b>='A' && b<='Z') }
+priv fn edge(b: u8) -> bool { b=='.' || b==',' || b==';' || b==':' || b=='!' || b=='?' || b=='(' || b==')' || b=='"' || b==39u8 }
+priv fn digit(b: u8) -> bool { b>='0' && b<='9' }
+/// Why a word reads as project shorthand, or nothing when it is plain.
+priv fn shorthand(w: str) -> str {
+    let n=w.len()
+    let dot=n
+    let slashes=0u64
+    let caps=0u64
+    let dash=n
+    for i in 0..n {
+        let b=w.byte(i)
+        if b=='.' { dot=i }
+        if b=='/' { slashes+=1 }
+        if b=='-' && dash==n { dash=i }
+        if b=='_' && i>0 && i+1<n { return "a code name" }
+        if b==':' && i+1<n && w.byte(i+1)==':' { return "a code name" }
+    }
+    if w.ends_with("()") { return "a code name" }
+    if slashes>1 || (slashes==1 && (w.starts_with("/") || w.starts_with("~") || w.starts_with(".") || dot<n)) { return "a file path" }
+    if dot>0 && dot+2<n && n-dot<=6 {
+        let ext=true
+        for i in (dot+1)..n { if !(w.byte(i)>='a' && w.byte(i)<='z') { ext=false } }
+        let named=false
+        for i in 0..dot { if letter(w.byte(i)) { named=true } }
+        if ext && named { return "a file name" }
+    }
+    if n==2 && w.byte(0)=='P' && digit(w.byte(1)) { return "a milestone code" }
+    if dash>1 && dash+1<n {
+        let code=true
+        for i in 0..dash { if !(w.byte(i)>='A' && w.byte(i)<='Z') { code=false } }
+        for i in (dash+1)..n { if !digit(w.byte(i)) { code=false } }
+        if code { return "a ticket code" }
+    }
+    ""
+}
+/// Refuses text only the project's own people can read.
+priv fn plain_words(text: str, line: u64) fails { Issue } {
+    for raw in text.split(" ") {
+        let w=raw.replace("*","")
+        while w.len()>0 && edge(w.byte(w.len()-1)) { w=w[0..w.len()-1].clone() }
+        while w.len()>0 && edge(w.byte(0)) { w=w[1..w.len()].clone() }
+        if w.len()<2 { continue }
+        let why=shorthand(w)
+        if !why.is_empty() {
+            fail Issue { line, code: "U4", detail: "\"$w\" is $why. Say what it means in plain words, as you would to someone who has never seen the project. A file belongs in proof FILE LINE" }
+        }
+    }
+}
+priv fn split_bar(text: str) -> Vec<str> {
+    let out=Vec.new<str>()
+    for part in text.split("|") { out.push(part.trim().clone()) }
+    out
 }
 
 /// A proof cites one whole line. Indentation and runs of spaces are ignored, as they are for code.
@@ -76,74 +163,151 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
     let line = 0u64
     let last = 0u64
     let pending=false
-    let current="brief"
-    let used=Vec.new<str>()
+    let current="kinetic"
     let seen = Vec.new<str>()
+    let run_kind=""
+    let run=0u64
+    let drawn=0u64
+    let cut_line=0u64
+    let titled=true
+    let title_line=0u64
+    let still=false
+    let cells=""
     for raw in text.lines() {
         line += 1
-        let row = raw.trim()
+        let row = squash(raw.trim())
         if row.is_empty() || row.starts_with("#") { continue }
-        let w = row.split(" ")
-        if w.len() < 2 || w.contains("") { fail Issue { line, detail: "Separate words with one space" } }
-        if w[0]=="update" && s.title.is_empty() { s.title = rest(w,1); continue }
-        if s.title.is_empty() { fail Issue { line, detail: "Open with update TITLE" } }
-        if s.frames>0 { fail Issue { line, detail: "Nothing can follow end" } }
-        if w[0]=="layout" || (w.len()>2 && w[1]=="layout") {
-            let name=w[w.len()-1]
-            if w.len()>3 || !LAYOUTS.split(" ").contains(name) { fail Issue { line, detail: "Choose one layout: brief, diff, compare, choices, map or trace" } }
-            if w[0]=="layout" {
-                if !s.events.is_empty() { fail Issue { line, detail: "Open with layout NAME before the first cue. Later, cut with FRAME layout NAME" } }
-                s.opening=name.clone()
-                current=name.clone()
-                continue
-            }
-            if name==current { fail Issue { line, detail: "Layout $name is already on screen" } }
-        }
-        if w[0]=="node" {
-            if !s.events.is_empty() { fail Issue { line, detail: "Declare nodes before the first cue" } }
-            if w.len()>=5 && is_number(w[2]) && is_number(w[3]) {
-                fail Issue { line, detail: "Nodes take no coordinates. Write node ${w[1]} ${rest(w,4)}; the map places each node from its flows" }
-            }
-            if w.len()<3 { fail Issue { line, detail: "Write node KEY LABEL" } }
-            for n in s.nodes { if n.key==w[1] { fail Issue { line, detail: "Duplicate node ${n.key}" } } }
-            let label=rest(w,2)
-            if chars(label)>20 { fail Issue { line, detail: "Shorten this node label to 20 characters" } }
-            s.nodes.push(Node { key:w[1].clone(), label:move label, line })
+        let head = row.split(" ")
+        if head.len() < 2 { fail Issue { line, detail: "Expected a cue and its text, got only ${head[0]}" } }
+        if (head[0]=="update" || head[0]=="explain") && s.title.is_empty() {
+            s.title = rest(head,1)
+            s.explainer = head[0]=="explain"
             continue
         }
-        if w[0]=="end" && w.len()==2 {
-            s.frames=coord(w[1],108001,line)?
+        if s.title.is_empty() { fail Issue { line, detail: "Open with update TITLE, or explain TITLE for a piece with nothing to verify" } }
+        if s.frames>0 { fail Issue { line, detail: "Nothing can follow end" } }
+        let cut=head[0]=="layout" || (is_number(head[0]) && head.len()>2 && head[1]=="layout")
+        if cut && (head.len()>3 || !LAYOUTS.split(" ").contains(head[head.len()-1])) {
+            fail Issue { line, detail: "Choose one layout: kinetic, brief, diff, compare, choices, map or trace" }
+        }
+        if head[0]=="source" && s.events.is_empty() {
+            let credit=rest(head,1)
+            fits(mut s,credit,64,"source",line)?
+            s.source=move credit
+            continue
+        }
+        if head[0]=="layout" && s.events.is_empty() {
+            s.opening=page_of(head[1])
+            current=page_of(head[1])
+            continue
+        }
+        if head[0]=="layout" && !s.untimed { fail Issue { line, detail: "Open with layout NAME before the first cue. Later, cut with FRAME layout NAME" } }
+        if head[0]=="node" {
+            if !s.events.is_empty() { fail Issue { line, detail: "Declare nodes before the first cue" } }
+            if head.len()>=5 && is_number(head[2]) && is_number(head[3]) {
+                fail Issue { line, detail: "Nodes take no coordinates. Write node ${head[1]} ${rest(head,4)}; the map places each node from its flows" }
+            }
+            if head.len()<3 { fail Issue { line, detail: "Write node KEY LABEL" } }
+            for n in s.nodes { if n.key==head[1] { fail Issue { line, detail: "Duplicate node ${n.key}" } } }
+            let label=rest(head,2)
+            fits(mut s,label,20,"node label",line)?
+            plain_words(label,line)?
+            s.nodes.push(Node { key:head[1].clone(), label:move label, line })
+            continue
+        }
+        if head[0]=="end" && head.len()==2 {
+            if s.untimed { fail Issue { line, detail: "An untimed update ends once its last line is spoken. Remove end, or give every cue a frame" } }
+            s.frames=coord(head[1],108001,line)?
             if s.frames<=last { fail Issue { line, detail:"End after the last cue" } }
             continue
         }
-        if w.len()<3 { fail Issue {line,detail:"Expected FRAME action subject"} }
+        if s.events.is_empty() { s.untimed=!is_number(head[0]) }
+        if s.untimed && is_number(head[0]) {
+            fail Issue { line, detail: "This update is untimed, because its first cue has no frame. Remove the frame here, or give every cue one" }
+        }
+        if !s.untimed && !is_number(head[0]) {
+            fail Issue { line, detail: "Every cue in a timed update opens with its frame. Write FRAME ${head[0]}, or remove every frame and end so the narration times the update" }
+        }
+        let cue=if s.untimed {"0 $row"} else {row.clone()}
+        let w=cue.split(" ")
+        if w.len()<3 { fail Issue {line,detail:"Expected ${if s.untimed {""} else {"FRAME "}}action subject"} }
         let frame=coord(w[0],108000,line)?
         if frame<last { fail Issue {line,detail:"Cues must follow presentation order"} }
         last=frame
         let kind=w[1]
-        let key=w[2]
+        let key=if kind=="layout" {page_of(w[2])} else {w[2].clone()}
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
-        if STATEMENTS.split(" ").contains(kind) || kind=="before" || kind=="after" {
-            if (kind=="before" || kind=="after") && current!="brief" { on_screen(current,"diff",kind,line)? }
+        if STATEMENTS.split(" ").contains(kind) || kind=="headline" || kind=="before" || kind=="after" {
+            if (kind=="before" || kind=="after") && current!="kinetic" { current=on_screen(mut s,current,"diff",kind,line)? }
             e.from=rest(w,2)
-            if chars(e.from)>38 { fail Issue {line,detail:"Shorten this cue to 38 characters"} }
+            fits(mut s,e.from,38,"statement",line)?
+        } else if kind=="hook" || kind=="stamp" {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            e.extra=rest(w,2)
+            e.from=plain(e.extra)
+            fits(mut s,e.from,48,kind,line)?
+        } else if kind=="stat" || kind=="versus" || kind=="quote" {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            let parts=split_bar(rest(w,2))
+            let lone=kind!="versus" && parts.len()==1
+            if !(parts.len()==2 || lone) || parts.contains("") {
+                fail Issue {line,detail:if kind=="stat" {"Write stat VALUE | LABEL, such as stat 3x | faster on the same laptop"} else if kind=="versus" {"Write versus OLD | NEW. The old way is struck out and the new one lands under it"} else {"Write quote TEXT | WHO"}}
+            }
+            fits(mut s,parts[0],if kind=="stat" {8} else if kind=="versus" {34} else {110},if kind=="stat" {"stat value"} else {kind},line)?
+            if parts.len()==2 { fits(mut s,parts[1],if kind=="versus" {34} else {40},if kind=="stat" {"stat label"} else {kind},line)? }
+            e.from=parts[0].clone()
+            e.to=if parts.len()==2 {parts[1].clone()} else {""}
+        } else if kind=="steps" {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            let parts=split_bar(rest(w,2))
+            if parts.len()<2 || parts.len()>4 || parts.contains("") { fail Issue {line,detail:"Write steps A | B | C, with 2 to 4 steps. Each lights in turn while the line is spoken"} }
+            for part in parts { fits(mut s,part,26,"step",line)? }
+            e.from=std.text.join(parts," | ")
         } else if kind=="say" {
             e.from=rest(w,2)
             if chars(e.from)>240 { fail Issue {line,detail:"Shorten this spoken line to 240 characters"} }
         } else if kind=="layout" {
+            if key==current { continue }
             current=key.clone()
-            used.push(key.clone())
         } else if kind=="rig" && w.len()>=3 {
             let resolved=rig_file(folder,key,line)?
             let caption=if w.len()>3 { rest(w,3) } else { "" }
-            if chars(caption)>38 { fail Issue {line,detail:"Shorten this rig caption to 38 characters"} }
+            fits(mut s,caption,38,"rig caption",line)?
+            still=key.ends_with(".png") || key.ends_with(".jpg") || key.ends_with(".jpeg")
+            cells=""
             e.from=move resolved
             e.to=move caption
             e.extra=base_name(key)
             current="rig"
-            used.push("rig")
+        } else if kind=="loupe" {
+            let _=on_screen(mut s,current,"rig",kind,line)?
+            if !still { fail Issue {line,detail:"loupe reads a still rig (.png, .jpg or .jpeg). Export the frame to zoom on"} }
+            if w.len()<6 { fail Issue {line,detail:"Write loupe X Y W H [LABEL], as whole percentages of the still"} }
+            let (x,y)=(coord(w[2],101,line)?,coord(w[3],101,line)?)
+            let (across,down)=(coord(w[4],101,line)?,coord(w[5],101,line)?)
+            if across==0 || down==0 || x+across>100 || y+down>100 { fail Issue {line,detail:"Keep the loupe box inside the still: X plus W and Y plus H are at most 100"} }
+            e.from="${w[2]} ${w[3]} ${w[4]} ${w[5]}"
+            e.to=if w.len()>6 { rest(w,6) } else { "" }
+            fits(mut s,e.to,38,"loupe label",line)?
+        } else if kind=="hud" {
+            let _=on_screen(mut s,current,"rig",kind,line)?
+            let parts=rest(w,2).split(" | ")
+            if parts.len()>4 || parts.contains("") { fail Issue {line,detail:"Write hud CELL | CELL, with up to four cells. A cell is LABEL or LABEL VALUE, and a trailing * lights it"} }
+            for part in parts { fits(mut s,part,22,"readout cell",line)? }
+            e.from=rest(w,2)
+            cells=e.from.clone()
+        } else if kind=="wire" && w.len()==5 {
+            let _=on_screen(mut s,current,"rig",kind,line)?
+            if !still { fail Issue {line,detail:"wire points into a still rig (.png, .jpg or .jpeg)"} }
+            let known=false
+            for part in cells.split(" | ") { if cell_label(part)==key { known=true } }
+            if !known { fail Issue {line,detail:"wire starts at a readout. Show hud $key ... first, then wire $key X Y"} }
+            let _=coord(w[3],101,line)?
+            let _=coord(w[4],101,line)?
+            e.to="${w[3]} ${w[4]}"
+        } else if kind=="theme" && w.len()==3 {
         } else if kind=="code" && w.len()==4 {
-            on_screen(current,"diff",kind,line)?
+            current=on_screen(mut s,current,"diff",kind,line)?
             let rows=(std.sys.Fs.read_text(std.path.join(folder,key)) ?? "").lines()
             let n=coord(w[3],rows.len()+1,line)?
             if n==0 || rows[n-1].trim().is_empty() {fail Issue {line,detail:"Select a nonempty source line"}}
@@ -155,37 +319,41 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             evidence(folder,key,e.from,line)?
             e.to=base_name(key)
         } else if kind=="delta" {
-            on_screen(current,"compare",kind,line)?
-            let parts=rest(w,2).split(" | ")
-            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write FRAME delta LABEL | BEFORE | AFTER"} }
-            if chars(parts[0])>30 || chars(parts[1])>22 || chars(parts[2])>22 { fail Issue {line,detail:"Keep the label to 30 characters and each value to 22"} }
+            current=on_screen(mut s,current,"compare",kind,line)?
+            let parts=split_bar(rest(w,2))
+            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write delta LABEL | BEFORE | AFTER"} }
+            fits(mut s,parts[0],30,"delta label",line)?
+            fits(mut s,parts[1],22,"delta value",line)?
+            fits(mut s,parts[2],22,"delta value",line)?
             e.from=parts[0].clone()
             e.to=parts[1].clone()
             e.extra=parts[2].clone()
         } else if kind=="choice" {
-            on_screen(current,"choices",kind,line)?
-            let parts=rest(w,2).split(" | ")
-            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write FRAME choice CHOSEN | INSTEAD OF | WHY"} }
-            if chars(parts[0])>34 || chars(parts[1])>34 || chars(parts[2])>64 { fail Issue {line,detail:"Keep what was chosen and what was rejected to 34 characters each, and the reason to 64"} }
+            current=on_screen(mut s,current,"choices",kind,line)?
+            let parts=split_bar(rest(w,2))
+            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write choice CHOSEN | INSTEAD OF | WHY"} }
+            fits(mut s,parts[0],34,"chosen option",line)?
+            fits(mut s,parts[1],34,"rejected option",line)?
+            fits(mut s,parts[2],64,"reason",line)?
             e.from=parts[0].clone()
             e.to=parts[1].clone()
             e.extra=parts[2].clone()
         } else if kind=="step" && w.len()>=4 {
-            on_screen(current,"trace",kind,line)?
+            current=on_screen(mut s,current,"trace",kind,line)?
             for n in s.nodes { if n.key==key { fail Issue {line,detail:"Duplicate key $key"} } }
             if is_step(s,key) { fail Issue {line,detail:"Duplicate step $key"} }
             e.to=rest(w,3)
-            if chars(e.to)>34 { fail Issue {line,detail:"Shorten this step to 34 characters"} }
+            fits(mut s,e.to,34,"step",line)?
         } else if kind=="state" && w.len()==4 && "ready running failed passed".split(" ").contains(w[3]) {
-            if is_step(s,key) { on_screen(current,"trace",kind,line)? } else {
+            if is_step(s,key) { current=on_screen(mut s,current,"trace",kind,line)? } else {
                 let _=node_id(s,key,line)?
-                on_screen(current,"map",kind,line)?
+                current=on_screen(mut s,current,"map",kind,line)?
             }
             e.to=w[3].clone()
-        } else if (kind=="flow" || kind=="unflow") && w.len()==4 {
-            on_screen(current,"map",kind,line)?
+        } else if (kind=="flow" && w.len()==5) || ((kind=="flow" || kind=="unflow") && w.len()==4) {
             let _=node_id(s,key,line)?
             let _=node_id(s,w[3],line)?
+            current=on_screen(mut s,current,"map",kind,line)?
             if key==w[3] { fail Issue {line,detail:"Choose a different destination"} }
             let linked=false
             for old in s.events {
@@ -194,10 +362,17 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             if kind=="unflow" && !linked {fail Issue {line,detail:"Cannot remove an absent flow"}}
             if kind=="flow" && linked {fail Issue {line,detail:"Flow already active"}}
             e.to=w[3].clone()
+            if w.len()==5 {
+                let size=unsigned(w[4])
+                if (std.num.parse_u64(size) ?? 0)==0 || (std.num.parse_u64(size) ?? 0)>99 || size.len()+1<w[4].len() {
+                    fail Issue {line,detail:"Write a flow weight as a signed whole number from 1 to 99, such as +4 or -3"}
+                }
+                e.extra=w[4].clone()
+            }
         } else if kind=="move" {
             fail Issue {line,detail:"move is gone. The map places each node from its flows"}
         } else {
-            fail Issue {line,detail:"Unknown cue. Use goal, change, mechanism, criterion, proof FILE LINE, limit, decision, say, layout NAME, rig PATH [CAPTION], before, after, code FILE N, delta LABEL | BEFORE | AFTER, choice CHOSEN | INSTEAD OF | WHY, flow A B, unflow A B, step KEY TEXT or state KEY ready|running|failed|passed"}
+            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, quote, steps, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if kind=="before" {
             if pending {fail Issue {line,detail:"Finish the previous comparison with after"}}
@@ -207,17 +382,53 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             if !pending {fail Issue {line,detail:"Show before first"}}
             pending=false
         }
+        let checked=Vec.new<str>()
+        if kind=="stat" || kind=="step" { checked.push(e.to.clone()) }
+        else if kind=="versus" || kind=="choice" { checked.push(e.from.clone()); checked.push(e.to.clone()); checked.push(e.extra.clone()) }
+        else if STATEMENTS.split(" ").contains(kind) || "headline hook stamp steps say delta".split(" ").contains(kind) { checked.push(e.from.clone()) }
+        for text in checked { plain_words(text,line)? }
         if kind=="proof" && !seen.contains("criterion") { fail Issue {line,detail:"State a criterion before proof"} }
-        if kind=="decision" && !seen.contains("proof") { fail Issue {line,detail:"Show proof before deciding"} }
+        if kind=="decision" && !s.explainer && !seen.contains("proof") { fail Issue {line,detail:"Show proof before deciding"} }
         seen.push(kind.clone())
         s.events.push(move e)
     }
     if pending {fail Issue {line,detail:"Missing after"}}
     for required in ["goal","change","criterion","proof","limit","decision"] {
-        if !seen.contains(required) { fail Issue {line,detail:"Missing $required"} }
+        if !seen.contains(required) && !s.explainer { fail Issue {line,detail:"Missing $required"} }
     }
-    if s.frames==0 { fail Issue {line,detail:"Missing end FRAME"} }
-    used.push(s.opening.clone())
+    if s.frames==0 && !s.untimed { fail Issue {line,detail:"Missing end FRAME"} }
+    let used: Vec<str> = [s.opening.clone()]
+    let page=s.opening.clone()
+    let headline=""
+    for e in s.events {
+        let cut=e.kind=="layout" || e.kind=="rig"
+        if cut || e.kind=="theme" || e.kind=="say" {
+            if !cut { continue }
+            if drawn==0 && cut_line>0 && page!="brief" { fail Issue {line:cut_line,code:"U4",detail:"Layout $page draws nothing before the next cut. Put its cues after it, or remove the cut"} }
+            if !titled && title_line>0 { s.notes.push("$title_line note Layout $page keeps the headline of the page before it, \"$headline\". Add headline TEXT after the cut to retitle it") }
+            let was_body=page!="brief" && page!="kinetic" && page!="rig"
+            page=if e.kind=="rig" {"rig"} else {e.from.clone()}
+            used.push(page.clone())
+            drawn=0
+            cut_line=e.line
+            titled=!(was_body && page!="brief" && page!="kinetic" && page!="rig" && !headline.is_empty())
+            title_line=e.line
+            run=0
+            continue
+        }
+        drawn+=1
+        if HEADS.split(" ").contains(e.kind) { headline=e.from.clone(); titled=true }
+        if page!="kinetic" { run=0; continue }
+        if e.kind=="after" { continue }
+        let card=if "goal change mechanism headline".split(" ").contains(e.kind) {"statement"} else {e.kind.clone()}
+        run=if card==run_kind {run+1} else {1}
+        run_kind=move card
+        if run==3 {
+            fail Issue {line:e.line,code:"U4",detail:"Three $run_kind cards in a row read as a slideshow. Change the picture here: stat VALUE | LABEL, versus OLD | NEW, steps A | B | C, quote TEXT | WHO, or a page such as flow A B, step KEY TEXT or delta LABEL | BEFORE | AFTER"}
+        }
+    }
+    if drawn==0 && page!="brief" { fail Issue {line:if cut_line>0 {cut_line} else {line},code:"U4",detail:if s.events.is_empty() {"Nothing to show. Add a card such as hook TEXT. $HELP"} else {"Layout $page draws nothing. Put its cues after it, or remove the cut"}} }
+    if !titled && title_line>0 { s.notes.push("$title_line note Layout $page keeps the headline of the page before it, \"$headline\". Add headline TEXT after the cut to retitle it") }
     let steps=0u64
     let rows=0u64
     let picks=0u64
@@ -316,4 +527,78 @@ priv fn place_map(mut s: Story, line: u64) fails { Issue } {
             s.nodes[members[j]].y=top+pitch*r.to_f64()
         }
     }
+}
+
+priv const BEAT: u64 = 14
+priv const BREATH: u64 = 6
+priv const TAIL: u64 = 14
+
+/// True for a cue that is heard: a say cue, or a statement, hook or stamp when the story has no say cues.
+pub fn voiced(s: Story, e: Event) -> bool {
+    for other in s.events { if other.kind=="say" { return e.kind=="say" } }
+    STATEMENTS.split(" ").contains(e.kind) || e.kind=="hook" || e.kind=="stamp"
+}
+
+/// The longest a screen may hold still, in frames, before the eye has nothing to follow.
+pub const STILL: u64 = 150
+/// Refuses a stretch in which nothing on screen changes. `slack` allows for a voice that reads a
+/// little slower than the check guessed.
+pub fn lint(s: Story, slack: u64) fails { Issue } {
+    let at=0u64
+    let line=0u64
+    for e in s.events {
+        if e.kind=="say" || e.kind=="theme" { continue }
+        if e.frame>at+STILL+slack {
+            let tenths=(e.frame-at)/3
+            fail Issue {line,code:"U4",detail:"Nothing on screen changes for ${tenths/10}.${tenths%10} s after this cue. Give the line spoken here another picture cue, or split it in two"}
+        }
+        if e.frame>=at { at=e.frame; line=e.line }
+        if e.kind=="steps" {
+            let next=s.frames
+            for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
+            at=std.num.max(at,e.frame+(next-e.frame)*(e.from.split(" | ").len()-1)/e.from.split(" | ").len())
+        }
+    }
+    if s.frames>at+STILL+slack+30 {
+        fail Issue {line,code:"U4",detail:"The film holds its last picture for ${(s.frames-at)/30} s. End sooner, or add a closing card such as stamp TEXT"}
+    }
+}
+
+/// Times an untimed story from the length of each spoken line, in frames. A line starts once the one
+/// before it has finished, and its picture cues are spread evenly across it. They are the cues
+/// written above the line when the script opens with a picture, and the cues under it when the
+/// script opens with a spoken line. A cut lands with the first cue of its page. The film ends just
+/// after the last line.
+pub fn schedule(mut s: Story, lengths: Vec<u64>) {
+    if !s.untimed { return }
+    let n=s.events.len()
+    let clock=0u64
+    let said=0u64
+    let i=0u64
+    let lead=n>0 && !voiced(s,s.events[0])
+    while i<n {
+        let heard=!lead
+        let j=i+1
+        if lead {
+            j=i
+            while j<n && !voiced(s,s.events[j]) { j+=1 }
+            if j<n { heard=true; j+=1 }
+        } else {
+            while j<n && !voiced(s,s.events[j]) { j+=1 }
+        }
+        let slots=0u64
+        for k in i..j { if !UNSEEN.split(" ").contains(s.events[k].kind) { slots+=1 } }
+        let length=if heard && said<lengths.len() {lengths[said]} else {0}
+        if heard { said+=1 }
+        let span=if heard {std.num.max(length,slots*BEAT)} else {slots*BEAT}
+        let slot=0u64
+        for k in i..j {
+            let kind=s.events[k].kind.clone()
+            s.events[k].frame=clock+(if slots==0 || kind=="say" {0} else {std.num.min(slot,slots-1)*span/slots})
+            if !UNSEEN.split(" ").contains(kind) { slot+=1 }
+        }
+        clock+=if heard {std.num.max(length+BREATH,span)} else {span}
+        i=j
+    }
+    s.frames=clock+TAIL
 }

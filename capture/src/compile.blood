@@ -1,0 +1,311 @@
+namespace capture
+
+/// One timed card, already resolved to the JSON the stage page draws.
+pub struct Card {
+    kind: str
+    seconds: f64
+    json: str
+    lowered: str
+    images: Vec<str> = []
+    clip: str = ""
+    title: str = ""
+}
+
+pub struct Compiled {
+    title: str
+    aspect: str
+    welch: str = ""
+    cards: Vec<Card> = []
+    evidence: Vec<str> = []
+    total: f64 = 0.0
+}
+
+priv fn diagnostic(code: str, message: str, path: str, src: str, line: u64, needle: str) -> Fault {
+    let lines = src.lines()
+    let text = if line > 0 && line <= lines.len() { lines[line - 1].clone() } else { "" }
+    let col: u64 = text.find(needle) catch { std.NotFound => 0 }
+    let gutter = "$line"
+    let pad = std.text.join([" " for _ in 0..gutter.len()], "")
+    let space = std.text.join([" " for _ in 0..col], "")
+    let carets = std.text.join(["^" for _ in 0..if needle.is_empty() { 1 } else { needle.len() }], "")
+    fault("error[$code]: $message\n$pad--> $path:$line:${col + 1}\n$pad |\n$line | $text\n$pad | $space$carets\n\nerror: $path does not typecheck (1 error)")
+}
+
+priv fn header_title(header: str) -> str {
+    let at: u64 = 4
+    let end = header.len()
+    for i in at..header.len() { if header.byte(i) == ':' { end = i; break } }
+    if end <= at { "" } else { header[at..end].clone() }
+}
+
+priv fn aspect_of(header: str) -> str {
+    for a in ["9:16", "16:9", "3:4", "4:5"] { if header.contains(a) { return a.clone() } }
+    "1:1"
+}
+
+priv fn budget_of(header: str) -> (f64, f64) fails { Fault } {
+    let dots: u64 = header.find("..") catch { std.NotFound => header.len() }
+    if dots == header.len() { return (0.0, 100000.0) }
+    let from = dots
+    while from > 0 {
+        let c = header.byte(from - 1)
+        if !(c >= '0' && c <= '9' || c == '.' || c == 's') { break }
+        from -= 1
+    }
+    let to = dots + 2
+    while to < header.len() {
+        let c = header.byte(to)
+        if !(c >= '0' && c <= '9' || c == '.' || c == 's') { break }
+        to += 1
+    }
+    (seconds(header[from..dots])?, seconds(header[dots + 2..to])?)
+}
+
+priv fn hold_of(node: Node) -> f64 fails { Fault } {
+    for k in node.kids { if k.name == "for" { return seconds(first_word(k))? } }
+    fail fault("error[E0104]: `${node.kind_name()}` on line ${node.line} has no timing. Add `for 1.5s`.")
+}
+
+fn Node.kind_name(n: Node) -> str { n.name.clone() }
+
+priv fn json_of_kid(node: Node, name: str) -> str {
+    for k in node.kids { if k.name == name { return first_str(k) } }
+    ""
+}
+
+priv fn metric(doc_text: str, path: str) -> str fails { Fault } {
+    let doc = parse_doc(doc_text, "metrics")?
+    metric_value(doc.root(),path.split("."),0,path)?
+}
+priv fn metric_value(at:std.json.DocNode,parts:Vec<str>,index:u64,path:str)->str fails {Fault} {
+    if index<parts.len() {
+        let .Some(next)=at.get(parts[index]) else { fail fault("error[E0301]: metric `$path` is not in the evidence") }
+        return metric_value(next,parts,index+1,path)?
+    }
+    let value=at.get("value") ?? at
+    let .Some(n)=value.as_f64() else { fail fault("error[E0301]: metric `$path` is not a number") }
+    "$n"
+}
+
+priv struct Capture { alias: str, doc: str, dir: str }
+
+priv fn rect_of(state: std.json.DocNode, target: str) -> Option<(f64, f64, f64, f64)> {
+    let rects = state.get("rects") ?? return .None
+    let box = rects.get(target) ?? return .None
+    .Some((num_of(box, "x", 0.0), num_of(box, "y", 0.0), num_of(box, "w", 0.0), num_of(box, "h", 0.0)))
+}
+
+/// A recorded target's hand position, taken from the first state that shows it.
+priv fn point_of(states: std.json.DocNode, target: str) -> Option<(f64, f64)> {
+    for i in 0..states.len() {
+        let state = states.at(i) ?? states
+        if rect_of(state, target) is .Some(box) {
+            let (x, y, w, h) = box
+            return .Some((x + w / 2.0 + std.f64.min(w * 0.26, 30.0), y + h / 2.0 + std.f64.min(h * 0.22, 10.0)))
+        }
+    }
+    .None
+}
+
+priv fn state_index(states: std.json.DocNode, name: str) -> Option<u64> {
+    for i in 0..states.len() {
+        let state = states.at(i) ?? states
+        if text_of(state, "name") == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn demo_card(node: Node, captures: Vec<Capture>, path: str, src: str, seconds_held: f64) -> Card
+    needs { std.sys.Fs } fails { Fault } {
+    let alias = value_of(node, "capture")
+    let index = captures.len()
+    for i in 0..captures.len() { if captures[i].alias == alias { index = i } }
+    if index == captures.len() { fail diagnostic("E0803", "capture `$alias` is not declared", path, src, node.line, alias) }
+    let manifest=parse_doc(captures[index].doc,"selectors")?; let root=manifest.root()
+    let devices = root.get("devices") ?? root
+    let device = value_of(node, "device")
+    let .Some(track) = devices.get(device) else {
+        fail diagnostic("E0803", "device `$device` is not recorded in capture $alias", path, src, node.line, device)
+    }
+    let states = track.get("states") ?? track
+    let view = track.get("viewport") ?? track
+    let events: Vec<str> = []
+    let current: u64 = 0
+    for k in node.kids {
+        if k.name == "for" { continue }
+        let at = seconds(if value_of(k, "at").is_empty() || k.name == "click_ripple" { "0s" } else { value_of(k, "at") })?
+        match k.name {
+            "cursor_path" => {
+                let to = value_of(k, "to")
+                let .Some(point) = point_of(states, to) else {
+                    fail diagnostic("E0803", "cursor_path target `$to` is not recorded in capture $alias", path, src, k.line, to)
+                }
+                let (x, y) = point
+                events.push("{\"kind\":\"cursor\",\"at\":$at,\"x\":$x,\"y\":$y}")
+            },
+            "click_ripple" => {
+                let target = value_of(k, "at")
+                let .Some(point) = point_of(states, target) else {
+                    fail diagnostic("E0803", "click_ripple target `$target` is not recorded in capture $alias", path, src, k.line, target)
+                }
+                let when = 0.0
+                for i in 0..k.keys.len() { if k.keys[i] == "at" && k.vals[i] != target { when = seconds(k.vals[i])? } }
+                let (x, y) = point
+                events.push("{\"kind\":\"ripple\",\"at\":$when,\"x\":$x,\"y\":$y}")
+            },
+            "play" => {
+                let to = value_of(k, "to")
+                let .Some(end) = state_index(states, to) else {
+                    fail diagnostic("E0803", "play state `$to` is not recorded in capture $alias", path, src, k.line, to)
+                }
+                let duration = seconds(if value_of(k, "duration").is_empty() { "0.5s" } else { value_of(k, "duration") })?
+                events.push("{\"kind\":\"play\",\"at\":$at,\"duration\":$duration,\"from\":$current,\"to\":$end}")
+                current = end
+            },
+            _ => fail diagnostic("E0101", "unknown demo_stage action `${k.name}`", path, src, k.line, k.name),
+        }
+    }
+    let images: Vec<str> = []
+    let urls: Vec<str> = []
+    for i in 0..states.len() {
+        let image = absolute("${captures[index].dir}/${text_of(states.at(i) ?? states, "image")}")?
+        images.push(image.clone())
+        urls.push(quote(file_url(image)))
+    }
+    let title = first_str(node)
+    let json = "\"title\":${quote(title)},\"frame\":${quote(value_of(node, "frame"))},\"view\":{\"w\":${num_of(view, "w", 1.0)},\"h\":${num_of(view, "h", 1.0)}},\"states\":${list_json(urls)},\"events\":${list_json(events)}"
+    Card { kind: "demo_stage", seconds: seconds_held, json: json,
+        lowered: "\"type\":\"demo_stage\",\"title\":${quote(title)}", images: images, title: title }
+}
+
+/// Check a deck against its evidence, media and captures, and lower it to timed cards.
+pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
+    let src = read_text(path)?
+    let deck = parse_deck(src)?
+    let out = Compiled { title: header_title(deck.header).clone(), aspect: aspect_of(deck.header) }
+    let captures: Vec<Capture> = []
+    let metric_names: Vec<str> = []
+    let metric_texts: Vec<str> = []
+    let welch_theme = false
+    for node in deck.body {
+        if node.name == "theme" { welch_theme = first_str(node) == "welch3d"; continue }
+        if node.name == "emit" || node.name == "capture" { continue }
+        if node.name == "use" {
+            let alias = if node.keys.is_empty() { "" } else { node.keys[0].clone() }
+            let kind = if node.vals.is_empty() { "" } else { node.vals[0].clone() }
+            let file = beside(path, first_str(node))
+            if kind == "capture" {
+                let doc = load_manifest(file)?
+                captures.push(Capture { alias: alias, doc: doc, dir: file })
+            } else if kind == "metrics" {
+                if !exists(file) { fail diagnostic("E0302", "evidence file is missing", path, src, node.line, first_str(node)) }
+                metric_names.push(alias)
+                metric_texts.push(read_text(file)?)
+                out.evidence.push("${quote(first_str(node))}:${quote(sha256_hex(read_bytes(file)?.view_of()))}")
+            } else { fail diagnostic("E0101", "unsupported source `$kind`", path, src, node.line, kind) }
+            continue
+        }
+        if node.name == "welch_stage" {
+            let yaw: f64 = 0.0
+            let pitch: f64 = 0.0
+            let blur: f64 = 0.0
+            let bloom: f64 = 0.0
+            let count: f64 = 2000.0
+            let seed: f64 = 1.0
+            for k in node.kids {
+                if k.name == "camera_orbit" {
+                    if !value_of(k, "yaw").is_empty() { yaw = number(value_of(k, "yaw"))? }
+                    if !value_of(k, "pitch").is_empty() { pitch = number(value_of(k, "pitch"))? }
+                } else if k.name == "cinema_post" {
+                    if !value_of(k, "amount").is_empty() { blur = number(value_of(k, "amount"))? }
+                    if !value_of(k, "intensity").is_empty() { bloom = number(value_of(k, "intensity"))? }
+                } else if k.name == "particle_field" {
+                    if !value_of(k, "count").is_empty() { count = number(value_of(k, "count"))? }
+                    if !value_of(k, "seed").is_empty() { seed = number(value_of(k, "seed"))? }
+                } else { fail diagnostic("E0101", "unknown welch_stage setting `${k.name}`", path, src, k.line, k.name) }
+            }
+            if count < 1.0 || count > 200000.0 { fail diagnostic("E0900", "particle count must be 1..200000", path, src, node.line, "welch_stage") }
+            out.welch = "{\"yaw\":$yaw,\"pitch\":$pitch,\"blur\":$blur,\"bloom\":$bloom,\"count\":${count.to_u64()},\"seed\":${seed.to_u64()}}"
+            continue
+        }
+        let held = hold_of(node)?
+        let title = first_str(node)
+        let card = match node.name {
+            "hook" => Card { kind: "hook", seconds: held, json: "\"title\":${quote(title)}",
+                lowered: "\"type\":\"hook\",\"text\":${quote(title)}", title: title.clone() },
+            "stamp" => {
+                let items: Vec<str> = []
+                for k in node.kids {
+                    if k.name == "item" {
+                        let state = if first_word(k).is_empty() { "DONE" } else { first_word(k) }
+                        if state != "DONE" && state != "LIVE" {
+                            fail diagnostic("E0105", "stamp item state is DONE or LIVE", path, src, k.line, state)
+                        }
+                        items.push("{\"text\":${quote(first_str(k))},\"state\":${quote(state)}}")
+                    }
+                }
+                let body = "\"title\":${quote(title)},\"items\":${list_json(items)}"
+                Card { kind: "stamp", seconds: held, json: body.clone(), lowered: "\"type\":\"stamp\",$body", title: title.clone() }
+            },
+            "proof" => {
+                let still = json_of_kid(node, "media")
+                let clip = json_of_kid(node, "clip")
+                let file = if still.is_empty() { clip.clone() } else { still.clone() }
+                if file.is_empty() { fail diagnostic("E0302", "proof needs `media:` or `clip:`", path, src, node.line, "proof") }
+                let full = beside(path, file)
+                if !exists(full) { fail diagnostic("E0302", "proof media is missing: $file", path, src, node.line, "proof") }
+                let resolved = absolute(full)?
+                let plate = if clip.is_empty() { "" } else { ",\"plate\":\"clip\"" }
+                Card { kind: "proof", seconds: held, json: "\"title\":${quote(title)},\"image\":${quote(file_url(resolved))}",
+                    lowered: "\"type\":\"proof\",\"headline\":${quote(title)},\"media\":${quote(resolved)}$plate",
+                    images: if clip.is_empty() { [resolved.clone()] } else { [] },
+                    clip: if clip.is_empty() { "" } else { resolved.clone() }, title: title.clone() }
+            },
+            "demo_stage" => demo_card(node, captures, path, src, held)?,
+            "pipeline_flow" => {
+                let stages: Vec<str> = []
+                for k in node.kids {
+                    if k.name == "stage" {
+                        let note = if k.strs.len() > 1 { k.strs[1].clone() } else { "" }
+                        stages.push("{\"name\":${quote(first_str(k))},\"note\":${quote(note)},\"color\":${quote(value_of(k, "color"))}}")
+                    }
+                }
+                if stages.len() < 2 { fail diagnostic("E0206", "pipeline_flow needs at least two stages", path, src, node.line, node.name) }
+                let body = "\"title\":${quote(title)},\"subtitle\":${quote(json_of_kid(node, "subtitle"))},\"stages\":${list_json(stages)}"
+                Card { kind: "pipeline_flow", seconds: held, json: body.clone(), lowered: "\"type\":\"pipeline_flow\",$body", title: title.clone() }
+            },
+            "tensor_cube" => {
+                let cubes: Vec<str> = []
+                for k in node.kids {
+                    if k.name == "cube" {
+                        let reference = first_word(k)
+                        let dot: u64 = reference.find(".") catch { std.NotFound => 0 }
+                        let alias = reference[0..dot]
+                        let value = ""
+                        for i in 0..metric_names.len() {
+                            if metric_names[i] == alias { value = metric(metric_texts[i], reference[dot + 1..reference.len()])? }
+                        }
+                        if value.is_empty() { fail diagnostic("E0301", "cube value needs an evidence metric", path, src, k.line, reference) }
+                        let color = if k.words.len() > 1 { k.words[1].clone() } else { "" }
+                        cubes.push("{\"label\":${quote(first_str(k))},\"value\":$value,\"color\":${quote(color)}}")
+                    }
+                }
+                if cubes.is_empty() { fail diagnostic("E0206", "tensor_cube needs cubes", path, src, node.line, node.name) }
+                let body = "\"title\":${quote(title)},\"takeaway\":${quote(json_of_kid(node, "takeaway"))},\"cubes\":${list_json(cubes)}"
+                Card { kind: "tensor_cube", seconds: held, json: body.clone(), lowered: "\"type\":\"tensor_cube\",$body", title: title.clone() }
+            },
+            _ => fail diagnostic("E0101", "pulsecapture cannot render beat kind `${node.name}`", path, src, node.line, node.name),
+        }
+        if (card.kind == "pipeline_flow" || card.kind == "tensor_cube") && !welch_theme {
+            fail diagnostic("E0101", "`${card.kind}` needs theme \"welch3d\"", path, src, node.line, node.name)
+        }
+        out.total += held
+        out.cards.push(card)
+    }
+    if out.cards.is_empty() { fail fault("error[E0206]: the deck has no beats") }
+    let (low, high) = budget_of(deck.header)?
+    if out.total < low - 0.0001 || out.total > high + 0.0001 {
+        fail fault("error[E0204]: $path budget: ${out.total}s is outside ${low}s..${high}s")
+    }
+    out
+}

@@ -1,0 +1,151 @@
+namespace capture
+
+/// Every user-facing failure. `text` is printed to stderr and the process exits 1.
+pub struct Fault { text: str }
+
+pub fn fault(text: str) -> Fault { Fault { text: text.clone() } }
+
+pub fn run(program: str, args: [str]) -> std.sys.Output needs { std.sys.Process } fails { Fault } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.to_vec()
+    cmd.timeout_ns = 600000000000
+    let got = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { kind, path } => fail fault("error: could not run $program: $kind $path")
+    }
+    if got.timed_out { fail fault("error: $program timed out") }
+    if got.status != (std.sys.Exit.Code { code: 0 }) {
+        fail fault("error: $program failed (${got.status})\n${got.stderr}")
+    }
+    got
+}
+
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: p } => fail fault("error: cannot read $path: $kind"),
+        std.Malformed { at } => fail fault("error: $path is not UTF-8 (byte $at)"),
+    }
+}
+
+pub fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind, path: p } => fail fault("error: cannot read $path: $kind")
+    }
+}
+
+pub fn write_text(path: str, body: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.write_text(path, body) catch {
+        std.sys.IoError { kind, path: p } => fail fault("error: cannot write $path: $kind")
+    }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { kind, path: p } => false }
+}
+
+pub fn make_dirs(path: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.make_dir_all(path) catch {
+        std.sys.IoError { kind, path: p } => fail fault("error: cannot create $path: $kind")
+    }
+}
+
+pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.resolve(path) catch {
+        std.sys.IoError { kind, path: p } => fail fault("error: cannot resolve $path: $kind")
+    }
+}
+
+pub fn temp_dir(parent: str, leaf: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let (pid, nonce) = std.sys.Fs.temp_seed(leaf)
+    let dir = "$parent/.$leaf-$pid-$nonce"
+    make_dirs(dir)?
+    dir
+}
+
+pub fn remove_tree(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove_tree(path) catch { std.sys.IoError { kind, path: p } => () }
+}
+
+pub fn dir_of(path: str) -> str {
+    let cut = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { cut = i } }
+    if cut == 0 { if path.starts_with("/") { "/" } else { "." } } else { path[0..cut] }
+}
+
+pub fn file_name(path: str) -> str {
+    let from = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()]
+}
+
+/// The path without its final extension.
+pub fn stem_path(path: str) -> str {
+    let cut = path.len()
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { cut = path.len() }
+        else if path.byte(i) == '.' && i > 0 && path.byte(i - 1) != '/' { cut = i }
+    }
+    path[0..cut]
+}
+
+pub fn beside(base: str, path: str) -> str {
+    if path.starts_with("/") { path.clone() } else { "${dir_of(base)}/$path" }
+}
+
+pub fn file_url(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("file://")
+    let hex = "0123456789ABCDEF"
+    for c in std.bytes.of_str(path) {
+        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+           c == '/' || c == '.' || c == '-' || c == '_' || c == '~' { out.push_byte(c) }
+        else {
+            out.push_byte('%')
+            out.push_byte(hex.byte((c / 16).to_u64()))
+            out.push_byte(hex.byte((c % 16).to_u64()))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn sha256_hex(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    let hex = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..32u64 {
+        let c = digest[i]
+        out.push_byte(hex.byte((c / 16).to_u64()))
+        out.push_byte(hex.byte((c % 16).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn quote(s: str) -> str { std.json.encode(s.clone()) }
+
+pub fn list_json(items: Vec<str>) -> str { "[${std.text.join(items.clone(), ",")}]" }
+
+pub fn html_escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+pub fn number(text: str) -> f64 fails { Fault } {
+    std.num.parse_f64(text) catch { std.Malformed { at } => fail fault("error: expected a number, got `$text`") }
+}
+
+/// `1.5s`, `1500ms` or a bare number of seconds.
+pub fn seconds(text: str) -> f64 fails { Fault } {
+    if text.ends_with("ms") { return number(text[0..text.len() - 2])? / 1000.0 }
+    if text.ends_with("s") { return number(text[0..text.len() - 1])? }
+    number(text)?
+}
+
+pub fn parse_doc(text: str, what: str) -> std.json.Doc fails { Fault } {
+    std.json.Doc.parse(text) catch { std.json.Bad => fail fault("error: $what is not valid JSON") }
+}
+
+pub fn text_of(n: std.json.DocNode, key: str) -> str {
+    match n.get(key) { .Some(v) => v.as_str() ?? "", .None => "" }
+}
+
+pub fn num_of(n: std.json.DocNode, key: str, fallback: f64) -> f64 {
+    match n.get(key) { .Some(v) => v.as_f64() ?? fallback, .None => fallback }
+}

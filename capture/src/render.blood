@@ -1,0 +1,226 @@
+namespace capture
+
+const FPS: u64 = 60
+
+priv fn size_of(target: str) -> (u64, u64) fails { Fault } {
+    match target {
+        "square" => (1080, 1080),
+        "portrait" => (1080, 1440),
+        "feed" => (1080, 1350),
+        "reel" => (1080, 1920),
+        "landscape" => (1920, 1080),
+        _ => fail fault("error: unknown video target `$target`"),
+    }
+}
+
+priv fn default_target(aspect: str) -> str {
+    match aspect { "3:4" => "portrait", "4:5" => "feed", "9:16" => "reel", "16:9" => "landscape", _ => "square" }
+}
+
+priv fn frames_of(s: f64) -> u64 { (s * 60.0 + 0.5).to_u64() }
+
+/// Clips are decoded once into numbered stills so every seek is exact.
+priv fn extract_clip(clip: str, seconds_held: f64, w: u64, h: u64, folder: str) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Fault } {
+    make_dirs(folder)?
+    let count = frames_of(seconds_held)
+    let _ = run("ffmpeg", ["-nostdin", "-v", "error", "-xerror", "-y", "-i", clip.clone(), "-vf",
+        "fps=60,scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,tpad=stop_mode=clone:stop=-1",
+        "-frames:v", "$count", "-start_number", "0", "$folder/%05d.png"])?
+    "{\"base\":${quote(file_url(folder))},\"count\":$count}"
+}
+
+priv fn encode_args(out: str) -> Vec<str> {
+    ["-nostdin", "-v", "error", "-y", "-f", "image2pipe", "-framerate", "60", "-c:v", "png", "-i", "pipe:0",
+     "-vf", "scale=out_range=tv:out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1", "-r", "60",
+     "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
+     "-g", "60", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an",
+     "-movflags", "+faststart", out.clone()]
+}
+
+priv fn page(scene: str) -> str {
+    "<!doctype html><meta charset=\"utf-8\"><style>$STAGE_CSS</style><body><canvas id=\"gpu\"></canvas><main id=\"root\"></main><script>window.scene=$scene</script><script>$STAGE_JS</script></body>"
+}
+
+priv fn draw(mut b: Browser, out: str, total: u64) needs { std.sys.Process } fails { Fault } {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = encode_args(out)
+    cmd.timeout_ns = 900000000000
+    let options = std.sys.SpawnOptions.piped()
+    options.stdout = .Null
+    let encoder = std.sys.spawn_io(cmd, options) catch {
+        std.sys.IoError { kind, path } => fail fault("error: could not start ffmpeg: $kind")
+    }
+    let outcome=try feed(mut b,mut encoder,total)
+    if outcome is .Err(e) { encoder.abort(); fail fault(e.text) }
+    encoder.close_stdin()
+    let done = encoder.close() catch {
+        std.sys.IoError { kind, path } => fail fault("error: ffmpeg did not finish: $kind")
+    }
+    if done.status != (std.sys.Exit.Code { code: 0 }) { fail fault("error: ffmpeg failed (${done.status})\n${done.stderr}") }
+}
+
+priv fn film(mut b: Browser, html: str, w: u64, h: u64, out: str, total: u64) -> u64
+    needs { std.sys.Process } fails { Fault } {
+    b.viewport(w, h, 1.0, false)?
+    let url = file_url(html)
+    b.send("Page.navigate", "{\"url\":${quote(url)}}")?
+    let state = b.eval_str("""
+        new Promise(done => { const until = performance.now() + 60000;
+        const check = () => window.studioError ? done('WebGPU stage: ' + window.studioError) : window.ready === 1 ? done('ready')
+          : performance.now() > until ? done('the stage did not become ready') : setTimeout(check, 20);
+        check(); })
+        """)?
+    if state != "ready" { fail fault("error: $state") }
+    draw(mut b, out, total)?
+    let attempts = b.eval("window.pulseWebGLAttempts")?
+    if attempts != "0" { fail fault("error: WebGL was requested $attempts time(s); WebGPU required") }
+    number(attempts)?.to_u64()
+}
+
+priv fn poster_ok(video: str) -> u64 needs { std.sys.Process } fails { Fault } {
+    let got = run("ffmpeg", ["-nostdin", "-v", "error", "-xerror", "-i", video.clone(), "-frames:v", "1", "-vf",
+        "signalstats,metadata=print:file=-", "-f", "null", "-"])?
+    let low = 255.0
+    let high = 0.0
+    for line in got.stdout.lines() {
+        if line.starts_with("lavfi.signalstats.YMIN=") { low = number(line[23..line.len()])? }
+        if line.starts_with("lavfi.signalstats.YMAX=") { high = number(line[23..line.len()])? }
+    }
+    if high - low < 24.0 { fail fault("error: opening poster failed: the first frame is blank (luma range ${high - low})") }
+    (high - low).to_u64()
+}
+
+priv fn contact_sheet(video: str, contact: str, deck: Compiled, w: u64, h: u64) needs { std.sys.Process } fails { Fault } {
+    let picks: Vec<str> = []
+    let cursor: u64 = 0
+    for card in deck.cards {
+        let n = frames_of(card.seconds)
+        picks.push("eq(n\\,${cursor + n * 78 / 100})")
+        cursor += n
+    }
+    let cols = if picks.len() < 4 { picks.len() } else { 4 }
+    let rows = (picks.len() + cols - 1) / cols
+    let tw: u64 = if w > h { 768 } else { 432 }
+    let th = if w > h { 432 } else { (432 * h / w) / 2 * 2 }
+    let _ = run("ffmpeg", ["-nostdin", "-v", "error", "-y", "-i", video.clone(), "-vf",
+        "select=${std.text.join(picks.clone(), "+")},scale=$tw:$th:flags=lanczos,tile=${cols}x$rows:padding=12:margin=12:color=0xf2f0ea",
+        "-fps_mode", "vfr", "-frames:v", "1", "-update", "1", contact.clone()])?
+}
+
+/// `render`: draw every frame in Chromium, encode with FFmpeg, then verify the delivered file.
+pub fn render(path: str, target_name: str, out_name: str, shutter: u64)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    if shutter < 1 || shutter > 32 { fail fault("error: --shutter-samples must be in 1..32") }
+    let deck = compile(path)?
+    let target = if target_name.is_empty() { default_target(deck.aspect) } else { target_name.clone() }
+    let (w, h) = size_of(target)?
+    let out = if out_name.is_empty() { "${stem_path(path)}.mp4" } else { out_name.clone() }
+    if !out.ends_with(".mp4") { fail fault("error: render needs an .mp4 output") }
+    make_dirs(dir_of(out))?
+    let parent=dir_of(out).clone()
+    let folder=absolute(parent)?
+    let work = temp_dir(folder, "pulse-render")?
+    let outcome = try render_in(work, path, deck, target, w, h, out, shutter)
+    remove_tree(work)
+    match move outcome { .Ok(line) => { say(line) }, .Err(problem) => fail fault(problem.text) }
+}
+
+pub fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { std.sys.IoError { kind, path } => () }
+}
+
+priv fn render_in(work: str, path: str, deck: Compiled, target: str, w: u64, h: u64, out: str, shutter: u64) -> str
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Fault } {
+    let started = number(run("date", ["+%s"])?.stdout.trim())?
+    let cards: Vec<str> = []
+    let beats: Vec<str> = []
+    let lowered: Vec<str> = []
+    let start: f64 = 0.0
+    let welch = false
+    for i in 0..deck.cards.len() {
+        let kind = deck.cards[i].kind.clone()
+        let held = deck.cards[i].seconds
+        let clip = ""
+        if !deck.cards[i].clip.is_empty() { clip = ",\"clip\":${extract_clip(deck.cards[i].clip, held, w, h, "$work/clip-$i")?}" }
+        if kind == "pipeline_flow" || kind == "tensor_cube" { welch = true }
+        cards.push("{\"kind\":${quote(kind)},\"start\":$start,\"seconds\":$held,${deck.cards[i].json}$clip}")
+        beats.push("{\"kind\":${quote(kind)},\"start\":$start,\"seconds\":$held}")
+        lowered.push("{${deck.cards[i].lowered},\"seconds\":$held}")
+        start += held
+    }
+    if shutter > 1 && !welch { fail fault("error: --shutter-samples requires a welch3d browser video") }
+    let settings = if deck.welch.is_empty() { "{\"yaw\":0,\"pitch\":0,\"blur\":0,\"bloom\":0,\"count\":2000,\"seed\":1}" } else { deck.welch.clone() }
+    let scene = "{\"w\":$w,\"h\":$h,\"shutter\":$shutter,\"welch\":$settings,\"cards\":${list_json(cards)}}"
+    let html = "$work/stage.html"
+    write_text(html, page(scene.replace("</", "<\\/")))?
+    let total: u64 = 0
+    for card in deck.cards { total += frames_of(card.seconds) }
+    let silent = "$work/video.mp4"
+    let b = launch(chrome_path()?, work)?
+    let filmed = try film(mut b, html, w, h, silent, total)
+    let attempted = b.webgl
+    close(move b)
+    let webgl = match move filmed { .Ok(n) => n + attempted, .Err(problem) => fail fault(problem.text) }
+    if webgl > 0 { fail fault("error: WebGL was requested; WebGPU required") }
+    let _ = run("ffmpeg", ["-nostdin", "-v", "error", "-xerror", "-i", silent.clone(), "-f", "null", "-"])?
+    let range = poster_ok(silent)?
+    let stem = stem_path(out)
+    let contact = "$stem-contact.png"
+    contact_sheet(silent, contact, deck, w, h)?
+    let probe = run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+        "stream=nb_read_frames", "-of", "csv=p=0", silent.clone()])?.stdout.trim()
+    if probe != "$total" { fail fault("error: the video has $probe frames, expected $total") }
+    std.sys.Fs.rename(silent, out) catch { std.sys.IoError { kind, path: p } => fail fault("error: cannot write $out: $kind") }
+    if !deck.welch.is_empty() || welch { () }
+    write_text("$stem.deck.json", "{\"aspect\":${quote(aspect_for(target))},\"voice\":{\"name\":\"studio-narrator\",\"tempo\":1.65},\"cards\":${list_json(lowered)}}\n")?
+    let elapsed = number(run("date", ["+%s"])?.stdout.trim())? - started
+    let shutters = if shutter > 1 { ",\"shutter_samples\":\"$shutter\"" } else { "" }
+    let receipt = "{\"ok\":\"1\",\"mp4\":${quote(out)},\"contact\":${quote(contact)},\"video\":\"${w}x$h@$FPS\"$shutters,\"seconds\":\"${deck.total}\",\"cards\":\"${deck.cards.len()}\",\"voice\":\"none\",\"checks\":\"decode:0\",\"poster\":{\"ok\":true,\"luma_range\":$range},\"webgl_contexts\":$webgl,\"render_s\":\"$elapsed\"}"
+    write_text("$stem.manifest.json", "{\"source\":${quote(path)},\"title\":${quote(deck.title)},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)},\"receipt\":$receipt}\n")?
+    "ok=1 mp4=$out contact=$contact video=${w}x$h@$FPS seconds=${deck.total} cards=${deck.cards.len()} voice=none checks=decode:0 render_s=$elapsed"
+}
+
+priv fn aspect_for(target: str) -> str {
+    match target { "portrait" => "3:4", "feed" => "4:5", "reel" => "9:16", "landscape" => "16:9", _ => "1:1" }
+}
+
+/// `build --target essay`: one self-contained page with every image inlined.
+pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let deck = compile(path)?
+    let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>${html_escape(deck.title)}</title><style>body{font:18px/1.5 system-ui;max-width:42rem;margin:auto;padding:24px}img{max-width:100%;border-radius:12px;border:1px solid #ddd}section{margin:48px 0}</style><h1>${html_escape(deck.title)}</h1>"
+    for card in deck.cards {
+        body.push("<section><h2>${html_escape(card.title)}</h2>")
+        let shown: Vec<str> = []
+        for i in 0..card.images.len() {
+            if i == 0 || i + 1 == card.images.len() { shown.push(card.images[i].clone()) }
+        }
+        for image in shown {
+            let data = std.enc.base64_str(read_bytes(image)?.view_of(), .Standard)
+            body.push("<img alt=\"${html_escape(card.title)}\" src=\"data:image/png;base64,$data\">")
+        }
+        body.push("</section>")
+    }
+    make_dirs(dir_of(out))?
+    write_text(out, body)?
+    let beats: Vec<str> = []
+    let start: f64 = 0.0
+    for card in deck.cards {
+        beats.push("{\"kind\":${quote(card.kind)},\"start\":$start,\"seconds\":${card.seconds}}")
+        start += card.seconds
+    }
+    write_text("${stem_path(out)}.manifest.json", "{\"source\":${quote(path)},\"seconds\":${deck.total},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)}}\n")?
+    say("ok=1 essay=$out")
+}
+
+priv fn feed(mut b:Browser,mut encoder:std.sys.IoChild,total:u64) needs {std.sys.Process} fails {Fault} {
+    let last = ""
+    let shot: Vec<u8> = []
+    for n in 0..total {
+        let key = b.eval_str("window.seek(${n.to_f64() / 60.0})")?
+        if key.is_empty() || key != last { shot = b.screenshot()?; last = key }
+        encoder.write_all(shot.view_of()) catch {
+            std.sys.IoError { kind, path } => fail fault("error: ffmpeg stopped accepting frames at $n: $kind")
+        }
+    }
+}

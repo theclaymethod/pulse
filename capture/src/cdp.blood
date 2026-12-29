@@ -1,0 +1,172 @@
+namespace capture
+
+/// A headless Chrome driven over `--remote-debugging-pipe`. The shell only moves the pipes to fd 3 and 4.
+pub struct Browser {
+    child: std.sys.IoChild
+    buffer: std.bytes.Bytes
+    scanned: u64 = 0
+    next_id: u64 = 0
+    session: str = ""
+    profile: str
+    webgl: u64 = 0
+}
+
+const WEBGL_AUDIT: str = r#"(() => {
+  const forbidden = /^(experimental-)?webgl2?$/i;
+  window.pulseWebGLAttempts = 0;
+  for (const canvas of [globalThis.HTMLCanvasElement, globalThis.OffscreenCanvas].filter(Boolean)) {
+    const getContext = canvas.prototype.getContext;
+    canvas.prototype.getContext = function(type, ...args) {
+      if (forbidden.test(type)) {
+        window.pulseWebGLAttempts++;
+        window.beatReportWebGL?.(String(type));
+        return null;
+      }
+      return getContext.call(this, type, ...args);
+    };
+  }
+})();"#
+
+pub fn chrome_path() -> str needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    if std.sys.Env.var("PULSE_CHROME") is .Some(path) { return path.clone() }
+    for path in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                 "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium"] {
+        if exists(path) { return path.clone() }
+    }
+    fail fault("error: Google Chrome or Chromium is required. Install it or set PULSE_CHROME.")
+}
+
+pub fn launch(chrome: str, work: str) -> Browser needs { std.sys.Process, std.sys.Fs } fails { Fault } {
+    let profile = temp_dir(work, "chrome")?
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "exec \"$$0\" \"$$@\" 3<&0 4>&1 1>/dev/null 2>\"$$PULSE_CHROME_LOG\"", chrome.clone(),
+        "--headless=new", "--remote-debugging-pipe", "--enable-gpu", "--enable-unsafe-webgpu", "--disable-webgl",
+        "--disable-partial-raster", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+        "--allow-file-access-from-files", "--force-color-profile=srgb", "--user-data-dir=$profile", "about:blank"]
+    cmd.args[1] = "exec \"$$0\" \"$$@\" 3<&0 4>&1 1>/dev/null 2>\"${profile}.log\""
+    cmd.timeout_ns = 1800000000000
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    let child = std.sys.spawn_io(cmd, options) catch {
+        std.sys.IoError { kind, path } => fail fault("error: could not start Chrome: $kind $path")
+    }
+    let b = Browser { child: child, buffer: std.bytes.Bytes.new(), profile: profile }
+    let result=try initialize(mut b)
+    if result is .Err(e) { close(move b); fail fault(e.text) }
+    move b
+}
+priv fn initialize(mut b:Browser) needs {std.sys.Process} fails {Fault} {
+    let target = parse_doc(b.call("Target.createTarget", "{\"url\":\"about:blank\"}")?, "Chrome")?
+    let id = text_of(target.root().get("result") ?? target.root(), "targetId")
+    let attached = parse_doc(b.call("Target.attachToTarget", "{\"targetId\":${quote(id)},\"flatten\":true}")?, "Chrome")?
+    b.session = text_of(attached.root().get("result") ?? attached.root(), "sessionId")
+    b.send("Page.enable", "{}")?
+    b.send("Runtime.enable", "{}")?
+    b.send("Runtime.addBinding", "{\"name\":\"beatReportWebGL\"}")?
+    b.send("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${quote(WEBGL_AUDIT)}}")?
+}
+
+priv fn first_message(buffer: std.bytes.Bytes, at: u64) -> std.json.Doc fails { Fault } {
+    let data = buffer.view_of()
+    std.json.Doc.parse_bytes(data[0..at]) catch { std.json.Bad => fail fault("error: Chrome sent an unreadable message") }
+}
+
+priv fn after_message(buffer: std.bytes.Bytes, at: u64) -> std.bytes.Bytes {
+    let data = buffer.view_of()
+    let rest = std.bytes.Bytes.with_capacity(data.len() - at + 65536)
+    rest.push_bytes(data[at + 1..data.len()])
+    rest
+}
+
+/// One NUL-terminated protocol message.
+fn Browser.message(mut b: Browser) -> str fails { Fault } {
+    loop {
+        let at = b.scanned
+        let size = b.buffer.len()
+        while at < size && b.buffer.byte(at) != 0 { at += 1 }
+        if at < size {
+            let packet=b.buffer.clone()
+            let doc=first_message(packet,at)?
+            b.buffer = after_message(b.buffer, at)
+            b.scanned = 0
+            return doc.root().encode()
+        }
+        b.scanned = at
+        let n = b.child.read_stdout_within(mut b.buffer, 60000000000) catch {
+            std.sys.IoError { kind, path } => fail fault("error: Chrome stopped answering: $kind")
+        }
+        if n == 0 { fail fault("error: Chrome closed the DevTools pipe") }
+    }
+}
+
+pub fn Browser.call(mut b: Browser, method: str, params: str) -> str fails { Fault } {
+    b.next_id += 1
+    let id = b.next_id
+    let request = std.bytes.Bytes.new()
+    request.push_str("{\"id\":$id,\"method\":\"$method\",\"params\":$params")
+    if !b.session.is_empty() { request.push_str(",\"sessionId\":${quote(b.session)}") }
+    request.push_byte('}')
+    request.push_byte(0)
+    b.child.write_all(request.view_of()) catch {
+        std.sys.IoError { kind, path } => fail fault("error: could not send $method to Chrome: $kind")
+    }
+    loop {
+        let payload=b.message()?; let doc=parse_doc(payload,"Chrome")?
+        let root = doc.root()
+        if root.get("id") is .Some(got) {
+            if (got.as_u64() ?? 0) != id { continue }
+            if root.get("error") is .Some(problem) { fail fault("error: $method: ${text_of(problem, "message")}") }
+            return doc.root().encode()
+        }
+        if text_of(root, "method") == "Runtime.bindingCalled" { b.webgl += 1 }
+    }
+}
+
+pub fn Browser.send(mut b: Browser, method: str, params: str) fails { Fault } {
+    let _ = b.call(method, params)?
+}
+
+/// Run an expression, await its promise and return the value as JSON text.
+pub fn Browser.eval(mut b: Browser, expression: str) -> str fails { Fault } {
+    let doc = parse_doc(b.call("Runtime.evaluate",
+        "{\"expression\":${quote(expression)},\"awaitPromise\":true,\"returnByValue\":true}")?, "Chrome")?
+    let result = doc.root().get("result") ?? doc.root()
+    if result.get("exceptionDetails") is .Some(details) {
+        let exception = details.get("exception") ?? details
+        fail fault("page script error: ${text_of(details, "text")} ${text_of(exception, "description")}")
+    }
+    let inner = result.get("result") ?? result
+    match inner.get("value") { .Some(v) => v.encode(), .None => "null" }
+}
+
+pub fn Browser.eval_str(mut b: Browser, expression: str) -> str fails { Fault } {
+    let raw = b.eval(expression)?
+    let doc = parse_doc(raw, "a page value")?
+    doc.root().as_str() ?? ""
+}
+
+pub fn Browser.screenshot(mut b: Browser) -> Vec<u8> fails { Fault } {
+    let doc = parse_doc(b.call("Page.captureScreenshot", "{\"format\":\"png\",\"optimizeForSpeed\":true,\"captureBeyondViewport\":false}")?, "Chrome")?
+    let result = doc.root().get("result") ?? doc.root()
+    let data = text_of(result, "data")
+    std.enc.base64_decode_vec_with(std.bytes.of_str(data).view_of(), .Standard, .Strict) catch {
+        std.Malformed { at } => fail fault("error: Chrome returned a damaged screenshot")
+    }
+}
+
+pub fn Browser.viewport(mut b: Browser, w: u64, h: u64, scale: f64, mobile: bool) fails { Fault } {
+    b.send("Emulation.setDeviceMetricsOverride",
+        "{\"width\":$w,\"height\":$h,\"deviceScaleFactor\":$scale,\"mobile\":$mobile}")?
+}
+
+/// Ask Chrome to exit, reap its process group and drop the throwaway profile.
+pub fn close(move b: Browser) needs { std.sys.Process, std.sys.Fs } {
+    b.session = ""
+    try { b.send("Browser.close", "{}")? } catch { Fault { text } => () }
+    let _ = try b.child.wait_within(5000000000)
+    let profile = b.profile.clone()
+    let Browser { child, buffer, scanned, next_id, session, profile: _, webgl } = b
+    child.abort()
+    remove_tree("$profile.log")
+    remove_tree(profile)
+}

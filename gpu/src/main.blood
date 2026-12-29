@@ -21,6 +21,7 @@ struct Options {
 
 fn options(args: Vec<str>) -> Options fails { Usage } {
     let o = Options {}
+    if args.len()==2 && args[0]=="--check" && args[1].ends_with(".pulse") {return Options {input:args[1].clone()} }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
@@ -156,6 +157,13 @@ fn render(p: Program, o: Options) needs { Native, std.sys.Fs, std.sys.Stdio }
 
 fn run(o: Options) needs { Native, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, Failed, Bad } {
+    if o.out.is_empty() {
+        let scenes=check(parse(std.sys.Fs.read_text(o.input)?)?)?
+        let seconds=0.0f64
+        for sc in scenes {seconds+=sc.scene.seconds}
+        std.sys.Stdio.write_out("ok=1 scenes=${scenes.len()} seconds=$seconds\n")?
+        return
+    }
     let p = if o.input.ends_with(".wgsl") {
         load_shader(o)?
     } else {

@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ -z "${BLOODSHOT_SDK:-}" ] && [ -f stack.py ]; then
-  BLOODSHOT_SDK=$(python3 stack.py --sdk)
+if [ -z "${BLOODSHOT_SDK:-}" ]; then
+  pin=$(jq -r '.bloodshot.revision[:7]+"-"+.bleed.revision[:7]' stack.lock.json)
+  BLOODSHOT_SDK="$PWD/.build/stack/$pin/sdk"
 fi
 sdk=${BLOODSHOT_SDK:-"$HOME/.local/lib/bloodshot-0.1.1-dev.c069a6e/sdk"}
 [ -x "$sdk/scripts/bloodshot" ] || { echo 'Set BLOODSHOT_SDK to a configured Bloodshot SDK' >&2; exit 1; }
@@ -30,7 +31,3 @@ fi
 cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 (cd "$tmp" && scripts/bloodshot build pulse)
 mv -f "$tmp/target/pulse" "$output"
-if [ "$output" = .build/pulsec ]; then
-  install -m 755 linker.py "$tmp/pulse"
-  mv -f "$tmp/pulse" ./pulse
-fi

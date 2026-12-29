@@ -1,0 +1,830 @@
+namespace capture
+
+const SCROLL_FPS: u64 = 60
+const MAX_FRAMES: u64 = 900
+
+struct Step {
+    action: str
+    target: str = ""
+    text: str = ""
+    name: str = ""
+    number: f64 = 0.0
+    duration: f64 = 600.0
+}
+
+struct Script {
+    name: str
+    url: str
+    device: str
+    width: u64
+    height: u64
+    scale: f64
+    js: bool
+    scheme: str
+    selector_names: Vec<str>
+    selector_values: Vec<str>
+    steps: Vec<Step>
+    cmd: Vec<str>
+}
+
+priv fn plain_name(s: str) -> bool {
+    if s.is_empty() || s.starts_with("-") || s.starts_with("_") { return false }
+    for c in std.bytes.of_str(s) {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') { return false }
+    }
+    true
+}
+
+priv fn bad(message: str) -> Fault { fault("error[E0801]: $message") }
+
+priv fn step_fields(action: str) -> Vec<str> fails { Fault } {
+    match action {
+        "goto" => ["url"],
+        "wait" => ["ms"],
+        "click" => ["target"],
+        "type" => ["target", "text", "cadence_ms"],
+        "scroll" => ["y", "duration_ms"],
+        "hover" => ["target"],
+        "key" => ["key"],
+        "expect_visible" => ["target"],
+        "expect_value" => ["target", "value"],
+        "snapshot" => ["name", "target"],
+        _ => fail bad("unknown capture action `$action`"),
+    }
+}
+
+/// Values arrive positionally, as JSON text for each one.
+priv fn make_step(action: str, keys: Vec<str>, values: Vec<str>) -> Step fails { Fault } {
+    let fields = step_fields(action)?
+    let step = Step { action: action.clone() }
+    if action == "type" { step.number = 60.0 }
+    let seen: Vec<str> = []
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        if !fields.contains(key) { fail bad("$action has no argument $key") }
+        let value = values[i].clone()
+        seen.push(key.clone())
+        if key == "ms" || key == "y" || key == "cadence_ms" || key == "duration_ms" {
+            let n = seconds(value)?
+            let high = if key == "ms" { 30000.0 } else if key == "cadence_ms" { 2000.0 }
+                       else if key == "duration_ms" { 10000.0 } else { 1000000.0 }
+            let low = if key == "cadence_ms" { 1.0 } else { 0.0 }
+            if n < low || n > high { fail bad("$action $key must be a number from $low to $high, got $value") }
+            if key == "duration_ms" { step.duration = n } else { step.number = n }
+        } else if key == "target" { step.target = value }
+        else if key == "name" { step.name = value }
+        else { step.text = value }
+    }
+    let required: u64 = if action == "goto" { 0 } else if action == "type" || action == "expect_value" { 2 } else { 1 }
+    for i in 0..required {
+        if !seen.contains(fields[i]) { fail bad("$action needs ${fields[i]}") }
+    }
+    step
+}
+
+priv fn scalar(n: std.json.DocNode) -> str fails { Fault } {
+    if n.as_str() is .Some(s) { return s.clone() }
+    if n.is_number() || n.is_bool() { return n.encode() }
+    fail bad("expected a string, number or name")
+}
+
+priv fn json_step(raw: std.json.DocNode) -> Step fails { Fault } {
+    if raw.as_str() is .Some(action) { return make_step(action, [], [])? }
+    if !raw.is_object() || raw.len() != 1 { fail bad("a step holds one action, got ${raw.encode()}") }
+    let elems = raw.fields()
+    let .Some(field) = elems.next(raw) else { fail bad("empty step") }
+    let action = field.key_str()
+    let .Some(given) = raw.get(action) else { fail bad("empty step") }
+    let fields = step_fields(action)?
+    let keys: Vec<str> = []
+    let values: Vec<str> = []
+    if given.is_object() {
+        for key in fields {
+            if given.get(key) is .Some(v) { keys.push(key.clone()); values.push(scalar(v)?) }
+        }
+        if keys.len() != given.len() { fail bad("$action has an unknown argument") }
+    } else if given.is_array() {
+        if given.len() > fields.len() { fail bad("$action takes (${std.text.join(fields.clone(), ", ")})") }
+        for i in 0..given.len() {
+            keys.push(fields[i].clone())
+            values.push(scalar(given.at(i) ?? given)?)
+        }
+    } else {
+        keys.push(fields[0].clone())
+        values.push(scalar(given)?)
+    }
+    make_step(action, keys, values)?
+}
+
+priv fn finish_script(s: Script, scale_given: bool, device: str) -> Script fails { Fault } {
+    let out = Script {
+        name: s.name.clone(), url: s.url.clone(), device: s.device.clone(), width: s.width, height: s.height,
+        scale: s.scale, js: s.js, scheme: s.scheme.clone(), selector_names: s.selector_names.clone(),
+        selector_values: s.selector_values.clone(), steps: [], cmd: s.cmd.clone(),
+    }
+    if !plain_name(out.name) { fail bad("capture name ${out.name} must be letters, digits, - or _") }
+    if !(out.url.starts_with("http://") || out.url.starts_with("https://") || out.url.starts_with("file://")) {
+        fail bad("capture `${out.name}` needs an absolute http, https or file url")
+    }
+    if out.width < 200 || out.width > 4096 || out.height < 200 || out.height > 4096 { fail bad("viewport side must be from 200 to 4096") }
+    if !scale_given { out.scale = if out.width < 600 { 3.0 } else { 2.0 } }
+    if out.scale < 1.0 || out.scale > 4.0 { fail bad("deviceScaleFactor must be from 1 to 4") }
+    out.device = if device.is_empty() { if out.width < 600 { "mobile" } else { "desktop" } } else { device.clone() }
+    if !plain_name(out.device) { fail bad("device ${out.device} must be letters, digits, - or _") }
+    if out.scheme != "light" && out.scheme != "dark" { fail bad("color_scheme must be light or dark") }
+    if !out.cmd.is_empty() && !(out.url.contains("://localhost") || out.url.contains("://127.0.0.1") || out.url.contains("://[::1]")) {
+        fail bad("capture ${out.name}: cmd needs a loopback URL for readiness")
+    }
+    if s.steps.is_empty() { fail bad("capture `${out.name}` has no steps") }
+    for step in s.steps {
+        if !step.target.is_empty() && !out.selector_names.contains(step.target) {
+            out.selector_names.push(step.target.clone())
+            out.selector_values.push(step.target.clone())
+        }
+        out.steps.push(Step { action: step.action.clone(), target: step.target.clone(), text: step.text.clone(),
+            name: step.name.clone(), number: step.number, duration: step.duration })
+    }
+    out
+}
+
+priv fn empty_script(name: str) -> Script {
+    Script { name: name.clone(), url: "", device: "", width: 1440, height: 900, scale: 2.0, js: true,
+        scheme: "light", selector_names: [], selector_values: [], steps: [], cmd: [] }
+}
+
+priv fn viewport_word(mut s: Script, word: str) fails { Fault } {
+    if word == "desktop" { s.width = 1440; s.height = 900 }
+    else if word == "mobile" { s.width = 390; s.height = 844 }
+    else { fail bad("unknown viewport `$word`, expected desktop, mobile or [width, height]") }
+}
+
+priv fn side(text: str) -> u64 fails { Fault } {
+    let n = number(text)?
+    if n < 200.0 || n > 4096.0 { fail bad("viewport side must be a number from 200 to 4096, got $text") }
+    n.to_u64()
+}
+
+priv fn json_script(data: std.json.DocNode, fallback: str) -> Script fails { Fault } {
+    if !data.is_object() { fail bad("a capture is a mapping with url and steps") }
+    let fields = data.fields()
+    while fields.next(data) is .Some(f) {
+        if !["url", "viewport", "device", "js_enabled", "scale", "selectors", "steps", "name", "color_scheme", "cmd",
+             "deviceScaleFactor"].to_vec().contains(f.key_str()) { fail bad("unknown capture setting ${f.key_str()}") }
+    }
+    let name = text_of(data, "name")
+    let s = empty_script(if name.is_empty() { fallback.clone() } else { name })
+    s.url = text_of(data, "url")
+    if data.get("color_scheme") is .Some(v) { s.scheme = scalar(v)? }
+    if data.get("js_enabled") is .Some(v) {
+        let .Some(flag) = v.as_bool() else { fail bad("js_enabled must be true or false") }
+        s.js = flag
+    }
+    if data.get("viewport") is .Some(v) {
+        if v.as_str() is .Some(word) { viewport_word(mut s, word)? }
+        else if v.is_array() && v.len() == 2 {
+            s.width = side(scalar(v.at(0) ?? v)?)?
+            s.height = side(scalar(v.at(1) ?? v)?)?
+        } else if v.is_object() {
+            let .Some(w) = v.get("width") else { fail bad("viewport needs a width") }
+            let .Some(h) = v.get("height") else { fail bad("viewport needs a height") }
+            s.width = side(scalar(w)?)?
+            s.height = side(scalar(h)?)?
+        } else { fail bad("viewport is desktop, mobile or [width, height]") }
+    }
+    if data.get("scale").is_some() && data.get("deviceScaleFactor").is_some() { fail bad("specify deviceScaleFactor once") }
+    let scale_given = false
+    for key in ["scale", "deviceScaleFactor"] {
+        if data.get(key) is .Some(v) { s.scale = number(scalar(v)?)?; scale_given = true }
+    }
+    if data.get("cmd") is .Some(v) {
+        if v.as_str() is .Some(line) { s.cmd = ["/bin/sh", "-c", line.clone()] }
+        else {
+            for i in 0..v.len() { s.cmd.push(scalar(v.at(i) ?? v)?) }
+        }
+    }
+    if data.get("selectors") is .Some(map) {
+        let entries = map.fields()
+        while entries.next(map) is .Some(f) {
+            let key = f.key_str()
+            if key == "page" { fail bad("`page` always means the whole viewport, so a selector needs another name") }
+            let .Some(v) = map.get(key) else { fail bad("selectors maps names to selector strings") }
+            s.selector_names.push(key.clone())
+            s.selector_values.push(scalar(v)?)
+        }
+    }
+    if data.get("steps") is .Some(steps) {
+        for i in 0..steps.len() { s.steps.push(json_step(steps.at(i) ?? steps)?) }
+    }
+    finish_script(s, scale_given, text_of(data, "device"))?
+}
+
+priv fn block_script(block: Node) -> Script fails { Fault } {
+    let s = empty_script(first_str(block))
+    let device = ""
+    let scale_given = false
+    for prop in block.kids {
+        let values: Vec<str> = []
+        for w in prop.words { values.push(w.clone()) }
+        for w in prop.strs { values.push(w.clone()) }
+        // Source order matters for mixed arguments: selectors and targets are words, typed text is quoted.
+        if prop.name == "type" || prop.name == "expect_value" {
+            values = []
+            for w in prop.words { values.push(w.clone()) }
+            for w in prop.strs { values.push(w.clone()) }
+        }
+        let head = if values.is_empty() { "" } else { values[0].clone() }
+        match prop.name {
+            "select" => {
+                if values.len() != 2 { fail bad("a selector is written: select name \"css selector\"") }
+                s.selector_names.push(values[0].clone())
+                s.selector_values.push(values[1].clone())
+            },
+            "url" => s.url = head,
+            "color_scheme" => s.scheme = head,
+            "device" => device = head,
+            "js_enabled" => s.js = head != "false" && head != "off",
+            "scale" | "deviceScaleFactor" => { s.scale = number(head)?; scale_given = true },
+            "cmd" => s.cmd = ["/bin/sh", "-c", head],
+            "viewport" => {
+                if values.len() == 2 { s.width = side(values[0])?; s.height = side(values[1])? }
+                else { viewport_word(mut s, head)? }
+            },
+            _ => {
+                let fields = step_fields(prop.name)?
+                if values.len() > fields.len() { fail bad("${prop.name} takes (${std.text.join(fields.clone(), ", ")})") }
+                let keys: Vec<str> = []
+                for i in 0..values.len() { keys.push(fields[i].clone()) }
+                s.steps.push(make_step(prop.name, keys, values)?)
+            },
+        }
+    }
+    finish_script(s, scale_given, device)?
+}
+
+priv fn load_scripts(path: str) -> Vec<Script> needs { std.sys.Fs } fails { Fault } {
+    let text = read_text(path)?
+    let out: Vec<Script> = []
+    if path.ends_with(".pulse") {
+        for node in parse_deck(text)?.body { if node.name == "capture" { out.push(block_script(node)?) } }
+        if out.is_empty() { fail bad("${file_name(path)} has no `capture \"name\" { ... }` block") }
+    } else if path.ends_with(".json") {
+        let doc = parse_doc(text, path)?
+        let root = doc.root()
+        let base=stem_path(path).clone()
+        let fallback=file_name(base).clone().replace(".e2e", "")
+        if root.get("captures") is .Some(list) {
+            if !list.is_array() { fail bad("captures must be a list") }
+            for i in 0..list.len() { out.push(json_script(list.at(i) ?? list, fallback)?) }
+        } else { out.push(json_script(root, fallback)?) }
+    } else { fail bad("capture scripts are .pulse or .json files") }
+    let seen: Vec<str> = []
+    for s in out {
+        let key = "${s.name}/${s.device}"
+        if seen.contains(key) { fail bad("capture `${s.name}` records ${s.device} twice, set `device` to tell them apart") }
+        seen.push(key)
+    }
+    out
+}
+
+struct State {
+    action: str
+    name: str
+    target: str
+    image: str
+    sha: str
+    at_ms: f64
+    point: bool
+    key: bool
+    json: str
+}
+
+struct Box4 { x: f64, y: f64, w: f64, h: f64, visible: bool }
+
+struct Recorder {
+    b: Browser
+    folder: str
+    clock: f64 = 0.0
+    states: Vec<State> = []
+}
+
+priv fn Recorder.selector(script: Script, target: str) -> str {
+    for i in 0..script.selector_names.len() {
+        if script.selector_names[i] == target { return script.selector_values[i].clone() }
+    }
+    target.clone()
+}
+
+priv fn parse_box(n: std.json.DocNode) -> Box4 {
+    Box4 { x: num_of(n, "x", 0.0), y: num_of(n, "y", 0.0), w: num_of(n, "w", 0.0), h: num_of(n, "h", 0.0),
+        visible: (match n.get("visible") { .Some(v) => v.as_bool() ?? false, .None => false }) }
+}
+
+const BOX_JS: str = r#"(css) => {
+  const el = document.querySelector(css);
+  if (!el || getComputedStyle(el).visibility === 'hidden') return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const across = Math.min(innerWidth, r.right) - Math.max(0, r.left);
+  const down = Math.min(innerHeight, r.bottom) - Math.max(0, r.top);
+  const round = v => Math.round(v * 1000) / 1000;
+  return {x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height),
+    visible: Math.max(0, across) * Math.max(0, down) / (r.width * r.height) >= 0.6};
+}"#
+
+const SETTLE_JS: str = r#"(async () => {
+  if (document.readyState !== 'complete') await new Promise(done => addEventListener('load', done, {once: true}));
+  await document.fonts.ready;
+  if (!document.getElementById('pulse-still')) {
+    const style = document.createElement('style');
+    style.id = 'pulse-still';
+    style.textContent = '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}';
+    (document.head || document.documentElement).append(style);
+  }
+  return true;
+})()"#
+
+priv fn Recorder.settle(mut r: Recorder) fails { Fault } {
+    let _ = r.b.eval(SETTLE_JS)?
+    let previous = ""
+    for _ in 0..20u64 {
+        let now = sha256_hex(r.b.screenshot()?.view_of())
+        if now == previous { return }
+        previous = now
+        let _ = r.b.eval("new Promise(done => setTimeout(done, 60))")?
+    }
+}
+
+priv fn Recorder.record(mut r: Recorder, script: Script, step: u64, action: str, target: str, name: str,
+                   point: str, key: str) needs { std.sys.Fs } fails { Fault } {
+    if r.states.len() >= MAX_FRAMES { fail bad("capture passed $MAX_FRAMES frames, shorten the typing or scrolling") }
+    let index = r.states.len()
+    let digits = "${1000 + index}"
+    let image = "${script.device}-${digits[1..4]}.png"
+    let shot = r.b.screenshot()?
+    let sha = sha256_hex(shot.view_of())
+    std.sys.Fs.write("${r.folder}/$image", shot) catch {
+        std.sys.IoError { kind, path } => fail fault("error: cannot write $path: $kind")
+    }
+    let rects: Vec<str> = []
+    for i in 0..script.selector_names.len() {
+        let box = r.b.eval("($BOX_JS)(${quote(script.selector_values[i])})")?
+        if box != "null" { rects.push("${quote(script.selector_names[i])}:$box") }
+    }
+    let facts = r.b.eval_str("""
+        JSON.stringify({url: location.href, scroll: scrollY, background: (() => {
+        for (let el = document.elementFromPoint(innerWidth / 2, 1); el; el = el.parentElement) {
+          const color = getComputedStyle(el).backgroundColor;
+          if (color !== 'transparent' && !/[,/]\\s*0\\)$/.test(color)) return color;
+        }
+        return 'white'; })()})
+        """)?
+    let doc = parse_doc(facts, "page facts")?
+    let extra = ""
+    if !target.is_empty() { extra.push(",\"target\":${quote(target)}") }
+    if !name.is_empty() { extra.push(",\"name\":${quote(name)}") }
+    if !point.is_empty() { extra.push(",\"point\":$point") }
+    if !key.is_empty() { extra.push(",\"key\":${quote(key)}") }
+    let scroll = num_of(doc.root(), "scroll", 0.0)
+    let json = "\"index\":$index,\"step\":$step,\"action\":${quote(action)},\"at_ms\":${r.clock},\"url\":${quote(text_of(doc.root(), "url"))},\"background\":${quote(text_of(doc.root(), "background"))},\"scroll_y\":$scroll,\"rects\":{${std.text.join(rects.clone(), ",")}}$extra"
+    r.states.push(State { action: action.clone(), name: name.clone(), target: target.clone(), image: image, sha: sha,
+        at_ms: r.clock, point: !point.is_empty(), key: !key.is_empty(), json: json })
+}
+
+/// Wait for a visible control that actually receives input, and return where a hand lands on it.
+priv fn Recorder.reach(mut r: Recorder, script: Script, target: str, action: str) -> (f64, f64) fails { Fault } {
+    let css = Recorder.selector(script, target)
+    let found = r.b.eval_str("""
+        (async () => {
+        const css = ${quote(css)}, box = $BOX_JS;
+        const until = performance.now() + 10000;
+        while (!box(css)) {
+          if (performance.now() > until) return 'missing';
+          await new Promise(done => setTimeout(done, 50));
+        }
+        const at = box(css);
+        if (!at.visible) return 'outside';
+        const x = at.x + at.w / 2 + Math.min(at.w * 0.26, 30), y = at.y + at.h / 2 + Math.min(at.h * 0.22, 10);
+        const el = document.querySelector(css), hit = document.elementFromPoint(x, y);
+        if (hit !== el && !el.contains(hit)) return 'covered by ' + (hit ? hit.tagName.toLowerCase() : 'nothing');
+        return JSON.stringify({x, y}); })()
+        """)?
+    if found == "missing" { fail bad("${script.name}: $action: `$target` never became visible") }
+    if found == "outside" { fail bad("$action: `$target` is outside the viewport, scroll to it first") }
+    if found.starts_with("covered") { fail bad("$action: `$target` receives no input, it is $found") }
+    let doc = parse_doc(found, "a point")?
+    (num_of(doc.root(), "x", 0.0), num_of(doc.root(), "y", 0.0))
+}
+
+priv fn Recorder.press(mut r: Recorder, script: Script, target: str) -> (f64, f64) fails { Fault } {
+    let (x, y) = r.reach(script, target, "click")?
+    if script.width < 600 {
+        r.b.send("Input.dispatchTouchEvent", "{\"type\":\"touchStart\",\"touchPoints\":[{\"x\":$x,\"y\":$y}]}")?
+        r.b.send("Input.dispatchTouchEvent", "{\"type\":\"touchEnd\",\"touchPoints\":[]}")?
+    } else {
+        r.b.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":$x,\"y\":$y}")?
+        for kind in ["mousePressed", "mouseReleased"] {
+            r.b.send("Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"button\":\"left\",\"clickCount\":1}")?
+        }
+    }
+    let _ = r.b.eval("new Promise(done => setTimeout(done, 250))")?
+    r.settle()?
+    (x, y)
+}
+
+priv fn Recorder.hover(mut r: Recorder, script: Script, target: str, step: u64) needs { std.sys.Fs } fails { Fault } {
+    let (x, y) = r.reach(script, target, "hover")?
+    let point = ""
+    if script.width >= 600 {
+        r.b.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":$x,\"y\":$y}")?
+        r.settle()?
+        point = "[$x,$y]"
+    }
+    r.record(script, step, "hover", target, "", point, "")?
+}
+
+priv fn Recorder.key(mut r: Recorder, combo: str) fails { Fault } {
+    let parts = combo.split("+")
+    let modifiers: u64 = 0
+    for i in 0..parts.len() - 1 {
+        match std.text.lower(parts[i]) {
+            "alt" => modifiers += 1,
+            "control" | "ctrl" => modifiers += 2,
+            "meta" | "cmd" | "command" => modifiers += 4,
+            "shift" => modifiers += 8,
+            _ => fail bad("unknown modifier in key `$combo`"),
+        }
+    }
+    let key = parts[parts.len() - 1].clone()
+    let code: u64 = match key {
+        "Enter" => 13, "Tab" => 9, "Escape" => 27, "Backspace" => 8, "Delete" => 46, "ArrowLeft" => 37,
+        "ArrowUp" => 38, "ArrowRight" => 39, "ArrowDown" => 40, "Home" => 36, "End" => 35, "PageUp" => 33, "PageDown" => 34,
+        _ => 0,
+    }
+    let text = if key == "Enter" { "\r" } else if key.len() == 1 && modifiers % 8 == 0 { key.clone() } else { "" }
+    if key.len() == 1 {
+        let c = key.byte(0)
+        code = if c >= 'a' && c <= 'z' { (c - 32).to_u64() } else { c.to_u64() }
+    }
+    if code == 0 { fail bad("unsupported key `$combo`") }
+    let commands = if modifiers == 4 || modifiers == 2 { if std.text.lower(key) == "a" { ",\"commands\":[\"selectAll\"]" } else { "" } } else { "" }
+    let common = "\"modifiers\":$modifiers,\"key\":${quote(key)},\"windowsVirtualKeyCode\":$code"
+    r.b.send("Input.dispatchKeyEvent", "{\"type\":\"keyDown\",$common,\"text\":${quote(text)}$commands}")?
+    r.b.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",$common}")?
+}
+
+priv fn Recorder.drive(mut r: Recorder, script: Script) needs { std.sys.Fs } fails { Fault } {
+    for number in 0..script.steps.len() {
+        let action = script.steps[number].action.clone()
+        let target = script.steps[number].target.clone()
+        let text = script.steps[number].text.clone()
+        let name = script.steps[number].name.clone()
+        let amount = script.steps[number].number
+        let duration = script.steps[number].duration
+        match action {
+            "goto" => {
+                let url = if text.is_empty() { script.url.clone() } else {
+                    r.b.eval_str("new URL(${quote(text)}, ${quote(script.url)}).href")? }
+                let nav = parse_doc(r.b.call("Page.navigate", "{\"url\":${quote(url)}}")?,"Chrome")?
+                let result = nav.root().get("result") ?? nav.root()
+                if !text_of(result, "errorText").is_empty() { fail bad("${script.name}: $url: ${text_of(result, "errorText")}") }
+                r.arrive(url)?
+                r.record(script, number, "goto", "", "", "", "")?
+            },
+            "wait" => {
+                let _ = r.b.eval("new Promise(done => setTimeout(done, $amount))")?
+                r.clock += amount
+                r.record(script, number, "wait", "", "", "", "")?
+            },
+            "hover" => r.hover(script, target, number)?,
+            "click" => {
+                r.hover(script, target, number)?
+                let (x, y) = r.press(script, target)?
+                r.record(script, number, "click", target, "", "[$x,$y]", "")?
+            },
+            "type" => {
+                let css = Recorder.selector(script, target)
+                if r.b.eval("document.querySelector(${quote(css)}) === document.activeElement")? != "true" {
+                    let _ = r.press(script, target)?
+                }
+                for c in text.chars() {
+                    let ch = ""
+                    push_scalar(mut ch, c)
+                    if c == '\n' { r.key("Enter")? }
+                    else {
+                        r.b.send("Input.dispatchKeyEvent", "{\"type\":\"keyDown\",\"key\":${quote(ch)},\"text\":${quote(ch)}}")?
+                        r.b.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",\"key\":${quote(ch)}}")?
+                    }
+                    r.clock += amount
+                    r.record(script, number, "type", target, "", "", "")?
+                }
+            },
+            "scroll" => {
+                let start = number_of_json(r.b.eval("scrollY")?)?
+                let frames = std.f64.max(1.0, duration * 60.0 / 1000.0 + 0.5).to_u64()
+                for frame in 1..frames + 1 {
+                    let u = frame.to_f64() / frames.to_f64()
+                    let at = start + (amount - start) * u * u * (3.0 - 2.0 * u)
+                    let _ = r.b.eval("new Promise(done => { scrollTo({top: $at, behavior: 'instant'}); requestAnimationFrame(() => done(true)) })")?
+                    r.clock += duration / frames.to_f64()
+                    r.record(script, number, "scroll", "", "", "", "")?
+                }
+            },
+            "key" => {
+                let private = r.b.eval("document.activeElement?.type === 'password'")? == "true"
+                r.key(text)?
+                r.settle()?
+                r.record(script, number, "key", "", "", "", if private { "" } else { text })?
+            },
+            "expect_visible" => { let _ = r.reach(script, target, "expect_visible")? },
+            "expect_value" => {
+                let css = Recorder.selector(script, target)
+                let ok = r.b.eval("""
+        (async () => { const until = performance.now() + 10000;
+                    while (document.querySelector(${quote(css)})?.value !== ${quote(text)}) {
+                      if (performance.now() > until) return false;
+                      await new Promise(done => setTimeout(done, 50)); }
+                    return true; })()
+        """)?
+                if ok != "true" { fail bad("${script.name} step ${number + 1}: unexpected value for $target") }
+            },
+            _ => {
+                for s in r.states { if s.name == name { fail bad("snapshot name `$name` is used twice") } }
+                r.settle()?
+                r.record(script, number, "snapshot", target, name, "", "")?
+                if !target.is_empty() {
+                    let css = Recorder.selector(script, target)
+                    let box = r.b.eval("($BOX_JS)(${quote(css)})")?
+                    if !box.contains("\"visible\":true") { fail bad("snapshot $name: proof target $target is not in view") }
+                }
+            },
+        }
+    }
+}
+
+priv fn push_scalar(mut s: str, c: u32) {
+    let bytes = std.bytes.Bytes.new()
+    if c < 128 { bytes.push_byte(c.to_u8()) }
+    else if c < 2048 {
+        bytes.push_byte((192 + c / 64).to_u8())
+        bytes.push_byte((128 + c % 64).to_u8())
+    } else if c < 65536 {
+        bytes.push_byte((224 + c / 4096).to_u8())
+        bytes.push_byte((128 + c / 64 % 64).to_u8())
+        bytes.push_byte((128 + c % 64).to_u8())
+    } else {
+        bytes.push_byte((240 + c / 262144).to_u8())
+        bytes.push_byte((128 + c / 4096 % 64).to_u8())
+        bytes.push_byte((128 + c / 64 % 64).to_u8())
+        bytes.push_byte((128 + c % 64).to_u8())
+    }
+    s.push(bytes.to_str() ?? "")
+}
+
+priv fn number_of_json(text: str) -> f64 fails { Fault } { number(text)? }
+
+priv fn Recorder.arrive(mut r: Recorder, url: str) fails { Fault } {
+    let ready = r.b.eval("""
+        new Promise(done => { const until = performance.now() + 10000;
+        const check = () => document.readyState === 'complete' && location.href !== 'about:blank' ? done(true)
+          : performance.now() > until ? done(false) : setTimeout(check, 25);
+        check(); })
+        """)?
+    if ready != "true" { fail bad("page did not load: $url") }
+    r.settle()?
+}
+
+priv fn record_device(chrome: str, script: Script, folder: str) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Fault } {
+    let b = launch(chrome, folder)?
+    let r = Recorder { b: b, folder: folder.clone() }
+    let outcome = try drive_script(mut r, script)
+    let webgl = r.b.webgl
+    let version = ""
+    let got = try r.b.call("Browser.getVersion", "{}")
+    let Recorder { b: browser, folder: _, clock, states } = r
+    close(move browser)
+    if got is .Ok(raw) { let doc=parse_doc(raw,"Chrome")?; version=text_of(doc.root().get("result") ?? doc.root(),"product") }
+    if outcome is .Err(problem) { fail fault(problem.text) }
+    if webgl > 0 { fail fault("error: ${script.name}/${script.device} requested WebGL $webgl time(s); WebGPU required") }
+    finish_track(script, folder, version, webgl, move states)?
+}
+
+priv fn drive_script(mut r: Recorder, script: Script) needs { std.sys.Fs } fails { Fault } {
+    let mobile = script.width < 600
+    r.b.viewport(script.width, script.height, script.scale, mobile)?
+    r.b.send("Emulation.setTouchEmulationEnabled", "{\"enabled\":$mobile}")?
+    r.b.send("Emulation.setEmulatedMedia",
+        "{\"features\":[{\"name\":\"prefers-color-scheme\",\"value\":\"${script.scheme}\"},{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"}]}")?
+    if !script.js { r.b.send("Emulation.setScriptExecutionDisabled", "{\"value\":true}")? }
+    r.drive(script)?
+}
+
+/// Give instantaneous input screen time, encode the replay plate and write the device track.
+priv fn finish_track(script: Script, folder: str, version: str, webgl: u64, move states: Vec<State>) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Fault } {
+    if states.is_empty() { fail bad("capture `${script.name}` recorded no states") }
+    let at: Vec<u64> = [0]
+    let extra: f64 = 0.0
+    for i in 1..states.len() {
+        if states[i].point { extra += if states[i].action == "hover" { 0.65f64 } else { 0.15f64 } }
+        if states[i].key { extra += 0.6 }
+        let frame = ((states[i].at_ms / 1000.0 + extra) * 60.0 + 0.5).to_u64()
+        let least = at[i - 1] + 1
+        at.push(if frame > least { frame } else { least })
+    }
+    let end = at[at.len() - 1] + SCROLL_FPS / 2
+    let listing = "${folder}/${script.device}.ffconcat"
+    let lines = "ffconcat version 1.0\n"
+    for i in 0..states.len() {
+        let stop = if i + 1 < states.len() { at[i + 1] } else { end }
+        let span = (stop - at[i]).to_f64() / 60.0
+        lines.push("file ${states[i].image}\noption framerate 60\nduration $span\n")
+    }
+    lines.push("file ${states[states.len() - 1].image}\noption framerate 60\n")
+    write_text(listing, lines)?
+    let plate = "${script.device}.mp4"
+    let _ = run("ffmpeg", ["-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing.clone(), "-vf",
+        "fps=60,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-frames:v", "$end", "-c:v", "libx264", "-preset", "veryfast",
+        "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "$folder/$plate"])?
+    std.sys.Fs.remove(listing) catch { std.sys.IoError { kind, path } => () }
+    let digest = sha256_hex(read_bytes("$folder/$plate")?.view_of())
+    let plate_name = "${digest[0..16]}-$plate"
+    rename("$folder/$plate", "$folder/$plate_name")?
+    let out: Vec<str> = []
+    for s in states {
+        let image = "${s.sha[0..16]}-${s.image}"
+        rename("$folder/${s.image}", "$folder/$image")?
+        out.push("{${s.json},\"image\":${quote(image)},\"sha256\":${quote(s.sha)}}")
+    }
+    let selectors: Vec<str> = []
+    for i in 0..script.selector_names.len() {
+        selectors.push("${quote(script.selector_names[i])}:${quote(script.selector_values[i])}")
+    }
+    "{\"url\":${quote(script.url)},\"viewport\":{\"w\":${script.width},\"h\":${script.height},\"scale\":${script.scale}},\"touch\":${script.width < 600},\"js_enabled\":${script.js},\"browser\":${quote(version)},\"selectors\":{${std.text.join(selectors.clone(), ",")}},\"states\":[${std.text.join(out.clone(), ",")}],\"webgl_contexts\":$webgl,\"plate\":{\"file\":${quote(plate_name)},\"fps\":$SCROLL_FPS,\"frames\":$end,\"sha256\":${quote(digest)}}}"
+}
+
+priv fn rename(from: str, to: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.rename(from, to) catch {
+        std.sys.IoError { kind, path } => fail fault("error: cannot move $from to $to: $kind")
+    }
+}
+
+priv fn serving(url: str) -> bool needs { std.sys.Process } {
+    let got = try run("curl", ["-s", "-o", "/dev/null", "--max-time", "1", url.clone()])
+    got.is_ok()
+}
+
+priv fn capture_one(chrome: str, script: Script, stage: str) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Fault } {
+    if script.cmd.is_empty() { return record_device(chrome, script, stage)? }
+    if serving(script.url) { fail bad("${script.name}: ${script.url} is already serving; remove cmd to capture it") }
+    let cmd = std.sys.command(script.cmd[0])
+    for i in 1..script.cmd.len() { cmd.args.push(script.cmd[i].clone()) }
+    cmd.timeout_ns = 600000000000
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    options.stdout = .Null
+    options.stderr = .File { path: "$stage/server.log" }
+    let server = std.sys.spawn_io(cmd, options) catch {
+        std.sys.IoError { kind, path } => fail bad("${script.name}: could not start ${script.cmd[0]}: $kind")
+    }
+    let up = false
+    for _ in 0..225u64 {
+        if serving(script.url) { up = true; break }
+        let exited = server.wait_within(200000000) catch { std.sys.IoError { kind, path } => .None }
+        if exited.is_some() { break }
+    }
+    if !up {
+        server.abort()
+        let details = try read_text("$stage/server.log")
+        fail bad("${script.name}: cmd did not serve ${script.url}\n${details.ok() ?? ""}")
+    }
+    let outcome = try record_device(chrome, script, stage)
+    server.abort()
+    match move outcome { .Ok(track) => track, .Err(problem) => fail fault(problem.text) }
+}
+
+/// `demo capture`: record every script, then publish each capture folder.
+pub fn capture_demo(path: str, out: str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let scripts = load_scripts(path)?
+    let root = if out.is_empty() { "${dir_of(path)}/captures" } else { out.clone() }
+    make_dirs(root)?
+    root = absolute(root)?
+    let chrome = chrome_path()?
+    let stage = temp_dir(root, "record")?
+    let outcome = try record_all(chrome, scripts, stage, root)
+    remove_tree(stage)
+    if outcome is .Err(problem) { fail fault(problem.text) }
+}
+
+priv fn record_all(chrome: str, scripts: Vec<Script>, stage: str, root: str)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let names: Vec<str> = []
+    let tracks: Vec<str> = []
+    for s in scripts {
+        make_dirs("$stage/${s.name}")?
+        tracks.push(capture_one(chrome, s, "$stage/${s.name}")?)
+        if !names.contains(s.name) { names.push(s.name.clone()) }
+    }
+    let stamp = run("date", ["-u", "+%Y-%m-%dT%H:%M:%SZ"])?.stdout.trim()
+    for name in names {
+        let devices: Vec<str> = []
+        for i in 0..scripts.len() {
+            if scripts[i].name == name { devices.push("${quote(scripts[i].device)}:${tracks[i]}") }
+        }
+        let manifest = "{\"schema\":\"pulse.capture/1\",\"name\":${quote(name)},\"captured_at\":${quote(stamp)},\"devices\":{${std.text.join(devices.clone(), ",")}}}\n"
+        write_text("$stage/$name/selectors.json", manifest)?
+        let dest = "$root/$name"
+        make_dirs(dest)?
+        let files = std.sys.Fs.list("$stage/$name") catch {
+            std.sys.IoError { kind, path } => fail fault("error: cannot list $path: $kind")
+        }
+        for f in files { if f.name != "selectors.json" { rename("$stage/$name/${f.name}", "$dest/${f.name}")? } }
+        rename("$stage/$name/selectors.json", "$dest/selectors.json")?
+        std.sys.Stdio.write_out("ok=1 capture=$name manifest=$dest/selectors.json\n") catch { std.sys.IoError { kind, path } => () }
+    }
+}
+
+/// Read a manifest and prove that every recorded asset is still the one that was captured.
+pub fn load_manifest(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let source = if path.ends_with("selectors.json") { path.clone() } else { "$path/selectors.json" }
+    if !exists(source) { fail fault("error[E0802]: no selectors.json at $path") }
+    let text = read_text(source)?
+    let doc = parse_doc(text, source)?
+    verify_manifest(doc, source)?
+    text.clone()
+}
+
+priv fn verify_manifest(doc: std.json.Doc, source: str) needs { std.sys.Fs } fails { Fault } {
+    let root = doc.root()
+    if text_of(root, "schema") != "pulse.capture/1" { fail fault("error[E0802]: $source is not a pulse.capture/1 manifest") }
+    let .Some(devices) = root.get("devices") else { fail fault("error[E0802]: $source records no devices") }
+    let entries = devices.fields()
+    let count: u64 = 0
+    while entries.next(devices) is .Some(field) {
+        count += 1
+        let device = field.key_str()
+        let .Some(track) = devices.get(device) else { continue }
+        let .Some(states) = track.get("states") else { fail fault("error[E0802]: $device has no captured states") }
+        if states.len() == 0 { fail fault("error[E0802]: $device has no captured states") }
+        if track.get("plate") is .Some(plate) {
+            let clip = "${dir_of(source)}/${text_of(plate, "file")}"
+            if !exists(clip) || sha256_hex(read_bytes(clip)?.view_of()) != text_of(plate, "sha256") {
+                fail fault("error[E0802]: capture plate for $device is missing or changed")
+            }
+        }
+        for i in 0..states.len() {
+            let state = states.at(i) ?? states
+            let image = text_of(state, "image")
+            let file = "${dir_of(source)}/$image"
+            if !exists(file) { fail fault("error[E0802]: captured image $image is missing") }
+            if sha256_hex(read_bytes(file)?.view_of()) != text_of(state, "sha256") {
+                fail fault("error[E0802]: captured image $image changed since it was recorded")
+            }
+        }
+    }
+    if count == 0 { fail fault("error[E0802]: $source records no devices") }
+}
+
+/// `demo inspect`: a readable index of states and targets.
+pub fn inspect(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let body=load_manifest(path)?; let doc = parse_doc(body,path)?
+    let root = doc.root()
+    let devices = root.get("devices") ?? root
+    let entries = devices.fields()
+    let out = ""
+    while entries.next(devices) is .Some(field) {
+        let device = field.key_str()
+        let track = devices.get(device) ?? devices
+        let view = track.get("viewport") ?? track
+        let js = if (match track.get("js_enabled") { .Some(v) => v.as_bool() ?? true, .None => true }) { "on" } else { "off" }
+        out.push("${text_of(root, "name")}/$device  ${num_of(view, "w", 0.0).to_u64()}x${num_of(view, "h", 0.0).to_u64()} @${num_of(view, "scale", 1.0)}x  js=$js  ${text_of(track, "url")}\n")
+        let states = track.get("states") ?? track
+        let first: u64 = 0
+        for i in 0..states.len() {
+            let state = states.at(i) ?? states
+            let head = states.at(first) ?? states
+            let action = text_of(head, "action")
+            if i + 1 < states.len() {
+                let next = states.at(i + 1) ?? states
+                if (action == "type" || action == "scroll") && text_of(next, "action") == action &&
+                   num_of(next, "step", -1.0) == num_of(state, "step", -2.0) { continue }
+            }
+            let span = if first == i { "$i" } else { "$first..$i" }
+            let what = action.clone()
+            for key in ["target", "name"] { if !text_of(head, key).is_empty() { what.push(" ${text_of(head, key)}") } }
+            let seen: Vec<str> = []
+            if state.get("rects") is .Some(rects) {
+                let boxes = rects.fields()
+                while boxes.next(rects) is .Some(f) {
+                    let key = f.key_str()
+                    let box = parse_box(rects.get(key) ?? rects)
+                    if box.visible { seen.push("$key (${box.x}, ${box.y}, ${box.w}, ${box.h})") }
+                }
+            }
+            out.push("  $span  $what  ${std.text.join(seen.clone(), ", ")}\n")
+            first = i + 1
+        }
+    }
+    out
+}

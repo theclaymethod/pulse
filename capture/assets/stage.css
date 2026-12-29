@@ -1,0 +1,34 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #11131a; color: #f6f2e9; font-family: -apple-system, system-ui, sans-serif; }
+#gpu { position: fixed; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+#root { position: fixed; inset: 0; }
+.card { position: absolute; inset: 0; display: none; overflow: hidden; }
+.card.on { display: block; }
+h1 { font-size: 7.4vmin; line-height: 1.04; letter-spacing: -0.02em; font-weight: 750; }
+
+.hook { background: #f6f2e9; color: #161716; }
+.hook h1 { position: absolute; left: 8vmin; right: 8vmin; top: 34%; font-size: 12vmin; }
+.hook i { position: absolute; left: 8vmin; top: 70%; height: 1.4vmin; background: #ff572c; }
+
+.stamp { background: #171916; padding: 12vmin 8vmin; }
+.stamp li { list-style: none; display: flex; justify-content: space-between; font-size: 5.6vmin; margin-top: 7vmin; border-bottom: 2px solid #3a3d36; padding-bottom: 2.4vmin; }
+.stamp li b { color: #7ee0a1; }
+.stamp li.live b { color: #ff8a5c; }
+
+.proof img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.proof h1 { position: absolute; left: 6vmin; right: 6vmin; bottom: 7vmin; padding: 3vmin 4vmin; background: #161716; border-radius: 2vmin; }
+
+.demo_stage { background: #e9e4d8; color: #161716; }
+.demo_stage h1 { position: absolute; left: 7vmin; right: 7vmin; top: 6vmin; }
+.phone { position: absolute; background: #171916; box-shadow: 0 3vmin 8vmin #0004; }
+.screen { position: absolute; overflow: hidden; background: white; }
+.screen img { width: 100%; height: 100%; display: block; }
+.cursor { position: absolute; width: 9vmin; height: 9vmin; margin: -4.5vmin; border-radius: 50%; background: #ff572c99; border: 0.6vmin solid white; }
+.ripple { position: absolute; border-radius: 50%; border: 0.8vmin solid #ff572c; }
+
+.pipeline_flow h1, .tensor_cube h1 { position: absolute; left: 7vmin; right: 7vmin; top: 7vmin; text-shadow: 0 0 3vmin #000; }
+.sub { position: absolute; left: 7vmin; right: 7vmin; bottom: 7vmin; font-size: 4.6vmin; line-height: 1.3; text-shadow: 0 0 2vmin #000; }
+.node { position: absolute; transform: translate(-50%, -50%); width: 46vmin; padding: 3vmin; border: 0.5vmin solid; border-radius: 2.5vmin; background: #11131acc; text-align: center; font-size: 5vmin; font-weight: 700; }
+.node small { display: block; font-size: 3.4vmin; font-weight: 450; margin-top: 1vmin; }
+.value { position: absolute; transform: translateX(-50%); text-align: center; font-size: 7.5vmin; font-weight: 750; white-space: nowrap; }
+.value small { display: block; font-size: 4vmin; font-weight: 500; }

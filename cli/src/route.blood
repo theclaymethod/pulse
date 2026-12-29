@@ -43,6 +43,9 @@ fn plan(args: Vec<str>, root: str) -> Option<Route>
         let path = input_file(args) ?? ""
         if path.ends_with(".pulse") {
             for token in lex(read_source(path)?) {
+                if command=="check" && args.len()==2 && token.word && token.text=="scene" {
+                    return .Some(Route {program:gpu,args:["--check",path.clone()],logged})
+                }
                 if token.word && (token.text == "demo_stage" || token.text == "welch_stage" || token.text == "tensor_cube" || token.text == "pipeline_flow") {
                     return .Some(Route { program: video, args: args.clone(), logged })
                 }

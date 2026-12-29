@@ -1,0 +1,62 @@
+namespace capture
+
+const USAGE: str = """
+    usage: pulsecapture demo capture SCRIPT(.json|.pulse) [-o DIR]
+       pulsecapture demo inspect CAPTURE_DIR|selectors.json
+       pulsecapture check FILE.pulse
+       pulsecapture build FILE.pulse --target essay [-o OUT.html]
+       pulsecapture render FILE.pulse [--target square|portrait|feed|reel|landscape] [--shutter-samples N] [-o OUT.mp4]
+    """
+
+priv fn dispatch(args: Vec<str>)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    let positional: Vec<str> = []
+    let out = ""
+    let target = ""
+    let shutter: u64 = 1
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-h" || a == "--help" { say(USAGE); return }
+        if a == "-o" || a == "--out" || a == "--target" || a == "--shutter-samples" {
+            if i + 1 >= args.len() { fail fault("error: $a needs a value\n$USAGE") }
+            let value = args[i + 1].clone()
+            if a == "--target" { target = value }
+            else if a == "--shutter-samples" {
+                shutter = std.num.parse_u64(value) catch {
+                    std.Malformed { at } => fail fault("error: --shutter-samples must be in 1..32"),
+                    std.Overflow => fail fault("error: --shutter-samples must be in 1..32"),
+                }
+            } else { out = value }
+            i += 2
+            continue
+        }
+        if a.starts_with("-") { fail fault("error: unsupported option $a\n$USAGE") }
+        positional.push(a)
+        i += 1
+    }
+    if positional.len() == 3 && positional[0] == "demo" && positional[1] == "capture" {
+        capture_demo(positional[2], out)?
+    } else if positional.len() == 3 && positional[0] == "demo" && positional[1] == "inspect" {
+        say(inspect(positional[2])?.trim())
+    } else if positional.len() == 2 && positional[0] == "check" {
+        let deck = compile(positional[1])?
+        say("ok=1 file=${positional[1]} beats=${deck.cards.len()} est_seconds=${deck.total}")
+    } else if positional.len() == 2 && positional[0] == "build" {
+        if target != "essay" { fail fault("error: pulsecapture builds --target essay; use render for video") }
+        essay(positional[1], if out.is_empty() { "${stem_path(positional[1])}.html" } else { out })?
+    } else if positional.len() == 2 && positional[0] == "render" {
+        render(positional[1], target, out, shutter)?
+    } else { fail fault(USAGE) }
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        try { dispatch(std.os.args())? } catch {
+            Fault { text } => {
+                std.sys.Stdio.eprintln(text.clone())
+                std.sys.Process.exit(1)
+            }
+        }
+    }
+}

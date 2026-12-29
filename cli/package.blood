@@ -1,0 +1,1 @@
+Package { name: "pulse_cli", entry: "pulse_cli.main" }

@@ -1,0 +1,12 @@
+namespace pulsegpu
+
+extern service Native {
+    fn start(wgsl: [u8], atlas: [u8], atlas_w: u32, atlas_h: u32, width: u32, height: u32,
+             particles: u32, text_layers: u32, post: u32, mut info: [u8]) -> i32 = "pg_start"
+    fn encoder(argv: [u8]) -> i32 = "pg_encoder"
+    fn frame(time: f32) -> i32 = "pg_frame"
+    fn finish() -> i32 = "pg_finish"
+    fn text_bounds(name: [u8], from_file: u32, size: f64, text: [u8], mut out: [i32]) -> i32 = "pg_text_bounds"
+    fn text_draw(name: [u8], from_file: u32, size: f64, text: [u8], mut atlas: [u8],
+                 atlas_w: u32, atlas_h: u32, pen_x: i32, pen_top: i32) -> i32 = "pg_text_draw"
+}

@@ -1,0 +1,73 @@
+namespace pulse_cli
+
+const HELP: str = r#"usage: pulse COMMAND [ARGS]
+
+Updates  update FILE [--check | --backend ffmpeg -o FILM.mp4]
+Films    catalog, parts, graphics, templates, project, patch, plan, score, lines,
+         script, record, preview, deliver, review, diff, timeline, inspect, why,
+         evidence, expand, diag, bleed
+Decks    new, check, check-json, trace, export, watch, publish, targets, studio,
+         critique, doctor, asr
+Video    build, build-json, render, ship, capture, demo, webgpu
+Evals    eval FILE, eval report, eval score, eval meta
+
+check, render, trace and export accept both film and deck sources.
+Run pulse COMMAND --help for the options of one command.
+pulse --version prints the version.
+"#
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln(HELP)
+            return 2
+        }
+        try {
+            dispatch(args)?
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("pulse: $path: $kind")
+                1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("pulse: invalid UTF-8 input")
+                1
+            }
+        }
+    }
+}
+
+fn dispatch(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let command = args[0].clone()
+    if command == "help" || command == "-h" || command == "--help" {
+        std.sys.Stdio.write_out(HELP)?
+        return 0
+    }
+    if command == "--version" {
+        std.sys.Stdio.write_out("Pulse v1.0.0\n")?
+        return 0
+    }
+    if command == "eval" && args.len() > 1 && is_review_action(args[1]) {
+        return eval_action(args)?
+    }
+    let root = project_root()?
+    let route = plan(args, root)?
+    if route is .Some(route) {
+        run(args, route)?
+    } else {
+        std.sys.Stdio.eprintln("pulse: unknown command $command. Run pulse --help.")
+        2
+    }
+}
+
+fn is_review_action(action: str) -> bool { action == "report" || action == "score" || action == "meta" }
+
+fn project_root() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Env.var("PULSE_ROOT") is .Some(root) { return root }
+    let binary = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    parent_of(parent_of(binary))
+}
+
+fn parent_of(path: str) -> str { std.path.parent(path) ?? "." }

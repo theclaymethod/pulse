@@ -1,0 +1,117 @@
+namespace pulse_cli
+
+struct Route { program: str, args: Vec<str>, logged: bool }
+
+fn is_film_command(command: str) -> bool {
+    for name in ["graphics", "parts", "expand", "diag", "timeline", "inspect", "evidence", "why", "bleed",
+        "templates", "project", "patch", "plan", "score", "lines", "record", "script", "preview", "deliver",
+        "catalog", "review", "diff"] {
+        if command == name { return true }
+    }
+    false
+}
+
+fn is_deck_command(command: str) -> bool {
+    for name in ["new", "check", "check-json", "trace", "export", "watch", "publish", "targets", "studio",
+        "critique", "doctor", "asr", "eval"] {
+        if command == name { return true }
+    }
+    false
+}
+
+fn is_logged(command: str) -> bool {
+    for name in ["check", "check-json", "build", "build-json", "render", "eval", "export", "ship", "capture"] {
+        if command == name { return true }
+    }
+    false
+}
+
+fn plan(args: Vec<str>, root: str) -> Option<Route>
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let command = args[0].clone()
+    let logged = is_logged(command)
+    if command == "update" { return .Some(Route { program: "$root/update/program", args: args.slice(1,args.len()), logged }) }
+    let film = Route { program: "$root/pulse/pulse", args: args.clone(), logged: false }
+    if is_film_command(command) { return .Some(film) }
+    if command == "check" || command == "render" || command == "trace" || command == "export" {
+        if is_film_source(args)? { return .Some(film) }
+    }
+    let gpu = "$root/gpu/pulsegpu"
+    let video = "$root/capture/pulsecapture"
+    let deck = "$root/deck/pulsedeck"
+    if command == "webgpu" {
+        return .Some(Route { program: gpu, args: args.slice(1, args.len()), logged })
+    }
+    if command == "demo" || command == "capture" || command == "ship" || command == "build-json" {
+        return .Some(Route { program: video, args: args.clone(), logged })
+    }
+    if command == "build" || command == "render" {
+        let backend = option(args, "--backend", "--backend") ?? ""
+        if backend == "webgpu" && gpu_translatable(args) {
+            return .Some(Route { program: gpu, args: gpu_args(args), logged })
+        }
+        let program = if renders_video(args, backend)? { video } else { deck.clone() }
+        return .Some(Route { program, args: args.clone(), logged })
+    }
+    if command == "eval" {
+        let file = input_file(args) ?? ""
+        let program = if file.ends_with(".pulse") { video } else { deck.clone() }
+        return .Some(Route { program, args: args.clone(), logged })
+    }
+    if is_deck_command(command) { return .Some(Route { program: deck, args: args.clone(), logged }) }
+    .None
+}
+
+fn renders_video(args: Vec<str>, backend: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if backend == "fframes" || backend == "webgpu" || flag(args, "--help") || flag(args, "-h") { return false }
+    let file = input_file(args) ?? ""
+    if file.ends_with(".json") { return true }
+    let target = option(args, "--target", "--target") ?? (first_emit(read_source(file)?) ?? "")
+    target != "essay" && target != "sheet"
+}
+
+/// The deck handler owns the errors for option combinations the GPU renderer cannot honour.
+fn gpu_translatable(args: Vec<str>) -> bool {
+    for name in ["--eval", "--strict", "--voice", "--style", "--auto-tempo", "--internal", "--shutter-samples",
+        "--evidence", "--help", "-h"] {
+        if flag(args, name) { return false }
+    }
+    let target = option(args, "--target", "--target") ?? "portrait"
+    (input_file(args) ?? "").ends_with(".pulse") && dimensions(target).is_some()
+}
+
+fn dimensions(target: str) -> Option<(str, str)> {
+    if target == "square" { return .Some(("1080", "1080")) }
+    if target == "portrait" { return .Some(("1080", "1440")) }
+    if target == "feed" { return .Some(("1080", "1350")) }
+    if target == "reel" { return .Some(("1080", "1920")) }
+    if target == "landscape" || target == "wide" { return .Some(("1920", "1080")) }
+    .None
+}
+
+fn gpu_args(args: Vec<str>) -> Vec<str> {
+    let file = input_file(args) ?? ""
+    let size = dimensions(option(args, "--target", "--target") ?? "portrait") ?? ("1080", "1440")
+    let out = option(args, "-o", "--out") ?? "${stem_path(file)}.mp4"
+    let translated = Vec.new<str>()
+    translated.push(file)
+    translated.push("-o")
+    translated.push(out)
+    translated.push("--width")
+    translated.push(size.0.clone())
+    translated.push("--height")
+    translated.push(size.1.clone())
+    translated
+}
+
+/// Drops the extension of the final path component.
+fn stem_path(path: str) -> str {
+    let bytes: [u8] = path
+    let i = bytes.len()
+    while i > 0 {
+        i = i - 1
+        if bytes[i] == '/' { break }
+        if bytes[i] == '.' && i > 0 && bytes[i - 1] != '/' { return path[0..i].clone() }
+    }
+    path.clone()
+}

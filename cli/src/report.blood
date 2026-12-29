@@ -1,0 +1,188 @@
+namespace pulse_cli
+
+struct Attempt {
+    success: bool,
+    index: u64,
+    session: str,
+    file_hash: Option<str>,
+    codes: Vec<str>,
+    messages: Vec<str>,
+    primitives: Vec<str>,
+    constructs: Vec<str>,
+    warnings: Vec<str>,
+}
+
+fn observations() -> Vec<Attempt> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let found = Vec.new<Attempt>()
+    let log = if log_path() is .Some(path) { path } else { return found }
+    for row in read_rows(log)? {
+        let command = text_of(row, "command") ?? ""
+        let success = if bool_of(row, "success") is .Some(value) { value } else { continue }
+        let index = uint_of(row, "attempt_index") ?? 0
+        if !is_logged(command) || index < 1 || row.get_view("error_codes").is_none()
+            || row.get_view("primitives_used").is_none() { continue }
+        let primitives = strings_of(row, "primitives_used")
+        let constructs = if row.get_view("failing_constructs").is_some() { strings_of(row, "failing_constructs") } else { primitives.clone() }
+        found.push(Attempt {
+            success,
+            index,
+            session: session_of(command, text_of(row, "path_hash"), text_of(row, "file_hash")),
+            file_hash: text_of(row, "file_hash"),
+            codes: strings_of(row, "error_codes"),
+            messages: strings_of(row, "error_messages"),
+            primitives,
+            constructs,
+            warnings: strings_of(row, "warnings"),
+        })
+    }
+    found
+}
+
+fn unique(list: Vec<str>) -> Vec<str> {
+    let found = Vec.new<str>()
+    for item in list { add_once(mut found, item) }
+    found.sort()
+    found
+}
+
+fn bump(mut counts: Map<str, u64>, key: str) {
+    let count = counts.lookup(key.clone()) ?? 0
+    counts.insert(key.clone(), count + 1)
+}
+
+/// Largest count first, ties in the order first seen.
+fn ranked(counts: Map<str, u64>) -> Vec<(str, u64)> {
+    let rows = Vec.new<(str, u64)>()
+    let top: u64 = 0
+    for key in counts.keys_view() { top = std.num.max(top, counts.lookup(key.clone()) ?? 0) }
+    while top > 0 {
+        for key in counts.keys_view() {
+            if (counts.lookup(key.clone()) ?? 0) == top { rows.push((key.clone(), top)) }
+        }
+        top = top - 1
+    }
+    rows
+}
+
+fn ordered(rows: Vec<(str, u64)>) -> Map<str, u64> {
+    let counts = Map.new<str, u64>()
+    for row in rows { counts.insert(row.0.clone(), row.1) }
+    counts
+}
+
+@derive(std.Json)
+struct Coverage { pass: u64 = 0, fail: u64 = 0 }
+
+@derive(std.Json)
+struct Report {
+    first_attempts: u64,
+    first_passes: u64,
+    first_try_pass_rate: Option<f64>,
+    completed: u64,
+    mean_retries_to_green: Option<f64>,
+    top_failing_rules: Map<str, u64>,
+    top_failing_constructs: Map<str, u64>,
+    warnings: Map<str, u64>,
+    primitive_coverage: Map<str, Coverage>,
+}
+
+fn ratio(part: u64, whole: u64) -> Option<f64> {
+    if whole == 0 { .None } else { .Some(part.to_f64() / whole.to_f64()) }
+}
+
+/// One decimal place for percentages, two for retry means.
+fn decimal(value: f64, places: u64) -> str {
+    let scale: u64 = if places == 1 { 10 } else { 100 }
+    let scaled = (value * scale.to_f64() + 0.5).to_u64()
+    let rest = scaled % scale
+    let pad = if places == 2 && rest < 10 { "0" } else { "" }
+    "${scaled / scale}.$pad$rest"
+}
+
+fn report(json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let pass = Map.new<str, u64>()
+    let fail = Map.new<str, u64>()
+    let failures = Map.new<str, u64>()
+    let constructs = Map.new<str, u64>()
+    let warnings = Map.new<str, u64>()
+    let first: u64 = 0
+    let passed: u64 = 0
+    let green: u64 = 0
+    let retries: u64 = 0
+    for row in observations()? {
+        if row.index == 1 {
+            first = first + 1
+            if row.success { passed = passed + 1 }
+        }
+        if row.success {
+            green = green + 1
+            retries = retries + row.index - 1
+        } else {
+            for code in unique(row.codes) { bump(mut failures, code) }
+            for name in unique(row.constructs) { bump(mut constructs, name) }
+        }
+        let names = Vec.new<str>()
+        for warning in row.warnings {
+            if warning.trim() != "" { names.push(warning.trim().split(" ")[0].clone()) }
+        }
+        for name in unique(names) { bump(mut warnings, name) }
+        for name in unique(row.primitives) {
+            if row.success { bump(mut pass, name) } else { bump(mut fail, name) }
+        }
+    }
+    let coverage = Map.new<str, Coverage>()
+    for name in "$BEAT_KINDS $MOTIONS".split(" ") {
+        let key: str = name.clone()
+        coverage.insert(key.clone(), Coverage { pass: pass.lookup(key.clone()) ?? 0, fail: fail.lookup(key) ?? 0 })
+    }
+    let data = Report {
+        first_attempts: first,
+        first_passes: passed,
+        first_try_pass_rate: ratio(passed, first),
+        completed: green,
+        mean_retries_to_green: ratio(retries, green),
+        top_failing_rules: ordered(ranked(failures)),
+        top_failing_constructs: ordered(ranked(constructs)),
+        warnings: ordered(ranked(warnings)),
+        primitive_coverage: coverage,
+    }
+    if json {
+        let line = std.json.encode(data)
+        std.sys.Stdio.write_out("${std.json.format_pretty(line) ?? line}\n")?
+        return 0
+    }
+    let rate = if data.first_try_pass_rate is .Some(value) { "${decimal(value * 100.0, 1)}%" } else { "n/a" }
+    let mean = if data.mean_retries_to_green is .Some(value) { decimal(value, 2) } else { "n/a" }
+    let out = "Agent First-Try Pass Rate $rate ($passed/$first)\nMean Retries to Green $mean ($green completed)\n"
+    out.push("Top Failing Rules ${tally(ranked(failures))}\n")
+    out.push("Top Failing Constructs ${tally(ranked(constructs))}\n")
+    out.push("Warnings ${tally(ranked(warnings))}\n")
+    out.push("Primitive Coverage Matrix   pass  fail\n")
+    for name in "$BEAT_KINDS $MOTIONS".split(" ") {
+        let key: str = name.clone()
+        out.push("${padded(key, 26)} ${left_padded(pass.lookup(key.clone()) ?? 0, 5)} ${left_padded(fail.lookup(key) ?? 0, 5)}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+fn tally(rows: Vec<(str, u64)>) -> str {
+    if rows.is_empty() { return "none" }
+    let parts = Vec.new<str>()
+    for row in rows { parts.push("${row.0} (${row.1})") }
+    std.text.join(parts, ", ")
+}
+
+fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+fn left_padded(value: u64, width: u64) -> str {
+    let digits = "$value"
+    let out = ""
+    while out.len() + digits.len() < width { out.push(" ") }
+    out.push(digits)
+    out
+}

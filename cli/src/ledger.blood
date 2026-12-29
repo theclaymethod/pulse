@@ -1,0 +1,271 @@
+namespace pulse_cli
+
+@derive(std.Json)
+struct Video { video_hash: str, backend: str, voice: Option<str> }
+
+@derive(std.Json)
+struct Observation {
+    ts: str,
+    command: str,
+    file_hash: Option<str>,
+    videos: Vec<Video>,
+    path_hash: Option<str>,
+    success: bool,
+    duration_ms: f64,
+    error_codes: Vec<str>,
+    error_messages: Vec<str>,
+    warnings: Vec<str>,
+    scene_count: u64,
+    primitives_used: Vec<str>,
+    failing_constructs: Vec<str>,
+    backend: Option<str>,
+    attempt_index: u64,
+}
+
+fn log_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("PULSE_EVAL_LOG") is .Some(value) {
+        if value == "" || value == "off" || value == "OFF" || value == "0" || value == "false" || value == "False" {
+            return .None
+        }
+        return .Some(expand_home(value))
+    }
+    .Some("${home()}/.pulse/evals/traces.jsonl")
+}
+
+fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "." }
+
+fn expand_home(path: str) -> str needs { std.sys.Env } {
+    if path.starts_with("~/") { "${home()}${path[1..path.len()]}" } else { path.clone() }
+}
+
+fn scores_path() -> str needs { std.sys.Env } {
+    if log_path() is .Some(log) {
+        let folder = parent_of(log)
+        return if folder == "" { "owner_scores.jsonl" } else { "$folder/owner_scores.jsonl" }
+    }
+    "${home()}/.pulse/evals/owner_scores.jsonl"
+}
+
+fn now_text() -> str needs { std.sys.Clock } { std.time.format_rfc3339(std.sys.Clock.wall()) }
+
+fn text_hash(text: str) -> str { std.enc.hex_32(std.crypto.sha256(text)) }
+
+fn file_hash(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let hash = std.crypto.Sha256.new()
+        let chunk = std.bytes.Bytes.new()
+        loop {
+            chunk.clear()
+            if std.sys.Fs.read_some(fd, mut chunk)? == 0 { break }
+            hash.update(chunk.view_of())
+        }
+        .Some(std.enc.hex_32(hash.finish()))
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+/// Holds an exclusive lock across reading the history and appending, so parallel runs number their
+/// attempts in order. `row` sees every earlier line.
+fn append_locked(path: str, row: str -> str)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let folder = parent_of(path)
+    if folder != "" { std.sys.Fs.make_dir_all(folder)? }
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), std.sys.OpenHow.ReadWriteCreate, 384)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive)?
+    let history = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(fd, mut history)? > 0 {}
+    let size = history.len()
+    let torn = size > 0 && history.view_of()[size - 1] != '\n'
+    let line = row(lossy(history))
+    let entry = if torn { "\n$line\n" } else { "$line\n" }
+    let _ = std.sys.Fs.write_at(fd, size, entry)?
+}
+
+fn parsed_lines(text: str) -> Vec<std.json.Value> {
+    let rows = Vec.new<std.json.Value>()
+    for line in text.lines() {
+        if line.trim() == "" { continue }
+        try {
+            let value = std.json.Value.parse(line)?
+            if value.is_object() { rows.push(value) }
+        } catch {
+            std.json.Bad { .. } => continue
+        }
+    }
+    rows
+}
+
+fn read_rows(path: str) -> Vec<std.json.Value> needs { std.sys.Fs } fails { std.sys.IoError } {
+    parsed_lines(read_source(path)?)
+}
+
+fn text_of(row: std.json.Value, key: str) -> Option<str> {
+    if row.get_view(key) is .Some(value) { return value.as_str() }
+    .None
+}
+
+fn uint_of(row: std.json.Value, key: str) -> Option<u64> {
+    if row.get_view(key) is .Some(value) { return value.as_u64() }
+    .None
+}
+
+fn bool_of(row: std.json.Value, key: str) -> Option<bool> {
+    if row.get_view(key) is .Some(value) { return value.as_bool() }
+    .None
+}
+
+fn strings_of(row: std.json.Value, key: str) -> Vec<str> {
+    let found = Vec.new<str>()
+    if row.get_view(key) is .Some(list) {
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(item) {
+                if item.as_str() is .Some(text) { found.push(text) }
+            }
+        }
+    }
+    found
+}
+
+/// Attempts are grouped by command and file, with render counted as build.
+fn session_of(command: str, path_hash: Option<str>, content: Option<str>) -> str {
+    let name = if command == "render" { "build" } else { command.clone() }
+    let key = path_hash.clone() ?? (content.clone() ?? "")
+    "$name $key"
+}
+
+fn next_attempt(history: str, session: str) -> u64 {
+    let rows = parsed_lines(history)
+    let i = rows.len()
+    while i > 0 {
+        i = i - 1
+        let previous = rows[i].clone()
+        if session_of(text_of(previous, "command") ?? "", text_of(previous, "path_hash"), text_of(previous, "file_hash")) == session {
+            if (bool_of(previous, "success") ?? true) == false {
+                if uint_of(previous, "attempt_index") is .Some(index) { return index + 1 }
+            }
+            break
+        }
+    }
+    1
+}
+
+/// The source whose attempts a command counts against.
+fn traced_file(args: Vec<str>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if option(args, "--deck", "--deck") is .Some(deck) { return .Some(deck) }
+    let files = positionals(args)
+    if !files.is_empty() { return input_file(args) }
+    if option(args, "--from-e2e", "--from-e2e") is .Some(flow) {
+        if flow.ends_with(".pulse") { return .Some(flow) }
+        let base = stem_path(flow)
+        let name = if base.ends_with(".e2e") { base[0..base.len() - 4].clone() } else { base }
+        return .Some("$name.pulse")
+    }
+    .None
+}
+
+fn record(args: Vec<str>, status: u8, elapsed: f64, found: Diagnosis, videos: Vec<Video>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let log = if log_path() is .Some(path) { path } else { return }
+    let command = args[0].clone()
+    let target = traced_file(args)?
+    let content: Option<str> = .None
+    let path_hash: Option<str> = .None
+    let info = SourceInfo { primitives: Vec.new(), voice: .None, failing: Vec.new() }
+    if target is .Some(path) {
+        path_hash = .Some(text_hash(std.sys.Fs.resolve(path)?))
+        if path.ends_with(".pulse") {
+            let source = read_source(path)?
+            if source != "" {
+                content = .Some(text_hash(source))
+                info = source_info(source, found.sites)
+            }
+        } else {
+            content = file_hash(path)
+        }
+    }
+    let backend = option(args, "--backend", "--backend")
+    if backend.is_none() { backend = option(args, "--to", "--to") }
+    if backend.is_none() { backend = option(args, "--target", "--target") }
+    if backend.is_none() && command == "check" { backend = .Some("checker") }
+    if backend.is_none() && command == "eval" { backend = .Some("video-eval") }
+    let success = status == 0
+    let session = session_of(command, path_hash, content)
+    let row = Observation {
+        ts: now_text(),
+        command,
+        file_hash: content,
+        videos: videos.clone(),
+        path_hash,
+        success,
+        duration_ms: elapsed,
+        error_codes: found.codes.clone(),
+        error_messages: found.messages.clone(),
+        warnings: found.warnings.clone(),
+        scene_count: info.beats,
+        primitives_used: info.primitives.clone(),
+        failing_constructs: info.failing.clone(),
+        backend,
+        attempt_index: 1,
+    }
+    append_locked(log) { history =>
+        row.attempt_index = next_attempt(history, session)
+        std.json.encode(row)
+    }?
+}
+
+/// MP4 files this command wrote, identified by their bytes so a later review can name the exact cut.
+fn rendered_videos(args: Vec<str>, began: std.time.Timestamp) -> Vec<Video>
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let videos = Vec.new<Video>()
+    let command = args[0].clone()
+    if command != "build" && command != "render" && command != "build-json" && command != "ship"
+        && command != "capture" && command != "eval" { return videos }
+    let file = traced_file(args)? ?? ""
+    let candidates = Vec.new<(str, str)>()
+    let out = option(args, "-o", "--out")
+    let target = option(args, "--target", "--target") ?? ""
+    if out is .Some(path) {
+        if path.ends_with(".mp4") { candidates.push((path.clone(), target.clone())) }
+    }
+    if file != "" && (out.is_none() || target == "all") {
+        let stem = stem_path(file)
+        let folder = if out is .Some(path) { if path.ends_with(".mp4") { parent_of(path) } else { path.clone() } } else { "" }
+        let base = if folder == "" { stem.clone() } else { "$folder/${stem[stem.len() - leaf_len(stem)..stem.len()]}" }
+        candidates.push(("$base.mp4", target.clone()))
+        for name in ["square", "portrait", "feed", "reel", "landscape", "wide"] {
+            candidates.push(("$base.$name.mp4", name.clone()))
+        }
+    }
+    // Filesystem timestamps can trail the process clock by a tick.
+    let floor = began.ns - 1000000000
+    for candidate in candidates {
+        let path = candidate.0.clone()
+        if !std.sys.Fs.exists(path)? || std.sys.Fs.stat(path)?.modified.ns < floor { continue }
+        if file_hash(path) is .Some(hash) {
+            let voice = option(args, "--voice", "--voice")
+            let backend = if candidate.1 == "" { "video" } else { candidate.1.clone() }
+            let manifest = read_source("${stem_path(path)}.manifest.json")?
+            if manifest != "" {
+                for row in parsed_lines(manifest.replace("\n", "")) {
+                    if row.get_view("receipt") is .Some(receipt) {
+                        if receipt.get_view("voice") is .Some(value) { voice = value.as_str() }
+                    }
+                    backend = text_of(row, "target") ?? backend
+                }
+            }
+            videos.push(Video { video_hash: hash, backend, voice })
+        }
+    }
+    videos
+}
+
+fn leaf_len(path: str) -> u64 {
+    let bytes: [u8] = path
+    let i = bytes.len()
+    while i > 0 && bytes[i - 1] != '/' { i = i - 1 }
+    bytes.len() - i
+}

@@ -1,0 +1,14 @@
+Package {
+    name: "pulsegpu"
+    entry: "pulsegpu.main"
+    ffi: .Some { value: Ffi {
+        symbols: ["pg_*"]
+        macos: Link {
+            c_sources: ["native/host.c"]
+            include_dirs: [".build/vendor/wgpu/include"]
+            lib_dirs: [".build/vendor/wgpu/lib"]
+            libs: ["wgpu_native"]
+            frameworks: ["Metal", "QuartzCore", "Foundation", "CoreFoundation", "CoreGraphics", "CoreText"]
+        }
+    } }
+}

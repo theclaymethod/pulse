@@ -1,0 +1,163 @@
+namespace pulse_cli
+
+@derive(std.Json)
+struct Cohort { reviews: u64 = 0, visuals_5: u64 = 0, pacing_low: u64 = 0 }
+
+@derive(std.Json)
+struct Note { video: Option<str>, note: str }
+
+@derive(std.Json)
+struct Meta {
+    reviews: u64,
+    linked_reviews: u64,
+    qualitative_notes: Vec<Note>,
+    retries_by_rule: Map<str, u64>,
+    retry_diagnostics: Map<str, u64>,
+    by_primitive: Map<str, Cohort>,
+    recommendations: Vec<str>,
+}
+
+struct Failure { codes: Vec<str>, details: Vec<str> }
+
+fn complete_scores(review: std.json.Value) -> Option<Map<str, u64>> {
+    let axes = if review.get_view("scores") is .Some(value) { value } else { return .None }
+    let found = Map.new<str, u64>()
+    for axis in AXES.split(" ") {
+        let value = uint_of(axes, axis) ?? 0
+        if value < 1 || value > 5 { return .None }
+        found.insert(axis.clone(), value)
+    }
+    .Some(found)
+}
+
+fn advice_for(code: str) -> str {
+    if code == "E0002" { return "Show the correct block or quotation at the caret." }
+    if code == "E0101" { return "Review scene aliases and misspelled names." }
+    if code == "E0103" { return "Show valid fields for this scene." }
+    if code == "E0701" { return "Check primitive, curve and cue examples." }
+    if code == "E0202" { return "Shorten narration before synthesis." }
+    if code == "E0308" { return "Bind numerals to verified metrics." }
+    "Review the failing examples and improve the fix hint."
+}
+
+fn meta(json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let by_hash = Map.new<str, Vec<str>>()
+    let pending = Map.new<str, Failure>()
+    let retry_cost = Map.new<str, u64>()
+    let retry_messages = Map.new<str, u64>()
+    for row in observations()? {
+        if row.index > 1 {
+            if pending.get_view(row.session.clone()) is .Some(failed) {
+                for code in failed.codes { bump(mut retry_cost, code.clone()) }
+                for detail in failed.details { bump(mut retry_messages, detail.clone()) }
+            }
+        }
+        if row.success {
+            let _ = pending.remove(row.session.clone())
+            if row.file_hash is .Some(hash) {
+                if !row.primitives.is_empty() { by_hash.insert(hash.clone(), row.primitives.clone()) }
+            }
+        } else {
+            let codes = Vec.new<str>()
+            let details = Vec.new<str>()
+            for i in 0..row.codes.len() {
+                add_once(mut codes, row.codes[i].clone())
+                if i < row.messages.len() { add_once(mut details, "${row.codes[i]} ${row.messages[i]}") }
+            }
+            pending.insert(row.session.clone(), Failure { codes, details })
+        }
+    }
+    let groups = Map.new<str, Cohort>()
+    let low = Map.new<str, u64>()
+    let notes = Vec.new<Note>()
+    let total: u64 = 0
+    let linked: u64 = 0
+    for review in read_rows(scores_path())? {
+        let axes = complete_scores(review)
+        if (review.get_view("scores").map { move v => v.is_null() } ?? true) {
+            let note = text_of(review, "note") ?? ""
+            if note.trim() != "" { notes.push(Note { video: text_of(review, "video"), note }) }
+            continue
+        }
+        let axes = if axes is .Some(value) { value } else { continue }
+        total = total + 1
+        let names = by_hash.lookup(text_of(review, "file_hash") ?? "") ?? Vec.new<str>()
+        if names.is_empty() { continue }
+        linked = linked + 1
+        for axis in AXES.split(" ") {
+            if (axes.lookup(axis.clone()) ?? 5) <= 3 { bump(mut low, axis.clone()) }
+        }
+        for name in unique(names) {
+            let cohort = groups.lookup(name.clone()) ?? Cohort {}
+            cohort.reviews = cohort.reviews + 1
+            if (axes.lookup("Visuals") ?? 0) == 5 { cohort.visuals_5 = cohort.visuals_5 + 1 }
+            if (axes.lookup("Pacing") ?? 5) <= 3 { cohort.pacing_low = cohort.pacing_low + 1 }
+            groups.insert(name.clone(), cohort)
+        }
+    }
+    let advice = Vec.new<str>()
+    let costly = ranked(retry_cost)
+    for i in 0..std.num.min(costly.len(), 5) {
+        let code = costly[i].0.clone()
+        let count = costly[i].1
+        let example = code.clone()
+        for message in ranked(retry_messages) {
+            if message.0.starts_with("$code ") {
+                example = message.0.clone()
+                break
+            }
+        }
+        let unit = if count == 1 { "retry" } else { "retries" }
+        advice.push("$example preceded $count $unit. ${advice_for(code)}")
+    }
+    for row in [("Hook", "Open on the claim before showing the setup."),
+        ("Type&Motion", "Compare one entrance against the current stack of motions."),
+        ("Voice", "Listen to the native-speed take and check for clipped pauses.")] {
+        let count = low.lookup(row.0.clone()) ?? 0
+        if count > 0 { advice.push("${row.0} scored <=3 in $count/$linked linked reviews. ${row.1}") }
+    }
+    for metric in ["visuals_5", "pacing_low"] {
+        let cohorts = Map.new<str, Vec<str>>()
+        for name in unique(groups.keys_view().to_vec()) {
+            let cohort = groups.lookup(name.clone()) ?? Cohort {}
+            let hits = if metric == "visuals_5" { cohort.visuals_5 } else { cohort.pacing_low }
+            if hits == 0 { continue }
+            let key = "$hits ${cohort.reviews}"
+            let names = cohorts.lookup(key.clone()) ?? Vec.new<str>()
+            names.push(name.clone())
+            cohorts.insert(key, names)
+        }
+        for key in cohorts.keys_view() {
+            let parts = key.split(" ")
+            let names = cohorts.lookup(key.clone()) ?? Vec.new<str>()
+            let noun = if parts[1] == "1" { "review" } else { "reviews" }
+            let label = if metric == "visuals_5" { "5/5 visuals" } else { "pacing <=3" }
+            let action = if metric == "visuals_5" { "Test the same treatment on another cut." } else { "Try a shorter cut." }
+            advice.push("${std.text.join(names, ", ")} appeared in ${parts[1]} $noun, ${parts[0]} with $label. $action")
+        }
+    }
+    if linked == 0 {
+        advice.push("Run pulse check and score the same source revision with --pulse to compare primitives.")
+    }
+    if json {
+        let line = std.json.encode(Meta {
+            reviews: total,
+            linked_reviews: linked,
+            qualitative_notes: notes,
+            retries_by_rule: ordered(ranked(retry_cost)),
+            retry_diagnostics: ordered(ranked(retry_messages)),
+            by_primitive: groups,
+            recommendations: advice,
+        })
+        std.sys.Stdio.write_out("${std.json.format_pretty(line) ?? line}\n")?
+        return 0
+    }
+    let out = "Language & Meta Adjustment Recommendations ($linked/$total reviews linked)\nAssociations only. Multiple primitives can appear in one video.\n"
+    for entry in notes {
+        let path = entry.video.clone() ?? "Video"
+        out.push("- ${path[path.len() - leaf_len(path)..path.len()]} (unscored) ${entry.note}\n")
+    }
+    for message in advice { out.push("- $message\n") }
+    std.sys.Stdio.write_out(out)?
+    0
+}

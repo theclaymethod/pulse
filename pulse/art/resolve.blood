@@ -1,0 +1,51 @@
+/// The `--resolve` protocol of src/graphics.blood: a JSON reply, or the failing request's
+/// index on stdout with the reason on stderr.
+namespace art
+
+/// The fields of src/things.blood's Artwork that decide a palette.
+@derive(std.Json)
+pub struct Request { kind: str = "", source: str = "", style: str = "" }
+
+@derive(std.Json)
+pub struct Layer {
+    key: str = "", path: str = "", width: u64 = 0, height: u64 = 0, frames: u64 = 0, fps: u64 = 0,
+    title: str = "", style: str, paper: Vec<u8>, ink: Vec<u8>,
+}
+
+pub struct Refusal { index: u64, message: str }
+
+pub fn find(name: str) -> Option<Theme> {
+    for t in themes() { if t.name == name { return .Some(t.clone()) } }
+    .None
+}
+
+priv fn unknown(style: str) -> str { "Unknown style '$style'. See pulse graphics" }
+
+pub fn resolve(requests: Vec<Request>, fallback_style: str) -> Vec<Layer> fails { Refusal } {
+    if !fallback_style.is_empty() && !find(fallback_style).is_some() {
+        // The film header follows the subject indices.
+        fail Refusal { index: requests.len(), message: unknown(fallback_style) }
+    }
+    let layers = Vec.new<Layer>()
+    for index in 0..requests.len() {
+        let r = requests[index].clone()
+        let subject = "${if r.source.is_empty() { "Inline graphic" } else { r.source.clone() }} (${r.kind})"
+        if !r.style.is_empty() && !find(r.style).is_some() {
+            fail Refusal { index, message: "$subject ${unknown(r.style)}" }
+        }
+        if !r.kind.is_empty() {
+            fail Refusal { index, message: "$subject Native graphics cannot draw this yet. Only style palettes resolve." }
+        }
+        let .Some(t) = find(r.style) else { fail Refusal { index, message: "$subject Choose a style" } }
+        layers.push(Layer { style: r.style.clone(), paper: rgb(t.colors.paper), ink: rgb(t.colors.ink) })
+    }
+    move layers
+}
+
+priv fn rgb(hex: str) -> Vec<u8> {
+    [byte(hex, 1), byte(hex, 3), byte(hex, 5)]
+}
+priv fn byte(hex: str, at: u64) -> u8 { nibble(hex.byte(at)) * 16 + nibble(hex.byte(at + 1)) }
+priv fn nibble(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' { c - 'a' + 10 } else { c - 'A' + 10 }
+}

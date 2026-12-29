@@ -22,10 +22,10 @@ Declare nodes with stable keys before referencing them. Coordinates are pixel ce
 
 ## Narrative & evidence cues
 
-All narrative cues except `proof` must be ≤ 38 bytes:
+All narrative cues except `proof` and `code` must be ≤ 38 bytes:
 
-- **Required (in order):** `goal`, `change`, `criterion` (before `proof`), `proof` (before `decision`), `decision`.
-- **Optional:** `before`, `after`, `mechanism`, `limit`.
+- **Required:** `goal`, `change`, `criterion` (before `proof`), `proof` (before `decision`), `limit`, `decision`.
+- **Optional:** paired `before` and `after`, `mechanism`, and `code`.
 - **Proof syntax:** `FRAME proof RELATIVE_PATH EXACT_LINE` — resolves `RELATIVE_PATH` against the story file's directory and checks that `EXACT_LINE` matches an entire line verbatim. It confirms citation, not experiment validity.
 
 ## Example
@@ -45,4 +45,9 @@ update/program update/examples/wgsl-titles.update --backend ffmpeg -o out/wgsl-t
 2. **Proof cannot cite indented or multi-space lines:** `row.split(" ")` rejects empty tokens (`w.contains("")`), which prevents citing indented code, pretty-printed JSON, or padded tables. Preserving the remainder of a `proof` line after `RELATIVE_PATH` would fix this.
 3. **Asymmetric length bounds:** Narrative cues cap at 38 bytes and node labels at 16 bytes, while `update TITLE` and `proof` lines are uncapped and can overflow the 1080px frame without renderer wrapping.
 4. **No `move` duration or overlap check:** `move KEY X Y` cannot distinguish a snap from a timed glide, and the checker does not warn when two nodes land on identical coordinates.
-5. **Unpaired `before`/`after`:** Neither cue requires its counterpart, so a diff can omit half the comparison without a diagnostic.
+
+## Show the actual actions
+
+Use `FRAME code RELATIVE_PATH LINE` to display a nonempty source line, numbered from one. The compiler reads the file beside the script at build time. The [replay example](../launch/swarm/replay.pulse) cuts from the recorded build command to its assertion, then replaces the code with a comparison. The matched proof text wraps separately below it.
+
+Keep the graph in the upper half when using code or comparisons. The renderer reserves the lower area for those lines. Check the rendered result for collisions after moving nodes.

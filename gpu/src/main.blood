@@ -1,0 +1,191 @@
+namespace pulsegpu
+
+const USAGE: str = "usage: pulsegpu INPUT.pulse|INPUT.wgsl -o OUT.mp4|OUT.wgsl [--width N] [--height N] [--fps N] [--crf N] [--font-dir DIR] [--seconds S]"
+
+/// The sidecar beside an emitted shader, shared with the Python host.
+@derive(std.Json)
+struct Manifest {
+    width: u64, height: u64, seconds: f64, atlas_size: Vec<u64>, particles: u64, text_layers: u64, post: bool,
+}
+
+@derive(std.Json)
+struct Report { adapter: str, backend: str, frames: u64, setup: f64, stream_encode: f64, wall: f64 }
+
+pub struct Usage { message: str }
+pub struct Failed { message: str }
+
+struct Options {
+    input: str = "", out: str = "", font_dir: str = "",
+    width: u64 = 1080, height: u64 = 1440, fps: u64 = 60, crf: u64 = 16, seconds: f64 = 0.0,
+}
+
+fn options(args: Vec<str>) -> Options fails { Usage } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if !a.starts_with("-") {
+            if !o.input.is_empty() { fail Usage { message: "unexpected argument $a" } }
+            o.input = a
+            i += 1
+            continue
+        }
+        if i + 1 >= args.len() { fail Usage { message: "$a needs a value" } }
+        let v = args[i + 1].clone()
+        i += 2
+        try {
+            match a {
+                "-o" | "--out" => { o.out = v },
+                "--font-dir" => { o.font_dir = v },
+                "--width" => { o.width = std.num.parse_u64(v)? },
+                "--height" => { o.height = std.num.parse_u64(v)? },
+                "--fps" => { o.fps = std.num.parse_u64(v)? },
+                "--crf" => { o.crf = std.num.parse_u64(v)? },
+                "--seconds" => { o.seconds = std.num.parse_f64(v)? },
+                _ => { fail Usage { message: "unknown option $a" } },
+            }
+        } catch {
+            Usage { message } => { fail Usage { message } },
+            _ => { fail Usage { message: "$a expects a number, got $v" } },
+        }
+    }
+    if o.input.is_empty() || o.out.is_empty() { fail Usage { message: "supply an input file and -o" } }
+    if !(o.out.ends_with(".mp4") || o.out.ends_with(".wgsl")) { fail Usage { message: "expected .wgsl or .mp4 output" } }
+    if o.input.ends_with(".wgsl") && !o.out.ends_with(".mp4") { fail Usage { message: "a compiled shader needs .mp4 output" } }
+    o
+}
+
+fn stem(path: str) -> str {
+    let dot = path.len()
+    while dot > 0 && path.byte(dot - 1) != '.' { dot -= 1 }
+    path[0..dot - 1].clone()
+}
+
+fn load_shader(o: Options) -> Program needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Failed } {
+    let wgsl = std.sys.Fs.read_text(o.input)?
+    let base = stem(o.input)
+    let sidecar = "$base.json"
+    if !std.sys.Fs.exists(sidecar)? {
+        if !(o.seconds > 0.0) { fail Failed { message: "no $sidecar, supply --seconds" } }
+        return Program {
+            width: o.width, height: o.height, seconds: o.seconds, wgsl, atlas: Vec.new<u8>(),
+            atlas_w: 0, atlas_h: 0, particles: 0, text_layers: 0, post: false,
+        }
+    }
+    let m = try { std.json.decode<Manifest>(std.sys.Fs.read_text(sidecar)?)? } catch {
+        std.json.Bad { .. } => { fail Failed { message: "invalid manifest $sidecar" } },
+        _ => ?,
+    }
+    if m.atlas_size.len() != 2 { fail Failed { message: "invalid atlas_size in $sidecar" } }
+    let atlas = if m.text_layers > 0 || std.sys.Fs.exists("$base.r8")? { std.sys.Fs.read("$base.r8")? } else { Vec.new<u8>() }
+    if atlas.len() != m.atlas_size[0] * m.atlas_size[1] { fail Failed { message: "atlas size does not match its manifest" } }
+    Program {
+        width: m.width, height: m.height, seconds: if o.seconds > 0.0 { o.seconds } else { m.seconds }, wgsl, atlas,
+        atlas_w: m.atlas_size[0], atlas_h: m.atlas_size[1], particles: m.particles, text_layers: m.text_layers, post: m.post,
+    }
+}
+
+fn make_parent(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let slash = path.len()
+    while slash > 0 && path.byte(slash - 1) != '/' { slash -= 1 }
+    if slash > 1 { std.sys.Fs.make_dir_all(path[0..slash - 1].clone())? }
+}
+
+fn write_shader(p: Program, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let base = stem(out)
+    make_parent(out)?
+    std.sys.write_text(out, p.wgsl)?
+    std.sys.Fs.write("$base.r8", p.atlas)?
+    let m = Manifest {
+        width: p.width, height: p.height, seconds: p.seconds, atlas_size: [p.atlas_w, p.atlas_h].to_vec(),
+        particles: p.particles, text_layers: p.text_layers, post: p.post,
+    }
+    std.sys.write_text("$base.json", std.json.encode(m))?
+    std.sys.Stdio.write_out(std.bytes.of_str("compiled ${p.seconds}s to $out\n"))?
+}
+
+fn render(p: Program, o: Options) needs { Native, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Failed } {
+    if p.width % 2 != 0 || p.height % 2 != 0 || o.fps == 0 {
+        fail Failed { message: "H.264 requires even dimensions and a positive frame rate" }
+    }
+    if p.width == 0 || p.height == 0 || p.width > 8192 || p.height > 8192 {
+        fail Failed { message: "pixel dimensions must be integers between 1 and 8192" }
+    }
+    let n = (p.seconds * o.fps.to_f64()).round().to_u64()
+    if n < 1 { fail Failed { message: "no frames at this frame rate" } }
+    make_parent(o.out)?
+    let start = std.perf.now_ns()
+    let info = Vec.filled<u8>(256, 0)
+    let status = Native.start(std.bytes.of_str(p.wgsl), p.atlas, p.atlas_w.to_u32(), p.atlas_h.to_u32(),
+        p.width.to_u32(), p.height.to_u32(), p.particles.to_u32(), p.text_layers.to_u32(),
+        if p.post { 1u32 } else { 0u32 }, mut info)
+    if status != 0 { fail Failed { message: "could not build the pipeline for ${o.input}" } }
+    let ready = std.perf.now_ns()
+    let part = "${stem(o.out)}.part.mp4"
+    let argv = std.bytes.Bytes.new()
+    for arg in ["ffmpeg", "-v", "error", "-y", "-framerate", "${o.fps}",
+        "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "${p.width}x${p.height}", "-i", "pipe:0",
+        "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1",
+        "-frames:v", "$n", "-r", "${o.fps}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "${o.crf}",
+        "-profile:v", "high", "-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-g", "${o.fps}",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an",
+        "-movflags", "+faststart", part.clone()] {
+        argv.push_str(arg)
+        argv.push_byte(0)
+    }
+    if Native.encoder(argv.view_of()) != 0 { fail Failed { message: "could not start the encoder" } }
+    let failed = for i in 0..n {
+        if Native.frame((i.to_f64() / o.fps.to_f64()).to_f32()) != 0 { break true }
+    } else { false }
+    if Native.finish() != 0 || failed {
+        if std.sys.Fs.exists(part)? { std.sys.Fs.remove(part)? }
+        fail Failed { message: "render failed, no video written" }
+    }
+    std.sys.Fs.rename(part, o.out)?
+    let end = std.perf.now_ns()
+    let length = info.len()
+    for i in 0..info.len() { if info[i] == 0 { length = i; break } }
+    let adapter = std.text.from_utf8_slice(info.view_of()[0..length])?
+    let report = Report {
+        adapter, backend: "Metal", frames: n, setup: (ready - start).to_f64() / 1.0e9,
+        stream_encode: (end - ready).to_f64() / 1.0e9, wall: (end - start).to_f64() / 1.0e9,
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(report)}\n"))?
+}
+
+fn run(o: Options) needs { Native, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Failed, Bad } {
+    let p = if o.input.ends_with(".wgsl") {
+        load_shader(o)?
+    } else {
+        if o.width < 1 || o.width > 8192 || o.height < 1 || o.height > 8192 {
+            fail Failed { message: "pixel dimensions must be integers between 1 and 8192" }
+        }
+        let .Some(path) = std.sys.Env.var("PULSEGPU_TEMPLATE") else {
+            fail Failed { message: "PULSEGPU_TEMPLATE is unset, run gpu/pulsegpu" }
+        }
+        compile(std.sys.Fs.read_text(o.input)?, std.sys.Fs.read_text(path)?, o.width, o.height, o.font_dir)?
+    }
+    if o.out.ends_with(".wgsl") { write_shader(p, o.out)? } else { render(p, o)? }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Native } {
+        let args = std.os.args()
+        try {
+            let o = options(args)?
+            try { run(o)?; 0u8 } catch {
+                Bad { code, message, line, col } => {
+                    std.sys.Stdio.eprintln("webgpu: error[$code]: $message\n  --> ${o.input}:$line:$col")
+                    1u8
+                },
+                Failed { message } => { std.sys.Stdio.eprintln("webgpu: $message"); 1u8 },
+                std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("webgpu: $kind: $path"); 1u8 },
+                std.Malformed => { std.sys.Stdio.eprintln("webgpu: ${o.input} is not UTF-8"); 1u8 },
+            }
+        } catch {
+            Usage { message } => { std.sys.Stdio.eprintln("webgpu: $message\n$USAGE"); 2u8 },
+        }
+    }
+}

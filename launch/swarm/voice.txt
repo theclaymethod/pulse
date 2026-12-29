@@ -1,0 +1,5 @@
+Three agents finished while you were in a meeting. Which change is ready to ship?
+One agent turned a working session into a test. It records your steps, writes Blood code, then plays them back.
+Here's the catch. The page still builds when the wrong sentence ships. So we changed one line. Replay caught it at step two.
+Your agents write short Pulse scripts. Bleed layouts and Bloodshot scenes do the rest.
+Pulse. Keep up with your agents.

@@ -16,7 +16,7 @@
 | Time the diagram to speech | [Adapter](adapter.blood.in) | Five bounded channels and one moving anchor. Pulse checks and schedules them. |
 | Change the camera or edit the film independently | BloodGrip or Bloodshot | The director owns the camera take and local frame numbers. Pulse can map spoken cues to named frames. |
 
-The dependency direction matters. The package has no capabilities and imports neither host. The diagram consumes it and the Bloodshot drawing API. Two thin callers supply the clock. The [importer](pack.py) reads design documents at build time. Neither player opens a Bleed file. Bloodshot's existing motion, timeline and camera libraries already handle easing, springs, keyframes and camera poses. BloodGrip's Shot and Take interfaces describe a camera performance. This 2D study uses no camera simulation.
+The dependency direction matters. The package has no capabilities and imports neither host. The diagram consumes it and the Bloodshot drawing API. Two thin callers supply the clock. The [importer](pack.blood) reads design documents at build time through the Bleed CLI. Neither player opens a Bleed file. Bloodshot's existing motion, timeline and camera libraries already handle easing, springs, keyframes and camera poses. BloodGrip's Shot and Take interfaces describe a camera performance. This 2D study uses no camera simulation.
 
 Select `style "blood"` in the lesson or pass `--blood` first to the standalone film for the crimson pulse marker.
 
@@ -34,12 +34,14 @@ The study began on Pulse 6e060a9a623b546f3962d1f05bcba518dd4dd277 plus the worki
 
 Use a configured Bloodshot SDK and a Bleed CLI. See [Pulse setup](../../README.md). The output directory is generated. Keep edits in the source designs, templates and lesson.
 
+`pack` runs [pack.blood](pack.blood) with the pinned Blood toolchain. `pack OUTPUT` writes the lessons, `pipeline.blood`, `parts.json`, `steps.pin`, the takes and the standalone player sources. `--sdk SDK` stages the separate package, `--cli BLEED` or `BLEED_CLI` picks another Bleed, and `--replay OUTPUT` writes `replay.pulse` and `demo.pin` for an existing `OUTPUT/direct.mp4`. It needs the compiler from `./pulse/build.sh`, or set `PULSE_COMPILER`.
+
 ```sh
 ./pulse/build.sh
 B=./pulse/pulse
 P=pulse/prototypes/reflow
 D="$PWD/.scratch/reflow"
-python3 "$P/pack.py" "$D"
+"$P/pack" "$D"
 "$B" parts "$D/pipeline.blood"
 "$B" check "$D/welch.pulse" --native
 for style in welch xkcd; do
@@ -48,7 +50,7 @@ for style in welch xkcd; do
 done
 ./pulse/build.sh --link "$D/native"
 "$D/native/program" --backend ffmpeg -o "$D/direct.mp4"
-python3 "$P/pack.py" --replay "$D"
+"$P/pack" --replay "$D"
 "$B" project "$D/replay.pulse" -o "$D/edit" --movie
 ```
 
@@ -66,7 +68,7 @@ To exercise the separate package, use a new output directory. The packer stages 
 ```sh
 P=pulse/prototypes/reflow
 D="$PWD/.scratch/reflow-package"
-python3 "$P/pack.py" --sdk "$(python3 pulse/stack.py --sdk)" "$D"
+"$P/pack" --sdk "$(echo "$PWD"/pulse/.build/stack/*/sdk)" "$D"
 (
   export BLOODSHOT_SDK="$D/sdk"
   ./pulse/build.sh --link "$D/native"

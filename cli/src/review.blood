@@ -1,0 +1,216 @@
+namespace pulse_cli
+
+@derive(std.Json)
+struct Scores {
+    @std.Json(rename: "Hook") hook: u64,
+    @std.Json(rename: "Type&Motion") motion: u64,
+    @std.Json(rename: "Voice") voice: u64,
+    @std.Json(rename: "Pacing") pacing: u64,
+    @std.Json(rename: "Visuals") visuals: u64,
+}
+
+@derive(std.Json)
+struct Review {
+    ts: str,
+    video: str,
+    scores: Option<Scores>,
+    note: str,
+    pulse: Option<str>,
+    commit: Option<str>,
+    video_hash: Option<str>,
+    file_hash: Option<str>,
+    voice: Option<str>,
+    backend: Option<str>,
+}
+
+const AXES: str = "Hook Type&Motion Voice Pacing Visuals"
+
+fn eval_action(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let action = args[1].clone()
+    let options = args.slice(1, args.len())
+    if flag(options, "--help") || flag(options, "-h") {
+        let usage = if action == "score" {
+            "usage: pulse eval score --video FILE.mp4 [--scores 1/2/3/4/5] [--note TEXT] [--pulse FILE.pulse] [--commit SHA] [--voice NAME] [--backend NAME] [--json]\nScores are ordered Hook / Type&Motion / Voice / Pacing / Visuals.\n"
+        } else {
+            "usage: pulse eval $action [--json]\n"
+        }
+        std.sys.Stdio.write_out(usage)?
+        return 0
+    }
+    let started = std.sys.Clock.now()
+    let failure = usage_error(action, options)
+    let status: u8 = if failure != "" {
+        std.sys.Stdio.eprintln("pulse eval $action: $failure")
+        2
+    } else if action == "score" {
+        score(options)?
+    } else if action == "report" {
+        report(flag(options, "--json"))?
+    } else {
+        meta(flag(options, "--json"))?
+    }
+    let elapsed = (std.sys.Clock.now() - started).to_f64() / 1000000.0
+    let codes = Vec.new<str>()
+    let messages = Vec.new<str>()
+    if status != 0 {
+        codes.push(if status == 2 { "CLI_USAGE" } else { "INVALID_INPUT" })
+        messages.push(if failure != "" { failure } else { "review rejected" })
+    }
+    let traced = Vec.new<str>()
+    traced.push("eval $action")
+    if option(options, "--pulse", "--pulse") is .Some(source) { traced.push(source) }
+    record(traced, status, elapsed, Diagnosis { codes, messages, warnings: Vec.new(), sites: Vec.new() }, Vec.new())?
+    status
+}
+
+fn usage_error(action: str, options: Vec<str>) -> str {
+    let i: u64 = 1
+    while i < options.len() {
+        let arg = options[i].clone()
+        let name = arg.split("=")[0].clone()
+        let valued = action == "score" && (name == "--video" || name == "--scores" || name == "--note"
+            || name == "--pulse" || name == "--commit" || name == "--voice" || name == "--backend")
+        if valued && name == arg {
+            if i + 1 >= options.len() { return "$arg needs a value" }
+            i = i + 2
+        } else if valued || arg == "--json" {
+            i = i + 1
+        } else {
+            return "unrecognized argument $arg"
+        }
+    }
+    if action == "score" && option(options, "--video", "--video").is_none() { return "--video is required" }
+    ""
+}
+
+fn parse_scores(text: str) -> Option<Scores> {
+    let parts = text.split("/")
+    if parts.len() != 5 { return .None }
+    let values = Vec.new<u64>()
+    for part in parts {
+        if part.len() != 1 || part.byte(0) < '1' || part.byte(0) > '5' { return .None }
+        values.push((part.byte(0) - '0').to_u64())
+    }
+    .Some(Scores { hook: values[0], motion: values[1], voice: values[2], pacing: values[3], visuals: values[4] })
+}
+
+/// A matching filename alone does not establish which version was scored.
+fn rendered_match(video_hash: str, source_hash: Option<str>) -> Option<std.json.Value>
+    needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let log = if log_path() is .Some(path) { path } else { return .None }
+    let rows = read_rows(log)?
+    let i = rows.len()
+    while i > 0 {
+        i = i - 1
+        let row = rows[i].clone()
+        if (bool_of(row, "success") ?? false) == false { continue }
+        if source_hash is .Some(source) {
+            if (text_of(row, "file_hash") ?? "") != source { continue }
+        }
+        if row.get_view("videos") is .Some(videos) {
+            for j in 0..videos.len() {
+                if videos.at_view(j) is .Some(video) {
+                    if (text_of(video, "video_hash") ?? "") == video_hash {
+                        let found = std.Map.new<str, str>()
+                        for key in ["voice", "backend"] {
+                            if text_of(video, key) is .Some(value) { found.insert(key.clone(), value) }
+                        }
+                        if text_of(row, "file_hash") is .Some(value) { found.insert("file_hash", value) }
+                        return .Some(as_value(std.json.encode(found)))
+                    }
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn as_value(text: str) -> std.json.Value { try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => .Null } }
+
+fn absolute(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.resolve(path)? }
+
+fn head_commit(folder: str) -> Option<str> needs { std.sys.Process } {
+    try {
+        let command = std.sys.command("git")
+        for arg in ["-C", folder.clone(), "rev-parse", "HEAD"] { command.args.push(arg.clone()) }
+        command.timeout_ns = 2000000000
+        let output = std.sys.Process.run_status(command)?
+        let head = output.stdout.trim().clone()
+        if head == "" { .None } else { .Some(head) }
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+fn score(options: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let video = option(options, "--video", "--video") ?? ""
+    let note = option(options, "--note", "--note") ?? ""
+    let raw = option(options, "--scores", "--scores")
+    let scores: Option<Scores> = .None
+    if raw is .Some(text) {
+        scores = parse_scores(text)
+        if scores.is_none() {
+            std.sys.Stdio.eprintln("error: use five scores from 1 to 5, e.g. 4/5/5/4/5 in order Hook / Type&Motion / Voice / Pacing / Visuals")
+            return 1
+        }
+    } else if note.trim() == "" {
+        std.sys.Stdio.eprintln("error: supply --scores or a qualitative --note")
+        return 1
+    }
+    if note.contains("\n") || note.contains("\r") {
+        std.sys.Stdio.eprintln("error: keep the note on one line")
+        return 1
+    }
+    let pulse = option(options, "--pulse", "--pulse")
+    let source: Option<str> = .None
+    if pulse is .Some(path) { source = .Some(std.sys.Fs.read_text(path)?) }
+    let commit = option(options, "--commit", "--commit")
+    if commit.is_none() {
+        let folder = parent_of(pulse.clone() ?? video.clone())
+        commit = head_commit(if folder == "" { "." } else { folder })
+    }
+    let source_hash = source.clone().map { move text => text_hash(text) }
+    let video_hash = if std.sys.Fs.exists(video)? { file_hash(video) } else { Option<str>.None }
+    let found: Option<std.json.Value> = .None
+    if video_hash is .Some(hash) { found = rendered_match(hash, source_hash)? }
+    let matched = found ?? std.json.Value.Null
+    let voice = option(options, "--voice", "--voice")
+    if voice.is_none() { voice = text_of(matched, "voice") }
+    if voice.is_none() {
+        if source is .Some(text) { voice = source_info(text, Vec.new()).voice }
+    }
+    let backend = option(options, "--backend", "--backend")
+    if backend.is_none() { backend = text_of(matched, "backend") }
+    let content = source_hash.clone()
+    if content.is_none() { content = text_of(matched, "file_hash") }
+    let resolved_pulse: Option<str> = .None
+    if pulse is .Some(path) { resolved_pulse = .Some(absolute(path)?) }
+    let row = Review {
+        ts: now_text(),
+        video: absolute(video)?,
+        scores,
+        note: note.clone(),
+        pulse: resolved_pulse,
+        commit,
+        video_hash,
+        file_hash: content,
+        voice,
+        backend,
+    }
+    let line = std.json.encode(row)
+    append_locked(scores_path()) { _ => line.clone() }?
+    if flag(options, "--json") {
+        std.sys.Stdio.write_out("${std.json.format_pretty(line) ?? line}\n")?
+    } else if raw is .Some(text) {
+        let names = AXES.split(" ")
+        let values = text.split("/")
+        let shown = Vec.new<str>()
+        for i in 0..5 { shown.push("${names[i]} ${values[i]}") }
+        std.sys.Stdio.write_out("Saved ${std.text.join(shown, " / ")}\n")?
+    } else {
+        std.sys.Stdio.write_out("Saved qualitative note\n")?
+    }
+    0
+}

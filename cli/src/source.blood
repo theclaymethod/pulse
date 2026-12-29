@@ -1,0 +1,133 @@
+namespace pulse_cli
+
+/// Enough of the deck grammar to route a file and to name its beats in the ledger. The compilers
+/// remain the only judges of whether a source is valid.
+struct Token { text: str, word: bool, line: u64, col: u64, starts_line: bool }
+
+struct SourceInfo { beats: u64 = 0, primitives: Vec<str>, voice: Option<str>, failing: Vec<str> }
+
+struct Site { line: u64, col: u64 }
+
+fn read_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path.len() == 0 || !std.sys.Fs.exists(path)? { return "" }
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => "",
+        std.sys.IoError { .. } => ""
+    }
+}
+
+fn is_film_source(args: Vec<str>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    for file in positionals(args) {
+        if !file.ends_with(".pulse") { continue }
+        let source = read_source(file)?
+        let tokens = lex(source.replace("\u{feff}", ""))
+        if tokens.is_empty() || tokens[0].word == false { return false }
+        let first = tokens[0].text.clone()
+        return first == "film" || first == "import" || first == "template"
+    }
+    false
+}
+
+fn is_word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+}
+
+fn lex(source: str) -> Vec<Token> {
+    let bytes: [u8] = source
+    let tokens = Vec.new<Token>()
+    let i: u64 = 0
+    let line: u64 = 1
+    let line_start: u64 = 0
+    let fresh = true
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == '\n' {
+            line = line + 1
+            i = i + 1
+            line_start = i
+            fresh = true
+        } else if b == ' ' || b == '\t' || b == '\r' {
+            i = i + 1
+        } else if b == '#' || (b == '/' && i + 1 < bytes.len() && bytes[i + 1] == '/') {
+            while i < bytes.len() && bytes[i] != '\n' { i = i + 1 }
+        } else {
+            let start = i
+            let word = is_word_byte(b)
+            if word {
+                while i < bytes.len() && is_word_byte(bytes[i]) { i = i + 1 }
+            } else if b == '"' {
+                i = i + 1
+                while i < bytes.len() && bytes[i] != '"' && bytes[i] != '\n' {
+                    i = i + (if bytes[i] == '\\' && i + 1 < bytes.len() { 2 } else { 1 })
+                }
+                if i < bytes.len() && bytes[i] == '"' { i = i + 1 }
+            } else {
+                i = i + 1
+            }
+            let text = source[start..i].clone()
+            tokens.push(Token { text, word, line, col: start - line_start + 1, starts_line: fresh })
+            fresh = false
+        }
+    }
+    tokens
+}
+
+fn first_emit(source: str) -> Option<str> {
+    let tokens = lex(source)
+    for i in 0..tokens.len() {
+        if tokens[i].text == "emit" && i + 1 < tokens.len() { return .Some(tokens[i + 1].text.clone()) }
+    }
+    .None
+}
+
+const BEAT_KINDS: str = "hook delta proof split rank flow code timeline callout matrix flag stamp bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap active_evidence doc_redaction equation_morph split_before_after timeline_scrubber mechanism_explode step_pipeline myth_vs_reality quote_evidence stat_odometer code_spotlight decision_tree funnel_flow spectrum_gauge layer_stack node_network versus_matrix map_callout takeaway_stamp citation_strip route_map map demo_stage tensor_cube exploded_stack pipeline_flow bar_risers"
+const MOTIONS: str = "word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw"
+
+fn listed(names: str, name: str) -> bool { names.split(" ").contains(name) }
+
+fn add_once(mut list: Vec<str>, name: str) {
+    if !list.contains(name) { list.push(name.clone()) }
+}
+
+fn source_info(source: str, sites: Vec<Site>) -> SourceInfo {
+    let tokens = lex(source)
+    let info = SourceInfo { primitives: Vec.new(), voice: .None, failing: Vec.new() }
+    let starts = Vec.new<(u64, u64, str)>()
+    let depth: u64 = 0
+    let parens: u64 = 0
+    for i in 0..tokens.len() {
+        let token = tokens[i].text.clone()
+        if token == "{" {
+            depth = depth + 1
+        } else if token == "}" {
+            if depth > 0 { depth = depth - 1 }
+        } else if token == "(" {
+            parens = parens + 1
+        } else if token == ")" {
+            if parens > 0 { parens = parens - 1 }
+        } else if tokens[i].word && parens == 0 {
+            let head = i == 0 || tokens[i].starts_line || tokens[i - 1].text == ";" || tokens[i - 1].text == "{"
+                || tokens[i - 1].text == "}"
+            let next = if i + 1 < tokens.len() { tokens[i + 1].text.clone() } else { "" }
+            if depth == 1 && head {
+                if token == "voice" { info.voice = .Some(next.replace("\"", "")) }
+                starts.push((tokens[i].line, tokens[i].col, token.clone()))
+                if listed(BEAT_KINDS, token) || token == "scene" { info.beats = info.beats + 1 }
+                if listed(BEAT_KINDS, token) { add_once(mut info.primitives, token) }
+            } else if depth > 1 {
+                if token == "motion" && listed(MOTIONS, next) { add_once(mut info.primitives, next) }
+                if listed(MOTIONS, token) && next == "(" { add_once(mut info.primitives, token) }
+            }
+        }
+    }
+    for site in sites {
+        let owner = ""
+        for start in starts {
+            if start.0 < site.line || (start.0 == site.line && start.1 <= site.col) { owner = start.2.clone() }
+        }
+        if listed(BEAT_KINDS, owner) || owner == "scene" { add_once(mut info.failing, owner) }
+    }
+    info.primitives.sort()
+    info.failing.sort()
+    info
+}

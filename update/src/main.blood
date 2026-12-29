@@ -1,0 +1,40 @@
+namespace bloodshot.pulse
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args=std.os.args()
+        if args.len()<1 { std.sys.Stdio.eprintln("usage: pulse update FILE [--check | --backend ffmpeg -o FILM.mp4]"); return 2 }
+        let path=args[0]
+        let text=std.sys.Fs.read_text(path) ?? ""
+        let story=try { parse_story(text,std.path.parent(path) ?? ".")? } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} U1 ${e.detail}"); return 1}
+        }
+        std.sys.Stdio.eprintln("Verified update · ${story.frames} frames")
+        if args.len()==2 && args[1]=="--check" {return 0}
+        let params=try {bloodshot.FilmParams.parse(args.slice(1,args.len()))?} catch {u=>return cli.report(u)}
+        try {
+            params.apply_cli_overrides()?
+            let seq=bloodshot.Seq.new()
+            let duration=(story.frames*1000000000u64+15u64)/30u64
+            let _=seq.beat("update")
+            let prev=0u64
+            for e in story.events {
+                if e.frame>prev && e.kind!="move" && e.kind!="flow" && e.kind!="state" {
+                    seq.seek(e.frame*1000000000u64/30u64)
+                    let _=seq.beat("cue${e.frame}")
+                    prev=e.frame
+                }
+            }
+            seq.seek(duration)
+            let spec=bloodshot.CanvasSpec {
+                width_px:bloodshot.EvenPx(1080u32),height_px:bloodshot.EvenPx(1440u32)
+                scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
+            }
+            let scene=bloodshot.Scene<Story> {title:story.title.clone(),duration_ns:duration,spec,
+                tl:seq.compile_timeline()?,rig:move story,audio:[]}
+            match params.finish()? {
+                .Some(opts)=>bloodshot.run_scene_cli(scene,opts)
+                .None=>0u8
+            }
+        } catch {e=>{std.sys.Stdio.eprintln(e.detail);1u8}}
+    }
+}

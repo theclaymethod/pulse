@@ -1,0 +1,5 @@
+#!/bin/sh
+PULSE_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
+export PULSE_ROOT
+[ -x "$PULSE_ROOT/cli/pulse" ] || { echo "Build the Pulse CLI with $PULSE_ROOT/cli/build.sh" >&2; exit 1; }
+exec "$PULSE_ROOT/cli/pulse" "$@"

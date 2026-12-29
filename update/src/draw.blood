@@ -1,0 +1,153 @@
+namespace bloodshot.pulse
+priv fn fade(s:Story,frame:f64,track:str)->f32 {
+    let alpha=1.0f64
+    for e in s.events {
+        let kind=e.kind
+        let match_track=if track=="title" { kind=="goal" || kind=="change" || kind=="mechanism" || kind=="criterion" || kind=="decision" }
+            else if track=="footer" {kind=="proof" || kind=="limit"}
+            else if track=="code" {kind=="code" || kind=="before"}
+            else {kind==track || kind=="code" || (track=="after" && kind=="before")}
+        if !match_track {continue}
+        if frame>=e.frame.to_f64() {
+            alpha=if e.frame==0 {1.0} else {ease(frame+1.0,e.frame,5.0)}
+        } else {
+            alpha*=ease(e.frame.to_f64()-frame,0,5.0)
+            break
+        }
+    }
+    alpha.to_f32()
+}
+
+priv fn at(x:f64,y:f64) -> ui.canvas.Pt { ui.canvas.Pt.new(x.to_f32(),y.to_f32()) }
+priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f32,color:ui.Color) {
+    pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size})
+}
+priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f32,color:ui.Color) {
+    pen.arc(bloodshot.ArcSpec {center:at(x,y), radius:r*0.5},ui.canvas.StrokeStyle {ink:color,width:r*1.02})
+}
+priv fn label(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,
+              x:f64,y:f64,max_width:f32,pt:f32,ink:ui.Color,mono:bool) {
+    if text.is_empty() { return }
+    let font=if mono {ui.FACE_MONO} else {ui.FACE_BOLD}
+    let width=bloodshot.measure_text_tracked(text,pt,font,0.0)
+    let fit=std.num.min(1.0f32,max_width/std.num.max(1.0f32,width))
+    bloodshot.draw_text(mut view,mut stage,key,text,bloodshot.TextSpec {
+        x:x.to_f32()-width*fit*0.5,y:y.to_f32()-pt*fit*0.58,size_pt:pt*fit,face:font,loose:1.0,ink })
+}
+priv fn ease(frame:f64,start:u64,length:f64)->f64 {
+    let u=std.num.min(1.0,std.num.max(0.0,(frame-start.to_f64())/length))
+    u*u*(3.0-2.0*u)
+}
+priv fn position(s:Story,key:str,frame:f64)->(f64,f64) {
+    let x=0.0f64
+    let y=0.0f64
+    for n in s.nodes { if n.key==key { x=n.x; y=n.y } }
+    for e in s.events {
+        if e.kind=="move" && e.from==key {
+            let u=ease(frame,e.frame,18.0)
+            x+=(e.x-x)*u
+            y+=(e.y-y)*u
+        }
+    }
+    (x,y)
+}
+impl bloodshot.Painter for Story {
+    fn draw(s:Story,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
+        let frame=sample.t_ns.to_f64()*0.00000003+0.00001
+        let bg=ui.Color.srgb(15u8,12u8,18u8,1.0)
+        let fg=ui.Color.srgb(255u8,246u8,228u8,1.0)
+        let red=ui.Color.srgb(255u8,75u8,88u8,1.0)
+        let green=ui.Color.srgb(111u8,232u8,191u8,1.0)
+        let warm=ui.Color.srgb(255u8,186u8,81u8,1.0)
+        let style=view.style(ui.Style { bg:.Some(bg) })
+        view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
+            let pen=bloodshot.Sketch.new()
+            let title=s.title.clone()
+            let code=""
+            let first=""
+            let second=""
+            let footer=""
+            let verified=false
+            let diff=false
+            let rise=0.0f64
+            for e in s.events {
+                if e.frame.to_f64()>frame {break}
+                if e.kind=="flow" {
+                    let (x,y)=position(s,e.from,frame)
+                    let (a,b)=position(s,e.to,frame)
+                    let u=ease(frame,e.frame,23.0)
+                    let dx=a-x
+                    let dy=b-y
+                    let len=std.num.max(1.0,std.f64.sqrt(dx*dx+dy*dy))
+                    let hx=x+dx*u
+                    let hy=y+dy*u
+                    stroke(mut pen,x,y,hx,hy,5.0,fg.with_alpha(0.46))
+                    if u<1.0 { disc(mut pen,hx,hy,14.0,warm) }
+                    if len>110.0 && u>0.9 {
+                        for sign in [-1.0f64,1.0] {
+                            stroke(mut pen,a-56.0*dx/len,b-56.0*dy/len,a-(80.0*dx+sign*15.0*dy)/len,b-(80.0*dy-sign*15.0*dx)/len,6.0,fg)
+                        }
+                    }
+                }
+                if e.kind=="goal" || e.kind=="change" || e.kind=="criterion" || e.kind=="decision" || e.kind=="mechanism" {
+                    title=e.from.clone()
+                    rise=24.0*(1.0-ease(frame,e.frame,9.0))
+                }
+                if e.kind=="code" {code=e.from.clone();diff=false}
+                if e.kind=="before" {code="";first=e.from.clone();second="";diff=true}
+                if e.kind=="after" {second=e.from.clone()}
+                if e.kind=="proof" {footer=e.from.clone();verified=true}
+                if e.kind=="limit" {footer=e.from.clone();verified=false}
+            }
+            label(mut view,mut stage,"title.$title",title,540.0,221.0+rise,900.0,80.0,fg.with_alpha(fade(s,frame,"title")),false)
+            for n in s.nodes {
+                let (x,y)=position(s,n.key,frame)
+                let state="ready"
+                let u=1.0f64
+                for e in s.events {
+                    if e.kind=="state" && e.from==n.key && frame>=e.frame.to_f64() {
+                        state=e.to.clone()
+                        u=ease(frame,e.frame,12.0)
+                    }
+                }
+                let color=if state=="passed" {green} else if state=="failed" {red} else if state=="running" {warm} else {fg}
+                let r=36.0f32+18.0*(1.0-u.to_f32())
+                disc(mut pen,x,y,r+7.0,bg)
+                disc(mut pen,x,y,r,color)
+                if state=="passed" {
+                    stroke(mut pen,x-18.0,y,x-4.0,y+13.0,7.0,bg)
+                    stroke(mut pen,x-4.0,y+13.0,x+19.0,y-13.0,7.0,bg)
+                } else if state=="failed" {
+                    stroke(mut pen,x-14.0,y-14.0,x+14.0,y+14.0,7.0,bg)
+                    stroke(mut pen,x+14.0,y-14.0,x-14.0,y+14.0,7.0,bg)
+                } else {disc(mut pen,x,y,if state=="running" {13.0} else {28.0},bg)}
+                label(mut view,mut stage,n.key,n.label,x,y+91.0,270.0,45.0,color,false)
+            }
+            if diff {
+                label(mut view,mut stage,"old.$first","− $first",540.0,887.0,890.0,46.0,red.with_alpha(fade(s,frame,"before")),true)
+                if !second.is_empty() {label(mut view,mut stage,"new.$second","+ $second",540.0,981.0,890.0,46.0,green.with_alpha(fade(s,frame,"after")),true)}
+            }
+            block(mut view,mut stage,code,850.0,fg.with_alpha(fade(s,frame,"code")),true)
+            let color=if verified {fg} else {warm}
+            block(mut view,mut stage,footer,1150.0,color.with_alpha(fade(s,frame,"footer")),false)
+            view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+        }
+    }
+}
+
+priv fn block(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,text:str,y:f64,ink:ui.Color,mono:bool) {
+    if text.is_empty() {return}
+    let rows=Vec.new<str>()
+    let row=""
+    for word in text.split(" ") {
+        let next=if row.is_empty() {word.clone()} else {"$row $word"}
+        if rows.len()<2 && !row.is_empty() && next.len()>36 {
+            rows.push(row.clone())
+            row=word.clone()
+        } else { row=next.clone() }
+    }
+    rows.push(row.clone())
+    for i in 0..rows.len() {
+        label(mut view,mut stage,"block.$y.$text.$i",rows[i],540.0,y+62.0*i.to_f64(),890.0,52.0,ink,mono)
+    }
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Native WebGPU (Metal) host for `pulse webgpu`. Builds on first use and after source changes.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+bin=$here/.build/pulsegpu
+if [ ! -x "$bin" ] || [ -n "$(find "$here/src" "$here/native" "$here/package.blood" "$here/build.sh" -newer "$bin" -print -quit)" ]; then
+    "$here/build.sh"
+fi
+export PULSEGPU_TEMPLATE="${PULSEGPU_TEMPLATE:-$here/../pulse_deck/webgpu.wgsl}"
+exec "$bin" "$@"

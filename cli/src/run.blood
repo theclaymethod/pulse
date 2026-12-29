@@ -1,0 +1,155 @@
+namespace pulse_cli
+
+struct Diagnosis {
+    codes: Vec<str>,
+    messages: Vec<str>,
+    warnings: Vec<str>,
+    sites: Vec<Site>,
+}
+
+fn run(args: Vec<str>, route: Route) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists(route.program)? {
+        std.sys.Stdio.eprintln("pulse: ${route.program} is not built. Run the build.sh beside it.")
+        return 1
+    }
+    let logged = route.logged && (log_path().is_some() || args[0] == "render" || args[0] == "build")
+    if !logged { return pass_through(route)? }
+
+    let started = std.sys.Clock.now()
+    let began = std.sys.Clock.wall()
+    let json = flag(args, "--json")
+    let command = std.sys.command(route.program)
+    command.args = route.args.clone()
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: if json { std.sys.Stream.Capture } else { std.sys.Stream.Inherit },
+        stderr: .Capture,
+        own_group: false,
+        reset_sigpipe: true,
+    })?
+    let errors = std.bytes.Bytes.new()
+    let output = std.bytes.Bytes.new()
+    let drained = try { drain(mut child, json, mut errors, mut output)? }
+    if drained.is_err() {
+        std.sys.IoChild.abort(move child)
+        std.sys.Stdio.eprintln("pulse: lost the connection to ${route.program}")
+        return 1
+    }
+    let status = exit_code(std.sys.IoChild.wait(move child)?)
+
+    let videos = if status == 0 { rendered_videos(args, began)? } else { Vec.new<Video>() }
+    for _ in videos {
+        std.sys.Stdio.eprintln("Score 1-5 (Hook / Type&Motion / Voice / Pacing / Visuals) + 1-line note")
+    }
+    let help = flag(args, "--help") || flag(args, "-h")
+    if status != 0 || !help {
+        let elapsed = (std.sys.Clock.now() - started).to_f64() / 1000000.0
+        let found = diagnose(lossy(errors), lossy(output), status)
+        // The observation must never replace the compiler's own result.
+        try { record(args, status, elapsed, found, videos)? } catch {
+            std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("pulse: eval log not written: $path: $kind"),
+            std.Malformed { .. } => std.sys.Stdio.eprintln("pulse: eval log not written: invalid UTF-8")
+        }
+    }
+    status
+}
+
+/// Stderr is forwarded as it arrives so progress stays visible.
+fn drain(mut child: std.sys.IoChild, json: bool, mut errors: std.bytes.Bytes, mut output: std.bytes.Bytes)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        if child.read_stderr_some(mut chunk)? == 0 { break }
+        std.sys.Stdio.write_err_bytes(chunk.view_of())?
+        errors.push_bytes(chunk.view_of())
+    }
+    if json {
+        while child.read_stdout_some(mut output)? > 0 {}
+        std.sys.Stdio.write_out(output.view_of())?
+    }
+}
+
+fn lossy(bytes: std.bytes.Bytes) -> str { try { bytes.to_str()? } catch { std.Malformed { .. } => "" } }
+
+fn exit_code(exit: std.sys.Exit) -> u8 {
+    match exit {
+        .Code { code } => code,
+        .Signal { number } => 128 + number,
+        .Unknown => 1,
+    }
+}
+
+/// Nothing is captured, so long renders keep their terminal and the child shares our signals.
+fn pass_through(route: Route) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(route.program)
+    command.args = route.args.clone()
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    exit_code(std.sys.Process.run_status(command)?.status)
+}
+
+/// Reads `error[CODE]: message` and `warning[CODE]: message` lines, or the JSON checker's report.
+fn diagnose(errors: str, output: str, status: u8) -> Diagnosis {
+    let found = Diagnosis { codes: Vec.new(), messages: Vec.new(), warnings: Vec.new(), sites: Vec.new() }
+    let in_error = false
+    for line in errors.lines() {
+        if line.starts_with("error[") || line.starts_with("warning[") {
+            let warning = line.starts_with("warning[")
+            let open = line.find("[") ?? 0
+            let close = line.find("]:") ?? 0
+            if close <= open { continue }
+            let code = line[open + 1..close].clone()
+            let message = line[close + 2..line.len()].trim().clone()
+            in_error = !warning
+            if warning {
+                add_once(mut found.warnings, clipped("$code $message"))
+            } else {
+                found.codes.push(code)
+                found.messages.push(clipped(message))
+            }
+        } else if line.starts_with("warning:") {
+            add_once(mut found.warnings, clipped(line))
+        } else if in_error && line.trim().starts_with("--> ") {
+            let parts = line.split(":")
+            if parts.len() >= 3 {
+                try {
+                    let row = std.num.parse_u64(parts[parts.len() - 2])?
+                    let col = std.num.parse_u64(parts[parts.len() - 1].trim())?
+                    found.sites.push(Site { line: row, col })
+                } catch {
+                    std.Malformed { .. } => { in_error = false },
+                    std.Overflow { .. } => { in_error = false }
+                }
+                in_error = false
+            }
+        }
+    }
+    if found.codes.is_empty() && output.len() > 0 {
+        try {
+            let report = std.json.Value.parse(output.trim())?
+            if report.get_view("diagnostics") is .Some(list) {
+                for i in 0..list.len() {
+                    if list.at_view(i) is .Some(item) {
+                        found.codes.push(text_of(item, "code") ?? "UNKNOWN")
+                        found.messages.push(clipped(text_of(item, "message") ?? ""))
+                    }
+                }
+            }
+        } catch {
+            std.json.Bad { .. } => add_once(mut found.warnings, "unreadable JSON diagnostics")
+        }
+    }
+    if status != 0 && found.codes.is_empty() {
+        let usage = status == 2
+        found.codes.push(if usage { "CLI_USAGE" } else { "CLI_FAILURE" })
+        found.messages.push(if usage { "invalid arguments" } else { "command failed" })
+    }
+    found
+}
+
+/// The ledger keeps at most 240 characters of any message.
+fn clipped(text: str) -> str {
+    if text.len() <= 240 { return text.clone() }
+    text[0..text.floor_char_boundary(240)].clone()
+}

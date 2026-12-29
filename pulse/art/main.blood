@@ -1,0 +1,38 @@
+namespace art
+
+priv const USAGE: str = "usage: graphics                             list the style names
+       graphics themes                      print every theme as JSON
+       graphics theme NAME                  print one theme as JSON
+       graphics --resolve REQUESTS [STYLE]  resolve palettes for src/graphics.blood"
+
+priv fn say(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$text\n") ?? ()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            for t in themes() { say(t.name) }
+            return 0
+        }
+        if args.len() == 1 && args[0] == "themes" { say(std.json.encode(themes())); return 0 }
+        if args.len() == 2 && args[0] == "theme" {
+            let .Some(t) = find(args[1]) else { std.sys.Stdio.eprintln("Unknown style '${args[1]}'"); return 1 }
+            say(std.json.encode(t))
+            return 0
+        }
+        if (args.len() == 2 || args.len() == 3) && args[0] == "--resolve" {
+            let requests = std.json.decode<Vec<Request>>(args[1]) catch {
+                _ => { say("0"); std.sys.Stdio.eprintln("Invalid graphics request"); return 1 }
+            }
+            let layers = try { resolve(requests, if args.len() == 3 { args[2].clone() } else { "" })? } catch {
+                r => { say("${r.index}"); std.sys.Stdio.eprintln(r.message); return 1 }
+            }
+            say(std.json.encode(layers))
+            return 0
+        }
+        std.sys.Stdio.eprintln(USAGE)
+        2
+    }
+}

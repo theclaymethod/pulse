@@ -1,0 +1,56 @@
+namespace pulse_cli
+
+fn takes_value(flag: str) -> bool {
+    for name in ["--target", "-o", "--out", "--style", "--voice", "--profile", "--backend", "--to", "--evidence",
+        "--from-e2e", "--proof", "--drop", "--shutter-samples", "--mode", "--aspect", "--deck", "--drop-url",
+        "--file", "--text", "--interval", "--port", "--scores", "--note", "--pulse", "--commit", "--video",
+        "--width", "--height", "--fps", "--crf", "--font-dir", "--model", "--max-wer", "--min-numeric-recall"] {
+        if flag == name { return true }
+    }
+    false
+}
+
+/// The last occurrence wins, matching the option parsers behind each command.
+fn option(args: Vec<str>, short: str, long: str) -> Option<str> {
+    let found: Option<str> = .None
+    for i in 0..args.len() {
+        let arg = args[i].clone()
+        if (arg == short || arg == long) && i + 1 < args.len() {
+            found = .Some(args[i + 1].clone())
+        } else if arg.starts_with("$long=") {
+            found = .Some(arg[long.len() + 1..arg.len()].clone())
+        }
+    }
+    found
+}
+
+fn flag(args: Vec<str>, name: str) -> bool {
+    for arg in args {
+        if arg == name { return true }
+    }
+    false
+}
+
+fn positionals(args: Vec<str>) -> Vec<str> {
+    let found = Vec.new<str>()
+    let skip = false
+    for i in 1..args.len() {
+        let arg = args[i].clone()
+        if skip {
+            skip = false
+        } else if arg.starts_with("-") && arg.len() > 1 {
+            skip = takes_value(arg)
+        } else {
+            found.push(arg)
+        }
+    }
+    found
+}
+
+fn input_file(args: Vec<str>) -> Option<str> {
+    let files = positionals(args)
+    for file in files {
+        if file.ends_with(".pulse") || file.ends_with(".json") || file.ends_with(".wgsl") { return .Some(file.clone()) }
+    }
+    if files.is_empty() { .None } else { .Some(files[0].clone()) }
+}

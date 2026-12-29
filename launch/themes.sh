@@ -2,7 +2,6 @@
 # Build the film with Pulse, then cut the full-resolution artwork before guide captions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$PWD/.venv/bin:$PATH"
 out="$PWD/out/pulse-v1/themes"
 mkdir -p "$out"
 pulse/pulse score launch/themes.pulse > "$out/score.json"

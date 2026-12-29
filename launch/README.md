@@ -1,3 +1,5 @@
+The current [launch film](swarm/README.md) follows a recorded test from a working session to a failed replay. The earlier storyboard studies follow below.
+
 # Pulse v1 launch storyboards
 
 The lead cut is **Keep up with your agents**. The first storyboard contains the 30-second voiceover. The other three are earlier studies. Open on three finished clips, pick the layout update, then carry the same four labels through the edit. The closing decision is spoken by the reviewer.
@@ -8,7 +10,6 @@ At 15 seconds, cut from the [Blood compiler](../pulse/src/main.blood) to the Col
 
 At 24 seconds, [the theme cut](themes.pulse) holds the words “Keep up.” across all 18 looks. `launch/themes.sh` checks the film against the live theme catalog, uses Pulse’s uncaptioned graphic layers for the quick cuts, and returns to Blood before the final wordmark. The theme names in the long proof are editing guides only.
 
-Run `python3 launch/boards.py --render` from a built checkout with a fresh `out/pulse-v1` directory, a configured Bloodshot SDK, Bleed and FFmpeg. Open `out/pulse-v1/storyboards.html`. The page embeds stills and silent motion excerpts. Play motion starts the visible loops. To revise copy without rendering again, run `python3 launch/boards.py`.
 
 These are proposed edits. The frame grabs retain the example films’ captions. Script excerpts come directly from the checked sources. The narration, cuts and final title treatment are proposals for review.
 

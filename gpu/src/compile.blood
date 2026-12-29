@@ -1,0 +1,383 @@
+namespace pulsegpu
+
+/// One resolved layer: every parameter has a value, times are scene-local until `shift`.
+pub struct Layer {
+    kind: str, texts: Map<str, str>, nums: Map<str, f64>, line: u64, col: u64,
+}
+
+fn Layer.num(l: Layer, key: str) -> f64 { l.nums.lookup(key.clone()) ?? 0.0 }
+fn Layer.text(l: Layer, key: str) -> str { l.texts.lookup(key.clone()) ?? "" }
+
+// "name" alone is required or derived, "name=default" is optional. Order is positional order.
+fn signature(kind: str) -> Option<str> {
+    let timing = "start=0 end"
+    let ink = "color=#fff9ec x=540 y=720"
+    let sdf = "radius=290 smooth_k=0.15 spin=0 contours=0 speed=1 $ink $timing"
+    match kind {
+        "gpu_text_layer" => .Some("text size=80 x=64 y=64 weight=bold color=#fff9ec rise=68 stiffness=130 damping=16 $timing"),
+        "gpu_bar" => .Some("width height=32 duration $ink $timing"),
+        "gpu_particles" => .Some("count field=curl radius=360 gain=1 $ink $timing"),
+        "sdf_morph" => .Some("from to duration $sdf"),
+        "sdf_boolean" => .Some("op a=circle b=box $sdf"),
+        "bloom" | "chromatic_aberration" | "kinetic_blur" | "film_grain" | "vignette" | "camera_dolly" | "dof" => .Some("amount=1"),
+        _ => .None,
+    }
+}
+
+fn is_effect(kind: str) -> bool {
+    ["bloom", "chromatic_aberration", "kinetic_blur", "film_grain", "vignette", "camera_dolly", "dof"].to_vec().contains(kind.clone())
+}
+
+fn choices(key: str) -> Option<str> {
+    match key {
+        "field" => .Some("curl orbital vortex"),
+        "weight" => .Some("regular bold italic black"),
+        "op" => .Some("union subtract smooth_union"),
+        "a" | "b" | "from" | "to" => .Some("circle box ring grid"),
+        _ => .None,
+    }
+}
+
+fn limits(key: str) -> (f64, f64) {
+    match key {
+        "size" => (1.0, 1024.0),
+        "count" => (1.0, 1000000.0),
+        "stiffness" => (0.001, 100000.0),
+        "damping" => (0.0, 1000.0),
+        "smooth_k" => (0.0, 2.0),
+        "contours" => (0.0, 200.0),
+        "gain" => (0.0, 8.0),
+        "width" | "height" => (1.0, 8192.0),
+        "speed" => (0.0, 100.0),
+        "radius" => (1.0, 10000.0),
+        "amount" => (0.0, 1.0),
+        _ => (-1000000.0, 1000000.0),
+    }
+}
+
+fn set(mut layer: Layer, key: str, t: Token) fails { Bad } {
+    if key == "color" {
+        check_color(t)?
+        layer.texts.insert(key.clone(), t.text.clone())
+    } else if key == "text" {
+        if t.kind != .Str || t.text.trim().is_empty() { fail bad(t.line, t.col, "expected a nonempty string") }
+        layer.texts.insert(key.clone(), t.text.clone())
+    } else if choices(key) is .Some(allowed) {
+        let found = false
+        for word in allowed.split(" ") { if t.kind == .Id && t.text == word { found = true } }
+        if !found { fail bad(t.line, t.col, "$key must be one of $allowed") }
+        layer.texts.insert(key.clone(), t.text.clone())
+    } else {
+        let timed = key == "start" || key == "end" || key == "duration"
+        if t.kind != .Num || !(t.unit == "" || timed && t.unit == "s") {
+            fail bad(t.line, t.col, "expected a number for $key")
+        }
+        let (lo, hi) = limits(key)
+        let whole = key == "count" || key == "size"
+        if !(t.value >= lo && t.value <= hi) || whole && t.value != t.value.to_u64().to_f64() {
+            fail bad(t.line, t.col, "invalid $key, expected $lo to $hi")
+        }
+        layer.nums.insert(key.clone(), t.value)
+    }
+}
+
+fn default_token(value: str, key: str, line: u64, col: u64) -> Token fails { std.Malformed } {
+    if key == "color" { Token { kind: .Str, text: value.clone(), line, col } }
+    else if choices(key).is_some() { Token { kind: .Id, text: value.clone(), line, col } }
+    else { Token { kind: .Num, text: value.clone(), line, col, value: std.num.parse_f64(value)? } }
+}
+
+fn resolve(prop: Prop, seconds: f64) -> Layer fails { Bad } {
+    let .Some(spec) = signature(prop.name) else {
+        fail bad(prop.line, prop.col, "unknown WebGPU primitive ${prop.name}")
+    }
+    let names = Vec.new<str>()
+    let defaults = Vec.new<str>()
+    for field in spec.split(" ") {
+        let parts = field.split("=")
+        names.push(parts[0].clone())
+        defaults.push(if parts.len() > 1 { parts[1].clone() } else { "" })
+    }
+    let layer = Layer { kind: prop.name.clone(), texts: Map.new<str, str>(), nums: Map.new<str, f64>(), line: prop.line, col: prop.col }
+    let seen = Vec.new<str>()
+    let named = false
+    let i: u64 = 0
+    for arg in prop.args {
+        let key = arg.name.clone()
+        if !arg.name.is_empty() {
+            named = true
+        } else if named || i >= names.len() {
+            fail bad(arg.value.line, arg.value.col, "unexpected positional argument")
+        } else {
+            key = names[i].clone()
+        }
+        if !names.contains(key.clone()) || seen.contains(key.clone()) {
+            fail bad(arg.value.line, arg.value.col, "unknown or repeated argument $key in ${prop.name}")
+        }
+        seen.push(key.clone())
+        set(mut layer, key, arg.value)?
+        i += 1
+    }
+    let at: u64 = 0
+    for key in names {
+        if !seen.contains(key.clone()) && !defaults[at].is_empty() {
+            let fallback = try { default_token(defaults[at], key, prop.line, prop.col)? } catch {
+                std.Malformed => { fail bad(prop.line, prop.col, "invalid default for $key") },
+            }
+            set(mut layer, key, fallback)?
+        }
+        at += 1
+    }
+    if names.contains("end") {
+        if !seen.contains("end") { layer.nums.insert("end", seconds) }
+        if !(layer.num("start") >= 0.0 && layer.num("start") < layer.num("end") && layer.num("end") <= seconds) {
+            fail bad(prop.line, prop.col, "layer requires 0 <= start < end <= scene duration")
+        }
+    }
+    if names.contains("duration") {
+        if !seen.contains("duration") { layer.nums.insert("duration", layer.num("end") - layer.num("start")) }
+        if layer.num("duration") <= 0.0 { fail bad(prop.line, prop.col, "duration must be positive") }
+    }
+    for key in names {
+        if !layer.nums.contains(key.clone()) && !layer.texts.contains(key.clone()) {
+            fail bad(prop.line, prop.col, "${prop.name} requires $key")
+        }
+    }
+    layer
+}
+
+fn amount(fx: Map<str, f64>, key: str) -> f64 { fx.lookup(key.clone()) ?? 0.0 }
+
+@derive(Copy)
+struct Run { x: u64, y: u64, w: u64, h: u64, left: i32, top: i32 }
+
+struct Atlas { pixels: Vec<u8>, width: u64, height: u64, runs: Vec<Run> }
+
+// Resolves a weight to a system face name, or to a font file under font_dir.
+fn face(weight: str, font_dir: str) -> (str, u32) {
+    if !font_dir.is_empty() { return ("$font_dir/$weight.ttf", 1u32) }
+    let name = match weight {
+        "regular" => "HelveticaNeue",
+        "italic" => "HelveticaNeue-Italic",
+        "black" => "HelveticaNeue-CondensedBlack",
+        _ => "HelveticaNeue-Bold",
+    }
+    (name, 0u32)
+}
+
+fn build_atlas(layers: Vec<Layer>, font_dir: str) -> Atlas needs { Native } fails { Bad } {
+    let atlas = Atlas { pixels: Vec.new<u8>(), width: 1, height: 1, runs: Vec.new<Run>() }
+    if layers.is_empty() {
+        atlas.pixels.push(0)
+        return atlas
+    }
+    let x: u64 = 0
+    let y: u64 = 0
+    let height: u64 = 0
+    let width: u64 = 0
+    for layer in layers {
+        let (name, from_file) = face(layer.text("weight"), font_dir)
+        let ink = [0i32, 0i32, 0i32, 0i32]
+        let text = layer.text("text")
+        if Native.text_bounds(std.bytes.of_str(name), from_file, layer.num("size"), std.bytes.of_str(text), mut ink) != 0 {
+            fail bad(layer.line, layer.col, "cannot open font $name")
+        }
+        let w = std.num.max(ink[2], 0).to_u64() + 24
+        let h = std.num.max(ink[3], 0).to_u64() + 24
+        if x + w > 4096 {
+            x = 0
+            y = height
+        }
+        if w > 4096 || y + h > 8192 { fail bad(layer.line, layer.col, "text atlas exceeds 4096 x 8192 pixels") }
+        atlas.runs.push(Run { x, y, w, h, left: ink[0], top: ink[1] })
+        height = std.num.max(height, y + h)
+        x += w
+        width = std.num.max(width, x)
+    }
+    atlas.width = width
+    atlas.height = height
+    atlas.pixels = Vec.filled<u8>(width * height, 0)
+    let i: u64 = 0
+    for layer in layers {
+        let (name, from_file) = face(layer.text("weight"), font_dir)
+        let run = atlas.runs[i]
+        let pen_x = run.x.to_i64().to_i32() + 12 - run.left
+        let pen_top = run.y.to_i64().to_i32() + 12 - run.top
+        let status = Native.text_draw(std.bytes.of_str(name), from_file, layer.num("size"),
+            std.bytes.of_str(layer.text("text")), mut atlas.pixels, width.to_u32(), height.to_u32(), pen_x, pen_top)
+        if status != 0 { fail bad(layer.line, layer.col, "cannot draw text") }
+        i += 1
+    }
+    atlas
+}
+
+fn geometry(l: Layer, visible: str, start: f64) -> str {
+    if l.kind == "gpu_bar" {
+        return """
+if $visible {
+            let p = pixel.xy - vec2f(${l.num("x")},${l.num("y")});
+            let w = ${l.num("width")} * min(1.0, (time - $start) / ${l.num("duration")});
+            if p.x >= 0.0 && p.x < w && p.y >= 0.0 && p.y < ${l.num("height")} {
+                rgb = ${rgb(l.text("color"))};
+            }
+        }
+"""
+    }
+    let distance = if l.kind == "sdf_morph" {
+        """
+let u = clamp(t / ${l.num("duration")}, 0.0, 1.0);
+            let blend = mix(u, smoothstep(0.0,1.0,u), min(1.0, ${l.num("smooth_k")}));
+            let d = mix(${l.text("from")}(p), ${l.text("to")}(p), blend);
+"""
+    } else {
+        let op = match l.text("op") {
+            "union" => "min(da,db)",
+            "subtract" => "max(da,-db)",
+            _ => "smooth_union(da,db,${l.num("smooth_k")})",
+        }
+        """
+let delta = vec2f(0.3*cos(t*1.8),0.18*sin(t*2.0));
+            let da = ${l.text("a")}(p+delta);
+            let db = ${l.text("b")}(p-delta);
+            let d = $op;
+"""
+    }
+    """
+if $visible {
+            let t = (time - $start) * ${l.num("speed")};
+            let p = rotate((pixel.xy - vec2f(${l.num("x")},${l.num("y")})) / ${l.num("radius")}, -t*${l.num("spin")});
+            $distance
+            rgb = paint(rgb,p,d,t,${rgb(l.text("color"))},${l.num("radius")},${l.num("contours")});
+        }
+"""
+}
+
+fn letters(index: u64, run: Run, l: Layer, visible: str, start: f64, blur: f64, width: u64, height: u64) -> str {
+    let alpha = if l.num("rise") == 0.0 { "1.0" } else { "clamp(p,0.0,1.0)" }
+    let left = l.num("x") + run.left.to_f64() - 12.0
+    """
+case ${index}u: {
+            if $visible {
+                let t = time - $start;
+                let p = spring(t,${l.num("stiffness")},${l.num("damping")});
+                let offset = (1.0-p)*${l.num("rise")};
+                let velocity = (p-spring(t-0.008,${l.num("stiffness")},${l.num("damping")}))*${l.num("rise")};
+                let pixel = q * vec2f(${run.w},${run.h});
+                let pos = pixel + vec2f($left,${l.num("y") - 12.0}+offset);
+                let dims = vec2f($width,$height);
+                let uv = (vec2f(${run.x},${run.y})+pixel)/dims;
+                let alpha = $alpha;
+                let blur = min(2.5,abs(velocity)*$blur)/dims.y;
+                return Sprite(clip(pos),uv,vec4f(${rgb(l.text("color"))},alpha),blur);
+            }
+        }
+"""
+}
+
+pub struct Program {
+    width: u64, height: u64, seconds: f64, wgsl: str, atlas: Vec<u8>, atlas_w: u64, atlas_h: u64,
+    particles: u64, text_layers: u64, post: bool,
+}
+
+struct Checked { start: f64, scene: Scene, layers: Vec<Layer> }
+
+fn check(move scenes: Vec<Scene>) -> Vec<Checked> fails { Bad } {
+    let out = Vec.new<Checked>()
+    let cursor = 0.0
+    for scene in move scenes {
+        let layers = Vec.new<Layer>()
+        let effects = Vec.new<str>()
+        for prop in scene.props { layers.push(resolve(prop, scene.seconds)?) }
+        for l in layers {
+            if !is_effect(l.kind) { continue }
+            if effects.contains(l.kind.clone()) { fail bad(scene.line, scene.col, "a scene needs drawing layers and at most one of each effect") }
+            effects.push(l.kind.clone())
+        }
+        if effects.len() == layers.len() { fail bad(scene.line, scene.col, "a scene needs drawing layers and at most one of each effect") }
+        let start = cursor
+        cursor += scene.seconds
+        out.push(Checked { start, scene, layers })
+    }
+    out
+}
+
+fn compile(source: str, template: str, width: u64, height: u64, font_dir: str) -> Program needs { Native } fails { Bad } {
+    let scenes = check(parse(source)?)?
+    let texts = Vec.new<Layer>()
+    for sc in scenes {
+        for l in sc.layers {
+            if l.kind == "gpu_text_layer" {
+                texts.push(Layer { kind: l.kind.clone(), texts: l.texts.clone(), nums: l.nums.clone(), line: l.line, col: l.col })
+            }
+        }
+    }
+    let atlas = build_atlas(texts, font_dir)?
+    let shapes_out = Vec.new<str>()
+    let letters_out = Vec.new<str>()
+    let fields = Vec.new<str>()
+    let post = Vec.new<str>()
+    let count: u64 = 0
+    let text_index: u64 = 0
+    let seconds = 0.0
+    for sc in scenes {
+        let start = sc.start
+        let stop = sc.start + sc.scene.seconds
+        seconds = stop
+        let active = "time >= $start && time < $stop"
+        let fx = Map.new<str, f64>()
+        for l in sc.layers { if is_effect(l.kind) { fx.insert(l.kind.clone(), l.num("amount")) } }
+        if amount(fx, "bloom") != 0.0 || amount(fx, "chromatic_aberration") != 0.0 || amount(fx, "film_grain") != 0.0 ||
+           amount(fx, "vignette") != 0.0 || amount(fx, "camera_dolly") != 0.0 {
+            post.push("""
+if $active {
+        fx = vec4f(${amount(fx, "bloom")}, ${amount(fx, "chromatic_aberration")}, ${amount(fx, "film_grain")}, ${amount(fx, "vignette")});
+        zoom = 1.0 + ${amount(fx, "camera_dolly")} * 0.32 * smoothstep($start,$stop,time);
+    }
+""")
+        }
+        let shapes = Vec.new<str>()
+        let first: u64 = 0
+        for l in sc.layers {
+            if is_effect(l.kind) { continue }
+            let from = l.num("start") + start
+            let visible = "time >= $from && time < ${l.num("end") + start}"
+            if l.kind == "gpu_text_layer" {
+                letters_out.push(letters(text_index, atlas.runs[text_index], l, visible, from, amount(fx, "kinetic_blur"),
+                                         atlas.width, atlas.height))
+                text_index += 1
+            } else if l.kind == "gpu_particles" {
+                let last = first + l.num("count").to_u64()
+                if last > 1000000 { fail bad(l.line, l.col, "scene exceeds one million particles") }
+                let mode: u64 = match l.text("field") { "curl" => 0, "orbital" => 1, _ => 2 }
+                fields.push("""
+if $visible && id >= ${first}u && id < ${last}u {
+        generated[id] = field(id,${mode}u,time - $from,vec2f(${l.num("x")},${l.num("y")}),
+                              ${l.num("radius")},${rgb(l.text("color"))},${l.num("gain")},${amount(fx, "dof")});
+        return;
+    }
+""")
+                first = last
+            } else {
+                shapes.push(geometry(l, visible, from))
+            }
+        }
+        count = std.num.max(count, first)
+        shapes_out.push("""
+if $active {
+        var rgb = ${rgb(sc.scene.background)};
+        ${std.text.join(shapes, "\n")}
+        return vec4f(rgb,1);
+    }
+""")
+    }
+    let shader = template.replace("$$width", "$width").replace("$$height", "$height").replace("$$count", "${count}u")
+        .replace("$$geometry", std.text.join(shapes_out, "\n    ")).replace("$$letters", std.text.join(letters_out, "\n    "))
+        .replace("$$fields", std.text.join(fields, "\n    ")).replace("$$post", std.text.join(post, "\n    "))
+    let has_post = !post.is_empty()
+    let atlas_w = atlas.width
+    let atlas_h = atlas.height
+    Program {
+        width, height, seconds, wgsl: shader, atlas: atlas.pixels.clone(), atlas_w, atlas_h,
+        particles: count, text_layers: text_index, post: has_post,
+    }
+}

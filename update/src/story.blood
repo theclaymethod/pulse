@@ -24,6 +24,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
     let s = Story {}
     let line = 0u64
     let last = 0u64
+    let pending=false
     let seen = Vec.new<str>()
     for raw in text.lines() {
         line += 1
@@ -58,6 +59,11 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         if "goal change before after criterion limit decision mechanism".split(" ").contains(kind) {
             e.from=rest(w,2)
             if e.from.len()>38 { fail Issue {line,detail:"Shorten this cue to 38 bytes"} }
+        } else if kind=="code" && w.len()==4 {
+            let rows=(std.sys.Fs.read_text(std.path.join(folder,key)) ?? "").lines()
+            let n=coord(w[3],rows.len()+1,line)?
+            if n==0 || rows[n-1].trim().is_empty() {fail Issue {line,detail:"Select a nonempty source line"}}
+            e.from=rows[n-1].trim().clone()
         } else if kind=="proof" && w.len()>=4 {
             let needle=rest(w,3)
             let body=std.sys.Fs.read_text(std.path.join(folder,key)) ?? ""
@@ -77,12 +83,21 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
                 if e.x<150.0 || e.y<370.0 { fail Issue {line,detail:"Move outside safe area"} }
             } else { fail Issue {line,detail:"Use flow A B, move A X Y or state A ready|running|failed|passed"} }
         }
+        if kind=="before" {
+            if pending {fail Issue {line,detail:"Finish the previous comparison with after"}}
+            pending=true
+        }
+        if kind=="after" {
+            if !pending {fail Issue {line,detail:"Show before first"}}
+            pending=false
+        }
         if kind=="proof" && !seen.contains("criterion") { fail Issue {line,detail:"State a criterion before proof"} }
         if kind=="decision" && !seen.contains("proof") { fail Issue {line,detail:"Show proof before deciding"} }
         seen.push(kind.clone())
         s.events.push(move e)
     }
-    for required in ["goal","change","criterion","proof","decision"] {
+    if pending {fail Issue {line,detail:"Missing after"}}
+    for required in ["goal","change","criterion","proof","limit","decision"] {
         if !seen.contains(required) { fail Issue {line,detail:"Missing $required"} }
     }
     if s.frames==0 { fail Issue {line,detail:"Missing end FRAME"} }

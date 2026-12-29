@@ -1,0 +1,371 @@
+/// Link the same Bleed-derived diagram into an independent film and a narrated Pulse shot.
+namespace reflow.pack
+
+priv const USAGE: str = "usage: pack [--cli BLEED] [--sdk SDK] OUTPUT   generate the diagram, players and lessons
+       pack --replay OUTPUT                    add OUTPUT/direct.mp4 to the sketch lesson"
+
+priv struct Refused { message: str }
+
+@derive(std.Json)
+priv struct Paint { kind: str = "", color: str = "" }
+@derive(std.Json)
+priv struct TextStyle { font_family: str = "Inter", font_weight: f64 = 400.0 }
+@derive(std.Json)
+priv struct TextData { content: str = "", style: TextStyle = TextStyle {} }
+@derive(std.Json)
+priv struct Binding { var_id: str, prop: str, index: u64 = 0 }
+@derive(std.Json)
+priv struct Node {
+    id: str, kind: str, name: str, x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0,
+    fills: Vec<Paint> = [], text: TextData = TextData {}, bindings: Vec<Binding> = [],
+    rotation: f64 = 0.0, blend: str = "normal", hidden: bool = false, visible: bool = true,
+    children: Vec<Node> = [],
+}
+@derive(std.Json)
+priv struct Listed { id: str, kind: str, name: str }
+@derive(std.Json)
+priv struct Tree { children: Vec<Listed> = [] }
+@derive(std.Json)
+priv struct Lint { errors: u64 }
+@derive(std.Json)
+priv struct TextValue { value: str }
+@derive(std.Json)
+priv struct NumberValue { value: f64 }
+@derive(std.Json)
+priv struct Pins { bloodshot: Revision, bleed: Revision }
+@derive(std.Json)
+priv struct Revision { revision: str }
+@derive(std.Json)
+priv struct Parts { digest: str }
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Refused } {
+    std.sys.Fs.read_text(path) catch { _ => fail Refused { message: "Cannot read $path" } }
+}
+priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Refused } {
+    let _ = std.sys.write_text(path, text) catch { _ => fail Refused { message: "Cannot write $path" } }
+}
+priv fn make_dir(path: str) needs { std.sys.Fs } fails { Refused } {
+    let _ = std.sys.Fs.make_dir_all(path) catch { _ => fail Refused { message: "Cannot create $path" } }
+}
+
+priv fn run(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
+    let command = std.sys.command(program.clone())
+    command.args = args.clone()
+    command.timeout_ns = 60000000000
+    let out = std.sys.Process.run(command) catch {
+        std.sys.Nonzero { output } => fail Refused { message: "$program failed. ${output.stderr.trim()} ${output.stdout.trim()}" }
+        std.sys.IoError { .. } => fail Refused { message: "Cannot run $program" }
+    }
+    out.stdout.clone()
+}
+
+priv fn parse<T: std.Json>(text: str) -> T fails { Refused } {
+    std.json.decode<T>(text) catch { e => fail Refused { message: "Unexpected JSON at byte ${e.at}, expected ${e.expected}" } }
+}
+
+/// The raw text of one member of a JSON object, or empty when absent or null.
+priv fn member(json: str, key: str) -> str fails { Refused } {
+    let bytes = std.bytes.of_str(json)
+    let found = try { std.json.Cursor.new(bytes).opt_field(key)? } catch { _ => fail Refused { message: "Invalid JSON near $key" } }
+    let .Some(value) = found else { return "" }
+    let raw = try { value.raw()? } catch { _ => fail Refused { message: "Invalid JSON near $key" } }
+    let text = std.text.from_utf8_slice(raw) catch { _ => fail Refused { message: "Invalid UTF-8 near $key" } }
+    move text
+}
+
+priv struct Design { cli: str, path: str }
+
+priv fn Design.call(d: Design, method: str, params: str) -> str needs { std.sys.Process } fails { Refused } {
+    let reply = run(d.cli, ["--file", d.path.clone(), "exec", method.clone(), params.clone()])?
+    if member(reply, "ok")? != "true" {
+        fail Refused { message: "$method failed in Bleed. ${member(reply, "error")?}" }
+    }
+    member(reply, "result")?
+}
+
+priv fn Design.visit(d: Design, id: str, ancestors: Vec<str>) -> Node needs { std.sys.Process } fails { Refused } {
+    if ancestors.contains(id) { fail Refused { message: "Circular layer reference at $id" } }
+    let item = d.call("node.get", "{\"id\":${std.json.encode(id.clone())}}")?
+    let raw = member(item, "node")?
+    let n: Node = parse(raw)?
+    let effects = member(raw, "effects")?
+    let kinds: Vec<str> = ["rect", "ellipse", "frame", "instance", "group", "component", "vector", "text", "line"]
+    if !kinds.contains(n.kind) ||
+        !member(raw, "layout")?.is_empty() || n.rotation != 0.0 || !(effects.is_empty() || effects == "[]") || n.blend != "normal" {
+        fail Refused { message: "$id requires a fixed, unrotated layer with a normal blend and no filters" }
+    }
+    if n.hidden || !n.visible { fail Refused { message: "$id is hidden. Bind a visible slot to direct a reveal." } }
+    for b in n.bindings.clone() {
+        let value = d.call("token.resolve", "{\"id\":${std.json.encode(b.var_id.clone())},\"node_id\":${std.json.encode(id.clone())}}")?
+        if b.prop == "font_family" { let v: TextValue = parse(value)?; n.text.style.font_family = v.value.clone() }
+        else if b.prop == "font_weight" { let v: NumberValue = parse(value)?; n.text.style.font_weight = v.value }
+        else if b.prop == "text" || b.prop == "content" || b.prop == "text_content" { let v: TextValue = parse(value)?; n.text.content = v.value.clone() }
+        else if b.prop == "fill" {
+            if b.index >= n.fills.len() { fail Refused { message: "$id binds a missing fill" } }
+            let v: TextValue = parse(value)?
+            n.fills[b.index].color = v.value.clone()
+        }
+    }
+    let path = ancestors.clone()
+    path.push(id.clone())
+    let children: Vec<str> = parse(member(item, "children")?)?
+    for child in children { n.children.push(d.visit(child, path)?) }
+    move n
+}
+
+/// The named top-level board, with resolved bindings, after Bleed's own lint passes.
+priv fn Design.board(d: Design, name: str) -> Node needs { std.sys.Process } fails { Refused } {
+    let tree: Tree = parse(d.call("tree.get", "{\"depth\":1}")?)?
+    let matches = Vec.new<str>()
+    for n in tree.children { if (n.kind == "frame" || n.kind == "component") && n.name == name { matches.push(n.id.clone()) } }
+    if matches.len() != 1 { fail Refused { message: "Expected one top-level frame or component named '$name' on the active page" } }
+    let lint = run(d.cli, ["--file", d.path.clone(), "lint"])?
+    let report: Lint = parse(lint)?
+    if report.errors > 0 { fail Refused { message: "Bleed lint errors. $lint" } }
+    let board = d.visit(matches[0], Vec.new<str>())?
+    if board.w != board.h || !(board.w > 0.0) {
+        fail Refused { message: "Use a square artboard. Pulse fits it into the film above the narration." }
+    }
+    move board
+}
+
+priv fn sorted_names(nodes: Vec<Node>) -> Vec<str> {
+    let names = Vec.new<str>()
+    for n in nodes { names.push(n.name.clone()) }
+    names.sort()
+    move names
+}
+priv fn sorted_roles() -> Vec<str> { ["decode", "paint", "rasterize", "shape"] }
+priv fn roles() -> Vec<str> { ["decode", "shape", "rasterize", "paint"] }
+
+priv fn single(nodes: Vec<Node>, name: str, context: str) -> Node fails { Refused } {
+    let found = Vec.new<Node>()
+    for n in nodes { if n.name == name { found.push(n.clone()) } }
+    if found.len() != 1 { fail Refused { message: "$context: expected exactly one '$name', found ${found.len()}" } }
+    found[0].clone()
+}
+
+priv fn short(v: f64) -> str {
+    let text = "$v"
+    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { move text }
+}
+priv fn six(v: f64) -> str fails { Refused } {
+    if !(v >= 0.0 && v < 1000000000.0) { fail Refused { message: "Expected a finite, positive Bleed coordinate, got $v" } }
+    let scaled = (v * 1000000.0).round().to_u64()
+    let fraction = "${1000000 + scaled % 1000000}"
+    "${scaled / 1000000}.${fraction[1..7]}"
+}
+
+priv fn hex(c: u8) -> u8 fails { Refused } {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+    fail Refused { message: "Expected an opaque sRGB color" }
+}
+priv fn ink(n: Node) -> str fails { Refused } {
+    if n.fills.is_empty() || n.fills[0].color.len() != 7 || !n.fills[0].color.starts_with("#") {
+        fail Refused { message: "${n.name}: expected an opaque sRGB fill" }
+    }
+    let color = n.fills[0].color.clone()
+    let r = hex(color.byte(1))? * 16 + hex(color.byte(2))?
+    let g = hex(color.byte(3))? * 16 + hex(color.byte(4))?
+    let b = hex(color.byte(5))? * 16 + hex(color.byte(6))?
+    "ui.Color.srgb(${r}u8,${g}u8,${b}u8,1.0)"
+}
+
+/// Only this importer may interpolate a design value into Blood source.
+priv fn literal(text: str) -> str fails { Refused } {
+    for i in 0..text.len() {
+        if text.byte(i) < 32 || text.byte(i) == '$' {
+            fail Refused { message: "Use one line per text layer, without Blood interpolation" }
+        }
+    }
+    std.json.encode(text.clone())
+}
+
+priv fn mono(style: TextStyle) -> bool fails { Refused } {
+    let family = std.text.lower(style.font_family)
+    let monospaced: Vec<str> = ["sf mono", "menlo", "ibm plex mono", "jetbrains mono", "monospace"]
+    let proportional: Vec<str> = ["inter", "system", "system-ui", "sf pro", "sf pro display", "sf pro text", "sans-serif"]
+    if monospaced.contains(family) { return true }
+    if !proportional.contains(family) {
+        fail Refused { message: "No native typeface mapping for '$family'. Use Inter, SF Pro or a mono family." }
+    }
+    if style.font_weight < 700.0 { fail Refused { message: "This study supports mono and bold" } }
+    false
+}
+
+priv struct Rail { fields: str, shaping: (f64, f64) }
+
+priv fn rail(d: Design, name: str) -> Rail needs { std.sys.Process } fails { Refused } {
+    let board = d.board(name)?
+    if board.w != 1000.0 || sorted_names(board.children) != sorted_roles() {
+        fail Refused { message: "$name: expected a 1000-unit board with one slot per role" }
+    }
+    let xs = Vec.new<f64>()
+    let ys = Vec.new<f64>()
+    for role in roles() {
+        let n = single(board.children, role, name)?
+        if n.kind != "rect" || n.x < 0.0 || n.y < 0.0 || n.w <= 0.0 || n.h <= 0.0 || n.x + n.w > 1000.0 || n.y + n.h > 1000.0 {
+            fail Refused { message: "$name/$role: draw a rectangle inside the board" }
+        }
+        xs.push(n.x + n.w / 2.0)
+        ys.push(n.y + n.h / 2.0)
+    }
+    let (x, y) = (xs[0], ys[0])
+    let (dx, dy) = (xs[1] - x, ys[1] - y)
+    let even = !(dx == 0.0 && dy == 0.0)
+    for i in 0..4 {
+        if xs[i] != x + i.to_f64() * dx || ys[i] != y + i.to_f64() * dy { even = false }
+    }
+    if !even { fail Refused { message: "$name: space the roles evenly along a line" } }
+    Rail { fields: "x: $x, y: $y, dx: $dx, dy: $dy", shaping: (xs[1], ys[1]) }
+}
+
+priv fn skin(d: Design, name: str) -> str needs { std.sys.Process } fails { Refused } {
+    let board = d.board("Pipeline")?
+    let parts = Vec.new<Node>()
+    let labels = Vec.new<Node>()
+    for n in board.children {
+        if n.kind == "instance" { parts.push(n.clone()) }
+        if n.kind == "text" { labels.push(n.clone()) }
+    }
+    if sorted_names(parts) != sorted_roles() { fail Refused { message: "$name: expected one instance per role" } }
+    let out = "priv fn paper_$name() -> ui.Color { ${ink(board)?} }\n"
+    out.push("priv fn style_$name(i: u64) -> StageMark {")
+    let order = roles()
+    for i in 0..4 {
+        let role = order[i].clone()
+        let part = single(parts, role, name)?
+        let context = "$name/$role"
+        let pulse = single(part.children, "Pulse [width=span]", context)?
+        let joint = single(part.children, "Joint", context)?
+        let initial = std.text.from_utf8_slice([role.byte(0) - 32]) catch { _ => fail Refused { message: "Invalid role" } }
+        let label = single(labels, "$initial${role[1..role.len()]} [color=highlight:fixed]", name)?
+        let mark = "StageMark { key: \"$role\", label: ${literal(label.text.content)?}, ink: ${ink(joint)?}, accent: ${ink(pulse)?}, mono: ${mono(label.text.style)?}, span: ${six(pulse.w)?}, weight: ${six(pulse.h)?}, radius: ${six(joint.w / 2.0)?} }"
+        out.push(if i < 3 { "\n    if i == $i { return $mark }" } else { "\n    $mark" })
+    }
+    out.push("\n}")
+    move out
+}
+
+priv fn replace_once(text: str, key: str, with: str) -> str fails { Refused } {
+    if text.split(key).len() != 2 { fail Refused { message: "Expected one ${key.trim()}" } }
+    text.replace(key, with)
+}
+
+/// Only the staged SDK knows about the extra workspace member.
+priv fn stage_sdk(here: str, sdk: str, target: str) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let _ = run("mkdir", [target.clone()])?
+    for name in ["pkg", "src", "scripts", "tools"] {
+        let _ = run("cp", ["-R", "$sdk/$name", "$target/$name"])?
+    }
+    let toolchain = run("realpath", ["$sdk/.toolchain"])?
+    let _ = run("ln", ["-s", toolchain.trim().clone(), "$target/.toolchain"])?
+    let _ = run("cp", ["-R", "$here/placement", "$target/pkg/placement"])?
+    write("$target/workspace.blood", replace_once(read("$sdk/workspace.blood")?, "\"pkg/motion\",", "\"pkg/motion\",\n        \"pkg/placement\",")?)?
+    write("$target/src/package.blood", replace_once(read("$sdk/src/package.blood")?, "Dep { name: \"motion\" }", "Dep { name: \"motion\" }\n        Dep { name: \"placement\" }")?)?
+}
+
+priv struct Job { here: str, pulse: str, cli: str, sdk: str, out: str }
+
+priv fn build(j: Job) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Refused } {
+    let skins = Vec.new<str>()
+    for name in ["welch", "xkcd", "blood"] {
+        skins.push(skin(Design { cli: j.cli.clone(), path: "${j.here}/$name.bleed" }, name)?)
+    }
+    let layout = Design { cli: j.cli.clone(), path: "${j.here}/layout.bleed" }
+    let column = rail(layout, "Column")?
+    let row = rail(layout, "Row")?
+    let diagram = read("${j.here}/diagram.blood.in")?.replace("@COLUMN@", column.fields).replace("@ROW@", row.fields)
+    let track = std.text.join([short(column.shaping.0), short(column.shaping.1), short(row.shaping.0), short(row.shaping.1)], ", ")
+    let adapter = read("${j.here}/adapter.blood.in")?.replace("@SHAPING@", track)
+    make_dir(j.out)?
+    if j.sdk.is_empty() {
+        // Simulate the current single-module linker using the same source.
+        let source = read("${j.here}/placement/layout.blood")?
+        let cut = source.find("\n\n") catch { _ => fail Refused { message: "placement/layout.blood needs a namespace header" } }
+        let inline = source[cut + 2..source.len()].clone().replace("pub struct ", "priv struct ").replace("pub fn ", "priv fn ")
+        diagram = "${inline.replace("pub ", "")}\n${diagram.replace("placement.", "")}"
+    } else {
+        stage_sdk(j.here, j.sdk, "${j.out}/sdk")?
+    }
+    let pieces: Vec<str> = [move diagram]
+    for s in skins { pieces.push(s.clone()) }
+    let core = std.text.join(pieces, "\n")
+    make_dir("${j.out}/native/src")?
+    write("${j.out}/native/src/main.blood", "${read("${j.here}/standalone.blood")?}\n$core")?
+    write("${j.out}/pipeline.blood", "$adapter\n$core")?
+    let compiler = std.sys.Env.var("PULSE_COMPILER") ?? "${j.pulse}/.build/pulsec"
+    let parts = run(compiler, ["parts", "${j.out}/pipeline.blood"])?
+    write("${j.out}/parts.json", parts)?
+    let info: Parts = parse(parts)?
+    write("${j.out}/steps.pin", "${info.digest}\n")?
+    make_dir("${j.out}/takes")?
+    let _ = run("cp", ["-R", "${j.pulse}/films/graphics/takes/.", "${j.out}/takes"])?
+    let lesson = read("${j.here}/lesson.pulse")?
+    for name in ["welch", "xkcd", "blood"] {
+        write("${j.out}/$name.pulse", lesson.replace("style \"welch\"", "style \"$name\""))?
+    }
+}
+
+/// Place the standalone movie between the third and fourth spoken turns. The film
+/// compiler runs the full media probe when it checks replay.pulse.
+priv fn replay(out: str) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let movie = "$out/direct.mp4"
+    let frames = run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", movie.clone()])?
+    let count = std.num.parse_u64(frames.trim()) catch { _ => 0 }
+    let lesson = read("$out/xkcd.pulse")?
+    if count < 2 || lesson.split("\nturn display\n").len() != 2 || !lesson.contains("\ncast\n") {
+        fail Refused { message: "Expected a playable direct.mp4 and a single display turn" }
+    }
+    let at = lesson.find("\ncast\n") catch { _ => fail Refused { message: "Expected a cast" } }
+    let cast = "${lesson[0..at]}\ncast\n  demo = clip(\"direct.mp4\")\n${lesson[at + 6..lesson.len()]}"
+    write("$out/replay.pulse", cast.replace("\nturn display\n", "\ninsert demo as replay\n\nturn display\n"))?
+    let sum = run("shasum", ["-a", "256", movie.clone()])?
+    write("$out/demo.pin", "sha256:${sum[0..64]}\n")?
+}
+
+priv fn job(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Refused } {
+    if args.len() < 2 { return false }
+    let here = args[0].clone()
+    let pulse = "$here/../.."
+    let cli = std.sys.Env.var("BLEED_CLI") ?? ""
+    let sdk = ""
+    let out = ""
+    let again = false
+    let i = 1
+    loop {
+        if i >= args.len() { break }
+        let a = args[i].clone()
+        if (a == "--cli" || a == "--sdk") && i + 1 < args.len() {
+            if a == "--cli" { cli = args[i + 1].clone() } else { sdk = args[i + 1].clone() }
+            i += 2
+            continue
+        }
+        if a == "--replay" { again = true }
+        else if a.starts_with("-") || !out.is_empty() { return false }
+        else { out = a.clone() }
+        i += 1
+    }
+    if out.is_empty() { return false }
+    if again { replay(out)?; return true }
+    if cli.is_empty() {
+        let pins: Pins = parse(read("$pulse/stack.lock.json")?)?
+        let pinned = "$pulse/.build/stack/${pins.bloodshot.revision[0..7]}-${pins.bleed.revision[0..7]}/bin/bleed"
+        cli = if std.sys.Fs.exists(pinned) ?? false { move pinned } else { "bleed" }
+    }
+    build(Job { here: move here, pulse: move pulse, cli: move cli, sdk: move sdk, out: move out })?
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let handled = try { job(std.os.args())? } catch {
+            e => { std.sys.Stdio.eprintln("pack: ${e.message}"); return 1 }
+        }
+        if handled { return 0 }
+        std.sys.Stdio.eprintln(USAGE)
+        2
+    }
+}

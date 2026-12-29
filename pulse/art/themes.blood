@@ -1,0 +1,77 @@
+/// Palettes and lettering of the eighteen Pulse styles. Page CSS stays with the HTML renderer.
+namespace art
+
+@derive(std.Json)
+pub struct Pigment { name: str, value: str }
+@derive(std.Json)
+pub struct Face { family: str, file: str, weights: str = "400 700", slant: str = "normal" }
+
+/// What a style declares. Empty accent, warn and bar take their fallbacks in `theme`.
+pub struct Palette {
+    paper: str, ink: str, surface: str, grey: str, rule: str, signal: str, text: str, flag: str, ok: str,
+    accent: str = "", warn: str = "", bar: str = "",
+}
+
+@derive(std.Json)
+pub struct Colors {
+    paper: str, ink: str, surface: str, grey: str, rule: str, mute: str, bar: str, signal: str,
+    accent: str, accent_dark: str, flag: str, ok: str, warn: str,
+}
+
+@derive(std.Json)
+pub struct Theme { name: str, font: str, colors: Colors, pigments: Vec<Pigment> = [], faces: Vec<Face> = [] }
+
+priv struct Extras { pigments: Vec<Pigment> = [], faces: Vec<Face> = [] }
+
+priv fn theme(name: str, font: str, p: Palette, extras: Extras) -> Theme {
+    let colors = Colors {
+        paper: p.paper.clone(), ink: p.ink.clone(), surface: p.surface.clone(), grey: p.grey.clone(),
+        rule: p.rule.clone(), mute: p.rule.clone(), bar: fallback(p.bar, p.grey), signal: p.signal.clone(),
+        accent: fallback(p.accent, p.signal), accent_dark: p.text.clone(), flag: p.flag.clone(),
+        ok: p.ok.clone(), warn: fallback(p.warn, p.text),
+    }
+    Theme { name: name.clone(), font: font.clone(), colors: move colors,
+            pigments: extras.pigments.clone(), faces: extras.faces.clone() }
+}
+priv fn fallback(value: str, other: str) -> str { if value.is_empty() { other.clone() } else { value.clone() } }
+
+pub fn themes() -> Vec<Theme> {
+    [
+        theme("blood", "'Pulse Display','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#10090C", ink: "#FFF3E9", surface: "#241015", grey: "#E2BDBE", rule: "#72343F", signal: "#FF414C", text: "#FF6267", flag: "#361017", ok: "#83EBC6", accent: "#FF4C56", warn: "#FFA884", bar: "#D04C59" }, faces: [Face { family: "Pulse Display", file: "display", weights: "400 900" }]),
+        theme("real_engineering", "'Avenir Next Condensed','DIN Condensed','Arial Narrow','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#18222D", ink: "#F4EBD9", surface: "#233444", grey: "#C2CFD4", rule: "#687D88", signal: "#FFBD65", text: "#FFBD65", flag: "#203547", ok: "#9AD4B7" }, .{}),
+        theme("swiss", "'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#F5F1E8", ink: "#141413", surface: "#FBF8F1", grey: "#534F48", rule: "#DCD7CB", signal: "#D9381E", text: "#BD2E18", flag: "#E9E2D4", ok: "#375944" }, .{}),
+        theme("obsidian", "'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#111214", ink: "#F3EFE6", surface: "#1B1D22", grey: "#C3C1BA", rule: "#383A41", signal: "#D98A1E", text: "#EAAA50", flag: "#25272C", ok: "#A5C499" }, .{}),
+        theme("hinoki", "Baskerville,Georgia,serif",
+              Palette { paper: "#EFE6D8", ink: "#261C15", surface: "#F7F1E7", grey: "#604837", rule: "#DFCBB1", signal: "#C84B28", text: "#96381F", flag: "#DFCBB1", ok: "#495838" }, .{}),
+        theme("braun", "'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#EAEAE6", ink: "#242422", surface: "#F3F3EF", grey: "#4E524B", rule: "#D2D3CD", signal: "#E85D1A", text: "#A5370A", flag: "#DADCD5", ok: "#5A6B53", accent: "#BB4411" }, .{}),
+        theme("glass", "-apple-system,BlinkMacSystemFont,'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#E6DFD6", ink: "#272524", surface: "#F7F5F0", grey: "#55504B", rule: "#D0C9C1", signal: "#624A40", text: "#5A4338", flag: "#DCD4C8", ok: "#3F574D" }, .{}),
+        theme("riso", "'Arial Black','Helvetica Neue',sans-serif",
+              Palette { paper: "#F4EFE4", ink: "#1D3B8B", surface: "#FBF7EE", grey: "#344875", rule: "#D8D5D3", signal: "#E84A3C", text: "#AD2F27", flag: "#F6DAD0", ok: "#1D3B8B" }, .{}),
+        theme("vox", "'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#FBF7ED", ink: "#202224", surface: "#FFFCF5", grey: "#535655", rule: "#D3CEC2", signal: "#BA4527", text: "#A93921", flag: "#F8EDC9", ok: "#234DA9" }, pigments: [Pigment { name: "marker", value: "#FFE339" }, Pigment { name: "sea", value: "#E2ECEA" }, Pigment { name: "land", value: "#B0C3B6" }, Pigment { name: "coast", value: "#678881" }]),
+        theme("wendover", "'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#0C1929", ink: "#F2F6F7", surface: "#142637", grey: "#B3C6D3", rule: "#354F62", signal: "#FFB64C", text: "#FFC164", flag: "#15283A", ok: "#63C8BC" }, pigments: [Pigment { name: "sea", value: "#102337" }, Pigment { name: "land", value: "#25445A" }, Pigment { name: "coast", value: "#507589" }]),
+        theme("branch", "'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#111E30", ink: "#F5F8FD", surface: "#192C42", grey: "#BCD0E4", rule: "#3F5974", signal: "#FFB455", text: "#FFC06D", flag: "#111E30", ok: "#67DDC2", warn: "#FF9985", bar: "#7B9FC6" }, pigments: [Pigment { name: "wash", value: "#4A3524" }]),
+        theme("codingtrain", "'Chalkboard SE','Comic Sans MS','Arial Rounded MT Bold',sans-serif",
+              Palette { paper: "#FFF9EE", ink: "#302044", surface: "#FFFCF6", grey: "#514561", rule: "#D8C9CC", signal: "#D91B66", text: "#B71051", flag: "#FFF9EE", ok: "#096654", warn: "#AC4416", bar: "#6B60B9" }, pigments: [Pigment { name: "wash", value: "#FFE27C" }]),
+        theme("xkcd", "'Pulse Hand','xkcd Script','Comic Neue','Comic Sans MS',cursive",
+              Palette { paper: "#FEFEFC", ink: "#141414", surface: "#FEFEFC", grey: "#4F4F4F", rule: "#C9C9C6", signal: "#D4281C", text: "#C22115", flag: "#FEFEFC", ok: "#2A6A35", warn: "#C22115", bar: "#8D8D8A" }, pigments: [Pigment { name: "blue", value: "#2B66B0" }, Pigment { name: "wash", value: "#F1EBD2" }], faces: [Face { family: "Pulse Hand", file: "hand" }]),
+        theme("3b1b", "'Pulse Serif','CMU Serif','Latin Modern Roman','Cambria Math',Georgia,serif",
+              Palette { paper: "#111111", ink: "#FFFFFF", surface: "#16181E", grey: "#DDDDDD", rule: "#444444", signal: "#58C4DD", text: "#58C4DD", flag: "#111111", ok: "#83C167", warn: "#FC6255" }, pigments: [Pigment { name: "gold", value: "#F0C656" }, Pigment { name: "yellow", value: "#FFFF00" }, Pigment { name: "violet", value: "#B189C6" }, Pigment { name: "grid", value: "#29ABCA" }, Pigment { name: "wash", value: "#33301A" }], faces: [Face { family: "Pulse Serif", file: "serif" }, Face { family: "Pulse Serif", file: "serif-italic", slant: "italic" }]),
+        theme("welch", "'Pulse Sans','Myriad Pro','Source Sans 3','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#111010", ink: "#F4ECDC", surface: "#1A1817", grey: "#C4B8A2", rule: "#3D3832", signal: "#FFD35A", text: "#FFD35A", flag: "#111010", ok: "#8FB58A", warn: "#F0876A", bar: "#948979" }, pigments: [Pigment { name: "gold", value: "#FFD35A" }, Pigment { name: "tan", value: "#DFD0B9" }, Pigment { name: "brown", value: "#948979" }, Pigment { name: "blue", value: "#6FB7C4" }, Pigment { name: "wash", value: "#332B1A" }], faces: [Face { family: "Pulse Sans", file: "sans", weights: "200 900" }]),
+        theme("kurzgesagt", "'Arial Rounded MT Bold','Varela Round',Nunito,'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#1A1040", ink: "#FFF8EC", surface: "#271A5C", grey: "#C9BCEB", rule: "#4B3894", signal: "#FFC24B", text: "#FFC24B", flag: "#1A1040", ok: "#5FE0B0", accent: "#FF8A3D", warn: "#FF7A9A", bar: "#9A80EA" }, pigments: [Pigment { name: "gold", value: "#FFC24B" }, Pigment { name: "violet", value: "#CDB0FF" }, Pigment { name: "blue", value: "#A3D3FF" }, Pigment { name: "wash", value: "#3A2A7E" }]),
+        theme("mustard", "Futura,'Avenir Next','Century Gothic','Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#F0B840", ink: "#16262F", surface: "#F8DDA0", grey: "#3E3726", rule: "#C98E22", signal: "#AE2F19", text: "#84200F", flag: "#F0B840", ok: "#0E454B", warn: "#84200F", bar: "#1F6468" }, pigments: [Pigment { name: "gold", value: "#84200F" }, Pigment { name: "violet", value: "#5A2F4C" }, Pigment { name: "blue", value: "#1F6468" }, Pigment { name: "wash", value: "#FDF4DC" }]),
+        theme("fireship", "'Pulse Display','Inter Tight',Inter,'Helvetica Neue',Helvetica,Arial,sans-serif",
+              Palette { paper: "#0D0E12", ink: "#F7F8FA", surface: "#16181F", grey: "#AEB6C4", rule: "#2C303B", signal: "#FF5A1F", text: "#FF8038", flag: "#0D0E12", ok: "#7EE787", warn: "#FF7B72", bar: "#737C8F" }, pigments: [Pigment { name: "gold", value: "#FFC83D" }, Pigment { name: "violet", value: "#D2A8FF" }, Pigment { name: "blue", value: "#79C0FF" }, Pigment { name: "wash", value: "#33190F" }], faces: [Face { family: "Pulse Display", file: "display", weights: "400 900" }, Face { family: "Pulse Code", file: "code", weights: "400 800" }]),
+    ]
+}

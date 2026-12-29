@@ -61,6 +61,16 @@ priv fn evidence(folder: str, key: str, needle: str, line: u64) needs { std.sys.
     fail Issue { line, detail: "No matching evidence line. Expected line \"$needle\" in $path" }
 }
 
+/// A 1-line project-specific rig cutaway (.mp4/.mov/.webm/.png/.jpg/.jpeg), verified at check time.
+priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } fails { Issue } {
+    let ok=key.ends_with(".mp4") || key.ends_with(".mov") || key.ends_with(".webm")
+        || key.ends_with(".png") || key.ends_with(".jpg") || key.ends_with(".jpeg")
+    if !ok { fail Issue { line, detail: "Rig must be a video or image (.mp4, .mov, .webm, .png, .jpg, .jpeg), got $key" } }
+    let path=std.path.join(folder,key)
+    if !(std.sys.Fs.exists(path) ?? false) { fail Issue { line, detail: "Rig file not found: $path" } }
+    path
+}
+
 pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails { Issue } {
     let s = Story {}
     let line = 0u64
@@ -123,6 +133,15 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         } else if kind=="layout" {
             current=key.clone()
             used.push(key.clone())
+        } else if kind=="rig" && w.len()>=3 {
+            let resolved=rig_file(folder,key,line)?
+            let caption=if w.len()>3 { rest(w,3) } else { "" }
+            if chars(caption)>38 { fail Issue {line,detail:"Shorten this rig caption to 38 characters"} }
+            e.from=move resolved
+            e.to=move caption
+            e.extra=base_name(key)
+            current="rig"
+            used.push("rig")
         } else if kind=="code" && w.len()==4 {
             on_screen(current,"diff",kind,line)?
             let rows=(std.sys.Fs.read_text(std.path.join(folder,key)) ?? "").lines()
@@ -178,7 +197,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         } else if kind=="move" {
             fail Issue {line,detail:"move is gone. The map places each node from its flows"}
         } else {
-            fail Issue {line,detail:"Unknown cue. Use goal, change, mechanism, criterion, proof FILE LINE, limit, decision, say, layout NAME, before, after, code FILE N, delta LABEL | BEFORE | AFTER, choice CHOSEN | INSTEAD OF | WHY, flow A B, unflow A B, step KEY TEXT or state KEY ready|running|failed|passed"}
+            fail Issue {line,detail:"Unknown cue. Use goal, change, mechanism, criterion, proof FILE LINE, limit, decision, say, layout NAME, rig PATH [CAPTION], before, after, code FILE N, delta LABEL | BEFORE | AFTER, choice CHOSEN | INSTEAD OF | WHY, flow A B, unflow A B, step KEY TEXT or state KEY ready|running|failed|passed"}
         }
         if kind=="before" {
             if pending {fail Issue {line,detail:"Finish the previous comparison with after"}}

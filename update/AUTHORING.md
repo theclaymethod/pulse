@@ -35,6 +35,7 @@ One example of each is in [examples](examples): [brief](examples/brief.update), 
 | Proof | `FRAME proof FILE LINE` | Required, and before `decision`. `FILE` is relative to the update. `LINE` must be one whole line of it; indentation and repeated spaces are ignored. It confirms the citation, not the experiment. |
 | Spoken line | `FRAME say TEXT` | At most 240 characters. Heard, not drawn. See narration below. |
 | Cut | `FRAME layout NAME` | Switches the page. A body cue is refused unless its layout is on screen. |
+| Project rig | `FRAME rig PATH [CAPTION]` | 1-line cutaway to a pre-created project rig (`.mp4`, `.mov`, `.webm`, `.png`, `.jpg`, `.jpeg`) relative to the update file. Verified at `--check` time; stays on screen until the next `FRAME layout NAME`, `FRAME rig`, or `end`. Optional caption up to 38 characters. |
 
 ## Body cues, each in its own layout
 

@@ -431,16 +431,19 @@ impl bloodshot.Painter for Story {
             let layout=s.opening.clone()
             let prev=""
             let next=""
+            let rig_caption=""
             let since=0u64
             let until=0u64
             for e in s.events {
-                if e.kind!="layout" {continue}
+                if e.kind!="layout" && e.kind!="rig" {continue}
+                let target=if e.kind=="rig" { "rig" } else { e.from.clone() }
                 if e.frame.to_f64()<=frame {
                     prev=layout.clone()
-                    layout=e.from.clone()
+                    layout=move target
+                    if e.kind=="rig" { rig_caption=e.to.clone() }
                     since=e.frame
                 } else {
-                    next=e.from.clone()
+                    next=move target
                     until=e.frame
                     break
                 }
@@ -450,7 +453,12 @@ impl bloodshot.Painter for Story {
             let page=(if !prev.is_empty() && (prev=="brief")!=(layout=="brief") {enter} else {1.0})
                 *(if !next.is_empty() && (next=="brief")!=(layout=="brief") {leave} else {1.0})
             let body=enter*leave
-            if layout=="brief" { brief(s,frame,page,mut view,mut stage,mut pen) } else {
+            if layout=="brief" { brief(s,frame,page,mut view,mut stage,mut pen) }
+            else if layout=="rig" {
+                if !rig_caption.is_empty() {
+                    put(mut view,mut stage,"rigcap",rig_caption,LEFT,120.0,MEASURE,face(56.0,ui.FACE_BOLD,fg(body)))
+                }
+            } else {
                 let _=para(s,frame,"goal change mechanism decision",Type {lead:84.0,..face(76.0,ui.FACE_BOLD,fg(page))},LEFT,120.0,MEASURE,2,"page",mut view,mut stage)
                 if layout=="diff" { diff(s,frame,body,mut view,mut stage) }
                 else if layout=="compare" { compare(s,frame,body,mut view,mut stage) }

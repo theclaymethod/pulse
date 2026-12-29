@@ -17,12 +17,30 @@ pub struct Part { shape: Shape, pose: bloodshot.Transform3D, paint: u64, glow: f
 pub struct Label { text: str, at: bloodshot.V3, alpha: f64, size: f64 = 17.0 }
 pub struct World { parts: Vec<Part> = [], labels: Vec<Label> = [] }
 
+@derive(std.Json)
 pub struct Channel {
+    verb: str = "", curve: str = "",
     name: str, initial: f64, low: f64, high: f64, over: f64,
     unit: str = "", natural: bool = false, identity: bool = false,
 }
+@derive(std.Json)
 pub struct Region { name: str, x: f64, y: f64, w: f64, h: f64 }
+@derive(std.Json)
+pub struct GraphicArg { name: str, kind: str, text: str, number: f64, unit: str }
+@derive(std.Json)
+pub struct Artwork {
+    args: Vec<GraphicArg> = [],
+    paper: Vec<u8> = [], ink: Vec<u8> = [],
+    kind: str = "", source: str = "", take: u64 = 0, style: str = "", aspect: str = "1:1", key: str = "",
+}
+@derive(std.Json)
 pub struct Thing {
+    anchors: Vec<Anchor> = [], styles: Vec<str> = [],
+    media: Media = Media {}, mix: str = "", cues: str = "", poses: Vec<Pose> = [],
+    motion: bool = false,
+    art: Artwork = Artwork {},
+    digest: str = "", source_line: u64 = 0, module: str = "", code: str = "",
+    layout: str = "", desk_x: f64 = 0.0, desk_y: f64 = 0.0, desk_scale: f64 = 1.0,
     name: str, kind: str, line: u64, channels: Vec<Channel> = [], parts: Vec<str> = [], count: u64 = 0,
     names: Vec<str> = [], path: str = "", text: Vec<str> = [], place: str = "", regions: Vec<Region> = [], length: f64 = 0.0,
 }
@@ -37,7 +55,8 @@ pub const HEAT: u64 = 3
 pub const PALE: u64 = 4
 pub const PEOPLE: u64 = 5
 
-pub fn Thing.flat(t: Thing) -> bool { t.kind == "recording" || t.kind == "source" }
+pub fn Thing.external(t: Thing) -> bool { t.kind == "scene" || t.kind == "clip" }
+pub fn Thing.flat(t: Thing) -> bool { t.external() || t.kind == "recording" || t.kind == "source" || t.kind == "rolling_circle" || t.kind == "blood" || t.kind == "graphic" }
 pub fn Thing.channel(t: Thing, name: str) -> Option<u64> {
     for i in 0..t.channels.len() { if t.channels[i].name == name { return .Some(i) } }
     .None
@@ -147,7 +166,9 @@ priv fn item_slot(i: u64, at: Vec<f64>) -> f64 {
     let part = at[2] - done
     let late = glide(cap(at[0] - n))
     let slot = n - done
-    if n < done { return -1.5 }
+    // Leave the newest departure in view. Earlier messages continue off the
+    // end of the track while the next one takes the exit position.
+    if n < done { return -1.5 - 3.0 * (at[2] - n - 1.0) }
     if n == done { slot = -1.5 * glide(part / 0.6) } else { slot -= glide((part - 0.4) / 0.6) }
     slot + (1.0 - late) * AWAY
 }
@@ -187,6 +208,7 @@ priv fn fifo_witness(t: Thing, channel: str, at: Vec<f64>) -> Witness {
         let n = i.to_f64()
         if channel == "joined" && n + 1.0 != std.f64.ceil(at[0]) { continue }
         if n + 1.0 > std.f64.ceil(at[0]) { continue }
+        if n + 1.0 < at[2] { continue }
         let x = slot_x(t, item_slot(i, at))
         let crown = std.num.max(0.0, 0.39 - 0.54 * at[1])
         w.groups.push([v(x, 0.05 * at[1] + item_height(at[1]) + crown + 0.07, 0.0)])
@@ -202,48 +224,6 @@ priv fn fifo_extent(t: Thing, part: str) -> Vec<bloodshot.V3> {
 }
 
 // ── dispatch ──────────────────────────────────────────────────────────────────────────────────
-pub const KINDS: str = "thrust_bearing, fifo, source, recording"
-pub fn cast_thing(m: Member) -> Thing fails { Problem } {
-    let t = Thing { name: m.name.clone(), kind: m.kind.clone(), line: m.line }
-    if m.kind == "thrust_bearing" {
-        t.count = 14
-        t.parts = ["contacts", "rings"]
-        t.channels = [Channel { name: "load", initial: 0.0, low: 0.0, high: 1.0, over: 0.5 },
-            Channel { name: "gap", initial: 0.0, low: 0.0, high: 1.5, over: 0.8 },
-            Channel { name: "turned", initial: 0.0, low: -3600.0, high: 3600.0, over: 1.2, unit: "deg" }]
-    } else if m.kind == "fifo" {
-        t.parts = ["front"]
-        for a in m.args { if a.kind == "string" { t.names.push(a.text.clone()) } }
-        t.count = t.names.len()
-        if t.count < 2 || t.count > 6 { fail Problem { code: "T2", line: m.line, message: "fifo needs 2 to 6 names, in arrival order" } }
-        let n = t.count.to_f64()
-        t.channels = [Channel { name: "joined", initial: n, low: 0.0, high: n, over: 1.0 },
-            Channel { name: "buffer", initial: 0.0, low: 0.0, high: 1.0, over: 1.0, identity: true },
-            Channel { name: "served", initial: 0.0, low: 0.0, high: n, over: 1.2 }]
-    } else if m.kind == "source" || m.kind == "recording" {
-        if m.kind == "recording" { t.channels = [Channel { name: "clock", initial: 0.0, low: 0.0, high: 0.0, over: 0.0, unit: "s", natural: true }] }
-        for a in m.args {
-            if a.kind == "string" && a.name.is_empty() { t.path = a.text.clone() }
-            if a.kind == "string" && a.name == "has" { t.text = [a.text.clone()] }
-            if a.kind == "box" {
-                t.parts.push(a.name.clone())
-                t.regions.push(Region { name: a.name.clone(), x: a.items[0], y: a.items[1], w: a.items[2], h: a.items[3] })
-            }
-        }
-    } else { fail Problem { code: "T2", line: m.line, message: "No kind called ${m.kind}", help: "The library has $KINDS" } }
-    for a in m.args {
-        if a.name.is_empty() || a.kind == "box" || a.name == "has" { continue }
-        if a.name == "balls" && m.kind == "thrust_bearing" {
-            // Neighbouring balls must clear each other on the pitch circle.
-            if a.number < 3.0 || a.number > 16.0 { fail Problem { code: "T2", line: m.line, message: "balls must be 3 to 16 to fit this pitch circle" } }
-            t.count = a.number.to_u64()
-            continue
-        }
-        let .Some(i) = t.channel(a.name) else { fail Problem { code: "T2", line: m.line, message: "${m.kind} has no setting ${a.name}" } }
-        t.channels[i].initial = a.number
-    }
-    move t
-}
 /// Numbers a line can speak or show, so the picture and the words share one source.
 pub fn Thing.fact(t: Thing, name: str) -> Option<u64> {
     if (t.kind == "thrust_bearing" && name == "balls") || (t.kind == "fifo" && name == "count") { .Some(t.count) } else { .None }

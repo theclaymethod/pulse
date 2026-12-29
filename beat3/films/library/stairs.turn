@@ -1,0 +1,42 @@
+import "std:math"
+import "std:engineering"
+
+film "Why does a staircase count in pairs?"
+  frame 1080x1440 at 30
+  voice en-US-AvaMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+  style "3b1b"
+  audience "Anyone who can multiply a rectangle."
+  goal "Find the sum of the first few counting numbers by doubling the shape."
+
+let rows = 6
+let width = rows + 1
+let both = rows * width
+let half = both / 2
+
+use triangular_array as picture
+  drawing = dots
+  rows = @rows
+
+turn build
+  look at dots fill 96%
+  say "One dot. Then two. Then three." as growing | "Keep going until row {rows}."
+  draw dots.build during growing
+
+use teardown as proof
+  subject = dots
+  start = single
+  open = paired
+  seated = single
+  separate = "Take a copy and turn it upside down."
+  detail = "Every short row meets a long one."
+  reassemble = "Pull them apart. Each staircase is exactly half."
+
+turn fit
+  say "Put them back." as fit | "Count across the top." as measure
+  drive dots to paired during fit
+  enter dots.measure during measure
+
+turn count
+  say "{rows} rows of {width} make {both}." | "So one staircase has {half} dots." as half
+  enter dots.answer before half over 300ms
+  claim half from dots.count equals @half

@@ -1,0 +1,64 @@
+import "std:experiment"
+import "std:teaching"
+import "std:directing"
+
+film "Can two blocks balance three?"
+  frame 1080x1440 at 30
+  voice en-US-AvaMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+  style "xkcd"
+  audience "Someone who has sat on a seesaw."
+  goal "Use weight times distance to balance unequal loads."
+
+let heavy = 3
+let light = 2
+let arm = 2
+let moment = heavy * arm
+let small = light * arm
+let reach = moment / light
+
+use balance as first
+  beam = original
+  left = @heavy
+  right = @light
+  near = @arm
+  far = @arm
+
+use balance as second
+  beam = trial
+  left = @heavy
+  right = @light
+  near = @arm
+  far = @arm
+  released = 1
+  show = 1
+
+pose trial.level = (rightarm = @reach)
+
+turn setup
+  look at original fill 96%
+  say "{heavy} blocks on the left. {light} on the right." | "Both sit {arm} marks from the pivot."
+
+use predict_pose as drop
+  question = "Let go. Which side drops?"
+  subject = original
+  answer = original.release
+  finish = free
+  reveal = "The heavier side drops."
+
+turn read
+  say "Multiply the blocks by their distance." as show | "That's {moment} against {small}."
+  change original.products to 1 during show
+
+use controlled_pair as test
+  panel = beams
+  reference = original
+  trial = trial
+  variable = rightarm
+  finish = level
+  line = "On the lower beam, slide the lighter stack one mark farther out."
+
+turn result
+  cut to trial fill 98%
+  say "{light} times {reach} is {moment}." as right | "Same turning effect. Different weights." as both
+  claim right from trial.rightmoment equals @moment
+  claim both from trial.leftmoment equals @moment

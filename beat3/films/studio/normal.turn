@@ -1,0 +1,12 @@
+film "The title at its original speed"
+  frame 1080x1440 at 30
+  voice en-US-AndrewMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+
+cast
+  screen = clip("../../examples/studio.mp4", cues = "studio.cues.json", start = ready)
+
+turn play
+  look at screen fill 96%
+  say "Press play to watch the headline land."
+  drive screen from ready to headline over 1.2s
+  rest 100ms

@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "rate": "30",
+  "size": [
+    1160,
+    840
+  ],
+  "media": {
+    "studio": "../../examples/studio.mp4"
+  },
+  "markers": {
+    "ready": 0,
+    "headline": 36,
+    "first": 72,
+    "counter": 96,
+    "third": 120
+  },
+  "clips": [
+    {
+      "id": "push_in",
+      "track": 0,
+      "src": "studio",
+      "at": 0,
+      "duration": 126,
+      "audio": false,
+      "transform": {
+        "anchor_x": 410,
+        "anchor_y": 360,
+        "tx": [
+          {
+            "at": 0,
+            "value": 0,
+            "ease": "smooth"
+          },
+          {
+            "at": 8,
+            "value": 0,
+            "ease": "smooth"
+          },
+          {
+            "at": 21,
+            "value": 70,
+            "ease": "smooth"
+          },
+          {
+            "at": 36,
+            "value": 170,
+            "ease": "smooth"
+          }
+        ],
+        "ty": [
+          {
+            "at": 0,
+            "value": 0,
+            "ease": "smooth"
+          },
+          {
+            "at": 8,
+            "value": 0,
+            "ease": "smooth"
+          },
+          {
+            "at": 21,
+            "value": 24,
+            "ease": "smooth"
+          },
+          {
+            "at": 36,
+            "value": 60,
+            "ease": "smooth"
+          }
+        ],
+        "scale_x": [
+          {
+            "at": 0,
+            "value": 1,
+            "ease": "smooth"
+          },
+          {
+            "at": 8,
+            "value": 1,
+            "ease": "smooth"
+          },
+          {
+            "at": 21,
+            "value": 1.31,
+            "ease": "smooth"
+          },
+          {
+            "at": 36,
+            "value": 1.92,
+            "ease": "smooth"
+          }
+        ],
+        "scale_y": [
+          {
+            "at": 0,
+            "value": 1,
+            "ease": "smooth"
+          },
+          {
+            "at": 8,
+            "value": 1,
+            "ease": "smooth"
+          },
+          {
+            "at": 21,
+            "value": 1.31,
+            "ease": "smooth"
+          },
+          {
+            "at": 36,
+            "value": 1.92,
+            "ease": "smooth"
+          }
+        ]
+      },
+      "in": 0
+    }
+  ]
+}

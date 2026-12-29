@@ -1,0 +1,943 @@
+{
+  "takes": [
+    {
+      "text": "You start at ground level. The elevator climbs to floor 8.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "0.wav",
+      "seconds": 2.832,
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.125,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 0.133333,
+          "end": 0.366666,
+          "heard": true,
+          "word": "start"
+        },
+        {
+          "start": 0.375,
+          "end": 0.458333,
+          "heard": true,
+          "word": "at"
+        },
+        {
+          "start": 0.458333,
+          "end": 0.683333,
+          "heard": true,
+          "word": "ground"
+        },
+        {
+          "start": 0.691666,
+          "end": 0.974999,
+          "heard": true,
+          "word": "level"
+        },
+        {
+          "start": 1.216666,
+          "end": 1.249999,
+          "heard": true,
+          "word": "The"
+        },
+        {
+          "start": 1.291666,
+          "end": 1.708332,
+          "heard": true,
+          "word": "elevator"
+        },
+        {
+          "start": 1.716666,
+          "end": 1.999999,
+          "heard": true,
+          "word": "climbs"
+        },
+        {
+          "start": 2.008333,
+          "end": 2.058333,
+          "heard": true,
+          "word": "to"
+        },
+        {
+          "start": 2.066666,
+          "end": 2.308332,
+          "heard": true,
+          "word": "floor"
+        },
+        {
+          "start": 2.366666,
+          "end": 2.566666,
+          "heard": true,
+          "word": "8"
+        }
+      ]
+    },
+    {
+      "text": "Then it drops to floor 3.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "1.wav",
+      "seconds": 1.872,
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.199999,
+          "heard": true,
+          "word": "Then"
+        },
+        {
+          "start": 0.2,
+          "end": 0.266666,
+          "heard": true,
+          "word": "it"
+        },
+        {
+          "start": 0.266666,
+          "end": 0.533332,
+          "heard": true,
+          "word": "drops"
+        },
+        {
+          "start": 0.541666,
+          "end": 0.599999,
+          "heard": true,
+          "word": "to"
+        },
+        {
+          "start": 0.6,
+          "end": 0.833333,
+          "heard": true,
+          "word": "floor"
+        },
+        {
+          "start": 0.841666,
+          "end": 1.124999,
+          "heard": true,
+          "word": "3"
+        }
+      ]
+    },
+    {
+      "text": "How many floors did you travel?",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "2.wav",
+      "seconds": 1.872,
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.141666,
+          "heard": true,
+          "word": "How"
+        },
+        {
+          "start": 0.141666,
+          "end": 0.258332,
+          "heard": true,
+          "word": "many"
+        },
+        {
+          "start": 0.266666,
+          "end": 0.616666,
+          "heard": true,
+          "word": "floors"
+        },
+        {
+          "start": 0.625,
+          "end": 0.708333,
+          "heard": true,
+          "word": "did"
+        },
+        {
+          "start": 0.716666,
+          "end": 0.783332,
+          "heard": true,
+          "word": "you"
+        },
+        {
+          "start": 0.791666,
+          "end": 1.158332,
+          "heard": true,
+          "word": "travel"
+        }
+      ]
+    },
+    {
+      "text": "You ended up 3 floors higher. That's your displacement.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "3.wav",
+      "seconds": 2.616,
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.141666,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 0.15,
+          "end": 0.308333,
+          "heard": true,
+          "word": "ended"
+        },
+        {
+          "start": 0.316666,
+          "end": 0.408332,
+          "heard": true,
+          "word": "up"
+        },
+        {
+          "start": 0.416666,
+          "end": 0.649999,
+          "heard": true,
+          "word": "3"
+        },
+        {
+          "start": 0.658333,
+          "end": 0.908333,
+          "heard": true,
+          "word": "floors"
+        },
+        {
+          "start": 0.916666,
+          "end": 1.224999,
+          "heard": true,
+          "word": "higher"
+        },
+        {
+          "start": 1.466666,
+          "end": 1.708332,
+          "heard": true,
+          "word": "That's"
+        },
+        {
+          "start": 1.716666,
+          "end": 1.799999,
+          "heard": true,
+          "word": "your"
+        },
+        {
+          "start": 1.808333,
+          "end": 2.358333,
+          "heard": true,
+          "word": "displacement"
+        }
+      ]
+    },
+    {
+      "text": "But you went up 8 floors, and down 5.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "4.wav",
+      "seconds": 1.776,
+      "words": [
+        {
+          "start": 0.033333,
+          "end": 0.133333,
+          "heard": true,
+          "word": "But"
+        },
+        {
+          "start": 0.141666,
+          "end": 0.208332,
+          "heard": true,
+          "word": "you"
+        },
+        {
+          "start": 0.208333,
+          "end": 0.316666,
+          "heard": true,
+          "word": "went"
+        },
+        {
+          "start": 0.325,
+          "end": 0.425,
+          "heard": true,
+          "word": "up"
+        },
+        {
+          "start": 0.466666,
+          "end": 0.566666,
+          "heard": true,
+          "word": "8"
+        },
+        {
+          "start": 0.575,
+          "end": 0.908333,
+          "heard": true,
+          "word": "floors"
+        },
+        {
+          "start": 0.925,
+          "end": 1.008333,
+          "heard": true,
+          "word": "and"
+        },
+        {
+          "start": 1.016666,
+          "end": 1.199999,
+          "heard": true,
+          "word": "down"
+        },
+        {
+          "start": 1.2,
+          "end": 1.525,
+          "heard": true,
+          "word": "5"
+        }
+      ]
+    },
+    {
+      "text": "Both legs count. You traveled 13 floors.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "5.wav",
+      "seconds": 2.592,
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.283333,
+          "heard": true,
+          "word": "Both"
+        },
+        {
+          "start": 0.291666,
+          "end": 0.524999,
+          "heard": true,
+          "word": "legs"
+        },
+        {
+          "start": 0.533333,
+          "end": 0.883333,
+          "heard": true,
+          "word": "count"
+        },
+        {
+          "start": 1.116666,
+          "end": 1.224999,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 1.233333,
+          "end": 1.633333,
+          "heard": true,
+          "word": "traveled"
+        },
+        {
+          "start": 1.641666,
+          "end": 1.941666,
+          "heard": true,
+          "word": "13"
+        },
+        {
+          "start": 1.941666,
+          "end": 2.333332,
+          "heard": true,
+          "word": "floors"
+        }
+      ]
+    },
+    {
+      "text": "Displacement compares the endpoints. Distance counts the whole trip.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "6.wav",
+      "seconds": 3.12,
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.533333,
+          "heard": true,
+          "word": "Displacement"
+        },
+        {
+          "start": 0.541666,
+          "end": 0.883332,
+          "heard": true,
+          "word": "compares"
+        },
+        {
+          "start": 0.883333,
+          "end": 0.9249989,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.933333,
+          "end": 1.441666,
+          "heard": true,
+          "word": "endpoints"
+        },
+        {
+          "start": 1.691666,
+          "end": 2.041666,
+          "heard": true,
+          "word": "Distance"
+        },
+        {
+          "start": 2.05,
+          "end": 2.266666,
+          "heard": true,
+          "word": "counts"
+        },
+        {
+          "start": 2.275,
+          "end": 2.325,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 2.333333,
+          "end": 2.524999,
+          "heard": true,
+          "word": "whole"
+        },
+        {
+          "start": 2.525,
+          "end": 2.858333,
+          "heard": true,
+          "word": "trip"
+        }
+      ]
+    },
+    {
+      "text": "The line shows your height over time.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "plot.wav",
+      "seconds": 1.704,
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.141666,
+          "heard": true,
+          "word": "The"
+        },
+        {
+          "start": 0.15,
+          "end": 0.391666,
+          "heard": true,
+          "word": "line"
+        },
+        {
+          "start": 0.4,
+          "end": 0.641666,
+          "heard": true,
+          "word": "shows"
+        },
+        {
+          "start": 0.641666,
+          "end": 0.708332,
+          "heard": true,
+          "word": "your"
+        },
+        {
+          "start": 0.716666,
+          "end": 0.941666,
+          "heard": true,
+          "word": "height"
+        },
+        {
+          "start": 0.983333,
+          "end": 1.124999,
+          "heard": true,
+          "word": "over"
+        },
+        {
+          "start": 1.133333,
+          "end": 1.424999,
+          "heard": true,
+          "word": "time"
+        }
+      ]
+    },
+    {
+      "text": "You start at ground level. The elevator climbs all the way to floor 8.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "wav": "retake.wav",
+      "seconds": 3.192,
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.116666,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 0.116666,
+          "end": 0.391666,
+          "heard": true,
+          "word": "start"
+        },
+        {
+          "start": 0.4,
+          "end": 0.483333,
+          "heard": true,
+          "word": "at"
+        },
+        {
+          "start": 0.491666,
+          "end": 0.708332,
+          "heard": true,
+          "word": "ground"
+        },
+        {
+          "start": 0.716666,
+          "end": 0.999999,
+          "heard": true,
+          "word": "level"
+        },
+        {
+          "start": 1.25,
+          "end": 1.2916659,
+          "heard": true,
+          "word": "The"
+        },
+        {
+          "start": 1.3,
+          "end": 1.666666,
+          "heard": true,
+          "word": "elevator"
+        },
+        {
+          "start": 1.675,
+          "end": 2.0,
+          "heard": true,
+          "word": "climbs"
+        },
+        {
+          "start": 2.066666,
+          "end": 2.216666,
+          "heard": true,
+          "word": "all"
+        },
+        {
+          "start": 2.216666,
+          "end": 2.274999,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 2.275,
+          "end": 2.391666,
+          "heard": true,
+          "word": "way"
+        },
+        {
+          "start": 2.4,
+          "end": 2.458333,
+          "heard": true,
+          "word": "to"
+        },
+        {
+          "start": 2.466666,
+          "end": 2.708332,
+          "heard": true,
+          "word": "floor"
+        },
+        {
+          "start": 2.741666,
+          "end": 2.924999,
+          "heard": true,
+          "word": "8"
+        }
+      ]
+    },
+    {
+      "text": "You take the left elevator. I take the right.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.124999,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 0.133333,
+          "end": 0.299999,
+          "heard": true,
+          "word": "take"
+        },
+        {
+          "start": 0.3,
+          "end": 0.35,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.35,
+          "end": 0.55,
+          "heard": true,
+          "word": "left"
+        },
+        {
+          "start": 0.591666,
+          "end": 0.966666,
+          "heard": true,
+          "word": "elevator"
+        },
+        {
+          "start": 1.241666,
+          "end": 1.299999,
+          "heard": true,
+          "word": "I"
+        },
+        {
+          "start": 1.308333,
+          "end": 1.491666,
+          "heard": true,
+          "word": "take"
+        },
+        {
+          "start": 1.5,
+          "end": 1.55,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 1.558333,
+          "end": 1.816666,
+          "heard": true,
+          "word": "right"
+        }
+      ],
+      "seconds": 2.064,
+      "wav": "27284c6cc8fb8d77-83cec0bbb5e1ceeb.wav",
+      "digest": "sha256:83cec0bbb5e1ceebb8fbf0c7b8600126ca72e01fe6873692d30cbf543378fe97"
+    },
+    {
+      "text": "We both go straight up to the eighth floor.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.0416659,
+          "end": 0.1166659,
+          "heard": true,
+          "word": "We"
+        },
+        {
+          "start": 0.125,
+          "end": 0.325,
+          "heard": true,
+          "word": "both"
+        },
+        {
+          "start": 0.325,
+          "end": 0.466666,
+          "heard": true,
+          "word": "go"
+        },
+        {
+          "start": 0.475,
+          "end": 0.741666,
+          "heard": true,
+          "word": "straight"
+        },
+        {
+          "start": 0.741666,
+          "end": 0.833332,
+          "heard": true,
+          "word": "up"
+        },
+        {
+          "start": 0.833333,
+          "end": 0.891666,
+          "heard": true,
+          "word": "to"
+        },
+        {
+          "start": 0.891666,
+          "end": 0.949999,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.983333,
+          "end": 1.149999,
+          "heard": true,
+          "word": "eighth"
+        },
+        {
+          "start": 1.15,
+          "end": 1.441666,
+          "heard": true,
+          "word": "floor"
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "0161cc13c169454e-1b70a49f4fda1289.wav",
+      "digest": "sha256:1b70a49f4fda12898e08ecf5efd2de4f34c03c35dea8bf083b29f9939f63cb3f"
+    },
+    {
+      "text": "I stay up here. You ride back down to the third.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.075,
+          "end": 0.15,
+          "heard": true,
+          "word": "I"
+        },
+        {
+          "start": 0.158333,
+          "end": 0.358333,
+          "heard": true,
+          "word": "stay"
+        },
+        {
+          "start": 0.366666,
+          "end": 0.449999,
+          "heard": true,
+          "word": "up"
+        },
+        {
+          "start": 0.458333,
+          "end": 0.708333,
+          "heard": true,
+          "word": "here"
+        },
+        {
+          "start": 0.958333,
+          "end": 1.033333,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 1.041666,
+          "end": 1.216666,
+          "heard": true,
+          "word": "ride"
+        },
+        {
+          "start": 1.225,
+          "end": 1.416666,
+          "heard": true,
+          "word": "back"
+        },
+        {
+          "start": 1.425,
+          "end": 1.575,
+          "heard": true,
+          "word": "down"
+        },
+        {
+          "start": 1.583333,
+          "end": 1.641666,
+          "heard": true,
+          "word": "to"
+        },
+        {
+          "start": 1.65,
+          "end": 1.708333,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 1.716666,
+          "end": 2.024999,
+          "heard": true,
+          "word": "third"
+        }
+      ],
+      "seconds": 2.28,
+      "wav": "c1de7ebe052d2364-335ab0ba1942032f.wav",
+      "digest": "sha256:335ab0ba1942032f49bf4920f7753c65d738167c69b1c804cd97911b5d1972e4"
+    },
+    {
+      "text": "I finish higher. Did I travel farther?",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.224999,
+          "heard": true,
+          "word": "I"
+        },
+        {
+          "start": 0.233333,
+          "end": 0.508333,
+          "heard": true,
+          "word": "finish"
+        },
+        {
+          "start": 0.516666,
+          "end": 0.799999,
+          "heard": true,
+          "word": "higher"
+        },
+        {
+          "start": 1.058333,
+          "end": 1.133333,
+          "heard": true,
+          "word": "Did"
+        },
+        {
+          "start": 1.141666,
+          "end": 1.208332,
+          "heard": true,
+          "word": "I"
+        },
+        {
+          "start": 1.208333,
+          "end": 1.483333,
+          "heard": true,
+          "word": "travel"
+        },
+        {
+          "start": 1.491666,
+          "end": 1.816666,
+          "heard": true,
+          "word": "farther"
+        }
+      ],
+      "seconds": 2.064,
+      "wav": "b2194da52471a7e3-e23f616d62377795.wav",
+      "digest": "sha256:e23f616d62377795bed9669bff91a9a57102904831881ab5fb143e325ca6117a"
+    },
+    {
+      "text": "Here we are again. Your trip totaled thirteen floors.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.091666,
+          "end": 0.166666,
+          "heard": true,
+          "word": "Here"
+        },
+        {
+          "start": 0.175,
+          "end": 0.241666,
+          "heard": true,
+          "word": "we"
+        },
+        {
+          "start": 0.25,
+          "end": 0.316666,
+          "heard": true,
+          "word": "are"
+        },
+        {
+          "start": 0.316666,
+          "end": 0.624999,
+          "heard": true,
+          "word": "again"
+        },
+        {
+          "start": 0.883333,
+          "end": 0.966666,
+          "heard": true,
+          "word": "Your"
+        },
+        {
+          "start": 0.966666,
+          "end": 1.191666,
+          "heard": true,
+          "word": "trip"
+        },
+        {
+          "start": 1.2,
+          "end": 1.483333,
+          "heard": true,
+          "word": "totaled"
+        },
+        {
+          "start": 1.483333,
+          "end": 1.758333,
+          "heard": true,
+          "word": "thirteen"
+        },
+        {
+          "start": 1.758333,
+          "end": 2.158333,
+          "heard": true,
+          "word": "floors"
+        }
+      ],
+      "seconds": 2.424,
+      "wav": "6f0d25c04758f702-578627cf36b469d5.wav",
+      "digest": "sha256:578627cf36b469d5797abdee1c232bb063fc5d1adb095df066cbfa77d0f2d832"
+    },
+    {
+      "text": "Mine was just eight. You traveled farther.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.208333,
+          "heard": true,
+          "word": "Mine"
+        },
+        {
+          "start": 0.216666,
+          "end": 0.374999,
+          "heard": true,
+          "word": "was"
+        },
+        {
+          "start": 0.383333,
+          "end": 0.566666,
+          "heard": true,
+          "word": "just"
+        },
+        {
+          "start": 0.575,
+          "end": 0.808333,
+          "heard": true,
+          "word": "eight"
+        },
+        {
+          "start": 1.058333,
+          "end": 1.141666,
+          "heard": true,
+          "word": "You"
+        },
+        {
+          "start": 1.15,
+          "end": 1.483333,
+          "heard": true,
+          "word": "traveled"
+        },
+        {
+          "start": 1.491666,
+          "end": 1.841666,
+          "heard": true,
+          "word": "farther"
+        }
+      ],
+      "seconds": 2.112,
+      "wav": "717f77925fc08c44-25259f0bcd16bd90.wav",
+      "digest": "sha256:25259f0bcd16bd90c55a62a6c95e496fbeeefcb924498c6ec6cdbce8fcf6841a"
+    }
+  ]
+}

@@ -1601,7 +1601,8 @@ class Checker:
     # deck
 
     def deck(self, node: s.Deck, engine: str | None = None, profile: str | None = None, style: str | None = None,
-             fit_tempo: bool = False, *, measured_pacing: bool = False, internal: bool = False) -> DeckIR:
+             fit_tempo: bool = False, *, measured_pacing: bool = False, internal: bool = False,
+             graphic_only: bool = False) -> DeckIR:
         declared = [stmt for stmt in node.stmts if isinstance(stmt, s.Style)]
         for i, stmt in enumerate(declared):
             if i:
@@ -1739,7 +1740,9 @@ class Checker:
             if name not in self.used:
                 self.warn("W0306", f"`{name}` is declared but never shown", span, "unused", "show it in a beat or delete it")
 
-        self.narrative(node, beats)
+        # Embedded graphics belong to a larger Beat story. Keep all per-card checks.
+        if not graphic_only or len(beats) != 1:
+            self.narrative(node, beats)
         clock = 0.0
         for beat in beats:
             beat.start = round(clock, 3)

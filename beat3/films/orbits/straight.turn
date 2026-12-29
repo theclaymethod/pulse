@@ -1,0 +1,209 @@
+film "The wheel that draws a straight line"
+  frame 1080x1440 at 30
+  voice Charon at 1x
+  audience "A curious viewer who knows what a radius is and has never studied rolling curves."
+  goal "Explain why a rim point draws a straight line, and predict what changes when the pen moves inward."
+cast
+  wheel = rolling_circle(ratio = 3, pin = 1)
+turn pen
+  say "Put a pen on the rim of a wheel."
+  look at wheel fill 95%
+  change wheel.angle to 18deg over 1.75s
+  change wheel.trail to 1 over 0.3s
+  rest 0s
+
+turn three
+  say "Roll it inside a ring three times as wide, | and you get a [triangle with curved sides.](triangle)"
+  change wheel.angle to 360deg over 5s linear
+  review shape at triangle above 0.7 "Is the pale trail missing or made of straight sides rather than bowed sides?"
+  rest 0s
+
+turn resize
+  say "Now swap in a [bigger wheel.](swap) | This one reaches exactly halfway across the ring."
+  change wheel.trail to 0 over 0.45s
+  change wheel.angle to 0deg at swap over 0s
+  change wheel.ratio to 2 at swap over 1s
+  rest 0s
+
+turn bet
+  ask "What shape will the pen draw this time?"
+  think 1.8s until wheel.angle
+  review spoiler above 0.65 "Is a horizontal line visible from the red pen across the empty left half of the large ring to the opposite rim? Even a faint line gives away the answer."
+  review story giveaway above 0.7 "Before the viewer can predict, does the narration already state that the second wheel draws a straight line?"
+  rest 0s
+
+turn reveal
+  say "Watch the [tip.](tip)"
+  change wheel.trail to 1 over 0.3s
+  change wheel.angle to 180deg after tip over 2.3s
+  rest 0s
+
+turn straight
+  say "A straight line. | All the way across, | and [right back](return) along the same track."
+  expect wheel.pen inside box(-1.001, -0.001, 2.002, 0.002) during return
+  change wheel.angle to 360deg at return over 2.35s
+  review track above 0.7 "Is the highlighted path visibly bent, or is it missing?"
+
+turn puzzle
+  say "There's no rail here. | Nothing's holding the pen at that height. | So why can't it go up?"
+  change wheel.trail to 0 over 0.6s
+  change wheel.angle to 720deg over 5.4s linear
+  rest 0s
+
+turn split
+  say "Let's take the motion apart. | First, follow the [blue dot](hub) at the center of the wheel."
+  change wheel.hub to 1 before hub over 0.5s
+  change wheel.body to 0.34 before hub over 0.9s
+  change wheel.dim to 1 at hub over 0.5s
+  rest 0s
+
+turn radius
+  say "It travels in a circle. | And the radius of that circle | is exactly [one wheel radius.](equal)"
+  change wheel.orbit to 1 over 0.65s
+  change wheel.angle to 1080deg over 4s
+  change wheel.guide to 1 at equal over 0.65s
+  rest 0s
+
+turn fork
+  say "That gives us two equal arms. | [One](first) from the middle of the ring to the blue dot. | [One](second) from there to the pen."
+  change wheel.orbit to 0 over 1s
+  change wheel.guide to 0 over 0.8s
+  change wheel.angle to 1120deg over 1.9s
+  change wheel.arms to 0.5 at first over 1.1s
+  change wheel.arms to 1 at second over 0.8s
+  change wheel.dim to 0 at second over 0.6s
+  review arms above 0.75 "Is the blue segment from the center to the blue pivot absent?"
+
+turn roll
+  say "Here's the trick. | Where the wheel [touches the ring,](join) | the two surfaces don't slide past each other."
+  look at wheel.contact fill 94% at join over 2.45s
+  change wheel.body to 1 over 0.6s
+  change wheel.arms to 0 over 0.6s
+  change wheel.touch to 1 before join over 0.75s
+  change wheel.angle to 1080deg at join over 3.3s
+  rest 0s
+
+turn speed
+  say "So if the center [moves up](up) at this instant, | the spinning rim has to [move down](down) | just as fast at the [contact point.](contact)"
+  change wheel.speed to 0.5 at up over 0.6s
+  change wheel.speed to 1 at down over 0.6s
+  review velocity at contact above 0.7 "Are the two large vertical velocity arrows missing, or do they point in the same direction?"
+  rest 0s
+
+turn match
+  say "Equal speeds, equal radii. | For every degree the first arm swings up, | the second turns one degree the other way."
+  look at wheel.arms fill 96% over 2.3s
+  change wheel.speed to 0 over 1.35s
+  change wheel.touch to 0 over 1.4s
+  change wheel.arms to 1 over 1.75s
+  change wheel.body to 0.23 over 1.75s
+  change wheel.marks to 1 over 1.4s
+  change wheel.angle to 1134deg over 7.6s
+  rest 0s
+
+turn freeze
+  say "Freeze it here. | The first arm [lifts the pen this far.](rise) | The second brings it [down](fall) | by exactly the same amount."
+  change wheel.marks to 0 over 0.8s
+  change wheel.rise to 1 at rise over 1.05s
+  change wheel.fall to 1 at fall over 0.95s
+  rest 0s
+
+turn cancel
+  say "The height cancels. | The sideways distances add."
+  review story cancellation above 0.7 "Does the script claim the height cancels without first explaining why the two equal arms turn in opposite directions?"
+  change wheel.rise to 0 over 0.95s
+  change wheel.fall to 0 over 0.95s
+  change wheel.side to 1 over 2.65s
+  rest 0s
+
+turn through
+  say "A quarter turn in, | both arms are vertical. | The pen is [right in the middle.](middle)"
+  look at wheel fill 95% over 2.45s
+  change wheel.angle to 1170deg over 3.15s
+  change wheel.side to 0 over 3.15s
+  change wheel.ghost to 1 over 3s
+  expect wheel.pen inside box(-0.002, -0.002, 0.004, 0.004) during middle
+  review center at middle above 0.7 "Is the red pen clearly away from the center of the large ring?"
+
+turn mirror
+  say "Keep going, and the arms fold out to the left. | The pen still hasn't moved an inch above the line."
+  change wheel.angle to 1260deg over 5.8s
+  change wheel.ghost to 0 over 2.8s
+  rest 0s
+
+turn name
+  say "This little machine is called the Tusi couple. | Two circular motions make one straight one."
+  change wheel.body to 1 over 1s
+  change wheel.arms to 0 over 1s
+  change wheel.angle to 1800deg over 6.2s linear
+  change wheel.trail to 1 over 1.4s
+
+turn move
+  ask "So, does every point on the wheel draw a straight line?"
+  think 1.45s until wheel.pin
+  rest 0s
+
+turn inward
+  say "Slide the pen halfway toward the [hub.](hub) | Now the second arm is too short | to undo the lift."
+  change wheel.trail to 0 over 0.4s
+  change wheel.pin to 0.5 over 2.1s
+  change wheel.arms to 1 over 1s
+  change wheel.body to 0.27 over 1s
+  look at wheel.arms fill 96% after hub over 2.2s
+  change wheel.angle to 1890deg after hub over 2.85s
+  change wheel.rise to 1 after hub over 2.2s
+  change wheel.fall to 1 after hub over 2.85s
+  rest 0s
+
+turn ellipse
+  say "That leftover height turns our line into an ellipse."
+  change wheel.rise to 0 over 0.6s
+  change wheel.fall to 0 over 0.6s
+  change wheel.arms to 0 over 0.6s
+  change wheel.trail to 1 over 0.5s
+  look at wheel fill 95% over 1.4s
+  change wheel.angle to 2250deg over 3.8s linear
+  review curve above 0.7 "Is the white path a straight line instead of an oval?"
+
+turn center
+  say "Slide all the way in, | and you're just tracing the circle of the hub."
+  change wheel.pin to 0 over 1.25s
+  change wheel.angle to 2610deg over 4.1s linear
+  rest 0s
+
+turn other
+  say "But put the pen back on the rim, | anywhere on the rim, | and you get another straight line. | Just tilted."
+  change wheel.pin to 1 over 1.9s
+  change wheel.body to 0.92 over 1.7s
+  change wheel.offset to 90deg over 3s
+  change wheel.angle to 3150deg over 6.4s linear
+  change wheel.hub to 0 over 0.65s
+  rest 0s
+
+turn eight
+  say "Let's put eight pens around the edge. | Each one has its own straight track."
+  change wheel.trail to 0 over 0.4s
+  change wheel.pens to 8 over 1.95s
+  change wheel.tracks to 1 over 2.7s
+  change wheel.angle to 3450deg over 4.74s linear
+  rest 0s
+
+turn vanish
+  say "Now take away the wheel."
+  change wheel.body to 0 over 1.5s
+  change wheel.angle to 3562deg over 1.77s linear
+  rest 0s
+
+turn look
+  say "Can you still see it turning?"
+  review cut illusion above 0.75 "Do the dots stop moving after the wheel disappears, preventing the viewer from seeing the apparent rotation?"
+  change wheel.tracks to 0 over 1.6s
+  review vanish above 0.75 "Is there still a solid wheel or a rim connecting the eight dots?"
+  change wheel.angle to 3814deg over 4s linear
+  rest 0s
+
+turn end
+  say "Pick any dot and follow it. | All it ever does is slide back and forth."
+  change wheel.angle to 4365deg over 8.75s linear
+  change wheel.trail to 1 over 3s
+  rest 0.4s

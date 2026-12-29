@@ -1,0 +1,17 @@
+# A square, its two dimensions, and the number that actually appears under it.
+template tile_floor
+  input drawing subject
+  input painter caption = "std:squares.blood"
+  input side number
+  input count number
+  input doubled number
+  cast
+    $drawing = blood($painter, side = control(1, 8, $side), across = control(1, 16, $side), down = control(1, 16, $side), columns = control(1, 16, $side), rows = control(1, 16, $side), count = control(1, 256, $count), split = control(0, 1, 0))
+  bind $drawing.columns = round($drawing.across)
+  bind $drawing.rows = round($drawing.down)
+  bind $drawing.count = $drawing.columns * $drawing.rows
+  pose $drawing.original = (across = $side, down = $side)
+  pose $drawing.wide = (across = $doubled)
+  pose $drawing.square = (down = $doubled)
+  pose $drawing.pieces = (split = 1)
+  pose $drawing.whole = (split = 0)

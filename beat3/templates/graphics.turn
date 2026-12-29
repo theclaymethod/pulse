@@ -1,0 +1,29 @@
+# Name the pieces so another turn can focus, animate or reuse them.
+template spread
+  input heading subject
+  input title caption
+  input left subject
+  input right subject
+  input pair subject
+  input whole subject
+  input gap percent = 7%
+  cast
+    $heading = hook($title, aspect = "16:9", progress = 0.03)
+  layout $pair = row($left, $right) gap $gap
+  layout $whole = column($heading, $pair) gap $gap
+
+template introduce
+  input whole subject
+  input heading subject
+  input left subject
+  input right subject
+  input first caption
+  input next caption
+  input delay duration = 400ms
+  turn open
+    say $first | $next as detail
+    look at $heading fill 99%
+    look at $whole fill 99% before detail over 260ms
+    change $heading.progress to 1 over 1.2s
+    change $left.opacity and $right.opacity to 1 at detail over 240ms stagger $delay
+    change $left.progress and $right.progress to 1 at detail over 1.7s stagger $delay

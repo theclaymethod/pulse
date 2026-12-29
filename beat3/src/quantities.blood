@@ -1,0 +1,174 @@
+/// A measure is evaluated once, before the library expands. Substitution keeps the
+/// numeric token and its unit intact, including at a typed template boundary.
+namespace bloodshot.beat3
+
+priv fn lookup(values: Vec<Measure>, name: str, line: u64) -> Measure fails { Problem } {
+    for v in values { if v.name == name { return v.clone() } }
+    fail Problem { code: "T18", line, message: "Unknown quantity $name", help: "Declare it with let before using it" }
+}
+
+priv fn atom(mut r: Reader, values: Vec<Measure>, depth: u64) -> Measure fails { Problem } {
+    if depth > 48 { fail Problem { code: "T18", line: r.line, message: "Too many nested expressions" } }
+    if r.take("round") {
+        r.need("(")?
+        let a = sum(mut r, values, depth+1)?
+        r.need(")")?
+        a.value = a.value.round()
+        return move a
+    }
+    if r.take("(") {
+        let x = sum(mut r, values, depth+1)?
+        r.need(")")?
+        return move x
+    }
+    if r.at < r.row.len() && r.row[r.at].kind == "word" {
+        return lookup(values,r.want("word","a quantity")?.text,r.line)?
+    }
+    let n = r.want("number","a number or earlier quantity")?
+    if !n.unit.is_empty() && n.unit != "deg" && n.unit != "ms" && n.unit != "s" && n.unit != "%" && n.unit != "f" {
+        fail Problem { code: "T18", line: r.line, message: "Unsupported unit ${n.unit}" }
+    }
+    if n.unit == "ms" { return Measure { value: n.number/1000.0, unit: "s" } }
+    Measure { value: n.number, unit: n.unit.clone() }
+}
+
+priv fn product(mut r: Reader, values: Vec<Measure>, depth: u64) -> Measure fails { Problem } {
+    let a = atom(mut r,values,depth)?
+    while r.peek() == "*" || r.peek() == "/" {
+        let div = r.take("/")
+        if !div { r.need("*")? }
+        let b = atom(mut r,values,depth)?
+        if div {
+            if b.value == 0.0 { fail Problem { code: "T18", line: r.line, message: "Division by zero" } }
+            if !b.unit.is_empty() {
+                if a.unit != b.unit { fail Problem { code: "T18", line: r.line, message: "Divide by a scalar or the same unit" } }
+                a.unit = ""
+            }
+            a.value = a.value / b.value
+        } else {
+            if !a.unit.is_empty() && !b.unit.is_empty() { fail Problem { code: "T18", line: r.line, message: "Multiply a measured value by a scalar" } }
+            if a.unit.is_empty() { a.unit = b.unit.clone() }
+            a.value = a.value * b.value
+        }
+    }
+    move a
+}
+
+priv fn sum(mut r: Reader, values: Vec<Measure>, depth: u64) -> Measure fails { Problem } {
+    let a = product(mut r,values,depth)?
+    while r.peek() == "+" || r.peek() == "-" {
+        let minus = r.take("-")
+        if !minus { r.need("+")? }
+        let b = product(mut r,values,depth)?
+        if a.unit != b.unit { fail Problem { code: "T18", line: r.line, message: "Add or subtract quantities with matching units" } }
+        a.value += if minus { -b.value } else { b.value }
+    }
+    move a
+}
+
+pub fn resolve_values(rows: Vec<ScriptRow>, folder: str, mut values: Vec<Measure>, mut citations: Vec<CellCitation>) -> Vec<ScriptRow> needs { std.sys.Fs } fails { Problem } {
+    let resolved = Vec.new<ScriptRow>()
+    let tables = Vec.new<SourceTable>()
+    for row in rows {
+        let r = Reader { line: row.line, row: row.tokens.clone() }
+        if row.depth == 0 && r.take("table") {
+            let table = source_table(mut r,folder)?
+            for t in tables { if t.name == table.name { fail Problem { code: "T27", line: row.line, message: "Duplicate table ${t.name} from line ${t.line}" } } }
+            tables.push(move table)
+            continue
+        }
+        if row.depth == 0 && r.take("let") {
+            let name = r.want("word","a quantity name")?.text
+            if name.contains(".") || name == "round" { fail Problem { code: "T18", line: row.line, message: "Use a simple name other than round" } }
+            for x in values { if x.name == name { fail Problem { code: "T18", line: row.line, message: "Duplicate quantity $name" } } }
+            r.need("=")?
+            let x = if r.take("cell") { read_cell(mut r,name,tables,mut citations)? } else { sum(mut r,values,0)? }
+            r.end()?
+            if !std.f64.is_finite(x.value) { fail Problem { code: "T18", line: row.line, message: "Quantity $name must be finite" } }
+            values.push(Measure { name, line: row.line, value: x.value, unit: x.unit.clone() })
+            continue
+        }
+        let tokens = Vec.new<Token>()
+        while r.at < r.row.len() {
+            if r.take("@") {
+                let name = r.want("word","a quantity name")?.text
+                let q = lookup(values,name,row.line)?
+                tokens.push(Token { kind: "number", text: "${q.value}${q.unit}", number: q.value, unit: q.unit.clone() })
+            } else {
+                tokens.push(r.row[r.at].clone())
+                r.at += 1
+            }
+        }
+        resolved.push(ScriptRow { line: row.line, depth: row.depth, tokens: move tokens })
+    }
+    move resolved
+}
+
+pub fn display(x: Measure) -> str {
+    let digits = if x.value == x.value.round() && std.f64.abs(x.value) < 9.0e15 { "${x.value.to_i64()}" } else { "${x.value}" }
+    "$digits${x.unit}"
+}
+
+priv struct Tap { name: str, subject: u64, index: u64 }
+priv fn Cut.tap(c: Cut, name: str, line: u64) -> Tap fails { Problem } {
+    let (who, what) = split_name(name)
+    if c.thing(who) is .Some(k) {
+        if c.things[k].channel(what) is .Some(j) { return Tap { name: name.clone(), subject: k, index: j } }
+    }
+    fail Problem { code: "T18", line, message: "Unknown channel $name" }
+}
+
+/// A computed control has one writer. Sample it at the presentation clock so an
+/// exported project, a claim and a numeric readout always see the same value.
+pub fn Cut.bind(mut c: Cut, eq: Equation, equations: Vec<Equation>) fails { Problem } {
+    let line = eq.line
+    let out = c.tap(eq.target,line)?
+    let item = c.things[out.subject]
+    if item.kind != "blood" {
+        fail Problem { code: "T18", line, message: "Bind the control of a Blood shot" }
+    }
+    let control = item.channels[out.index]
+    if item.timeline() && control.name == "frame" {
+        fail Problem { code: "T18", line, message: "Only drive may write ${eq.target}" }
+    }
+    for m in c.score.moves {
+        if m.target == eq.target { fail Problem { code: "T18", line: m.line, message: "${eq.target} is computed on line $line. Change an input instead" } }
+    }
+    for signal in c.score.signals {
+        if signal.target == eq.target { fail Problem { code: "T18", line, message: "Duplicate binding for ${eq.target}" } }
+    }
+    let taps = Vec.new<Tap>()
+    let pieces = Vec.new<str>()
+    for token in eq.formula {
+        pieces.push(token.text.clone())
+        if token.kind != "word" || !token.text.contains(".") { continue }
+        // Several equations can share a template call site. Use expansion order, not source lines.
+        for other in equations {
+            if other.target != token.text { continue }
+            let earlier = false
+            for signal in c.score.signals { if signal.target == token.text { earlier = true } }
+            if !earlier {
+                fail Problem { code: "T18", line, message: "Use an earlier binding for ${token.text}. Circular references are invalid" }
+            }
+        }
+        taps.push(c.tap(token.text,line)?)
+    }
+    let signal = Signal { target: eq.target.clone(), line, formula: std.text.join(pieces," ") }
+    let r = Reader { row: eq.formula.clone(), line }
+    for f in 0..c.score.frames {
+        let inputs = c.score.quantities.clone()
+        for tap in taps {
+            let v = c.state(tap.subject,f.to_f64())[tap.index]
+            inputs.push(Measure { name: tap.name.clone(), value: v, unit: c.things[tap.subject].channels[tap.index].unit.clone() })
+        }
+        r.at = 0
+        let x = try { sum(mut r,inputs,0)? } catch { p => fail Problem { code: "T18", line, frame: f, message: "At frame $f, ${p.message}" } }
+        r.end()?
+        if !std.f64.is_finite(x.value) || x.unit != control.unit || x.value < control.low || x.value > control.high {
+            fail Problem { code: "T18", line, frame: f, message: "At frame $f, ${eq.target} = ${display(x)} falls outside its control range or unit" }
+        }
+        signal.samples.push(x.value)
+    }
+    c.things[out.subject].channels[out.index].initial = signal.samples[0]
+    c.score.signals.push(move signal)
+}

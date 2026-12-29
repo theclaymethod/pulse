@@ -1,0 +1,72 @@
+import "../../templates/area.turn"
+import "../../templates/teaching.turn"
+
+film "What will the bigger floor cost?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x
+  audience "Someone who can count tiles and double a number."
+  goal "Use the original floor to price a room twice as wide and twice as deep."
+
+table rooms = "rooms.json"
+let side = cell(rooms, floor, side)
+let separation = cell(rooms, floor, separate)
+let width = 2 * side
+let original = side * side
+let back = width * side
+let total = width * width
+let copies = total / original
+
+use tile_floor as reference
+  drawing = floor
+  side = @side
+  count = @original
+  doubled = @width
+
+use tile_floor as estimate
+  drawing = plan
+  side = @side
+  count = @original
+  doubled = @width
+
+layout comparison = column(floor, plan) gap 9% match scale
+
+chapter bid "Price the original floor"
+
+turn start
+  look at floor fill 96%
+  say "This floor is {side} tiles on each side." | "That's {original} tiles." as count
+  claim count from floor.count equals @original
+
+use predict as bid
+  question = "Double both sides. | Will twice as many tiles cover it?"
+  answer = plan.across
+
+chapter check "Change one dimension at a time"
+
+turn widen reveals bid.guess
+  cut to comparison fill 100%
+  say "Let's double the width first." | "We used {back} tiles." as count
+  keep floor fixed
+  keep plan fixed except across
+  drive plan from original to wide over 1s
+  claim count from plan.count equals @back
+
+turn deepen
+  say "But we still need to double the depth." | "That takes another {back}." as more
+  keep floor fixed
+  keep plan fixed except down
+  drive plan from wide to square over 1.35s
+  claim more from plan.down equals @width
+
+turn count
+  say "See the original floor?" | "It fits {copies} times." as copies
+  drive plan from square to pieces over @separation ease out
+  claim copies from plan.count equals @total
+  claim copies from floor.count equals @original
+
+turn price
+  cut to plan fill 96%
+  say "So budget for {total} tiles." as cost | "Each direction doubled the bill."
+  keep plan.count fixed
+  drive plan from pieces to whole over 1s
+  claim cost from plan.count equals @total

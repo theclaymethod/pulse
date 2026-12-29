@@ -1,0 +1,27 @@
+/// Shared drawing tools for native Beat diagrams in a 1000-unit shot.
+namespace bloodshot.beat3
+
+pub fn ShotFrame.cool(f: ShotFrame) -> ui.Color {
+    if f.style == "xkcd" { ui.Color.srgb(14u8,95u8,160u8,1.0) }
+    else { ui.Color.srgb(83u8,219u8,206u8,1.0) }
+}
+pub fn ShotFrame.warm(f: ShotFrame) -> ui.Color {
+    if f.style == "xkcd" { ui.Color.srgb(188u8,59u8,23u8,1.0) }
+    else { ui.Color.srgb(255u8,184u8,85u8,1.0) }
+}
+pub fn ShotFrame.segment(f: ShotFrame, mut pen: bloodshot.Sketch, x: f64, y: f64,
+                        x2: f64, y2: f64, width: f64, ink: ui.Color) {
+    pen.line(f.pt(x,y),f.pt(x2,y2),ui.canvas.StrokeStyle { ink, width: (width*f.scale).to_f32() })
+}
+pub fn ShotFrame.dot(f: ShotFrame, mut pen: bloodshot.Sketch, x: f64, y: f64, radius: f64, ink: ui.Color) {
+    let r = (radius*f.scale).to_f32()
+    pen.arc(bloodshot.ArcSpec { center: f.pt(x,y), radius: 0.5*r },ui.canvas.StrokeStyle { ink, width: 1.02*r })
+}
+pub fn ShotFrame.legend(f: ShotFrame, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage,
+                        key: str, text: str, x: f64, y: f64, size: f64, ink: ui.Color) {
+    let p = f.pt(x,y)
+    let pt = (f.scale*size).to_f32()
+    let width = bloodshot.measure_text_tracked(text,pt,ui.FACE_SEMIBOLD,0.0)
+    bloodshot.draw_text(mut view,mut stage,"${f.name}.$key",text,bloodshot.TextSpec {
+        x: p.x-width*0.5, y: p.y, size_pt: pt, loose: 1.0, face: ui.FACE_SEMIBOLD, ink })
+}

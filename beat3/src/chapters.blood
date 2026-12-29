@@ -1,0 +1,131 @@
+/// Authoring IDs never depend on line numbers or measured word times. Checkpoints
+/// are absolute samples of the same camera and controls used by the player.
+namespace bloodshot.beat3
+
+pub fn Cut.fixed_controls(c: Cut, lock: Lock, equations: Vec<Equation>) -> Vec<str> fails { Problem } {
+    let (who,part) = split_name(lock.channel)
+    if !part.is_empty() {
+        if !lock.except.is_empty() { fail Problem { code: "T16", line: lock.line, message: "Use except on a subject, not an individual channel" } }
+        return [lock.channel.clone()]
+    }
+    let .Some(k) = c.thing(who) else { fail Problem { code: "T16", line: lock.line, message: "Unknown fixed subject $who" } }
+    let controls = Vec.new<str>()
+    let allowed = Vec.new<str>()
+    for ch in c.things[k].channels {
+        let target = "$who.${ch.name}"
+        let derived = false
+        for eq in equations { if eq.target == target { derived = true } }
+        if derived { continue }
+        if lock.except.contains(ch.name) || lock.except.contains(target) { allowed.push(target.clone()) }
+        else { controls.push(target.clone()) }
+    }
+    if allowed.len() != lock.except.len() {
+        fail Problem { code: "T16", line: lock.line, message: "Use distinct writable controls of $who after except", help: "List the controls with beat3 parts" }
+    }
+    if controls.is_empty() { fail Problem { code: "T16", line: lock.line, message: "No independent controls left to keep fixed on $who" } }
+    move controls
+}
+
+priv fn Cut.boundary(c: Cut, frame: u64) -> Boundary {
+    let eye = c.eye(frame.to_f64())
+    let b = Boundary { frame, camera: c.score.shots[eye.shot].clone(),
+        aim: [eye.aim.x.to_f64(),eye.aim.y.to_f64(),eye.aim.z.to_f64()],
+        distance: eye.distance, azimuth: eye.azimuth, elevation: eye.elevation }
+    for turn in c.score.turns {
+        if !turn.ask || turn.start > frame { continue }
+        let resolved = false
+        for answer in c.score.turns {
+            if answer.reveals == turn.name && answer.start <= frame { resolved = true }
+        }
+        for m in c.score.moves {
+            if m.target == turn.until && m.at >= turn.think_end && m.at <= frame && m.from != m.to { resolved = true }
+        }
+        if !resolved { b.questions.push(turn.name.clone()) }
+    }
+    if c.score.cover(frame) is .Some(i) { b.visible.push(c.score.placements[i].instance.clone()) }
+    else { b.visible = b.camera.subjects.clone() }
+    for k in 0..c.things.len() {
+        let t = c.things[k]
+        let values = c.state(k,frame.to_f64())
+        for j in 0..values.len() {
+            let ch = t.channels[j]
+            b.controls.push(Measure { name: "${t.name}.${ch.name}", value: values[j], unit: ch.unit.clone() })
+        }
+        if !t.timeline() || t.media.start.is_empty() { continue }
+        let key = t.media.start.clone()
+        for d in c.score.drives {
+            if d.target != t.name || frame < d.at { continue }
+            key = if frame < d.at+d.over { "" } else { d.to_key.clone() }
+        }
+        if !key.is_empty() { b.held.push(HeldKey { subject: t.name.clone(), key, frame: values[t.channel("frame") ?? 0].to_u64() }) }
+    }
+    move b
+}
+
+priv fn Score.track_action(mut s: Score, move a: Action) -> str {
+    let stem = "${a.turn}/${a.kind}/${a.target}"
+    if !a.key.is_empty() { stem.push("/${a.key}") }
+    if !a.cue.is_empty() { stem.push("/${a.cue}") }
+    let n = 1u64
+    for prior in s.actions {
+        if prior.id == stem || prior.id.starts_with("$stem#") { n += 1 }
+    }
+    let id = if n == 1 { stem.clone() } else { "$stem#$n" }
+    a.id = id.clone()
+    s.actions.push(move a)
+    move id
+}
+
+pub fn Cut.index_score(mut c: Cut, film: Film) {
+    for l in c.score.leaders.clone() {
+        let _ = c.score.track_action(Action { kind: "label", turn: l.turn.clone(), target: l.target.clone(),
+            line: l.line, at: l.at, end: l.end, relation: "during", cue: l.cue.clone() })
+    }
+    for d in c.score.drives.clone() {
+        let _ = c.score.track_action(Action { kind: "drive", turn: d.turn.clone(), target: d.target.clone(), line: d.line,
+            at: d.at, end: d.at+d.over, relation: d.relation.clone(), cue: d.cue.clone(), key: d.to_key.clone() })
+    }
+    for m in c.score.moves.clone() {
+        let driven = false
+        for d in c.score.drives { if d.line == m.line && d.at == m.at && d.channels.contains(m.target) { driven = true } }
+        if driven { continue }
+        let a = Action { kind: "change", turn: m.turn.clone(), target: m.target.clone(), at: m.at, end: m.at+m.over, line: m.line }
+        for t in film.turns {
+            if t.name != m.turn { continue }
+            for ch in t.changes {
+                if ch.line == m.line && ch.target == m.target { a.relation = ch.when.relation.clone(); a.cue = ch.when.phrase.clone() }
+            }
+        }
+        let _ = c.score.track_action(move a)
+    }
+    for s in c.score.shots.clone() {
+        if s.subjects.is_empty() { continue }
+        let a = Action { kind: "view", turn: s.turn.clone(), target: std.text.join(s.subjects,"+"), at: s.at, end: s.at+s.over, line: s.line }
+        for t in film.turns {
+            if t.name != s.turn { continue }
+            for look in t.looks {
+                if look.line == s.line { a.relation = look.when.relation.clone(); a.cue = look.when.phrase.clone() }
+            }
+        }
+        let _ = c.score.track_action(move a)
+    }
+    for i in 0..c.score.placements.len() {
+        let p = c.score.placements[i].clone()
+        let id = ""
+        if p.kind == "drive" {
+            for a in c.score.actions { if a.kind == "drive" && a.target == p.source && a.at == p.at { id = a.id.clone() } }
+        } else {
+            id = c.score.track_action(Action { kind: p.kind.clone(), turn: p.turn.clone(), target: p.source.clone(),
+                at: p.at, end: p.end, line: p.line, relation: p.relation.clone(), cue: p.cue.clone(), key: p.to_key.clone() })
+        }
+        c.score.placements[i].id = move id
+    }
+    for i in 0..film.chapters.len() {
+        let head = film.chapters[i]
+        let start = c.score.turns[head.first].start
+        let end = if i+1 < film.chapters.len() { c.score.turns[film.chapters[i+1].first].start } else { c.score.frames }
+        let entry = c.boundary(start)
+        let exit = c.boundary(end-1)
+        c.score.chapters.push(Chapter { name: head.name.clone(), title: head.title.clone(), line: head.line, start, end, entry, exit })
+    }
+}

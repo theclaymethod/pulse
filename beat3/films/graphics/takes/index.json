@@ -1,0 +1,245 @@
+{
+  "takes": [
+    {
+      "text": "Press a key. Which part draws the letter?",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "seconds": 1.968,
+      "wav": "0.wav",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.216666,
+          "heard": true
+        },
+        {
+          "start": 0.225,
+          "end": 0.2666659,
+          "heard": true
+        },
+        {
+          "start": 0.275,
+          "end": 0.533333,
+          "heard": true
+        },
+        {
+          "start": 0.783333,
+          "end": 0.941666,
+          "heard": true
+        },
+        {
+          "start": 0.95,
+          "end": 1.166666,
+          "heard": true
+        },
+        {
+          "start": 1.175,
+          "end": 1.383333,
+          "heard": true
+        },
+        {
+          "start": 1.383333,
+          "end": 1.433333,
+          "heard": true
+        },
+        {
+          "start": 1.441666,
+          "end": 1.699999,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "Shaping picks the outline. It can even join two letters.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "seconds": 2.736,
+      "wav": "1.wav",
+      "words": [
+        {
+          "start": 0.075,
+          "end": 0.416666,
+          "heard": true
+        },
+        {
+          "start": 0.425,
+          "end": 0.625,
+          "heard": true
+        },
+        {
+          "start": 0.625,
+          "end": 0.675,
+          "heard": true
+        },
+        {
+          "start": 0.683333,
+          "end": 1.024999,
+          "heard": true
+        },
+        {
+          "start": 1.283333,
+          "end": 1.333333,
+          "heard": true
+        },
+        {
+          "start": 1.341666,
+          "end": 1.449999,
+          "heard": true
+        },
+        {
+          "start": 1.508333,
+          "end": 1.699999,
+          "heard": true
+        },
+        {
+          "start": 1.708333,
+          "end": 1.941666,
+          "heard": true
+        },
+        {
+          "start": 1.95,
+          "end": 2.083333,
+          "heard": true
+        },
+        {
+          "start": 2.091666,
+          "end": 2.458332,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "The rasterizer works out how much of each pixel it covers.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "seconds": 2.712,
+      "wav": "2.wav",
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.1083319,
+          "heard": true
+        },
+        {
+          "start": 0.116666,
+          "end": 0.674999,
+          "heard": true
+        },
+        {
+          "start": 0.875,
+          "end": 1.075,
+          "heard": true
+        },
+        {
+          "start": 1.083333,
+          "end": 1.224999,
+          "heard": true
+        },
+        {
+          "start": 1.233333,
+          "end": 1.366666,
+          "heard": true
+        },
+        {
+          "start": 1.375,
+          "end": 1.541666,
+          "heard": true
+        },
+        {
+          "start": 1.541666,
+          "end": 1.608332,
+          "heard": true
+        },
+        {
+          "start": 1.658333,
+          "end": 1.824999,
+          "heard": true
+        },
+        {
+          "start": 1.825,
+          "end": 2.033333,
+          "heard": true
+        },
+        {
+          "start": 2.041666,
+          "end": 2.091666,
+          "heard": true
+        },
+        {
+          "start": 2.1,
+          "end": 2.458333,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "The display gets the pixels. It never has to read the word.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "rate": 1.5,
+      "seconds": 2.688,
+      "wav": "3.wav",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.091666,
+          "heard": true
+        },
+        {
+          "start": 0.1,
+          "end": 0.483333,
+          "heard": true
+        },
+        {
+          "start": 0.491666,
+          "end": 0.633332,
+          "heard": true
+        },
+        {
+          "start": 0.633333,
+          "end": 0.699999,
+          "heard": true
+        },
+        {
+          "start": 0.708333,
+          "end": 1.141666,
+          "heard": true
+        },
+        {
+          "start": 1.4,
+          "end": 1.466666,
+          "heard": true
+        },
+        {
+          "start": 1.475,
+          "end": 1.683333,
+          "heard": true
+        },
+        {
+          "start": 1.683333,
+          "end": 1.816666,
+          "heard": true
+        },
+        {
+          "start": 1.816666,
+          "end": 1.874999,
+          "heard": true
+        },
+        {
+          "start": 1.875,
+          "end": 2.058333,
+          "heard": true
+        },
+        {
+          "start": 2.066666,
+          "end": 2.133332,
+          "heard": true
+        },
+        {
+          "start": 2.141666,
+          "end": 2.449999,
+          "heard": true
+        }
+      ]
+    }
+  ]
+}

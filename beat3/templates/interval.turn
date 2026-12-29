@@ -1,0 +1,9 @@
+# Divide a whole into equal parts. The revealed value counts completed units
+# to the nearest whole mark, derived from the very control that draws the line.
+template graduated_strip
+  input strip subject
+  input drawing caption = "std:interval.blood"
+  input whole number
+  cast
+    $strip = blood($drawing, total = $whole)
+  bind $strip.value = round($strip.total * $strip.position)

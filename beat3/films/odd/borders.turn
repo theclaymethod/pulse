@@ -1,0 +1,29 @@
+import "std:teaching"
+
+film "Why do consecutive squares differ by odd numbers?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x model "edge-tts/7.4.2"
+  style "3b1b"
+  audience "Someone who knows the first square numbers."
+  goal "See a new row, a new column and one corner in every square border."
+
+cast
+  dots = blood("dots.blood")
+
+turn start
+  look at dots fill 92%
+  say "Here's a square of four dots."
+
+use predict_pose as first
+  question = "How many more to make a square of nine?"
+  subject = dots
+  answer = dots.rim
+  finish = show_rim
+  reveal = "Five. Two below, two beside, and one in the corner."
+
+turn next
+  say "Add another border." as grow | "Three below, three beside, plus one. That's seven."
+  grow dots.edge during grow
+
+turn explain
+  say "The two sides always match." | "That extra corner makes the difference odd."

@@ -1,0 +1,13 @@
+# Compare moments about the pivot. Distances are ruler marks, loads are identical blocks.
+template balance
+  input beam subject
+  input left integer
+  input right integer
+  input near integer = 2
+  input far integer = 2
+  input released number = 0
+  input show number = 0
+  cast
+    $beam = blood("std:lever.blood", left = $left, right = $right, leftarm = $near, rightarm = $far, release = $released, products = $show)
+  bind $beam.leftmoment = $beam.left * $beam.leftarm
+  bind $beam.rightmoment = $beam.right * $beam.rightarm

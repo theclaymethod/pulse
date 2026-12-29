@@ -1,0 +1,26 @@
+film "Who sets the pace?"
+  frame 1080x1440 at 30
+  voice en-US-AndrewMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+  audience "An editor trying to fit an existing recording to a new line."
+  goal "Explain how a longer line can slow a shot without changing where it ends."
+
+cast
+  screen = clip("../../examples/studio.mp4", cues = "studio.cues.json", start = ready)
+  original = clip("normal.mp4", cues = "normal.cues.json")
+
+turn question
+  look at screen fill 96%
+  say "Can I change the pace of a shot" | "with just my voice?"
+  rest 767ms
+
+insert original as reference audio source
+
+turn repeat
+  say "Here comes exactly the same title." as again
+  drive screen from ready to headline during again
+  rest 100ms
+
+turn explain
+  say "The title lands in the same place." as settled | "My words set the pace."
+  claim settled from screen.frame equals 36f
+  rest 550ms

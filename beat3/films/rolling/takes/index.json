@@ -1,0 +1,418 @@
+{
+  "takes": [
+    {
+      "text": "Two wheels, both the same size. This pen sits on the rim.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "Two"
+        },
+        {
+          "start": 0.241666,
+          "end": 0.541666,
+          "heard": true,
+          "word": "wheels"
+        },
+        {
+          "start": 0.658333,
+          "end": 0.816666,
+          "heard": true,
+          "word": "both"
+        },
+        {
+          "start": 0.825,
+          "end": 0.891666,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.9,
+          "end": 1.108333,
+          "heard": true,
+          "word": "same"
+        },
+        {
+          "start": 1.116666,
+          "end": 1.508332,
+          "heard": true,
+          "word": "size"
+        },
+        {
+          "start": 2.066666,
+          "end": 2.208332,
+          "heard": true,
+          "word": "This"
+        },
+        {
+          "start": 2.216666,
+          "end": 2.374999,
+          "heard": true,
+          "word": "pen"
+        },
+        {
+          "start": 2.383333,
+          "end": 2.574999,
+          "heard": true,
+          "word": "sits"
+        },
+        {
+          "start": 2.583333,
+          "end": 2.666666,
+          "heard": true,
+          "word": "on"
+        },
+        {
+          "start": 2.675,
+          "end": 2.741666,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 2.75,
+          "end": 3.0,
+          "heard": true,
+          "word": "rim"
+        }
+      ],
+      "seconds": 3.6,
+      "wav": "478ad68848b08f6e-bfea545ee9500b4c.wav",
+      "digest": "sha256:bfea545ee9500b4c7d927cad9b8468bac581dab0db7231c50fc7591affca1b5c"
+    },
+    {
+      "text": "On the other wheel, the pen sits halfway in.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.208333,
+          "heard": true,
+          "word": "On"
+        },
+        {
+          "start": 0.216666,
+          "end": 0.283332,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.291666,
+          "end": 0.408332,
+          "heard": true,
+          "word": "other"
+        },
+        {
+          "start": 0.416666,
+          "end": 0.658332,
+          "heard": true,
+          "word": "wheel"
+        },
+        {
+          "start": 0.783333,
+          "end": 0.849999,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.858333,
+          "end": 1.041666,
+          "heard": true,
+          "word": "pen"
+        },
+        {
+          "start": 1.05,
+          "end": 1.225,
+          "heard": true,
+          "word": "sits"
+        },
+        {
+          "start": 1.233333,
+          "end": 1.558333,
+          "heard": true,
+          "word": "halfway"
+        },
+        {
+          "start": 1.566666,
+          "end": 1.783332,
+          "heard": true,
+          "word": "in"
+        }
+      ],
+      "seconds": 2.376,
+      "wav": "a41f1208d4d7d979-bc21844bd3121987.wav",
+      "digest": "sha256:bc21844bd3121987421d017bc7e59927e3f536347ee3206b2f363407a9678b1d"
+    },
+    {
+      "text": "Will both pens draw a straight line?",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.216666,
+          "heard": true,
+          "word": "Will"
+        },
+        {
+          "start": 0.225,
+          "end": 0.383333,
+          "heard": true,
+          "word": "both"
+        },
+        {
+          "start": 0.391666,
+          "end": 0.591666,
+          "heard": true,
+          "word": "pens"
+        },
+        {
+          "start": 0.6,
+          "end": 0.758333,
+          "heard": true,
+          "word": "draw"
+        },
+        {
+          "start": 0.766666,
+          "end": 0.816666,
+          "heard": true,
+          "word": "a"
+        },
+        {
+          "start": 0.825,
+          "end": 1.083333,
+          "heard": true,
+          "word": "straight"
+        },
+        {
+          "start": 1.091666,
+          "end": 1.374999,
+          "heard": true,
+          "word": "line"
+        }
+      ],
+      "seconds": 1.968,
+      "wav": "bd49bf0335a19703-30d5eb512b66fa31.wav",
+      "digest": "sha256:30d5eb512b66fa31a211d31fa44615e3640b7d06953b1c456e6b5ac41ade7379"
+    },
+    {
+      "text": "Roll both wheels at exactly the same speed.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.316666,
+          "heard": true,
+          "word": "Roll"
+        },
+        {
+          "start": 0.325,
+          "end": 0.483333,
+          "heard": true,
+          "word": "both"
+        },
+        {
+          "start": 0.491666,
+          "end": 0.724999,
+          "heard": true,
+          "word": "wheels"
+        },
+        {
+          "start": 0.733333,
+          "end": 0.816666,
+          "heard": true,
+          "word": "at"
+        },
+        {
+          "start": 0.825,
+          "end": 1.116666,
+          "heard": true,
+          "word": "exactly"
+        },
+        {
+          "start": 1.125,
+          "end": 1.2,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 1.208333,
+          "end": 1.408333,
+          "heard": true,
+          "word": "same"
+        },
+        {
+          "start": 1.416666,
+          "end": 1.724999,
+          "heard": true,
+          "word": "speed"
+        }
+      ],
+      "seconds": 2.304,
+      "wav": "dfae19e4a1c9d863-fc5ea70abdd9a6b1.wav",
+      "digest": "sha256:fc5ea70abdd9a6b1fc420d73c01cf8f5e1e197ec2c8ce128bb86290f1bc031ea"
+    },
+    {
+      "text": "Only the rim pen stays level. Its rise and fall cancel.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.274999,
+          "heard": true,
+          "word": "Only"
+        },
+        {
+          "start": 0.283333,
+          "end": 0.358333,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.366666,
+          "end": 0.541666,
+          "heard": true,
+          "word": "rim"
+        },
+        {
+          "start": 0.55,
+          "end": 0.708333,
+          "heard": true,
+          "word": "pen"
+        },
+        {
+          "start": 0.716666,
+          "end": 0.958332,
+          "heard": true,
+          "word": "stays"
+        },
+        {
+          "start": 0.966666,
+          "end": 1.258332,
+          "heard": true,
+          "word": "level"
+        },
+        {
+          "start": 1.816666,
+          "end": 1.958332,
+          "heard": true,
+          "word": "Its"
+        },
+        {
+          "start": 1.966666,
+          "end": 2.274999,
+          "heard": true,
+          "word": "rise"
+        },
+        {
+          "start": 2.283333,
+          "end": 2.374999,
+          "heard": true,
+          "word": "and"
+        },
+        {
+          "start": 2.383333,
+          "end": 2.583333,
+          "heard": true,
+          "word": "fall"
+        },
+        {
+          "start": 2.591666,
+          "end": 2.958332,
+          "heard": true,
+          "word": "cancel"
+        }
+      ],
+      "seconds": 3.552,
+      "wav": "f0871fd883c9c230-8e6be8e58ef6db60.wav",
+      "digest": "sha256:8e6be8e58ef6db60d0ef8dbf1fb4aa25f87d6fdd90201eca113443c0191b69bc"
+    },
+    {
+      "text": "Move the pen inward, and it draws an oval.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.266666,
+          "heard": true,
+          "word": "Move"
+        },
+        {
+          "start": 0.275,
+          "end": 0.341666,
+          "heard": true,
+          "word": "the"
+        },
+        {
+          "start": 0.35,
+          "end": 0.5,
+          "heard": true,
+          "word": "pen"
+        },
+        {
+          "start": 0.508333,
+          "end": 0.741666,
+          "heard": true,
+          "word": "inward"
+        },
+        {
+          "start": 0.866666,
+          "end": 0.924999,
+          "heard": true,
+          "word": "and"
+        },
+        {
+          "start": 0.933333,
+          "end": 1.008333,
+          "heard": true,
+          "word": "it"
+        },
+        {
+          "start": 1.016666,
+          "end": 1.241666,
+          "heard": true,
+          "word": "draws"
+        },
+        {
+          "start": 1.25,
+          "end": 1.308333,
+          "heard": true,
+          "word": "an"
+        },
+        {
+          "start": 1.316666,
+          "end": 1.591666,
+          "heard": true,
+          "word": "oval"
+        }
+      ],
+      "seconds": 2.184,
+      "wav": "0ad86ff3beeb2a30-2fb1d3edd8b26e98.wav",
+      "digest": "sha256:2fb1d3edd8b26e9806bfe42ef7e7a22988b02169848ed424eace65a756d53751"
+    }
+  ]
+}

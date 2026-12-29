@@ -1,0 +1,55 @@
+import "../../templates/teaching.turn"
+import "../../templates/journey.turn"
+
+film "How far did you go?"
+  frame 1080x1440 at 30
+  style "welch"
+  voice en-US-AvaMultilingualNeural at 1.5x
+  audience "Someone meeting displacement for the first time."
+  goal "Distinguish distance traveled from a change in position."
+
+let top = 8
+let stop = 3
+let descent = top - stop
+let total = top + descent
+
+use round_trip as ride_model
+  chart = lift
+  peak = @top
+  finish = @stop
+
+turn ride
+  say "You start at ground level." | "The elevator climbs to floor {top}." as climb
+  look at lift fill 96%
+  draw lift.up during climb
+
+turn return_trip
+  say "Then it drops" | "to floor {stop}." as arrival
+  draw lift.down before arrival over 500ms
+  claim arrival from lift.floor equals @stop
+
+use predict as bet
+  question = "How many floors did you travel?"
+  answer = lift.answer
+
+turn end_point
+  say "You ended up {stop} floors higher." | "That's your displacement." as net
+  point lift.arrow
+  enter lift.note 200ms after lift.arrow
+  claim net from lift.floor equals @stop
+
+turn add
+  say "But you went up {top} floors," as up | "and down {descent}." as down
+  enter lift.first at up
+  enter lift.second at down
+
+turn solve reveals bet.guess
+  say "Both legs count." | "You traveled {total} floors." as sum
+  enter lift.answer before sum
+  claim sum from lift.distance equals @total
+
+turn takeaway
+  say "Displacement compares the endpoints." | "Distance counts the whole trip." as trip
+  travel lift.replay during trip
+  keep lift.distance fixed
+  rest 650ms

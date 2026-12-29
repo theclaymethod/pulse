@@ -1,0 +1,11 @@
+# One chart from two floor numbers. The narration and question belong to the lesson.
+template round_trip
+  input chart subject
+  input peak number
+  input finish number
+  input painter text = "std:journey.blood"
+  cast
+    $chart = blood($painter, top = $peak, stop = $finish)
+  bind $chart.descent = $chart.top - $chart.stop
+  bind $chart.floor = round($chart.top * $chart.up - $chart.descent * $chart.down)
+  bind $chart.distance = round($chart.top * $chart.up + $chart.descent * $chart.down)

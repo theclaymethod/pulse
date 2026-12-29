@@ -1,0 +1,23 @@
+import "std:engineering"
+
+film "How does a loaded shaft keep turning?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x model "edge-tts/7.4.2"
+  audience "Someone who has seen a wheel but never opened a bearing."
+  goal "Trace the downward force through a thrust bearing."
+
+use thrust_path as cutaway
+  bearing = joint
+  question = "How can this shaft push down and still turn?"
+  inside = "Separate the rings. A circle of balls sits between them."
+  close = "Bring the rings back together."
+  force = "The load passes through each ball at two tiny contacts."
+  roll = "Watch the stripes. The balls roll as the shaft turns."
+  balls = 12
+  angle = 210deg
+
+turn recap
+  return to cutaway.whole
+  say "The rings carry the load." | "The balls let one ring turn past the other."
+  change joint.turned to 350deg over 2.3s
+  rest 0s

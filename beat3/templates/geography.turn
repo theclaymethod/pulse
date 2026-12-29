@@ -1,0 +1,9 @@
+# An illustrative peninsula. All values use the same unit, whole hours.
+template canal_routes
+  input map subject
+  input sea integer
+  input canal integer
+  input wait integer
+  cast
+    $map = blood("std:passage.blood", sea = $sea, canal = $canal, delay = $wait)
+  bind $map.total = $map.canal + $map.delay

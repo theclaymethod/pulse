@@ -1,0 +1,46 @@
+import "std:geography"
+import "std:teaching"
+
+film "When is the shortcut slower?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x model "edge-tts/7.4.2"
+  style "welch"
+  audience "A traveler comparing two routes."
+  goal "Compare door-to-door times including the wait at a lock."
+
+table times = "passage.json"
+let sea = cell(times, voyage, sea)
+let water = cell(times, voyage, canal)
+let wait = cell(times, voyage, queue)
+let total = wait + water
+let saved = total - sea
+
+use canal_routes as voyage
+  map = coast
+  sea = @sea
+  canal = @water
+  wait = @wait
+
+turn detour
+  look at coast fill 96%
+  say "Imagine two ports." | "Sailing around the cape takes {sea} hours." as sea
+  travel coast.bypass during sea
+  claim sea from coast.sea equals @sea
+
+turn through
+  say "Cut straight through the canal." as cross | "Just {water} hours of sailing." as sail
+  travel coast.shortcut during cross
+  claim sail from coast.canal equals @water
+
+use predict_pose as choice
+  subject = coast
+  question = "Which route would you take?"
+  answer = coast.queue
+  finish = delayed
+  reveal = "There's a {wait} hour wait at the lock."
+
+turn reckon
+  say "That brings the canal trip to {total} hours." as sum | "The long way saves {saved} hours." as compare
+  point coast.winner during compare
+  claim sum from coast.total equals @total
+  claim compare from coast.sea equals @sea

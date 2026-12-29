@@ -1,0 +1,2182 @@
+{
+ "takes": [
+  {
+   "text": "Put a pen on the rim of a wheel.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "pen.wav",
+   "seconds": 1.818,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.18,
+     "heard": true
+    },
+    {
+     "start": 0.18,
+     "end": 0.3,
+     "heard": true
+    },
+    {
+     "start": 0.3,
+     "end": 0.54,
+     "heard": true
+    },
+    {
+     "start": 0.54,
+     "end": 0.82,
+     "heard": true
+    },
+    {
+     "start": 0.82,
+     "end": 0.94,
+     "heard": true
+    },
+    {
+     "start": 0.94,
+     "end": 1.14,
+     "heard": true
+    },
+    {
+     "start": 1.14,
+     "end": 1.26,
+     "heard": true
+    },
+    {
+     "start": 1.26,
+     "end": 1.34,
+     "heard": true
+    },
+    {
+     "start": 1.34,
+     "end": 1.56,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Roll it inside a ring three times as wide, and you get a triangle with curved sides.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "three.wav",
+   "seconds": 5.821,
+   "words": [
+    {
+     "start": 0.282,
+     "end": 0.722,
+     "heard": true
+    },
+    {
+     "start": 0.722,
+     "end": 0.862,
+     "heard": true
+    },
+    {
+     "start": 0.862,
+     "end": 1.202,
+     "heard": true
+    },
+    {
+     "start": 1.202,
+     "end": 1.382,
+     "heard": true
+    },
+    {
+     "start": 1.382,
+     "end": 1.622,
+     "heard": true
+    },
+    {
+     "start": 1.622,
+     "end": 2.022,
+     "heard": true
+    },
+    {
+     "start": 2.022,
+     "end": 2.422,
+     "heard": true
+    },
+    {
+     "start": 2.422,
+     "end": 2.642,
+     "heard": true
+    },
+    {
+     "start": 2.642,
+     "end": 2.962,
+     "heard": true
+    },
+    {
+     "start": 2.982,
+     "end": 3.422,
+     "heard": true
+    },
+    {
+     "start": 3.422,
+     "end": 3.522,
+     "heard": true
+    },
+    {
+     "start": 3.522,
+     "end": 3.622,
+     "heard": true
+    },
+    {
+     "start": 3.622,
+     "end": 3.722,
+     "heard": true
+    },
+    {
+     "start": 3.722,
+     "end": 4.222,
+     "heard": true
+    },
+    {
+     "start": 4.222,
+     "end": 4.502,
+     "heard": true
+    },
+    {
+     "start": 4.502,
+     "end": 4.882,
+     "heard": true
+    },
+    {
+     "start": 4.882,
+     "end": 5.302,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Now swap in a bigger wheel. This one reaches exactly halfway across the ring.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "resize.wav",
+   "seconds": 5.028,
+   "words": [
+    {
+     "start": 0.201,
+     "end": 0.641,
+     "heard": true
+    },
+    {
+     "start": 0.761,
+     "end": 1.121,
+     "heard": true
+    },
+    {
+     "start": 1.121,
+     "end": 1.241,
+     "heard": true
+    },
+    {
+     "start": 1.241,
+     "end": 1.321,
+     "heard": true
+    },
+    {
+     "start": 1.321,
+     "end": 1.521,
+     "heard": true
+    },
+    {
+     "start": 1.521,
+     "end": 1.801,
+     "heard": true
+    },
+    {
+     "start": 2.061,
+     "end": 2.501,
+     "heard": true
+    },
+    {
+     "start": 2.501,
+     "end": 2.641,
+     "heard": true
+    },
+    {
+     "start": 2.641,
+     "end": 2.921,
+     "heard": true
+    },
+    {
+     "start": 2.921,
+     "end": 3.521,
+     "heard": true
+    },
+    {
+     "start": 3.521,
+     "end": 4.001,
+     "heard": true
+    },
+    {
+     "start": 4.001,
+     "end": 4.361,
+     "heard": true
+    },
+    {
+     "start": 4.361,
+     "end": 4.561,
+     "heard": true
+    },
+    {
+     "start": 4.561,
+     "end": 4.741,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "What shape will the pen draw this time?",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "bet.wav",
+   "seconds": 2.123,
+   "words": [
+    {
+     "start": 0.22,
+     "end": 0.66,
+     "heard": true
+    },
+    {
+     "start": 0.66,
+     "end": 0.84,
+     "heard": true
+    },
+    {
+     "start": 0.84,
+     "end": 0.98,
+     "heard": true
+    },
+    {
+     "start": 0.98,
+     "end": 1.06,
+     "heard": true
+    },
+    {
+     "start": 1.06,
+     "end": 1.2,
+     "heard": true
+    },
+    {
+     "start": 1.2,
+     "end": 1.38,
+     "heard": true
+    },
+    {
+     "start": 1.38,
+     "end": 1.58,
+     "heard": true
+    },
+    {
+     "start": 1.58,
+     "end": 1.8,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Watch the tip.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "reveal.wav",
+   "seconds": 0.868,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.24,
+     "heard": true
+    },
+    {
+     "start": 0.24,
+     "end": 0.4,
+     "heard": true
+    },
+    {
+     "start": 0.4,
+     "end": 0.64,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "A straight line. All the way across, and right back along the same track.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "straight.wav",
+   "seconds": 5.147,
+   "words": [
+    {
+     "start": 0.312,
+     "end": 0.792,
+     "heard": true
+    },
+    {
+     "start": 0.792,
+     "end": 1.252,
+     "heard": true
+    },
+    {
+     "start": 1.252,
+     "end": 1.652,
+     "heard": true
+    },
+    {
+     "start": 1.832,
+     "end": 2.312,
+     "heard": true
+    },
+    {
+     "start": 2.312,
+     "end": 2.432,
+     "heard": true
+    },
+    {
+     "start": 2.432,
+     "end": 2.552,
+     "heard": true
+    },
+    {
+     "start": 2.552,
+     "end": 3.012,
+     "heard": true
+    },
+    {
+     "start": 3.212,
+     "end": 3.612,
+     "heard": true
+    },
+    {
+     "start": 3.612,
+     "end": 3.872,
+     "heard": true
+    },
+    {
+     "start": 3.872,
+     "end": 4.052,
+     "heard": true
+    },
+    {
+     "start": 4.052,
+     "end": 4.292,
+     "heard": true
+    },
+    {
+     "start": 4.292,
+     "end": 4.472,
+     "heard": true
+    },
+    {
+     "start": 4.472,
+     "end": 4.612,
+     "heard": true
+    },
+    {
+     "start": 4.612,
+     "end": 4.932,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "There's no rail here. Nothing's holding the pen at that height. So why can't it go up?",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "puzzle.wav",
+   "seconds": 5.562,
+   "words": [
+    {
+     "start": 0.285,
+     "end": 0.765,
+     "heard": true
+    },
+    {
+     "start": 0.765,
+     "end": 0.945,
+     "heard": true
+    },
+    {
+     "start": 0.945,
+     "end": 1.305,
+     "heard": true
+    },
+    {
+     "start": 1.305,
+     "end": 1.665,
+     "heard": true
+    },
+    {
+     "start": 1.765,
+     "end": 2.085,
+     "heard": true
+    },
+    {
+     "start": 2.085,
+     "end": 2.425,
+     "heard": true
+    },
+    {
+     "start": 2.425,
+     "end": 2.605,
+     "heard": true
+    },
+    {
+     "start": 2.605,
+     "end": 2.805,
+     "heard": true
+    },
+    {
+     "start": 2.805,
+     "end": 2.965,
+     "heard": true
+    },
+    {
+     "start": 2.965,
+     "end": 3.125,
+     "heard": true
+    },
+    {
+     "start": 3.125,
+     "end": 3.405,
+     "heard": true
+    },
+    {
+     "start": 3.605,
+     "end": 4.025,
+     "heard": true
+    },
+    {
+     "start": 4.025,
+     "end": 4.605,
+     "heard": true
+    },
+    {
+     "start": 4.605,
+     "end": 4.865,
+     "heard": true
+    },
+    {
+     "start": 4.865,
+     "end": 4.925,
+     "heard": true
+    },
+    {
+     "start": 4.925,
+     "end": 5.045,
+     "heard": true
+    },
+    {
+     "start": 5.045,
+     "end": 5.305,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Let's take the motion apart. First, follow the blue dot at the center of the wheel.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "split.wav",
+   "seconds": 5.376,
+   "words": [
+    {
+     "start": 0.303,
+     "end": 0.783,
+     "heard": true
+    },
+    {
+     "start": 0.783,
+     "end": 0.943,
+     "heard": true
+    },
+    {
+     "start": 0.943,
+     "end": 1.063,
+     "heard": true
+    },
+    {
+     "start": 1.063,
+     "end": 1.303,
+     "heard": true
+    },
+    {
+     "start": 1.303,
+     "end": 1.563,
+     "heard": true
+    },
+    {
+     "start": 2.223,
+     "end": 2.703,
+     "heard": true
+    },
+    {
+     "start": 2.903,
+     "end": 3.343,
+     "heard": true
+    },
+    {
+     "start": 3.343,
+     "end": 3.523,
+     "heard": true
+    },
+    {
+     "start": 3.523,
+     "end": 3.763,
+     "heard": true
+    },
+    {
+     "start": 3.763,
+     "end": 4.043,
+     "heard": true
+    },
+    {
+     "start": 4.043,
+     "end": 4.283,
+     "heard": true
+    },
+    {
+     "start": 4.283,
+     "end": 4.383,
+     "heard": true
+    },
+    {
+     "start": 4.383,
+     "end": 4.583,
+     "heard": true
+    },
+    {
+     "start": 4.583,
+     "end": 4.723,
+     "heard": true
+    },
+    {
+     "start": 4.723,
+     "end": 4.783,
+     "heard": true
+    },
+    {
+     "start": 4.783,
+     "end": 5.003,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "It travels in a circle. And the radius of that circle is exactly one wheel radius.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "radius.wav",
+   "seconds": 5.849958333333333,
+   "words": [
+    {
+     "start": 0.167,
+     "end": 0.647,
+     "heard": true
+    },
+    {
+     "start": 0.647,
+     "end": 0.947,
+     "heard": true
+    },
+    {
+     "start": 0.947,
+     "end": 1.107,
+     "heard": true
+    },
+    {
+     "start": 1.107,
+     "end": 1.187,
+     "heard": true
+    },
+    {
+     "start": 1.187,
+     "end": 1.467,
+     "heard": true
+    },
+    {
+     "start": 1.487,
+     "end": 2.167,
+     "heard": true
+    },
+    {
+     "start": 2.167,
+     "end": 2.287,
+     "heard": true
+    },
+    {
+     "start": 2.287,
+     "end": 2.727,
+     "heard": true
+    },
+    {
+     "start": 2.727,
+     "end": 2.907,
+     "heard": true
+    },
+    {
+     "start": 2.907,
+     "end": 3.067,
+     "heard": true
+    },
+    {
+     "start": 3.067,
+     "end": 3.427,
+     "heard": true
+    },
+    {
+     "start": 3.427,
+     "end": 3.707,
+     "heard": true
+    },
+    {
+     "start": 3.707,
+     "end": 4.107,
+     "heard": true
+    },
+    {
+     "start": 4.107,
+     "end": 4.687,
+     "heard": true
+    },
+    {
+     "start": 4.687,
+     "end": 5.127,
+     "heard": true
+    },
+    {
+     "start": 5.127,
+     "end": 5.627,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "That gives us two equal arms. One from the middle of the ring to the blue dot. One from there to the pen.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "fork.wav",
+   "seconds": 6.247041666666667,
+   "words": [
+    {
+     "start": 0.21704,
+     "end": 0.69704,
+     "heard": true
+    },
+    {
+     "start": 0.69704,
+     "end": 0.89704,
+     "heard": true
+    },
+    {
+     "start": 0.89704,
+     "end": 1.09704,
+     "heard": true
+    },
+    {
+     "start": 1.09704,
+     "end": 1.37704,
+     "heard": true
+    },
+    {
+     "start": 1.37704,
+     "end": 1.81704,
+     "heard": true
+    },
+    {
+     "start": 1.81704,
+     "end": 2.19704,
+     "heard": true
+    },
+    {
+     "start": 2.35704,
+     "end": 2.89704,
+     "heard": true
+    },
+    {
+     "start": 2.89704,
+     "end": 3.07704,
+     "heard": true
+    },
+    {
+     "start": 3.07704,
+     "end": 3.19704,
+     "heard": true
+    },
+    {
+     "start": 3.19704,
+     "end": 3.39704,
+     "heard": true
+    },
+    {
+     "start": 3.39704,
+     "end": 3.51704,
+     "heard": true
+    },
+    {
+     "start": 3.51704,
+     "end": 3.61704,
+     "heard": true
+    },
+    {
+     "start": 3.61704,
+     "end": 3.81704,
+     "heard": true
+    },
+    {
+     "start": 3.81704,
+     "end": 3.97704,
+     "heard": true
+    },
+    {
+     "start": 3.97704,
+     "end": 4.07704,
+     "heard": true
+    },
+    {
+     "start": 4.07704,
+     "end": 4.25704,
+     "heard": true
+    },
+    {
+     "start": 4.25704,
+     "end": 4.53704,
+     "heard": true
+    },
+    {
+     "start": 4.73704,
+     "end": 5.29704,
+     "heard": true
+    },
+    {
+     "start": 5.29704,
+     "end": 5.47704,
+     "heard": true
+    },
+    {
+     "start": 5.47704,
+     "end": 5.67704,
+     "heard": true
+    },
+    {
+     "start": 5.67704,
+     "end": 5.89704,
+     "heard": true
+    },
+    {
+     "start": 5.89704,
+     "end": 5.99704,
+     "heard": true
+    },
+    {
+     "start": 5.99704,
+     "end": 6.15704,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Here's the trick. Where the wheel touches the ring, the two surfaces don't slide past each other.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "roll.wav",
+   "seconds": 5.725,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.36,
+     "heard": true
+    },
+    {
+     "start": 0.36,
+     "end": 0.46,
+     "heard": true
+    },
+    {
+     "start": 0.46,
+     "end": 0.68,
+     "heard": true
+    },
+    {
+     "start": 1.08,
+     "end": 1.64,
+     "heard": true
+    },
+    {
+     "start": 1.64,
+     "end": 1.78,
+     "heard": true
+    },
+    {
+     "start": 1.78,
+     "end": 2.12,
+     "heard": true
+    },
+    {
+     "start": 2.12,
+     "end": 2.6,
+     "heard": true
+    },
+    {
+     "start": 2.6,
+     "end": 2.82,
+     "heard": true
+    },
+    {
+     "start": 2.82,
+     "end": 3.08,
+     "heard": true
+    },
+    {
+     "start": 3.28,
+     "end": 3.56,
+     "heard": true
+    },
+    {
+     "start": 3.56,
+     "end": 3.76,
+     "heard": true
+    },
+    {
+     "start": 3.76,
+     "end": 4.2,
+     "heard": true
+    },
+    {
+     "start": 4.2,
+     "end": 4.54,
+     "heard": true
+    },
+    {
+     "start": 4.54,
+     "end": 4.9,
+     "heard": true
+    },
+    {
+     "start": 4.9,
+     "end": 5.12,
+     "heard": true
+    },
+    {
+     "start": 5.12,
+     "end": 5.36,
+     "heard": true
+    },
+    {
+     "start": 5.36,
+     "end": 5.56,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "So if the center moves up at this instant, the spinning rim has to move down just as fast at the contact point.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "speed.wav",
+   "seconds": 6.56,
+   "words": [
+    {
+     "start": 0.035,
+     "end": 0.595,
+     "heard": true
+    },
+    {
+     "start": 0.595,
+     "end": 0.995,
+     "heard": true
+    },
+    {
+     "start": 0.995,
+     "end": 1.115,
+     "heard": true
+    },
+    {
+     "start": 1.115,
+     "end": 1.375,
+     "heard": true
+    },
+    {
+     "start": 1.375,
+     "end": 1.715,
+     "heard": true
+    },
+    {
+     "start": 1.715,
+     "end": 1.955,
+     "heard": true
+    },
+    {
+     "start": 1.955,
+     "end": 2.095,
+     "heard": true
+    },
+    {
+     "start": 2.095,
+     "end": 2.235,
+     "heard": true
+    },
+    {
+     "start": 2.235,
+     "end": 2.535,
+     "heard": true
+    },
+    {
+     "start": 2.915,
+     "end": 3.095,
+     "heard": true
+    },
+    {
+     "start": 3.095,
+     "end": 3.395,
+     "heard": true
+    },
+    {
+     "start": 3.395,
+     "end": 3.695,
+     "heard": true
+    },
+    {
+     "start": 3.695,
+     "end": 3.975,
+     "heard": true
+    },
+    {
+     "start": 3.975,
+     "end": 4.095,
+     "heard": true
+    },
+    {
+     "start": 4.095,
+     "end": 4.255,
+     "heard": true
+    },
+    {
+     "start": 4.255,
+     "end": 4.555,
+     "heard": true
+    },
+    {
+     "start": 4.555,
+     "end": 4.875,
+     "heard": true
+    },
+    {
+     "start": 4.875,
+     "end": 5.055,
+     "heard": true
+    },
+    {
+     "start": 5.055,
+     "end": 5.515,
+     "heard": true
+    },
+    {
+     "start": 5.515,
+     "end": 5.695,
+     "heard": true
+    },
+    {
+     "start": 5.695,
+     "end": 5.795,
+     "heard": true
+    },
+    {
+     "start": 5.795,
+     "end": 6.075,
+     "heard": true
+    },
+    {
+     "start": 6.075,
+     "end": 6.355,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Equal speeds, equal radii. For every degree the first arm swings up, the second turns one degree the other way.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "match.wav",
+   "seconds": 8.507041666666666,
+   "words": [
+    {
+     "start": 0.095,
+     "end": 0.615,
+     "heard": true
+    },
+    {
+     "start": 0.615,
+     "end": 0.995,
+     "heard": true
+    },
+    {
+     "start": 1.255,
+     "end": 1.775,
+     "heard": true
+    },
+    {
+     "start": 1.775,
+     "end": 2.095,
+     "heard": true
+    },
+    {
+     "start": 2.775,
+     "end": 3.335,
+     "heard": true
+    },
+    {
+     "start": 3.335,
+     "end": 3.595,
+     "heard": true
+    },
+    {
+     "start": 3.595,
+     "end": 3.895,
+     "heard": true
+    },
+    {
+     "start": 3.895,
+     "end": 4.135,
+     "heard": true
+    },
+    {
+     "start": 4.135,
+     "end": 4.395,
+     "heard": true
+    },
+    {
+     "start": 4.395,
+     "end": 4.655,
+     "heard": true
+    },
+    {
+     "start": 4.655,
+     "end": 4.975,
+     "heard": true
+    },
+    {
+     "start": 4.975,
+     "end": 5.295,
+     "heard": true
+    },
+    {
+     "start": 5.595,
+     "end": 5.955,
+     "heard": true
+    },
+    {
+     "start": 5.955,
+     "end": 6.355,
+     "heard": true
+    },
+    {
+     "start": 6.355,
+     "end": 6.795,
+     "heard": true
+    },
+    {
+     "start": 6.795,
+     "end": 7.035,
+     "heard": true
+    },
+    {
+     "start": 7.035,
+     "end": 7.375,
+     "heard": true
+    },
+    {
+     "start": 7.375,
+     "end": 7.835,
+     "heard": true
+    },
+    {
+     "start": 7.835,
+     "end": 7.975,
+     "heard": true
+    },
+    {
+     "start": 7.975,
+     "end": 8.155,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Freeze it here. The first arm lifts the pen this far. The second brings it down by exactly the same amount.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "freeze.wav",
+   "seconds": 7.797958333333334,
+   "words": [
+    {
+     "start": 0.40796,
+     "end": 0.86796,
+     "heard": true
+    },
+    {
+     "start": 0.86796,
+     "end": 0.98796,
+     "heard": true
+    },
+    {
+     "start": 0.98796,
+     "end": 1.14796,
+     "heard": true
+    },
+    {
+     "start": 1.58796,
+     "end": 2.14796,
+     "heard": true
+    },
+    {
+     "start": 2.14796,
+     "end": 2.40796,
+     "heard": true
+    },
+    {
+     "start": 2.40796,
+     "end": 2.74796,
+     "heard": true
+    },
+    {
+     "start": 2.74796,
+     "end": 3.10796,
+     "heard": true
+    },
+    {
+     "start": 3.10796,
+     "end": 3.26796,
+     "heard": true
+    },
+    {
+     "start": 3.26796,
+     "end": 3.44796,
+     "heard": true
+    },
+    {
+     "start": 3.44796,
+     "end": 3.68796,
+     "heard": true
+    },
+    {
+     "start": 3.68796,
+     "end": 3.94796,
+     "heard": true
+    },
+    {
+     "start": 4.18796,
+     "end": 4.66796,
+     "heard": true
+    },
+    {
+     "start": 4.66796,
+     "end": 5.00796,
+     "heard": true
+    },
+    {
+     "start": 5.00796,
+     "end": 5.66796,
+     "heard": true
+    },
+    {
+     "start": 5.66796,
+     "end": 5.80796,
+     "heard": true
+    },
+    {
+     "start": 5.80796,
+     "end": 6.12796,
+     "heard": true
+    },
+    {
+     "start": 6.12796,
+     "end": 6.40796,
+     "heard": true
+    },
+    {
+     "start": 6.40796,
+     "end": 6.88796,
+     "heard": true
+    },
+    {
+     "start": 6.88796,
+     "end": 7.14796,
+     "heard": true
+    },
+    {
+     "start": 7.14796,
+     "end": 7.34796,
+     "heard": true
+    },
+    {
+     "start": 7.34796,
+     "end": 7.66796,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "The height cancels. The sideways distances add.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "cancel.wav",
+   "seconds": 3.867,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.12,
+     "heard": true
+    },
+    {
+     "start": 0.12,
+     "end": 0.36,
+     "heard": true
+    },
+    {
+     "start": 0.36,
+     "end": 0.96,
+     "heard": true
+    },
+    {
+     "start": 1.18,
+     "end": 1.58,
+     "heard": true
+    },
+    {
+     "start": 1.58,
+     "end": 2.04,
+     "heard": true
+    },
+    {
+     "start": 2.04,
+     "end": 2.72,
+     "heard": true
+    },
+    {
+     "start": 2.72,
+     "end": 3.48,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "A quarter turn in, both arms are vertical. The pen is right in the middle.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "through.wav",
+   "seconds": 5.702958333333333,
+   "words": [
+    {
+     "start": 0.373,
+     "end": 0.773,
+     "heard": true
+    },
+    {
+     "start": 0.773,
+     "end": 1.013,
+     "heard": true
+    },
+    {
+     "start": 1.013,
+     "end": 1.253,
+     "heard": true
+    },
+    {
+     "start": 1.253,
+     "end": 1.493,
+     "heard": true
+    },
+    {
+     "start": 1.613,
+     "end": 2.073,
+     "heard": true
+    },
+    {
+     "start": 2.073,
+     "end": 2.473,
+     "heard": true
+    },
+    {
+     "start": 2.473,
+     "end": 2.653,
+     "heard": true
+    },
+    {
+     "start": 2.653,
+     "end": 3.013,
+     "heard": true
+    },
+    {
+     "start": 3.433,
+     "end": 3.673,
+     "heard": true
+    },
+    {
+     "start": 3.673,
+     "end": 3.933,
+     "heard": true
+    },
+    {
+     "start": 3.933,
+     "end": 4.413,
+     "heard": true
+    },
+    {
+     "start": 4.413,
+     "end": 4.713,
+     "heard": true
+    },
+    {
+     "start": 4.713,
+     "end": 4.973,
+     "heard": true
+    },
+    {
+     "start": 4.973,
+     "end": 5.053,
+     "heard": true
+    },
+    {
+     "start": 5.053,
+     "end": 5.253,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Keep going, and the arms fold out to the left. The pen still hasn't moved an inch above the line.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "mirror.wav",
+   "seconds": 6.885041666666667,
+   "words": [
+    {
+     "start": 0.46004,
+     "end": 0.73004,
+     "heard": true
+    },
+    {
+     "start": 0.73004,
+     "end": 0.99004,
+     "heard": true
+    },
+    {
+     "start": 1.09004,
+     "end": 1.45004,
+     "heard": true
+    },
+    {
+     "start": 1.45004,
+     "end": 1.55004,
+     "heard": true
+    },
+    {
+     "start": 1.55004,
+     "end": 1.85004,
+     "heard": true
+    },
+    {
+     "start": 1.85004,
+     "end": 2.33004,
+     "heard": true
+    },
+    {
+     "start": 2.33004,
+     "end": 2.53004,
+     "heard": true
+    },
+    {
+     "start": 2.53004,
+     "end": 2.71004,
+     "heard": true
+    },
+    {
+     "start": 2.71004,
+     "end": 2.83004,
+     "heard": true
+    },
+    {
+     "start": 2.83004,
+     "end": 3.11004,
+     "heard": true
+    },
+    {
+     "start": 3.39004,
+     "end": 3.83004,
+     "heard": true
+    },
+    {
+     "start": 3.83004,
+     "end": 4.03004,
+     "heard": true
+    },
+    {
+     "start": 4.03004,
+     "end": 4.35004,
+     "heard": true
+    },
+    {
+     "start": 4.35004,
+     "end": 4.81004,
+     "heard": true
+    },
+    {
+     "start": 4.81004,
+     "end": 5.05004,
+     "heard": true
+    },
+    {
+     "start": 5.05004,
+     "end": 5.29004,
+     "heard": true
+    },
+    {
+     "start": 5.29004,
+     "end": 5.65004,
+     "heard": true
+    },
+    {
+     "start": 5.65004,
+     "end": 5.95004,
+     "heard": true
+    },
+    {
+     "start": 5.95004,
+     "end": 6.11004,
+     "heard": true
+    },
+    {
+     "start": 6.11004,
+     "end": 6.37004,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "This little machine is called the Tusi couple. Two circular motions make one straight one.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "name.wav",
+   "seconds": 6.335,
+   "words": [
+    {
+     "start": 0.425,
+     "end": 0.965,
+     "heard": true
+    },
+    {
+     "start": 0.965,
+     "end": 1.205,
+     "heard": true
+    },
+    {
+     "start": 1.205,
+     "end": 1.545,
+     "heard": true
+    },
+    {
+     "start": 1.545,
+     "end": 1.885,
+     "heard": true
+    },
+    {
+     "start": 1.885,
+     "end": 2.105,
+     "heard": true
+    },
+    {
+     "start": 2.105,
+     "end": 2.285,
+     "heard": true
+    },
+    {
+     "start": 2.285,
+     "end": 2.725,
+     "heard": false
+    },
+    {
+     "start": 2.725,
+     "end": 3.045,
+     "heard": true
+    },
+    {
+     "start": 3.045,
+     "end": 3.825,
+     "heard": true
+    },
+    {
+     "start": 3.825,
+     "end": 4.285,
+     "heard": true
+    },
+    {
+     "start": 4.285,
+     "end": 4.745,
+     "heard": true
+    },
+    {
+     "start": 4.745,
+     "end": 5.305,
+     "heard": true
+    },
+    {
+     "start": 5.305,
+     "end": 5.645,
+     "heard": true
+    },
+    {
+     "start": 5.645,
+     "end": 6.025,
+     "heard": true
+    },
+    {
+     "start": 6.025,
+     "end": 6.305,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "So, does every point on the wheel draw a straight line?",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "move.wav",
+   "seconds": 3.285,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.16,
+     "heard": true
+    },
+    {
+     "start": 0.16,
+     "end": 0.6,
+     "heard": true
+    },
+    {
+     "start": 0.6,
+     "end": 0.98,
+     "heard": true
+    },
+    {
+     "start": 0.98,
+     "end": 1.3,
+     "heard": true
+    },
+    {
+     "start": 1.3,
+     "end": 1.5,
+     "heard": true
+    },
+    {
+     "start": 1.5,
+     "end": 1.6,
+     "heard": true
+    },
+    {
+     "start": 1.6,
+     "end": 1.84,
+     "heard": true
+    },
+    {
+     "start": 1.84,
+     "end": 2.14,
+     "heard": true
+    },
+    {
+     "start": 2.14,
+     "end": 2.4,
+     "heard": true
+    },
+    {
+     "start": 2.4,
+     "end": 2.68,
+     "heard": true
+    },
+    {
+     "start": 2.68,
+     "end": 3.0,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Slide the pen halfway toward the hub. Now the second arm is too short to undo the lift.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "inward.wav",
+   "seconds": 6.663,
+   "words": [
+    {
+     "start": 0.315,
+     "end": 0.875,
+     "heard": true
+    },
+    {
+     "start": 0.875,
+     "end": 0.995,
+     "heard": true
+    },
+    {
+     "start": 0.995,
+     "end": 1.135,
+     "heard": true
+    },
+    {
+     "start": 1.135,
+     "end": 1.495,
+     "heard": true
+    },
+    {
+     "start": 1.495,
+     "end": 1.735,
+     "heard": true
+    },
+    {
+     "start": 1.735,
+     "end": 1.875,
+     "heard": true
+    },
+    {
+     "start": 1.875,
+     "end": 2.015,
+     "heard": true
+    },
+    {
+     "start": 2.395,
+     "end": 2.955,
+     "heard": true
+    },
+    {
+     "start": 2.955,
+     "end": 3.115,
+     "heard": true
+    },
+    {
+     "start": 3.115,
+     "end": 3.435,
+     "heard": true
+    },
+    {
+     "start": 3.435,
+     "end": 3.815,
+     "heard": true
+    },
+    {
+     "start": 3.815,
+     "end": 4.315,
+     "heard": true
+    },
+    {
+     "start": 4.315,
+     "end": 4.535,
+     "heard": true
+    },
+    {
+     "start": 4.535,
+     "end": 4.895,
+     "heard": true
+    },
+    {
+     "start": 4.895,
+     "end": 5.135,
+     "heard": true
+    },
+    {
+     "start": 5.135,
+     "end": 5.675,
+     "heard": true
+    },
+    {
+     "start": 5.675,
+     "end": 6.015,
+     "heard": true
+    },
+    {
+     "start": 6.015,
+     "end": 6.315,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "That leftover height turns our line into an ellipse.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "ellipse.wav",
+   "seconds": 3.8430416666666667,
+   "words": [
+    {
+     "start": 0.192,
+     "end": 0.752,
+     "heard": true
+    },
+    {
+     "start": 0.752,
+     "end": 1.052,
+     "heard": true
+    },
+    {
+     "start": 1.052,
+     "end": 1.352,
+     "heard": true
+    },
+    {
+     "start": 1.352,
+     "end": 2.152,
+     "heard": true
+    },
+    {
+     "start": 2.152,
+     "end": 2.312,
+     "heard": true
+    },
+    {
+     "start": 2.312,
+     "end": 2.612,
+     "heard": true
+    },
+    {
+     "start": 2.612,
+     "end": 2.972,
+     "heard": true
+    },
+    {
+     "start": 2.972,
+     "end": 3.132,
+     "heard": true
+    },
+    {
+     "start": 3.132,
+     "end": 3.552,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Slide all the way in, and you're just tracing the circle of the hub.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "center.wav",
+   "seconds": 4.096958333333333,
+   "words": [
+    {
+     "start": 0.38896,
+     "end": 0.94896,
+     "heard": true
+    },
+    {
+     "start": 0.94896,
+     "end": 1.06896,
+     "heard": true
+    },
+    {
+     "start": 1.06896,
+     "end": 1.14896,
+     "heard": true
+    },
+    {
+     "start": 1.14896,
+     "end": 1.28896,
+     "heard": true
+    },
+    {
+     "start": 1.28896,
+     "end": 1.60896,
+     "heard": true
+    },
+    {
+     "start": 1.60896,
+     "end": 1.88896,
+     "heard": true
+    },
+    {
+     "start": 1.88896,
+     "end": 2.50896,
+     "heard": true
+    },
+    {
+     "start": 2.50896,
+     "end": 2.64896,
+     "heard": true
+    },
+    {
+     "start": 2.64896,
+     "end": 2.94896,
+     "heard": true
+    },
+    {
+     "start": 2.94896,
+     "end": 3.14896,
+     "heard": true
+    },
+    {
+     "start": 3.14896,
+     "end": 3.44896,
+     "heard": true
+    },
+    {
+     "start": 3.44896,
+     "end": 3.58896,
+     "heard": true
+    },
+    {
+     "start": 3.58896,
+     "end": 3.64896,
+     "heard": true
+    },
+    {
+     "start": 3.64896,
+     "end": 3.90896,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "But put the pen back on the rim, anywhere on the rim, and you get another straight line. Just tilted.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "other.wav",
+   "seconds": 6.412,
+   "words": [
+    {
+     "start": 0.252,
+     "end": 0.812,
+     "heard": true
+    },
+    {
+     "start": 0.812,
+     "end": 0.992,
+     "heard": true
+    },
+    {
+     "start": 0.992,
+     "end": 1.112,
+     "heard": true
+    },
+    {
+     "start": 1.112,
+     "end": 1.292,
+     "heard": true
+    },
+    {
+     "start": 1.292,
+     "end": 1.552,
+     "heard": true
+    },
+    {
+     "start": 1.552,
+     "end": 1.692,
+     "heard": true
+    },
+    {
+     "start": 1.692,
+     "end": 1.812,
+     "heard": true
+    },
+    {
+     "start": 1.812,
+     "end": 2.072,
+     "heard": true
+    },
+    {
+     "start": 2.372,
+     "end": 2.892,
+     "heard": true
+    },
+    {
+     "start": 2.892,
+     "end": 3.112,
+     "heard": true
+    },
+    {
+     "start": 3.112,
+     "end": 3.192,
+     "heard": true
+    },
+    {
+     "start": 3.192,
+     "end": 3.372,
+     "heard": true
+    },
+    {
+     "start": 3.552,
+     "end": 4.072,
+     "heard": true
+    },
+    {
+     "start": 4.072,
+     "end": 4.152,
+     "heard": true
+    },
+    {
+     "start": 4.152,
+     "end": 4.272,
+     "heard": true
+    },
+    {
+     "start": 4.272,
+     "end": 4.572,
+     "heard": true
+    },
+    {
+     "start": 4.572,
+     "end": 4.912,
+     "heard": true
+    },
+    {
+     "start": 4.912,
+     "end": 5.312,
+     "heard": true
+    },
+    {
+     "start": 5.512,
+     "end": 6.072,
+     "heard": true
+    },
+    {
+     "start": 6.072,
+     "end": 6.392,
+     "heard": false
+    }
+   ]
+  },
+  {
+   "text": "Let's put eight pens around the edge. Each one has its own straight track.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "eight.wav",
+   "seconds": 4.730041666666667,
+   "words": [
+    {
+     "start": 0.0,
+     "end": 0.44,
+     "heard": true
+    },
+    {
+     "start": 0.44,
+     "end": 0.62,
+     "heard": true
+    },
+    {
+     "start": 0.62,
+     "end": 0.94,
+     "heard": true
+    },
+    {
+     "start": 0.94,
+     "end": 1.36,
+     "heard": true
+    },
+    {
+     "start": 1.36,
+     "end": 1.52,
+     "heard": true
+    },
+    {
+     "start": 1.52,
+     "end": 1.66,
+     "heard": true
+    },
+    {
+     "start": 1.66,
+     "end": 1.96,
+     "heard": true
+    },
+    {
+     "start": 2.16,
+     "end": 2.58,
+     "heard": true
+    },
+    {
+     "start": 2.58,
+     "end": 2.78,
+     "heard": true
+    },
+    {
+     "start": 2.78,
+     "end": 2.96,
+     "heard": true
+    },
+    {
+     "start": 2.96,
+     "end": 3.08,
+     "heard": true
+    },
+    {
+     "start": 3.08,
+     "end": 3.28,
+     "heard": true
+    },
+    {
+     "start": 3.28,
+     "end": 3.58,
+     "heard": true
+    },
+    {
+     "start": 3.58,
+     "end": 3.9,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Now take away the wheel.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "vanish.wav",
+   "seconds": 1.7639583333333333,
+   "words": [
+    {
+     "start": 0.10996,
+     "end": 0.68996,
+     "heard": true
+    },
+    {
+     "start": 0.68996,
+     "end": 0.88996,
+     "heard": true
+    },
+    {
+     "start": 0.88996,
+     "end": 1.06996,
+     "heard": true
+    },
+    {
+     "start": 1.06996,
+     "end": 1.16996,
+     "heard": true
+    },
+    {
+     "start": 1.16996,
+     "end": 1.38996,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Can you still see it turning?",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "look.wav",
+   "seconds": 2.41,
+   "words": [
+    {
+     "start": 0.346,
+     "end": 0.926,
+     "heard": true
+    },
+    {
+     "start": 0.926,
+     "end": 1.046,
+     "heard": true
+    },
+    {
+     "start": 1.046,
+     "end": 1.366,
+     "heard": true
+    },
+    {
+     "start": 1.366,
+     "end": 1.646,
+     "heard": true
+    },
+    {
+     "start": 1.646,
+     "end": 1.786,
+     "heard": true
+    },
+    {
+     "start": 1.786,
+     "end": 2.106,
+     "heard": true
+    }
+   ]
+  },
+  {
+   "text": "Pick any dot and follow it. All it ever does is slide back and forth.",
+   "voice": "Charon",
+   "rate": 1.0,
+   "wav": "end.wav",
+   "seconds": 5.176,
+   "words": [
+    {
+     "start": 0.316,
+     "end": 0.896,
+     "heard": true
+    },
+    {
+     "start": 0.896,
+     "end": 1.196,
+     "heard": true
+    },
+    {
+     "start": 1.196,
+     "end": 1.496,
+     "heard": true
+    },
+    {
+     "start": 1.496,
+     "end": 1.756,
+     "heard": true
+    },
+    {
+     "start": 1.756,
+     "end": 2.036,
+     "heard": true
+    },
+    {
+     "start": 2.036,
+     "end": 2.236,
+     "heard": true
+    },
+    {
+     "start": 2.536,
+     "end": 3.016,
+     "heard": true
+    },
+    {
+     "start": 3.016,
+     "end": 3.176,
+     "heard": true
+    },
+    {
+     "start": 3.176,
+     "end": 3.316,
+     "heard": true
+    },
+    {
+     "start": 3.316,
+     "end": 3.616,
+     "heard": true
+    },
+    {
+     "start": 3.616,
+     "end": 3.916,
+     "heard": true
+    },
+    {
+     "start": 3.916,
+     "end": 4.416,
+     "heard": true
+    },
+    {
+     "start": 4.416,
+     "end": 4.656,
+     "heard": true
+    },
+    {
+     "start": 4.656,
+     "end": 4.776,
+     "heard": true
+    },
+    {
+     "start": 4.776,
+     "end": 5.016,
+     "heard": true
+    }
+   ]
+  }
+ ]
+}

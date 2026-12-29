@@ -1,0 +1,13 @@
+# Both explanations use the same angle, camera and sequence of measurements.
+template measure
+  input wheel subject
+  input setup caption
+  input comparison caption
+  input angle angle = 425deg
+  turn detail
+    say $setup | $comparison as lift
+    keep $wheel.pin fixed
+    look at $wheel fill 96% over 900ms
+    change $wheel.arms to 1 over 600ms
+    change $wheel.angle to $angle over 1.4s
+    change $wheel.rise and $wheel.fall to 1 at lift over 550ms stagger 600ms

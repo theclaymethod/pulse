@@ -1,0 +1,34 @@
+import "../templates/teaching.turn"
+film "A queue remembers who arrived first"
+  audience "A viewer who has waited in line but has never seen a message buffer."
+  goal "Predict which item comes out after each removal."
+  frame 1080x1440 at 30
+  voice studio-narrator at 1.5x
+
+cast
+  line = fifo("Ana", "Ben", "Cy", "Dee", joined = 2)
+
+turn arrival
+  say "Ana got here first. | Ben is right behind her."
+  look at line from 60 right 30 high
+
+turn add
+  say "Cy joins at the back. | Then Dee takes the last spot."
+  change line.joined to 4 over 3.8s
+
+turn encode
+  say "Now each person is a message."
+  change line.buffer to 1 over 1s
+
+use demonstrate as first
+  question = "Which message leaves first?"
+  answer = line.served
+  outcome = 1
+  reveal = "{line.first_arrival}'s. | Everyone else moves up."
+
+use demonstrate as next
+  question = "Who is at the front now?"
+  answer = line.served
+  outcome = 2
+  pause = 1s
+  reveal = "Ben. | He was second in, so he is second out."

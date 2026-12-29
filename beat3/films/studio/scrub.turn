@@ -1,0 +1,37 @@
+import "../../templates/directing.turn"
+
+film "How to preview one line of motion"
+  frame 1080x1440 at 30
+  voice en-US-AndrewMultilingualNeural at 1.5x model "edge-tts/7.4.2"
+  audience "Someone about to edit a motion script."
+  goal "Distinguish playing an entrance from jumping to another beat."
+
+cast
+  line = source("../../../examples/grok_kinetic_template.beat", has = "word_slam")
+  screen = clip("../../examples/studio.mp4", cues = "studio.cues.json", start = ready)
+
+turn source
+  look at line
+  say "This one line tells the words" | "how to enter." as rule
+  claim rule from line
+
+use play_to as play
+  subject = screen
+  start = ready
+  destination = headline
+  line = "Press play to watch the headline land."
+
+turn repeat
+  return to source
+  say "Change the delay here," | "then play it again." as replay
+  insert screen during replay
+
+turn navigate
+  return to play.show
+  say "To skip ahead," | "select the next beat." as jump
+  drive screen from headline to counter during jump
+
+turn settle
+  say "There is the counter." as number | "One click skipped the wait."
+  claim number from screen.frame equals 96f
+  rest 400ms

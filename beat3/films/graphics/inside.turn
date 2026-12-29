@@ -1,0 +1,38 @@
+film "From a keypress to a pixel"
+  frame 1080x1440 at 60
+  style "swiss"
+  voice en-US-AvaMultilingualNeural at 1.5x
+  audience "Someone who types every day."
+  goal "Identify where text becomes outlines and where outlines become pixels."
+
+cast
+  steps = step_pipeline(from = "../../../examples/templates_20_showcase.beat")
+  glyph = myth_vs_reality(from = "../../../examples/templates_20_showcase.beat")
+  stack = layer_stack("The rendering stack", "Application", "Layout", "Rasterizer", "Display", active = 3)
+
+pose steps.start = (progress = 0)
+pose steps.complete = (progress = 1)
+pose stack.complete = (progress = 1)
+
+turn press
+  look at steps
+  say "Press a key." | "Which part draws the letter?" as question
+  drive steps from start to complete during question
+
+turn outline
+  say "Shaping picks the outline." | "It can even join two letters." as join
+  insert glyph from 1s during join
+  rest 420ms
+
+turn light
+  cut to stack
+  say "The rasterizer works out" as raster | "how much of each pixel it covers."
+  drive stack to complete during raster
+  rest 400ms
+
+insert steps as replay
+
+turn display
+  say "The display gets the pixels." as output | "It never has to read the word."
+  claim output from stack.progress equals 1
+  rest 500ms

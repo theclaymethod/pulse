@@ -1,0 +1,42 @@
+# A prediction is a commitment to leave one channel alone until the viewer has time to think.
+template predict
+  input question text
+  input answer channel
+  input pause duration = 1.4s
+  turn guess
+    ask $question
+    think $pause until $answer
+    rest 0s
+
+# A single action resolves a prediction. The surrounding lesson supplies the mechanism.
+template demonstrate
+  input question text
+  input answer channel
+  input outcome number
+  input reveal text
+  input pause duration = 1.4s
+  input duration duration = 1.2s
+  input curve curve = smooth
+  use predict as viewer
+    question = $question
+    answer = $answer
+    pause = $pause
+  turn show reveals viewer.guess
+    say $reveal
+    change $answer to $outcome over $duration ease $curve
+
+# Release any named pose on the spoken answer.
+template predict_pose
+  input question text
+  input subject subject
+  input answer channel
+  input finish key
+  input reveal caption
+  input pause duration = 1.4s
+  use predict as viewer
+    question = $question
+    answer = $answer
+    pause = $pause
+  turn show reveals viewer.guess
+    say $reveal as result
+    drive $subject to $finish during result

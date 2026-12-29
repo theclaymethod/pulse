@@ -1,0 +1,1766 @@
+{
+  "takes": [
+    {
+      "text": "How can this shaft push down and still turn?",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.224999,
+          "heard": true,
+          "word": "How",
+          "count": 1
+        },
+        {
+          "start": 0.233333,
+          "end": 0.366666,
+          "heard": true,
+          "word": "can",
+          "count": 1
+        },
+        {
+          "start": 0.375,
+          "end": 0.475,
+          "heard": true,
+          "word": "this",
+          "count": 1
+        },
+        {
+          "start": 0.483333,
+          "end": 0.741666,
+          "heard": true,
+          "word": "shaft",
+          "count": 1
+        },
+        {
+          "start": 0.75,
+          "end": 0.9,
+          "heard": true,
+          "word": "push",
+          "count": 1
+        },
+        {
+          "start": 0.908333,
+          "end": 1.099999,
+          "heard": true,
+          "word": "down",
+          "count": 1
+        },
+        {
+          "start": 1.108333,
+          "end": 1.174999,
+          "heard": true,
+          "word": "and",
+          "count": 1
+        },
+        {
+          "start": 1.183333,
+          "end": 1.433333,
+          "heard": true,
+          "word": "still",
+          "count": 1
+        },
+        {
+          "start": 1.441666,
+          "end": 1.749999,
+          "heard": true,
+          "word": "turn",
+          "count": 1
+        }
+      ],
+      "seconds": 2.328,
+      "wav": "2548a7c2a59383d1-a20e66df2bc0cdd4.wav",
+      "digest": "sha256:a20e66df2bc0cdd4758931c3299e6aa5344efaa397976946cbf0503d4c7d102e"
+    },
+    {
+      "text": "Separate the rings. A circle of balls sits between them.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.399999,
+          "heard": true,
+          "word": "Separate",
+          "count": 1
+        },
+        {
+          "start": 0.408333,
+          "end": 0.466666,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.475,
+          "end": 0.825,
+          "heard": true,
+          "word": "rings",
+          "count": 1
+        },
+        {
+          "start": 1.383333,
+          "end": 1.441666,
+          "heard": true,
+          "word": "A",
+          "count": 1
+        },
+        {
+          "start": 1.45,
+          "end": 1.708333,
+          "heard": true,
+          "word": "circle",
+          "count": 1
+        },
+        {
+          "start": 1.716666,
+          "end": 1.774999,
+          "heard": true,
+          "word": "of",
+          "count": 1
+        },
+        {
+          "start": 1.783333,
+          "end": 1.991666,
+          "heard": true,
+          "word": "balls",
+          "count": 1
+        },
+        {
+          "start": 2.0,
+          "end": 2.158333,
+          "heard": true,
+          "word": "sits",
+          "count": 1
+        },
+        {
+          "start": 2.166666,
+          "end": 2.433332,
+          "heard": true,
+          "word": "between",
+          "count": 1
+        },
+        {
+          "start": 2.441666,
+          "end": 2.608332,
+          "heard": true,
+          "word": "them",
+          "count": 1
+        }
+      ],
+      "seconds": 3.216,
+      "wav": "757a9136d71121a9-9e78b8694cd22eeb.wav",
+      "digest": "sha256:9e78b8694cd22eeb56c1fa088a8481aa98910a51791a9808fd5dd54f55530833"
+    },
+    {
+      "text": "Bring the rings back together.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.224999,
+          "heard": true,
+          "word": "Bring",
+          "count": 1
+        },
+        {
+          "start": 0.233333,
+          "end": 0.299999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.308333,
+          "end": 0.524999,
+          "heard": true,
+          "word": "rings",
+          "count": 1
+        },
+        {
+          "start": 0.533333,
+          "end": 0.683333,
+          "heard": true,
+          "word": "back",
+          "count": 1
+        },
+        {
+          "start": 0.691666,
+          "end": 1.016666,
+          "heard": true,
+          "word": "together",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "9a16db72fb0f0153-8fce9bdea55d2f07.wav",
+      "digest": "sha256:8fce9bdea55d2f07d58c025f88f2b2c81ffac401ab1fc858ea4cf4eb9543bd4f"
+    },
+    {
+      "text": "The load passes through each ball at two tiny contacts.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.166666,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.175,
+          "end": 0.35,
+          "heard": true,
+          "word": "load",
+          "count": 1
+        },
+        {
+          "start": 0.358333,
+          "end": 0.658333,
+          "heard": true,
+          "word": "passes",
+          "count": 1
+        },
+        {
+          "start": 0.666666,
+          "end": 0.833332,
+          "heard": true,
+          "word": "through",
+          "count": 1
+        },
+        {
+          "start": 0.841666,
+          "end": 0.983332,
+          "heard": true,
+          "word": "each",
+          "count": 1
+        },
+        {
+          "start": 0.991666,
+          "end": 1.191666,
+          "heard": true,
+          "word": "ball",
+          "count": 1
+        },
+        {
+          "start": 1.2,
+          "end": 1.275,
+          "heard": true,
+          "word": "at",
+          "count": 1
+        },
+        {
+          "start": 1.283333,
+          "end": 1.416666,
+          "heard": true,
+          "word": "two",
+          "count": 1
+        },
+        {
+          "start": 1.425,
+          "end": 1.658333,
+          "heard": true,
+          "word": "tiny",
+          "count": 1
+        },
+        {
+          "start": 1.666666,
+          "end": 2.116666,
+          "heard": true,
+          "word": "contacts",
+          "count": 1
+        }
+      ],
+      "seconds": 2.712,
+      "wav": "fd2823f9d943512d-48cdb708e680439a.wav",
+      "digest": "sha256:48cdb708e680439af12a35008ceeae1e23f5fa5546c5fac6726f476c0323f251"
+    },
+    {
+      "text": "Watch the stripes. The balls roll as the shaft turns.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.249999,
+          "heard": true,
+          "word": "Watch",
+          "count": 1
+        },
+        {
+          "start": 0.258333,
+          "end": 0.324999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.333333,
+          "end": 0.716666,
+          "heard": true,
+          "word": "stripes",
+          "count": 1
+        },
+        {
+          "start": 1.275,
+          "end": 1.358333,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 1.366666,
+          "end": 1.566666,
+          "heard": true,
+          "word": "balls",
+          "count": 1
+        },
+        {
+          "start": 1.575,
+          "end": 1.8,
+          "heard": true,
+          "word": "roll",
+          "count": 1
+        },
+        {
+          "start": 1.808333,
+          "end": 1.866666,
+          "heard": true,
+          "word": "as",
+          "count": 1
+        },
+        {
+          "start": 1.875,
+          "end": 1.933333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.941666,
+          "end": 2.208332,
+          "heard": true,
+          "word": "shaft",
+          "count": 1
+        },
+        {
+          "start": 2.216666,
+          "end": 2.583332,
+          "heard": true,
+          "word": "turns",
+          "count": 1
+        }
+      ],
+      "seconds": 3.192,
+      "wav": "c03330cf6cdf23d9-f2132e2f2a43edf5.wav",
+      "digest": "sha256:f2132e2f2a43edf57c0718918f09d85acb3a41764152060c4256abcc6f0cdb89"
+    },
+    {
+      "text": "The rings carry the load. The balls let one ring turn past the other.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.166666,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.175,
+          "end": 0.366666,
+          "heard": true,
+          "word": "rings",
+          "count": 1
+        },
+        {
+          "start": 0.375,
+          "end": 0.558333,
+          "heard": true,
+          "word": "carry",
+          "count": 1
+        },
+        {
+          "start": 0.566666,
+          "end": 0.633332,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.641666,
+          "end": 0.974999,
+          "heard": true,
+          "word": "load",
+          "count": 1
+        },
+        {
+          "start": 1.533333,
+          "end": 1.624999,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 1.633333,
+          "end": 1.841666,
+          "heard": true,
+          "word": "balls",
+          "count": 1
+        },
+        {
+          "start": 1.85,
+          "end": 1.991666,
+          "heard": true,
+          "word": "let",
+          "count": 1
+        },
+        {
+          "start": 2.0,
+          "end": 2.158333,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        },
+        {
+          "start": 2.166666,
+          "end": 2.308332,
+          "heard": true,
+          "word": "ring",
+          "count": 1
+        },
+        {
+          "start": 2.316666,
+          "end": 2.508332,
+          "heard": true,
+          "word": "turn",
+          "count": 1
+        },
+        {
+          "start": 2.516666,
+          "end": 2.749999,
+          "heard": true,
+          "word": "past",
+          "count": 1
+        },
+        {
+          "start": 2.758333,
+          "end": 2.824999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 2.833333,
+          "end": 3.041666,
+          "heard": true,
+          "word": "other",
+          "count": 1
+        }
+      ],
+      "seconds": 3.648,
+      "wav": "c07e5e9e97e24aaf-ff4e8cc0c13c560b.wav",
+      "digest": "sha256:ff4e8cc0c13c560b0e61a0b9e1a0306f6780df330be5b605ec6551855dbcc44f"
+    },
+    {
+      "text": "One dot. Then two. Then three. Keep going until row 6.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.208333,
+          "heard": true,
+          "word": "One",
+          "count": 1
+        },
+        {
+          "start": 0.216666,
+          "end": 0.283332,
+          "heard": true,
+          "word": "dot",
+          "count": 1
+        },
+        {
+          "start": 0.516666,
+          "end": 0.791666,
+          "heard": true,
+          "word": "Then",
+          "count": 1
+        },
+        {
+          "start": 0.8,
+          "end": 1.1,
+          "heard": true,
+          "word": "two",
+          "count": 1
+        },
+        {
+          "start": 1.35,
+          "end": 1.541666,
+          "heard": true,
+          "word": "Then",
+          "count": 1
+        },
+        {
+          "start": 1.55,
+          "end": 1.85,
+          "heard": true,
+          "word": "three",
+          "count": 1
+        },
+        {
+          "start": 2.1,
+          "end": 2.225,
+          "heard": true,
+          "word": "Keep",
+          "count": 1
+        },
+        {
+          "start": 2.233333,
+          "end": 2.466666,
+          "heard": true,
+          "word": "going",
+          "count": 1
+        },
+        {
+          "start": 2.475,
+          "end": 2.683333,
+          "heard": true,
+          "word": "until",
+          "count": 1
+        },
+        {
+          "start": 2.691666,
+          "end": 2.824999,
+          "heard": true,
+          "word": "row",
+          "count": 1
+        },
+        {
+          "start": 2.825,
+          "end": 3.241666,
+          "heard": true,
+          "word": "6",
+          "count": 1
+        }
+      ],
+      "seconds": 3.504,
+      "wav": "8640d3f646d66279-5e6f62d26091637d.wav",
+      "digest": "sha256:5e6f62d26091637d44bf36210b3a819a516a6958d28f154bcca0343d8fb6207f"
+    },
+    {
+      "text": "Take a copy and turn it upside down.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.158333,
+          "heard": true,
+          "word": "Take",
+          "count": 1
+        },
+        {
+          "start": 0.158333,
+          "end": 0.191666,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.616666,
+          "heard": true,
+          "word": "copy",
+          "count": 1
+        },
+        {
+          "start": 0.666666,
+          "end": 0.791666,
+          "heard": true,
+          "word": "and",
+          "count": 1
+        },
+        {
+          "start": 0.8,
+          "end": 0.95,
+          "heard": true,
+          "word": "turn",
+          "count": 1
+        },
+        {
+          "start": 0.958333,
+          "end": 0.9999989,
+          "heard": true,
+          "word": "it",
+          "count": 1
+        },
+        {
+          "start": 1.008333,
+          "end": 1.258333,
+          "heard": true,
+          "word": "upside",
+          "count": 1
+        },
+        {
+          "start": 1.258333,
+          "end": 1.516666,
+          "heard": true,
+          "word": "down",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "f54d3aa47695ce32-88a06ba5b3f33d8b.wav",
+      "digest": "sha256:88a06ba5b3f33d8bf00b0a25e5e5745041975ccf2fdd2e07960647398826ec6d"
+    },
+    {
+      "text": "Every short row meets a long one.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.224999,
+          "heard": true,
+          "word": "Every",
+          "count": 1
+        },
+        {
+          "start": 0.233333,
+          "end": 0.508333,
+          "heard": true,
+          "word": "short",
+          "count": 1
+        },
+        {
+          "start": 0.516666,
+          "end": 0.716666,
+          "heard": true,
+          "word": "row",
+          "count": 1
+        },
+        {
+          "start": 0.816666,
+          "end": 1.033332,
+          "heard": true,
+          "word": "meets",
+          "count": 1
+        },
+        {
+          "start": 1.075,
+          "end": 1.1166659,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 1.125,
+          "end": 1.375,
+          "heard": true,
+          "word": "long",
+          "count": 1
+        },
+        {
+          "start": 1.375,
+          "end": 1.608333,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "d42fc082810e0dd3-cbcdd257101e6d79.wav",
+      "digest": "sha256:cbcdd257101e6d79b70e0d754600d4eb3ae1c2d39541884ddcb8474f7d7a2d00"
+    },
+    {
+      "text": "Pull them apart. Each staircase is exactly half.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.199999,
+          "heard": true,
+          "word": "Pull",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.283333,
+          "heard": true,
+          "word": "them",
+          "count": 1
+        },
+        {
+          "start": 0.291666,
+          "end": 0.599999,
+          "heard": true,
+          "word": "apart",
+          "count": 1
+        },
+        {
+          "start": 0.841666,
+          "end": 1.008332,
+          "heard": true,
+          "word": "Each",
+          "count": 1
+        },
+        {
+          "start": 1.016666,
+          "end": 1.508332,
+          "heard": true,
+          "word": "staircase",
+          "count": 1
+        },
+        {
+          "start": 1.55,
+          "end": 1.658333,
+          "heard": true,
+          "word": "is",
+          "count": 1
+        },
+        {
+          "start": 1.666666,
+          "end": 1.983332,
+          "heard": true,
+          "word": "exactly",
+          "count": 1
+        },
+        {
+          "start": 1.991666,
+          "end": 2.291666,
+          "heard": true,
+          "word": "half",
+          "count": 1
+        }
+      ],
+      "seconds": 2.544,
+      "wav": "799e0bf6d2312cd6-c96e6d08bfb08dd9.wav",
+      "digest": "sha256:c96e6d08bfb08dd98a4a25fdcf63dc043cc1db3d09350c7e86ab2a2d7ed41b09"
+    },
+    {
+      "text": "Put them back. Count across the top.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.149999,
+          "heard": true,
+          "word": "Put",
+          "count": 1
+        },
+        {
+          "start": 0.158333,
+          "end": 0.266666,
+          "heard": true,
+          "word": "them",
+          "count": 1
+        },
+        {
+          "start": 0.275,
+          "end": 0.575,
+          "heard": true,
+          "word": "back",
+          "count": 1
+        },
+        {
+          "start": 0.825,
+          "end": 1.083333,
+          "heard": true,
+          "word": "Count",
+          "count": 1
+        },
+        {
+          "start": 1.158333,
+          "end": 1.399999,
+          "heard": true,
+          "word": "across",
+          "count": 1
+        },
+        {
+          "start": 1.408333,
+          "end": 1.458333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.466666,
+          "end": 1.766666,
+          "heard": true,
+          "word": "top",
+          "count": 1
+        }
+      ],
+      "seconds": 2.016,
+      "wav": "37acb1ba0525287d-0fb90ca3b4167bbd.wav",
+      "digest": "sha256:0fb90ca3b4167bbdd07522fda269908a89912667eacf2e7cd45d4723399884d6"
+    },
+    {
+      "text": "6 rows of 7 make 42. So one staircase has 21 dots.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.075,
+          "end": 0.325,
+          "heard": true,
+          "word": "6",
+          "count": 1
+        },
+        {
+          "start": 0.333333,
+          "end": 0.516666,
+          "heard": true,
+          "word": "rows",
+          "count": 1
+        },
+        {
+          "start": 0.525,
+          "end": 0.5666659,
+          "heard": true,
+          "word": "of",
+          "count": 1
+        },
+        {
+          "start": 0.575,
+          "end": 0.816666,
+          "heard": true,
+          "word": "7",
+          "count": 1
+        },
+        {
+          "start": 0.825,
+          "end": 0.991666,
+          "heard": true,
+          "word": "make",
+          "count": 1
+        },
+        {
+          "start": 1.0,
+          "end": 1.474999,
+          "heard": true,
+          "word": "42",
+          "count": 1
+        },
+        {
+          "start": 1.733333,
+          "end": 1.924999,
+          "heard": true,
+          "word": "So",
+          "count": 1
+        },
+        {
+          "start": 1.933333,
+          "end": 2.149999,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        },
+        {
+          "start": 2.158333,
+          "end": 2.591666,
+          "heard": true,
+          "word": "staircase",
+          "count": 1
+        },
+        {
+          "start": 2.6,
+          "end": 2.825,
+          "heard": true,
+          "word": "has",
+          "count": 1
+        },
+        {
+          "start": 2.825,
+          "end": 3.158333,
+          "heard": true,
+          "word": "21",
+          "count": 1
+        },
+        {
+          "start": 3.158333,
+          "end": 3.491666,
+          "heard": true,
+          "word": "dots",
+          "count": 1
+        }
+      ],
+      "seconds": 3.744,
+      "wav": "6d85a9a4c8af1ef8-633d36aa310757c0.wav",
+      "digest": "sha256:633d36aa310757c0f5b5b9d11c6f4b44db097032b8def3de81e70dfd00bf0fa1"
+    },
+    {
+      "text": "Imagine two ports. Sailing around the cape takes 8 hours.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.383333,
+          "heard": true,
+          "word": "Imagine",
+          "count": 1
+        },
+        {
+          "start": 0.391666,
+          "end": 0.533332,
+          "heard": true,
+          "word": "two",
+          "count": 1
+        },
+        {
+          "start": 0.541666,
+          "end": 0.908332,
+          "heard": true,
+          "word": "ports",
+          "count": 1
+        },
+        {
+          "start": 1.475,
+          "end": 1.758333,
+          "heard": true,
+          "word": "Sailing",
+          "count": 1
+        },
+        {
+          "start": 1.766666,
+          "end": 1.974999,
+          "heard": true,
+          "word": "around",
+          "count": 1
+        },
+        {
+          "start": 1.983333,
+          "end": 2.033333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 2.041666,
+          "end": 2.249999,
+          "heard": true,
+          "word": "cape",
+          "count": 1
+        },
+        {
+          "start": 2.258333,
+          "end": 2.449999,
+          "heard": true,
+          "word": "takes",
+          "count": 1
+        },
+        {
+          "start": 2.458333,
+          "end": 2.9249999,
+          "heard": true,
+          "word": "8 hours",
+          "count": 2
+        }
+      ],
+      "seconds": 3.528,
+      "wav": "f9ddb5b8a9a4d541-3399eb15b338e350.wav",
+      "digest": "sha256:3399eb15b338e3507fc1fc4b2c6e8c8d1b74be59a094ed29e423e28ab89ff29b"
+    },
+    {
+      "text": "Cut straight through the canal. Just 6 hours of sailing.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "Cut",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.483332,
+          "heard": true,
+          "word": "straight",
+          "count": 1
+        },
+        {
+          "start": 0.491666,
+          "end": 0.641666,
+          "heard": true,
+          "word": "through",
+          "count": 1
+        },
+        {
+          "start": 0.65,
+          "end": 0.708333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.716666,
+          "end": 1.074999,
+          "heard": true,
+          "word": "canal",
+          "count": 1
+        },
+        {
+          "start": 1.641666,
+          "end": 1.841666,
+          "heard": true,
+          "word": "Just",
+          "count": 1
+        },
+        {
+          "start": 1.85,
+          "end": 2.2499989,
+          "heard": true,
+          "word": "6 hours",
+          "count": 2
+        },
+        {
+          "start": 2.258333,
+          "end": 2.324999,
+          "heard": true,
+          "word": "of",
+          "count": 1
+        },
+        {
+          "start": 2.333333,
+          "end": 2.699999,
+          "heard": true,
+          "word": "sailing",
+          "count": 1
+        }
+      ],
+      "seconds": 3.312,
+      "wav": "aa07015264eb5d37-0a03162c3e7e39ff.wav",
+      "digest": "sha256:0a03162c3e7e39ff6bcd236b87fe8f3eab6c36136617ac4cfa65459a3f47f4a6"
+    },
+    {
+      "text": "Which route would you take?",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.224999,
+          "heard": true,
+          "word": "Which",
+          "count": 1
+        },
+        {
+          "start": 0.233333,
+          "end": 0.374999,
+          "heard": true,
+          "word": "route",
+          "count": 1
+        },
+        {
+          "start": 0.383333,
+          "end": 0.474999,
+          "heard": true,
+          "word": "would",
+          "count": 1
+        },
+        {
+          "start": 0.483333,
+          "end": 0.574999,
+          "heard": true,
+          "word": "you",
+          "count": 1
+        },
+        {
+          "start": 0.583333,
+          "end": 0.849999,
+          "heard": true,
+          "word": "take",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "742830ac90b0ccae-a351e9ff52859ff8.wav",
+      "digest": "sha256:a351e9ff52859ff860cbce341c1b2b44558919a6711301c2a782653204c7de03"
+    },
+    {
+      "text": "There's a 4 hour wait at the lock.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.224999,
+          "heard": true,
+          "word": "There's",
+          "count": 1
+        },
+        {
+          "start": 0.233333,
+          "end": 0.2749989,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.283333,
+          "end": 0.458333,
+          "heard": true,
+          "word": "4",
+          "count": 1
+        },
+        {
+          "start": 0.466666,
+          "end": 0.591666,
+          "heard": true,
+          "word": "hour",
+          "count": 1
+        },
+        {
+          "start": 0.6,
+          "end": 0.791666,
+          "heard": true,
+          "word": "wait",
+          "count": 1
+        },
+        {
+          "start": 0.8,
+          "end": 0.858333,
+          "heard": true,
+          "word": "at",
+          "count": 1
+        },
+        {
+          "start": 0.866666,
+          "end": 0.924999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.933333,
+          "end": 1.208333,
+          "heard": true,
+          "word": "lock",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "c7e0ab066a745d27-d40db163ea36ec7b.wav",
+      "digest": "sha256:d40db163ea36ec7b08238aa51efa5ad1efb37e8073bf6e65be5899d61743354d"
+    },
+    {
+      "text": "That brings the canal trip to 10 hours. The long way saves 2 hours.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "That",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.441666,
+          "heard": true,
+          "word": "brings",
+          "count": 1
+        },
+        {
+          "start": 0.45,
+          "end": 0.508333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.516666,
+          "end": 0.783332,
+          "heard": true,
+          "word": "canal",
+          "count": 1
+        },
+        {
+          "start": 0.791666,
+          "end": 0.958332,
+          "heard": true,
+          "word": "trip",
+          "count": 1
+        },
+        {
+          "start": 0.966666,
+          "end": 1.024999,
+          "heard": true,
+          "word": "to",
+          "count": 1
+        },
+        {
+          "start": 1.033333,
+          "end": 1.583333,
+          "heard": true,
+          "word": "10 hours",
+          "count": 2
+        },
+        {
+          "start": 2.15,
+          "end": 2.233333,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 2.241666,
+          "end": 2.416666,
+          "heard": true,
+          "word": "long",
+          "count": 1
+        },
+        {
+          "start": 2.425,
+          "end": 2.541666,
+          "heard": true,
+          "word": "way",
+          "count": 1
+        },
+        {
+          "start": 2.55,
+          "end": 2.858333,
+          "heard": true,
+          "word": "saves",
+          "count": 1
+        },
+        {
+          "start": 2.866666,
+          "end": 3.349999,
+          "heard": true,
+          "word": "2 hours",
+          "count": 2
+        }
+      ],
+      "seconds": 3.96,
+      "wav": "161dbb90c8f3f660-9d9fafc004955748.wav",
+      "digest": "sha256:9d9fafc004955748acd3a91fba91dd2464305c6e38ff40d28f779e5e0334ed26"
+    },
+    {
+      "text": "3 blocks on the left. 2 on the right. Both sit 2 marks from the pivot.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.075,
+          "end": 0.241666,
+          "heard": true,
+          "word": "3",
+          "count": 1
+        },
+        {
+          "start": 0.25,
+          "end": 0.533333,
+          "heard": true,
+          "word": "blocks",
+          "count": 1
+        },
+        {
+          "start": 0.541666,
+          "end": 0.599999,
+          "heard": true,
+          "word": "on",
+          "count": 1
+        },
+        {
+          "start": 0.608333,
+          "end": 0.658333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.658333,
+          "end": 0.949999,
+          "heard": true,
+          "word": "left",
+          "count": 1
+        },
+        {
+          "start": 1.208333,
+          "end": 1.374999,
+          "heard": true,
+          "word": "2",
+          "count": 1
+        },
+        {
+          "start": 1.375,
+          "end": 1.458333,
+          "heard": true,
+          "word": "on",
+          "count": 1
+        },
+        {
+          "start": 1.458333,
+          "end": 1.491666,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.5,
+          "end": 1.783333,
+          "heard": true,
+          "word": "right",
+          "count": 1
+        },
+        {
+          "start": 2.025,
+          "end": 2.216666,
+          "heard": true,
+          "word": "Both",
+          "count": 1
+        },
+        {
+          "start": 2.225,
+          "end": 2.4,
+          "heard": true,
+          "word": "sit",
+          "count": 1
+        },
+        {
+          "start": 2.408333,
+          "end": 2.558333,
+          "heard": true,
+          "word": "2",
+          "count": 1
+        },
+        {
+          "start": 2.566666,
+          "end": 2.783332,
+          "heard": true,
+          "word": "marks",
+          "count": 1
+        },
+        {
+          "start": 2.783333,
+          "end": 2.858333,
+          "heard": true,
+          "word": "from",
+          "count": 1
+        },
+        {
+          "start": 2.858333,
+          "end": 2.8999989,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 2.908333,
+          "end": 3.191666,
+          "heard": true,
+          "word": "pivot",
+          "count": 1
+        }
+      ],
+      "seconds": 3.432,
+      "wav": "f0a81fa68f689acc-c1aafc515ec0933a.wav",
+      "digest": "sha256:c1aafc515ec0933a1ed44d24671f0d8ea39bae5b017481e0db6c2c6fcdab3420"
+    },
+    {
+      "text": "Let go. Which side drops?",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.0375,
+          "end": 0.179166,
+          "heard": true,
+          "word": "Let",
+          "count": 1
+        },
+        {
+          "start": 0.1875,
+          "end": 0.454166,
+          "heard": true,
+          "word": "go",
+          "count": 1
+        },
+        {
+          "start": 0.683333,
+          "end": 0.891666,
+          "heard": true,
+          "word": "Which",
+          "count": 1
+        },
+        {
+          "start": 0.9,
+          "end": 1.091666,
+          "heard": true,
+          "word": "side",
+          "count": 1
+        },
+        {
+          "start": 1.1,
+          "end": 1.425,
+          "heard": true,
+          "word": "drops",
+          "count": 1
+        }
+      ],
+      "seconds": 1.656,
+      "wav": "0556ce4ad7b86245-fc81b64edab68f1d.wav",
+      "digest": "sha256:fc81b64edab68f1d4669b1291258702a72eb3e3ca3fff2f9bc8493b889bac452"
+    },
+    {
+      "text": "The heavier side drops.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.091666,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.1,
+          "end": 0.425,
+          "heard": true,
+          "word": "heavier",
+          "count": 1
+        },
+        {
+          "start": 0.433333,
+          "end": 0.624999,
+          "heard": true,
+          "word": "side",
+          "count": 1
+        },
+        {
+          "start": 0.633333,
+          "end": 0.991666,
+          "heard": true,
+          "word": "drops",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "de25924a8dab2efb-a268adb0fb6c8bbc.wav",
+      "digest": "sha256:a268adb0fb6c8bbc314a292fcafc43af26d309d07754e19f6857771bdc9795dd"
+    },
+    {
+      "text": "Multiply the blocks by their distance. That's 6 against 4.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.408333,
+          "heard": true,
+          "word": "Multiply",
+          "count": 1
+        },
+        {
+          "start": 0.416666,
+          "end": 0.474999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.483333,
+          "end": 0.799999,
+          "heard": true,
+          "word": "blocks",
+          "count": 1
+        },
+        {
+          "start": 0.808333,
+          "end": 0.924999,
+          "heard": true,
+          "word": "by",
+          "count": 1
+        },
+        {
+          "start": 0.933333,
+          "end": 1.033333,
+          "heard": true,
+          "word": "their",
+          "count": 1
+        },
+        {
+          "start": 1.033333,
+          "end": 1.416666,
+          "heard": true,
+          "word": "distance",
+          "count": 1
+        },
+        {
+          "start": 1.666666,
+          "end": 1.924999,
+          "heard": true,
+          "word": "That's",
+          "count": 1
+        },
+        {
+          "start": 1.983333,
+          "end": 2.191666,
+          "heard": true,
+          "word": "6",
+          "count": 1
+        },
+        {
+          "start": 2.2,
+          "end": 2.433333,
+          "heard": true,
+          "word": "against",
+          "count": 1
+        },
+        {
+          "start": 2.433333,
+          "end": 2.699999,
+          "heard": true,
+          "word": "4",
+          "count": 1
+        }
+      ],
+      "seconds": 2.952,
+      "wav": "848179c176412a01-7e85ded50896fd1a.wav",
+      "digest": "sha256:7e85ded50896fd1a521554091409c4ea2e79d11d4033da4f03525650cc99b768"
+    },
+    {
+      "text": "On the lower beam, slide the lighter stack one mark farther out.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.133333,
+          "heard": true,
+          "word": "On",
+          "count": 1
+        },
+        {
+          "start": 0.133333,
+          "end": 0.199999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.408333,
+          "heard": true,
+          "word": "lower",
+          "count": 1
+        },
+        {
+          "start": 0.408333,
+          "end": 0.641666,
+          "heard": true,
+          "word": "beam",
+          "count": 1
+        },
+        {
+          "start": 0.975,
+          "end": 1.216666,
+          "heard": true,
+          "word": "slide",
+          "count": 1
+        },
+        {
+          "start": 1.225,
+          "end": 1.283333,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.291666,
+          "end": 1.549999,
+          "heard": true,
+          "word": "lighter",
+          "count": 1
+        },
+        {
+          "start": 1.558333,
+          "end": 1.849999,
+          "heard": true,
+          "word": "stack",
+          "count": 1
+        },
+        {
+          "start": 1.925,
+          "end": 2.083333,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        },
+        {
+          "start": 2.083333,
+          "end": 2.258333,
+          "heard": true,
+          "word": "mark",
+          "count": 1
+        },
+        {
+          "start": 2.266666,
+          "end": 2.458332,
+          "heard": true,
+          "word": "farther",
+          "count": 1
+        },
+        {
+          "start": 2.466666,
+          "end": 2.649999,
+          "heard": true,
+          "word": "out",
+          "count": 1
+        }
+      ],
+      "seconds": 2.904,
+      "wav": "f2dbdc44a3520c49-1d333425758613cd.wav",
+      "digest": "sha256:1d333425758613cd50e4b5a476b51e45839f018462303f2b7f3549ca99dea153"
+    },
+    {
+      "text": "2 times 3 is 6. Same turning effect. Different weights.",
+      "voice": "en-US-AvaMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.05,
+          "end": 0.183333,
+          "heard": true,
+          "word": "2",
+          "count": 1
+        },
+        {
+          "start": 0.191666,
+          "end": 0.566666,
+          "heard": true,
+          "word": "times",
+          "count": 1
+        },
+        {
+          "start": 0.633333,
+          "end": 1.283333,
+          "heard": true,
+          "word": "3 is 6",
+          "count": 3
+        },
+        {
+          "start": 1.55,
+          "end": 1.833333,
+          "heard": true,
+          "word": "Same",
+          "count": 1
+        },
+        {
+          "start": 1.841666,
+          "end": 2.049999,
+          "heard": true,
+          "word": "turning",
+          "count": 1
+        },
+        {
+          "start": 2.058333,
+          "end": 2.408333,
+          "heard": true,
+          "word": "effect",
+          "count": 1
+        },
+        {
+          "start": 2.65,
+          "end": 2.891666,
+          "heard": true,
+          "word": "Different",
+          "count": 1
+        },
+        {
+          "start": 2.9,
+          "end": 3.258333,
+          "heard": true,
+          "word": "weights",
+          "count": 1
+        }
+      ],
+      "seconds": 3.528,
+      "wav": "baf0df7e6aed25ad-4c5d79be606d51c4.wav",
+      "digest": "sha256:4c5d79be606d51c44d5795f78ac1b5cd825f66f9dd653b473513ca7b821c9556"
+    }
+  ]
+}

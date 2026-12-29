@@ -1,0 +1,508 @@
+{
+  "takes": [
+    {
+      "text": "The creek trail is 8 miles long. Meet me halfway.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.124999,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.133333,
+          "end": 0.291666,
+          "heard": true,
+          "word": "creek",
+          "count": 1
+        },
+        {
+          "start": 0.291666,
+          "end": 0.566666,
+          "heard": true,
+          "word": "trail",
+          "count": 1
+        },
+        {
+          "start": 0.65,
+          "end": 0.766666,
+          "heard": true,
+          "word": "is",
+          "count": 1
+        },
+        {
+          "start": 0.875,
+          "end": 1.4999989,
+          "heard": true,
+          "word": "8 miles long",
+          "count": 3
+        },
+        {
+          "start": 1.758333,
+          "end": 1.841666,
+          "heard": true,
+          "word": "Meet",
+          "count": 1
+        },
+        {
+          "start": 1.85,
+          "end": 1.916666,
+          "heard": true,
+          "word": "me",
+          "count": 1
+        },
+        {
+          "start": 1.916666,
+          "end": 2.316666,
+          "heard": true,
+          "word": "halfway",
+          "count": 1
+        }
+      ],
+      "seconds": 2.592,
+      "wav": "c482f0d0a42f0008-e64d38dae2cf79cd.wav",
+      "digest": "sha256:e64d38dae2cf79cd9bc3e208017ccf8cdaa44bb36398fb032a0d5f363a671d3c"
+    },
+    {
+      "text": "Count the gaps. That's 4 miles in.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.199999,
+          "heard": true,
+          "word": "Count",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.2416659,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.608332,
+          "heard": true,
+          "word": "gaps",
+          "count": 1
+        },
+        {
+          "start": 0.883333,
+          "end": 0.983333,
+          "heard": true,
+          "word": "That's",
+          "count": 1
+        },
+        {
+          "start": 0.991666,
+          "end": 1.3666659,
+          "heard": true,
+          "word": "4 miles",
+          "count": 2
+        },
+        {
+          "start": 1.375,
+          "end": 1.516666,
+          "heard": true,
+          "word": "in",
+          "count": 1
+        }
+      ],
+      "seconds": 1.776,
+      "wav": "5e47e81f22d61020-5eb76fc8965d096a.wav",
+      "digest": "sha256:5eb76fc8965d096a580c9be64fb88ebff50a5729154e663049e392cdc78f8b5a"
+    },
+    {
+      "text": "Tomorrow we take the ridge trail. It's 12 miles.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.299999,
+          "heard": true,
+          "word": "Tomorrow",
+          "count": 1
+        },
+        {
+          "start": 0.308333,
+          "end": 0.408333,
+          "heard": true,
+          "word": "we",
+          "count": 1
+        },
+        {
+          "start": 0.408333,
+          "end": 0.591666,
+          "heard": true,
+          "word": "take",
+          "count": 1
+        },
+        {
+          "start": 0.591666,
+          "end": 0.649999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.658333,
+          "end": 0.908333,
+          "heard": true,
+          "word": "ridge",
+          "count": 1
+        },
+        {
+          "start": 0.916666,
+          "end": 1.266666,
+          "heard": true,
+          "word": "trail",
+          "count": 1
+        },
+        {
+          "start": 1.516666,
+          "end": 1.583332,
+          "heard": true,
+          "word": "It's",
+          "count": 1
+        },
+        {
+          "start": 1.583333,
+          "end": 2.1583319,
+          "heard": true,
+          "word": "12 miles",
+          "count": 2
+        }
+      ],
+      "seconds": 2.424,
+      "wav": "fba6466206c23220-461c374bd59eaee8.wav",
+      "digest": "sha256:461c374bd59eaee807ba7f6ad143bf6a7a858798eb6f179a107172fd59dbf5cb"
+    },
+    {
+      "text": "Will we meet after 4 miles again?",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.124999,
+          "heard": true,
+          "word": "Will",
+          "count": 1
+        },
+        {
+          "start": 0.125,
+          "end": 0.2,
+          "heard": true,
+          "word": "we",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.466666,
+          "heard": true,
+          "word": "meet",
+          "count": 1
+        },
+        {
+          "start": 0.55,
+          "end": 0.733333,
+          "heard": true,
+          "word": "after",
+          "count": 1
+        },
+        {
+          "start": 0.733333,
+          "end": 1.133333,
+          "heard": true,
+          "word": "4 miles",
+          "count": 2
+        },
+        {
+          "start": 1.133333,
+          "end": 1.366666,
+          "heard": true,
+          "word": "again",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "4326f95aa90b3b4b-537748a152423c80.wav",
+      "digest": "sha256:537748a152423c807190850f466ef39235445a2330466c5fdf3d0988cf0c2ff0"
+    },
+    {
+      "text": "Walk to the middle again. Now it's 6 miles.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.058333,
+          "end": 0.199999,
+          "heard": true,
+          "word": "Walk",
+          "count": 1
+        },
+        {
+          "start": 0.208333,
+          "end": 0.266666,
+          "heard": true,
+          "word": "to",
+          "count": 1
+        },
+        {
+          "start": 0.266666,
+          "end": 0.3083319,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.308333,
+          "end": 0.466666,
+          "heard": true,
+          "word": "middle",
+          "count": 1
+        },
+        {
+          "start": 0.466666,
+          "end": 0.708332,
+          "heard": true,
+          "word": "again",
+          "count": 1
+        },
+        {
+          "start": 0.975,
+          "end": 1.083333,
+          "heard": true,
+          "word": "Now",
+          "count": 1
+        },
+        {
+          "start": 1.083333,
+          "end": 1.149999,
+          "heard": true,
+          "word": "it's",
+          "count": 1
+        },
+        {
+          "start": 1.15,
+          "end": 1.699999,
+          "heard": true,
+          "word": "6 miles",
+          "count": 2
+        }
+      ],
+      "seconds": 1.968,
+      "wav": "1a709917ab992775-a17673b8e03665e7.wav",
+      "digest": "sha256:a17673b8e03665e79a51cca3e920f884d71733773239e66aa5645506bc63fd26"
+    },
+    {
+      "text": "Both halfway points line up. Each gap stands for a mile.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.066666,
+          "end": 0.174999,
+          "heard": true,
+          "word": "Both",
+          "count": 1
+        },
+        {
+          "start": 0.175,
+          "end": 0.4,
+          "heard": true,
+          "word": "halfway",
+          "count": 1
+        },
+        {
+          "start": 0.4,
+          "end": 0.6,
+          "heard": true,
+          "word": "points",
+          "count": 1
+        },
+        {
+          "start": 0.6,
+          "end": 0.775,
+          "heard": true,
+          "word": "line",
+          "count": 1
+        },
+        {
+          "start": 0.783333,
+          "end": 0.908333,
+          "heard": true,
+          "word": "up",
+          "count": 1
+        },
+        {
+          "start": 1.166666,
+          "end": 1.266666,
+          "heard": true,
+          "word": "Each",
+          "count": 1
+        },
+        {
+          "start": 1.266666,
+          "end": 1.441666,
+          "heard": true,
+          "word": "gap",
+          "count": 1
+        },
+        {
+          "start": 1.45,
+          "end": 1.633333,
+          "heard": true,
+          "word": "stands",
+          "count": 1
+        },
+        {
+          "start": 1.633333,
+          "end": 1.716666,
+          "heard": true,
+          "word": "for",
+          "count": 1
+        },
+        {
+          "start": 1.716666,
+          "end": 1.733332,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 1.733333,
+          "end": 1.999999,
+          "heard": true,
+          "word": "mile",
+          "count": 1
+        }
+      ],
+      "seconds": 2.256,
+      "wav": "07a88a9a5a5fd0ef-5d1c0f3f896dde9e.wav",
+      "digest": "sha256:5d1c0f3f896dde9eff45818a2b5e3ad583240060ed0d7bdf3a224ed8ef43c29b"
+    },
+    {
+      "text": "For a new trail, halve its length to find your meeting point.",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.091666,
+          "end": 0.166666,
+          "heard": true,
+          "word": "For",
+          "count": 1
+        },
+        {
+          "start": 0.166666,
+          "end": 0.183332,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.183333,
+          "end": 0.324999,
+          "heard": true,
+          "word": "new",
+          "count": 1
+        },
+        {
+          "start": 0.325,
+          "end": 0.7,
+          "heard": true,
+          "word": "trail",
+          "count": 1
+        },
+        {
+          "start": 0.958333,
+          "end": 1.016666,
+          "heard": true,
+          "word": "halve",
+          "count": 1
+        },
+        {
+          "start": 1.016666,
+          "end": 1.083332,
+          "heard": true,
+          "word": "its",
+          "count": 1
+        },
+        {
+          "start": 1.091666,
+          "end": 1.391666,
+          "heard": true,
+          "word": "length",
+          "count": 1
+        },
+        {
+          "start": 1.391666,
+          "end": 1.466666,
+          "heard": true,
+          "word": "to",
+          "count": 1
+        },
+        {
+          "start": 1.466666,
+          "end": 1.683332,
+          "heard": true,
+          "word": "find",
+          "count": 1
+        },
+        {
+          "start": 1.683333,
+          "end": 1.7249989,
+          "heard": true,
+          "word": "your",
+          "count": 1
+        },
+        {
+          "start": 1.733333,
+          "end": 1.941666,
+          "heard": true,
+          "word": "meeting",
+          "count": 1
+        },
+        {
+          "start": 1.95,
+          "end": 2.225,
+          "heard": true,
+          "word": "point",
+          "count": 1
+        }
+      ],
+      "seconds": 2.496,
+      "wav": "e2ae8bf2f7536994-370512d0b5485620.wav",
+      "digest": "sha256:370512d0b5485620991f0cfdb3cba6e34a51bb49769118b37d9787af059d32e5"
+    }
+  ]
+}

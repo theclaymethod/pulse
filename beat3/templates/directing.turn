@@ -1,0 +1,54 @@
+# Let the viewer see the experiment with its own soundtrack before discussing the result.
+template predict_and_watch
+  input question text
+  input experiment subject
+  input pause duration = 1.4s
+  turn guess
+    ask $question
+    think $pause
+    rest 0s
+  insert $experiment as result audio source reveals guess
+
+# Keep the briefest explanatory line and its authored passage together.
+template play_to
+  input subject subject
+  input start key
+  input destination key
+  input line caption
+  input fill percent = 96%
+  turn show
+    cut to $subject fill $fill
+    say $line as passage
+    drive $subject from $start to $destination during passage
+
+# Both panels use the same scale, the same shot, and the same cue.
+template compare_motion
+  input left subject
+  input right subject
+  input start key
+  input destination key
+  input line caption
+  input panel subject
+  layout $panel = row($left, $right) match scale
+  turn compare
+    cut to $panel fill 96%
+    say $line as comparison
+    drive $left from $start to $destination during comparison
+    drive $right from $start to $destination during comparison
+
+# A portrait experiment. Only the named independent variable can change.
+template controlled_pair
+  input panel subject
+  input reference subject
+  input trial subject
+  input variable key
+  input finish key
+  input line caption
+  input gap percent = 6%
+  layout $panel = column($reference, $trial) gap $gap match scale
+  turn compare
+    cut to $panel fill 98%
+    say $line as move
+    keep $reference fixed
+    keep $trial fixed except $variable
+    drive $trial to $finish during move

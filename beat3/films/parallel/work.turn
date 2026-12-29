@@ -1,0 +1,61 @@
+film "Twice the workers, half the time?"
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x model "edge-tts/7.4.2"
+  style "3b1b"
+  audience "An author reusing an illustration across a narrated lesson."
+  goal "Show why adding a second worker cannot halve a job with fixed setup time."
+
+let setup = 4
+let shared = 8
+let workers = 2
+let total = setup + shared
+let half = 1 / workers
+let result = setup + shared / workers
+
+cast
+  intro = blood("intro.blood")
+  prior = blood("prior.blood", first_total = @total)
+  live = blood("live.blood", first_total = @total, second_share = @half, second_crew = 1, stage = 2, explain = 1)
+  outro = blood("outro.blood")
+
+bind prior.second_total = round(@setup + @shared * prior.second_share)
+bind live.second_total = round(@setup + @shared * live.second_share)
+
+turn intro
+  look at intro fill 98%
+  say "Change the design. Keep the timing."
+  rest 0s
+
+turn compare
+  cut to prior fill 98%
+  say "One design gives us both rows." | "The same job takes {total} seconds." as start
+  claim start from prior.first_total equals @total
+  claim start from prior.second_total equals @total
+
+turn share
+  say "Add a second worker." as extra | "Only the shared work gets cut in half." as split
+  change prior.stage to 1 over 250ms
+  change prior.second_crew to 1 during extra
+  change prior.second_share to @half during split
+  change prior.second_tint to 1 during split
+  keep prior.first_total fixed
+
+turn explain
+  say "Setup still takes {setup} seconds." as setup | "That's {result} seconds in all." as sum
+  change prior.explain to 1 during setup
+  change prior.second_tint to 0 during setup
+  claim sum from prior.second_total equals @result
+
+turn before
+  say "Now watch the shared work."
+  rest 0s
+
+turn after
+  cut to live fill 98%
+  say "One edit in Bleed updates both rows." as update
+  claim update from live.second_total equals @result
+
+turn finish
+  cut to outro fill 98%
+  say "The design changed. Every word stayed on cue."
+  rest 0s

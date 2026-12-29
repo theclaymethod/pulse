@@ -1,0 +1,18 @@
+{
+  "schema": "beat.cues/1",
+  "fps": 30,
+  "frames": 60,
+  "markers": {},
+  "captions": [
+    {
+      "start": 0,
+      "text": "But you went up 8 floors,",
+      "end": 28
+    },
+    {
+      "start": 28,
+      "text": "and down 5.",
+      "end": 54
+    }
+  ]
+}

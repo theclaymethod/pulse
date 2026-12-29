@@ -1,0 +1,285 @@
+/// Templates expand to typed tokens. Narration stays a single string token, never source code.
+namespace bloodshot.beat3
+
+pub struct ScriptRow { depth: u64, line: u64, tokens: Vec<Token>, template: str = "", definition: u64 = 0 }
+priv struct Input { name: str, kind: str, fallback: Vec<Token> = [] }
+priv struct Template { name: str, inputs: Vec<Input> = [], body: Vec<ScriptRow> = [], line: u64 }
+priv struct Binding { name: str, token: Token, line: u64 }
+
+@derive(std.Json)
+pub struct InputInfo { name: str, kind: str, required: bool, fallback: str = "" }
+@derive(std.Json)
+pub struct TemplateInfo { name: str, line: u64, inputs: Vec<InputInfo> = [] }
+@derive(std.Json)
+pub struct LibraryInfo { schema: str = "beat.templates/3", templates: Vec<TemplateInfo> = [] }
+
+priv fn script_rows(source: str) -> Vec<ScriptRow> fails { Problem } {
+    let rows = Vec.new<ScriptRow>()
+    let line = 0u64
+    for text in source.lines() {
+        line += 1
+        let tokens = lex(text, line)?
+        if tokens.is_empty() { continue }
+        let depth = 0u64
+        while depth < text.len() && text.byte(depth) == ' ' { depth += 1 }
+        rows.push(ScriptRow { depth, line, tokens: move tokens })
+    }
+    move rows
+}
+
+priv fn fits(kind: str, t: Token) -> bool {
+    if kind == "integer" { return t.kind == "number" && t.unit.is_empty() && t.number == t.number.round() }
+    if kind == "text" { return t.kind == "string" && !t.text.trim().is_empty() }
+    if kind == "caption" {
+        return t.kind == "string" && !t.text.trim().is_empty() && !t.text.contains("[") && !t.text.contains("|")
+    }
+    if kind == "subject" || kind == "key" { return t.kind == "word" && !t.text.contains(".") }
+    if kind == "channel" {
+        let parts = t.text.split(".")
+        return t.kind == "word" && parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty()
+    }
+    if kind == "curve" { return t.kind == "word" && is_curve(t.text) }
+    if kind == "duration" { return t.kind == "number" && (t.unit == "ms" || t.unit == "s") && t.number >= 0.0 }
+    if kind == "angle" { return t.kind == "number" && t.unit == "deg" }
+    if kind == "percent" { return t.kind == "number" && t.unit == "%" && t.number > 0.0 && t.number <= 100.0 }
+    t.kind == "number" && t.unit.is_empty()
+}
+
+priv fn read_template(rows: Vec<ScriptRow>, start: u64, end: u64) -> Template fails { Problem } {
+    let line = rows[start].line
+    let head = Reader { row: rows[start].tokens.clone(), line, at: 1 }
+    let t = Template { name: head.want("word", "a template name")?.text, line }
+    head.end()?
+    let base = if start+1 < end { rows[start+1].depth } else { 0u64 }
+    for i in start+1..end {
+        let item = rows[i]
+        let r = Reader { row: item.tokens.clone(), line: item.line }
+        if item.depth < base { fail Problem { code: "T14", line: item.line, message: "Keep template declarations at the same indentation" } }
+        if item.depth == base && r.take("input") {
+            if !t.body.is_empty() { fail Problem { code: "T14", line: item.line, message: "Declare inputs before the first turn" } }
+            let name = r.want("word","an input name")?.text
+            let kind = r.want("word","a type")?.text
+            let kinds: Vec<str> = ["text","caption","subject","key","channel","duration","angle","number","integer","percent","curve"]
+            if !kinds.contains(kind) || name.contains(".") { fail Problem { code: "T14", line: item.line, message: "Use a simple name and one of: ${std.text.join(kinds, ", ")}" } }
+            for x in t.inputs { if name == x.name { fail Problem { code: "T14", line: item.line, message: "Duplicate input $name" } } }
+            let param = Input { name, kind }
+            if r.take("=") {
+                if r.at >= r.row.len() || !fits(param.kind,r.row[r.at]) { fail Problem { code: "T14", line: item.line, message: "${param.name} needs a ${param.kind} default" } }
+                param.fallback.push(r.row[r.at].clone())
+                r.at += 1
+            }
+            r.end()?
+            t.inputs.push(move param)
+        } else {
+            if item.depth == base && r.peek() != "turn" && r.peek() != "use" && r.peek() != "layout" && r.peek() != "cast" && r.peek() != "bind" && r.peek() != "pose" && r.peek() != "insert" {
+                fail Problem { code: "T14", line: item.line, message: "A template contains inputs, cast, binds, poses, layouts, inserts, turns and uses of other templates" }
+            }
+            if item.depth > base && t.body.is_empty() { fail Problem { code: "T14", line: item.line, message: "Start a turn before its directions" } }
+            t.body.push(ScriptRow { depth: item.depth-base, line: item.line, tokens: item.tokens.clone() })
+        }
+    }
+    if t.body.is_empty() { fail Problem { code: "T14", line, message: "Empty template ${t.name}" } }
+    move t
+}
+
+priv fn specialize(item: ScriptRow, bindings: Vec<Binding>, prefix: str, call: u64) -> ScriptRow fails { Problem } {
+    let row = ScriptRow { depth: item.depth, tokens: [], line: call, template: prefix.clone(), definition: item.line }
+    let i = 0u64
+    while i < item.tokens.len() {
+        let token = item.tokens[i]
+        i += 1
+        if token.kind != "mark" || token.text != "$" { row.tokens.push(token.clone()); continue }
+        if i >= item.tokens.len() || item.tokens[i].kind != "word" { fail Problem { code: "T14", line: call, message: "Expected an input name in $prefix" } }
+        let (name, part) = split_name(item.tokens[i].text)
+        i += 1
+        let found = false
+        for b in bindings {
+            if b.name != name { continue }
+            let actual = b.token.clone()
+            if !part.is_empty() {
+                if actual.kind != "word" || actual.text.contains(".") { fail Problem { code: "T14", line: b.line, message: "$name needs a subject for .$part" } }
+                actual.text = "${actual.text}.$part"
+            }
+            if !found && row.line == call { row.line = b.line }
+            row.tokens.push(move actual)
+            found = true
+        }
+        if !found { fail Problem { code: "T14", line: call, message: "Unknown input $name in $prefix (template line ${item.line})" } }
+    }
+    // Only local turn names and references get qualified. Cast names and cues retain identity.
+    let a = row.tokens[0].text.clone()
+    if row.tokens[0].kind != "word" { fail Problem { code: "T14", line: row.line, message: "Expected a direction in $prefix" } }
+    if item.depth == 0 && a == "turn" && row.tokens.len() >= 2 {
+        row.tokens[1].text = "$prefix.${row.tokens[1].text}"
+        if row.tokens.len() == 4 && row.tokens[2].text == "reveals" { row.tokens[3].text = "$prefix.${row.tokens[3].text}" }
+    }
+    if item.depth == 0 && a == "use" && row.tokens.len() == 4 { row.tokens[3].text = "$prefix.${row.tokens[3].text}" }
+    if item.depth == 0 && a == "insert" && row.tokens.len() >= 4 {
+        row.tokens[3].text = "$prefix.${row.tokens[3].text}"
+        let n = row.tokens.len()
+        if row.tokens[n-2].text == "reveals" { row.tokens[n-1].text = "$prefix.${row.tokens[n-1].text}" }
+    }
+    if item.depth > 0 && a == "return" && row.tokens.len() >= 3 && row.tokens[1].text == "to" { row.tokens[2].text = "$prefix.${row.tokens[2].text}" }
+    move row
+}
+
+priv fn expand_rows(rows: Vec<ScriptRow>, library: Vec<Template>, chain: Vec<str>, mut output: Vec<ScriptRow>) fails { Problem } {
+    let i = 0u64
+    while i < rows.len() {
+        let item = rows[i]
+        i += 1
+        if output.len() >= 50000 { fail Problem { code: "T14", line: item.line, message: "Template expansion exceeds 50000 lines" } }
+        if item.depth != 0 || item.tokens[0].text != "use" { output.push(item.clone()); continue }
+        let r = Reader { row: item.tokens.clone(), line: item.line, at: 1 }
+        let name = r.want("word","a template name")?.text
+        r.need("as")?
+        let prefix = r.want("word","an instance name")?.text
+        r.end()?
+        if chain.contains(name) || chain.len() >= 32 { fail Problem { code: "T14", line: item.line, message: "Recursive or too deep template $name" } }
+        let index = library.len()
+        for j in 0..library.len() { if library[j].name == name { index = j } }
+        if index == library.len() { fail Problem { code: "T14", line: item.line, message: "Unknown template $name" } }
+        let t = library[index]
+        let bindings = Vec.new<Binding>()
+        while i < rows.len() && rows[i].depth > 0 {
+            let line = rows[i].line
+            let arg = Reader { row: rows[i].tokens.clone(), line }
+            let key = arg.want("word","an input name")?.text
+            arg.need("=")?
+            for b in bindings { if b.name == key { fail Problem { code: "T14", line, message: "Duplicate input $key for $prefix" } } }
+            let found = false
+            for x in t.inputs {
+                if x.name != key { continue }
+                if arg.at >= arg.row.len() || !fits(x.kind,arg.row[arg.at]) { fail Problem { code: "T14", line, message: "$prefix.$key needs ${x.kind}" } }
+                bindings.push(Binding { name: key.clone(), token: arg.row[arg.at].clone(), line })
+                arg.at += 1
+                arg.end()?
+                found = true
+            }
+            if !found { fail Problem { code: "T14", line, message: "$name has no input $key" } }
+            i += 1
+        }
+        for x in t.inputs {
+            let present = false
+            for b in bindings { if x.name == b.name { present = true } }
+            if present { continue }
+            if x.fallback.is_empty() { fail Problem { code: "T14", line: item.line, message: "$prefix needs ${x.name} (${x.kind})" } }
+            bindings.push(Binding { name: x.name.clone(), token: x.fallback[0].clone(), line: item.line })
+        }
+        let body = Vec.new<ScriptRow>()
+        for part in t.body { body.push(specialize(part,bindings,prefix,item.line)?) }
+        let stack = chain.clone()
+        stack.push(name.clone())
+        expand_rows(body,library,stack,mut output)?
+    }
+}
+
+/// std: names select one installed module, never a path relative to a film.
+pub fn standard_path(file: str, suffix: str, line: u64) -> str needs { std.sys.Env } fails { Problem } {
+    let name = file[4..file.len()]
+    let key = if suffix == ".blood" && name.ends_with(".blood") { name[0..name.len()-6] } else { name }
+    if !identifier(key) || (suffix == ".blood" && !name.ends_with(suffix)) {
+        fail Problem { code: "T14", line, message: "Use std:math for a library or std:staircase.blood for a painter. See beat3 catalog" }
+    }
+    let .Some(base) = std.sys.Env.var("BEAT_STDLIB") else {
+        fail Problem { code: "T14", line, message: "Use the beat3 launcher to locate $file" }
+    }
+    std.path.join(base,"$key$suffix")
+}
+
+priv fn collect(rows: Vec<ScriptRow>, folder: str, module: bool, mut library: Vec<Template>, mut root: Vec<ScriptRow>) needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let i = 0u64
+    while i < rows.len() {
+        let start = i
+        let item = rows[i]
+        i += 1
+        let head = item.tokens[0].text
+        if item.depth == 0 && head == "template" {
+            while i < rows.len() && rows[i].depth > 0 { i += 1 }
+            let t = read_template(rows,start,i)?
+            for existing in library { if existing.name == t.name { fail Problem { code: "T14", line: item.line, message: "Duplicate template ${t.name}" } } }
+            library.push(move t)
+        } else if module {
+            fail Problem { code: "T14", line: item.line, message: "Imports may contain only template definitions" }
+        } else if item.depth == 0 && head == "import" {
+            let r = Reader { row: item.tokens.clone(), at: 1, line: item.line }
+            let file = r.want("string","a template file")?.text
+            r.end()?
+            let path = if file.starts_with("std:") { standard_path(file,".turn",item.line)? } else { std.path.join(folder,file) }
+            let data = std.sys.Fs.read_text(path) catch { _ => fail Problem { code: "T14", line: item.line, message: "Cannot read template library $file" } }
+            let _ = try { collect(script_rows(data)?,folder,true,mut library,mut root)? } catch {
+                p => fail Problem { code: "T14", line: item.line, message: "$file:${p.line} ${p.message}" }
+            }
+        } else { root.push(item.clone()) }
+    }
+}
+
+pub fn expand(source: str, folder: str, mut values: Vec<Measure>, mut citations: Vec<CellCitation>) -> Vec<ScriptRow> needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let library = Vec.new<Template>()
+    let root = Vec.new<ScriptRow>()
+    collect(script_rows(source)?,folder,false,mut library,mut root)?
+    let output = Vec.new<ScriptRow>()
+    expand_rows(resolve_values(root,folder,mut values,mut citations)?,library,[],mut output)?
+    move output
+}
+
+/// The author and compiler share the same declarations. Defaults keep their written units.
+pub fn template_info(source: str) -> LibraryInfo needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let library = Vec.new<Template>()
+    let root = Vec.new<ScriptRow>()
+    collect(script_rows(source)?,".",true,mut library,mut root)?
+    let info = LibraryInfo {}
+    for t in library {
+        let item = TemplateInfo { name: t.name.clone(), line: t.line }
+        for x in t.inputs {
+            let required = x.fallback.is_empty()
+            item.inputs.push(InputInfo { name: x.name.clone(), kind: x.kind.clone(), required,
+                fallback: if required { "" } else { x.fallback[0].text.clone() } })
+        }
+        info.templates.push(move item)
+    }
+    move info
+}
+
+/// Emit plain directions for editing or the same rows with their source locations.
+@derive(std.Json)
+pub struct ExpandedLine { line: u64, template: str = "", definition: u64 = 0, text: str }
+@derive(std.Json)
+pub struct ScriptExpansion { schema: str = "beat.expansion/3", rows: Vec<ExpandedLine> = [] }
+
+pub fn unfold(source: str, folder: str) -> ScriptExpansion needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let result = ScriptExpansion {}
+    let values = Vec.new<Measure>()
+    let citations = Vec.new<CellCitation>()
+    let rows = expand(source,folder,mut values,mut citations)?
+    let original = source.lines()
+    for row in rows {
+        let text = ""
+        for _i in 0..row.depth { text.push(" ") }
+        let prev = ""
+        for token in row.tokens {
+            if !prev.is_empty() && prev != "(" && token.text != ")" && token.text != "," && !(token.text == "(" && prev != "=") {
+                text.push(" ")
+            }
+            if token.kind == "string" { text.push("\"${token.text}\"") }
+            else { text.push(token.text) }
+            prev = token.text.clone()
+        }
+        result.rows.push(ExpandedLine { line: row.line, template: row.template.clone(), definition: row.definition, text })
+    }
+    // Keep the original quantity declarations for speech substitutions and citations.
+    let out = ScriptExpansion {}
+    let inserted = false
+    for row in result.rows {
+        if !inserted && !row.text.starts_with(" ") && !row.text.starts_with("film ") {
+            for raw in script_rows(source)? {
+                if raw.depth == 0 && (raw.tokens[0].text == "table" || raw.tokens[0].text == "let") {
+                    out.rows.push(ExpandedLine { line: raw.line, text: original[raw.line-1].clone() })
+                }
+            }
+            inserted = true
+        }
+        out.rows.push(row.clone())
+    }
+    move out
+}

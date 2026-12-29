@@ -1020,7 +1020,7 @@ def _template_html(card: dict, aspect: str, profile: str, beat_index: int, total
         title_fs = round(title_fs * 1.5)  # fitCopy shrinks long lines to their share of the scene.
 
     track = "prog light" if kind == "stamp" else "prog"
-    progress = _progress_html(beat_index, total_beats, seconds, track, styled=bool(style))
+    progress = "" if card.get("_layer") else _progress_html(beat_index, total_beats, seconds, track, styled=bool(style))
     panel = _panel(aspect, profile, captioned=bool(card.get("proof_caption")))
     quiet = style == documentary.STYLE and kind in {"hook", "flow", "proof", "stamp"}
     ambient = (motif.backdrop(w, h, panel, seed=beat_index) if motif.illustrated or quiet
@@ -1705,7 +1705,10 @@ def render_v11_video(
                     e["body"] += f'<div class="proof-caption">{esc(caption)}</div>'
 
         opening = timeline[0]
-        if "proves" in opening["card"]:
+        if opening["card"].get("_layer"):
+            # A reusable drawing has no deck-level poster or progress rail.
+            pass
+        elif "proves" in opening["card"]:
             opening["body"] = cover_html(opening["card"], lowered_deck.get("title", ""))
         elif opening["card"]["type"] == "hook" and not (engineering and opening["card"].get("plate") == "clip"):
             opening["body"] += _cover(opening["card"], lowered_deck.get("title", ""), style, aspect, profile)

@@ -1,0 +1,52 @@
+# Unload before taking the assembly apart. Seat it again before following the force.
+template thrust_path
+  input bearing subject
+  input balls integer = 12
+  input question caption
+  input inside caption
+  input close caption
+  input force caption
+  input roll caption
+  input angle angle = 165deg
+  cast
+    $bearing = thrust_bearing(balls = $balls)
+  turn whole
+    look at $bearing from 35 right 26 high
+    say $question
+  turn open
+    look at $bearing from 35 right 12 high
+    say $inside as open
+    change $bearing.gap to 1 during open
+  turn seat
+    say $close as close
+    change $bearing.gap to 0 during close
+  turn contact
+    look at $bearing.contacts from 20 right 4 high
+    say $force as load
+    change $bearing.load to 1 during load
+    keep $bearing.gap fixed
+  turn spin
+    say $roll as spin
+    keep $bearing fixed except turned
+    change $bearing.turned to $angle during spin
+
+# Reuse a shot artist's assembled, open and seated states without naming any rig parts.
+template teardown
+  input subject subject
+  input start key
+  input open key
+  input seated key
+  input separate caption
+  input detail caption
+  input reassemble caption
+  input fill percent = 96%
+  turn separate
+    cut to $subject fill $fill
+    say $separate as apart
+    drive $subject from $start to $open during apart
+  turn inspect
+    say $detail
+    keep $subject fixed
+  turn return
+    say $reassemble as close
+    drive $subject from $open to $seated during close

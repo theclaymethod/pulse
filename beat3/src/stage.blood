@@ -4,9 +4,12 @@
 namespace bloodshot.beat3
 
 priv struct Mould { key: str, mesh: bloodshot.MeshId }
+pub struct CaptionLine { x: f32, text: str }
+pub struct Subtitle { start: u64, rows: Vec<CaptionLine> = [] }
 pub struct Set {
-    cut: Cut, captions: Vec<Vec<str>>, moulds: Vec<Mould>, floor: bloodshot.MeshId, panel: bloodshot.MeshId,
-    plates: Vec<Option<bloodshot.VideoPlate>>, bright: bool,
+    timelines: Vec<bloodshot.CompiledTimeline>,
+    cut: Cut, captions: Vec<Subtitle>, moulds: Vec<Mould>, floor: bloodshot.MeshId, panel: bloodshot.MeshId,
+    plates: Vec<Option<bloodshot.VideoPlate>>, bright: bool, has_dial: bool,
 }
 
 priv fn Shape.key(s: Shape) -> str {
@@ -122,11 +125,46 @@ priv fn Set.desk(r: Set, frame: f64, mut stage: bloodshot.Stage, mut view: ui.Vi
     let wide = wide_of(stage)
     for k in 0..r.cut.things.len() {
         let t = r.cut.things[k]
-        if r.plates[k] is .Some(plate) {
+        let shot = r.cut.score.shots[eye.shot]
+        if t.layout != shot.layout { continue }
+        if t.kind == "blood" || (t.kind == "rolling_circle" && !t.layout.is_empty()) {
+            // Framing a single panel isolates it after the camera has arrived.
+            // Leave the other panels visible while travelling through a layout.
+            let visible = false
+            for subject in shot.subjects { if split_name(subject).0 == t.name { visible = true } }
+            if !visible && eye.arrived >= 1.0 { continue }
+        }
+        if t.kind == "blood" {
+            let pos = desk.at(t.desk_x,t.desk_y)
+            let side = zoom*t.desk_scale*1000.0
+            if pos.0+side <= 0.0 || pos.1+side <= 0.0 || pos.0 >= wide || pos.1 >= clear { continue }
+            let cue = ShotFrame { name: t.name.clone(), style: t.art.style.clone(), frame, fps: r.cut.score.fps, since_cut: frame - shot.at.to_f64(),
+                x: pos.0, y: pos.1, scale: zoom*t.desk_scale }
+            if t.art.ink.len() == 3 { cue.ink = ui.Color.srgb(t.art.ink[0],t.art.ink[1],t.art.ink[2],1.0) }
+            let timed = t.media.engine == "blood"
+            let values = r.cut.state(k,if timed { frame.round() } else { frame })
+            if timed {
+                cue.frame = values[t.channel("frame") ?? 0]
+                cue.since_cut = cue.frame
+            }
+            draw_native(mut view,mut stage,cue,t,values,r.timelines[k])
+        } else if t.kind == "rolling_circle" {
+            let pos = desk.at(t.desk_x,t.desk_y)
+            draw_roulette(mut view, ui.Size { w: stage.canvas.w, h: stage.canvas.h }, r.cut.state(k,frame), pos.0, pos.1, zoom*t.desk_scale, t.name)
+        } else if r.plates[k] is .Some(plate) {
             let size = t.regions[t.regions.len() - 1]
-            let a = desk.at(0.0, 0.0)
-            let b = desk.at(size.w, size.h)
+            let a = desk.at(t.desk_x, t.desk_y)
+            let b = desk.at(t.desk_x + size.w*t.desk_scale, t.desk_y + size.h*t.desk_scale)
             let picture = box(a.0, a.1, b.0, b.1)
+            if t.kind == "graphic" {
+                if b.0 > 0.0 && b.1 > 0.0 && a.0 < wide && a.1 < clear {
+                    let values = r.cut.state(k,frame)
+                    if values[1] <= 0.0 { continue }
+                    let stamp = (values[0]*t.length*1.0e9).round().to_u64()
+                    stage.video_clipped(plate,stamp,picture,box(0.0,0.0,wide,clear),values[1].to_f32(),false)
+                }
+                continue
+            }
             let clock = (r.cut.state(k, frame)[0] * 1.0e9).to_u64()
             // The part being looked at is at full strength. The rest of the real screen stays for context.
             stage.video_clipped(plate, clock, picture, box(0.0, 0.0, wide, clear), 0.34, false)
@@ -140,13 +178,13 @@ priv fn Set.desk(r: Set, frame: f64, mut stage: bloodshot.Stage, mut view: ui.Vi
         } else if t.kind == "source" {
             let at = r.cut.flat_rect(t.name)
             // Whole points only: a new glyph raster for every subframe of a zoom overflows Bloodshot's glyph cache.
-            let size = (CODE_SIZE * zoom).round().to_f32()
+            let size = (CODE_SIZE * zoom * t.desk_scale).round().to_f32()
             let head = desk.at(at[0], at[1])
             if head.1 < -100.0 || size < 2.0 { continue }
             stage.bleed_begin(view)
             bloodshot.draw_text(mut view, mut stage, "place$k", t.place, bloodshot.TextSpec { x: head.0.to_f32(), y: head.1.to_f32(), size_pt: size * 0.42, ink: INK_LIGHT.with_alpha(0.62) })
             for i in 0..t.text.len() {
-                let p = desk.at(at[0], at[1] + 30.0 + i.to_f64() * CODE_SIZE * 1.3)
+                let p = desk.at(at[0], at[1] + (30.0 + i.to_f64() * CODE_SIZE * 1.3)*t.desk_scale)
                 bloodshot.draw_text(mut view, mut stage, "code$k.$i", t.text[i], bloodshot.TextSpec {
                     x: p.0.to_f32(), y: p.1.to_f32(), size_pt: size, face: ui.FACE_MONO, ink: if i == 0 { ACCENT } else { INK_LIGHT }
                 })
@@ -157,24 +195,80 @@ priv fn Set.desk(r: Set, frame: f64, mut stage: bloodshot.Stage, mut view: ui.Vi
 }
 pub const CLEAR_LINE: f64 = 0.80
 
+/// External media occupies this space in the parent project. A native insert owns
+/// a fresh local instance, even when another copy of the same painter is on hold.
+priv fn Set.interlude(r: Set, p: Placement, frame: u64, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+    let k = r.cut.thing(p.source) ?? 0
+    let t = r.cut.things[k]
+    if t.external() { return }
+    let local = p.sample(frame)
+    let w = wide_of(stage)
+    let h = stage.canvas.h.to_f64()*p.rect[3].to_f64()/r.cut.score.height.to_f64()
+    let scale = std.num.min(w/t.media.width.to_f64(),h/t.media.height.to_f64())
+    let x = (w-t.media.width.to_f64()*scale)*0.5
+    let y = (h-t.media.height.to_f64()*scale)*0.5
+    if t.kind == "blood" {
+        let values = Vec.new<f64>()
+        for ch in t.channels { values.push(if ch.name == "frame" { local.to_f64() } else { ch.initial }) }
+        let f = ShotFrame { name: p.instance.clone(), style: t.art.style.clone(), frame: local.to_f64(),
+            since_cut: local.to_f64(), fps: t.media.fps, x, y, scale }
+        if t.art.ink.len() == 3 { f.ink = ui.Color.srgb(t.art.ink[0],t.art.ink[1],t.art.ink[2],1.0) }
+        draw_native(mut view,mut stage,f,t,values,r.timelines[k])
+    } else if r.plates[k] is .Some(plate) {
+        stage.video_clipped(plate,local*1_000_000_000/t.media.fps,box(x,y,w-x,h-y),box(0.0,0.0,w,h),1.0,false)
+    }
+}
+
 impl bloodshot.Painter for Set {
     fn draw(r: Set, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
         let fps = r.cut.score.fps.to_f64()
         let frame = (sample.t_ns.to_f64() + 1.0) * fps / 1.0e9
-        let flat = r.cut.eye(frame).flat
-        let style = view.style(ui.Style { bg: if flat { .Some(DESK) } else { .None } })
-        view.stack("film", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
-            if flat { r.desk(frame, mut stage, mut view) } else { r.solid(frame, stage.shutter_s.to_f64() * fps, mut stage, mut view) }
-            if r.bright && !flat {
-                let _ = bloodshot.draw_panel(mut view, "subtitle", ui.Rect.new(0.0, stage.canvas.h*0.81, stage.canvas.w, stage.canvas.h*0.19), bloodshot.PanelSpec { fill: DESK })
+        let center = std.num.min(r.cut.score.frames-1,frame.round().to_u64())
+        let cover = r.cut.score.cover(center)
+        let eye = r.cut.eye(frame)
+        let flat = eye.flat || cover.is_some()
+        let paper = DESK
+        let ink = INK_LIGHT
+        if cover is .Some(index) {
+            let t = r.cut.things[r.cut.thing(r.cut.score.placements[index].source) ?? 0]
+            if t.art.paper.len() == 3 && t.art.ink.len() == 3 {
+                paper = ui.Color.srgb(t.art.paper[0],t.art.paper[1],t.art.paper[2],1.0)
+                ink = ui.Color.srgb(t.art.ink[0],t.art.ink[1],t.art.ink[2],1.0)
             }
-            for i in 0..r.cut.score.turns.len() {
-                let t = r.cut.score.turns[i]
-                if frame < t.start.to_f64() || frame >= (t.start + t.frames).to_f64() { continue }
-                for j in 0..r.captions[i].len() {
-                    let y = 0.835 * stage.canvas.h + j.to_f32() * 31.0
-                    bloodshot.draw_text(mut view, mut stage, "caption$i.$j", r.captions[i][j], bloodshot.TextSpec {
-                        x: 30.0, y, size_pt: 23.0, face: ui.FACE_MEDIUM, ink: INK_LIGHT
+        } else if flat {
+            let theme = ""
+            for t in r.cut.things {
+                if t.layout != r.cut.score.shots[eye.shot].layout { continue }
+                if t.art.paper.len() != 3 || t.art.ink.len() != 3 || (!theme.is_empty() && t.art.style != theme) {
+                    paper = DESK
+                    ink = INK_LIGHT
+                    break
+                }
+                theme = t.art.style.clone()
+                paper = ui.Color.srgb(t.art.paper[0],t.art.paper[1],t.art.paper[2],1.0)
+                ink = ui.Color.srgb(t.art.ink[0],t.art.ink[1],t.art.ink[2],1.0)
+            }
+        }
+        let style = view.style(ui.Style { bg: if flat { .Some(paper) } else { .None } })
+        view.stack("film", ui.Box { style, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
+            let captioned = true
+            if cover is .Some(i) {
+                let p = r.cut.score.placements[i]
+                r.interlude(p,center,mut stage,mut view)
+                captioned = p.kind == "cutaway"
+            } else if flat { r.desk(frame, mut stage, mut view) } else { r.solid(frame, stage.shutter_s.to_f64() * fps, mut stage, mut view) }
+            if !r.cut.score.leaders.is_empty() { r.draw_leaders(center,ink,paper,mut stage,mut view) }
+            if captioned && ((r.bright && !flat) || (flat && r.has_dial)) {
+                let _ = bloodshot.draw_panel(mut view, "subtitle", ui.Rect.new(0.0, stage.canvas.h*0.81, stage.canvas.w, stage.canvas.h*0.19), bloodshot.PanelSpec { fill: paper })
+            }
+            for i in 0..r.captions.len() {
+                if !captioned { break }
+                let cue = r.captions[i]
+                if center < cue.start || (i + 1 < r.captions.len() && center >= r.captions[i + 1].start) { continue }
+                for j in 0..cue.rows.len() {
+                    let y = 0.875 * stage.canvas.h + (j.to_f32() - cue.rows.len().to_f32()*0.5) * 31.0
+                    bloodshot.draw_text(mut view, mut stage, "caption$i.$j", cue.rows[j].text, bloodshot.TextSpec {
+                        x: cue.rows[j].x, y, size_pt: 23.0, face: ui.FACE_MEDIUM, ink
                     })
                 }
             }
@@ -193,13 +287,15 @@ priv fn narration(cut: Cut, takes: str, out: str) -> Vec<bloodshot.AudioClip> ne
         if t.wav.is_empty() { continue }
         cmd.args.push("-i")
         cmd.args.push(std.path.join(takes, t.wav))
-        graph.push("[$n]adelay=${t.start * 1000 / cut.score.fps}[a$n];")
+        let start = (t.start*48000+cut.score.fps/2)/cut.score.fps
+        let length = (t.speech_end*48000+cut.score.fps/2)/cut.score.fps-start
+        graph.push("[$n:a:0]aresample=48000,atrim=end_sample=$length,adelay=${start}S:all=1[a$n];")
         mix.push("[a$n]")
         n += 1
     }
     if n == 0 { return [] }
-    let seconds = cut.score.frames.to_f64() / cut.score.fps.to_f64()
-    graph.push("${mix}amix=inputs=$n:normalize=0,loudnorm=I=-16:TP=-2:LRA=7,aresample=48000,apad,atrim=0:$seconds[out]")
+    let length = (cut.score.frames*48000+cut.score.fps/2)/cut.score.fps
+    graph.push("${mix}amix=inputs=$n:normalize=0,loudnorm=I=-16:TP=-2:LRA=7,aresample=48000,apad,atrim=end_sample=$length[out]")
     for a in ["-filter_complex", graph, "-map", "[out]", "-ac", "2", "-c:a", "pcm_s16le", out.clone()] { cmd.args.push(a.clone()) }
     let _ = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => fail bloodshot.err(bloodshot.ErrorKind.Io, "ffmpeg could not lay the narration: ${output.stderr}")
@@ -208,9 +304,38 @@ priv fn narration(cut: Cut, takes: str, out: str) -> Vec<bloodshot.AudioClip> ne
     [bloodshot.AudioClip.single(out)]
 }
 
+/// Use the actual typeface to balance two-line captions and reject clipping.
+pub fn caption_rows(score: Score, line: u64, cue: Caption) -> Vec<str> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let rows = Vec.new<str>()
+    let max_width = score.width.to_f32() * 0.415
+    let list = words(cue.text)
+    let start = 0u64
+    while start < list.len() {
+        let end = start
+        let total = bloodshot.exact_advance(std.text.join(list.slice(start, list.len()), " "), 23.0, ui.FACE_MEDIUM)
+        let target = if total > max_width && total <= max_width*2.0 { total*0.5 } else { max_width }
+        let previous = 0.0f32
+        while end < list.len() {
+            let width = bloodshot.exact_advance(std.text.join(list.slice(start, end+1), " "), 23.0, ui.FACE_MEDIUM)
+            if width > max_width { break }
+            if end > start && width > target && width-target > target-previous && total-previous <= max_width { break }
+            end += 1
+            previous = width
+        }
+        if end == start { fail bloodshot.err(bloodshot.ErrorKind.Io, "Line ${line} frame ${cue.start} has a word wider than the caption area") }
+        rows.push(std.text.join(list.slice(start,end), " "))
+        start = end
+    }
+    if rows.len().to_f32()*31.0 > score.height.to_f32()*0.11 {
+        fail bloodshot.err(bloodshot.ErrorKind.Io, "Line ${line} frame ${cue.start} overflows the caption area. Split with | between words")
+    }
+    move rows
+}
+
 pub fn stage(move cut: Cut, takes: str, wav: str, plates: Vec<Option<bloodshot.VideoPlate>>) -> bloodshot.Scene<Set>
     needs { std.sys.Process, std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
     let g = bloodshot.Geometry3D {}
+    let timelines = linked_timelines(cut)?
     let moulds = Vec.new<Mould>()
     for k in 0..cut.things.len() {
         for f in 0..cut.score.frames {
@@ -223,21 +348,33 @@ pub fn stage(move cut: Cut, takes: str, wav: str, plates: Vec<Option<bloodshot.V
             }
         }
     }
-    let captions = Vec.new<Vec<str>>()
+    let captions = Vec.new<Subtitle>()
+    let cuts = Vec.new<u64>()
     for t in cut.score.turns {
-        let rows = Vec.new<str>()
-        let row = ""
-        for w in words(t.text) {
-            let next = if row.is_empty() { w.clone() } else { "$row $w" }
-            if bloodshot.exact_advance(next, 23.0, ui.FACE_MEDIUM) > 440.0 { rows.push(move row); row = w.clone() } else { row = move next }
+      for cue in t.captions {
+        let sub = Subtitle { start: cue.start }
+        let rows = caption_rows(cut.score,t.line,cue)?
+        for row in rows {
+            let width = bloodshot.exact_advance(row, 23.0, ui.FACE_MEDIUM)
+            sub.rows.push(CaptionLine { text: row.clone(), x: (cut.score.width.to_f32()*0.5 - width)*0.5 })
         }
-        rows.push(move row)
-        captions.push(move rows)
+        if cue.start > t.start { cuts.push(cue.start * 1_000_000_000 / cut.score.fps) }
+        captions.push(move sub)
+      }
     }
+    let has_dial = false
+    for t in cut.things { if t.kind == "rolling_circle" || t.kind == "blood" { has_dial = true } }
     let bright = false
     for t in cut.things { if t.kind == "fifo" { bright = true } }
-    let cuts = Vec.new<u64>()
     for s in cut.score.shots { if s.over == 0 && s.at > 0 { cuts.push((s.at * 1_000_000_000 - 500_000_000) / cut.score.fps) } }
+    for p in cut.score.placements {
+        if !p.insert() { continue }
+        for at in [p.at,p.end] {
+            if at == 0 || at >= cut.score.frames { continue }
+            let boundary = (at*1_000_000_000-500_000_000)/cut.score.fps
+            if !cuts.contains(boundary) { cuts.push(boundary) }
+        }
+    }
     let seq = bloodshot.Seq.new()
     for t in cut.score.turns {
         let boundary = (t.start * 1_000_000_000) / cut.score.fps
@@ -256,6 +393,76 @@ pub fn stage(move cut: Cut, takes: str, wav: str, plates: Vec<Option<bloodshot.V
     let panel = g.add(bloodshot.Mesh3D.panel())
     bloodshot.Scene<Set> {
         title: cut.score.title.clone(), duration_ns, geometry: move g, spec, tl: seq.compile_timeline()?, audio: move audio, cuts: move cuts
-        rig: Set { cut: move cut, captions: move captions, moulds: move moulds, floor, panel, plates: plates.clone(), bright }
+        rig: Set { cut: move cut, captions: move captions, moulds: move moulds, floor, panel, plates: plates.clone(), bright, has_dial, timelines: move timelines }
+    }
+}
+
+/// Entry point shared with exported native films. Requires only the lowered scene and media.
+pub fn play_scene(move cut: Cut, path: str, rest: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
+    let wav = "$path.narration.wav"
+    for i in 0..rest.len() { if rest[i] == "-o" && i + 1 < rest.len() { wav = "${rest[i + 1]}.narration.wav" } }
+    let open = Vec.new_linear<bloodshot.VideoSource>()
+    let plates = Vec.new<Option<bloodshot.VideoPlate>>()
+    let code = try {
+        for t in cut.things {
+            if t.kind != "recording" && t.kind != "graphic" { plates.push(.None); continue }
+            let video = bloodshot.VideoSource.open(t.path)?
+            plates.push(.Some(video.plate()))
+            open.push(move video)
+        }
+        let takes = std.path.join(std.path.parent(path) ?? ".", "takes")
+        let scene = stage(move cut, takes, wav, plates)?
+        match params.finish()? { .Some(opts) => bloodshot.run_scene_cli(scene, opts), .None => 0u8 }
+    } catch { e => { std.sys.Stdio.eprintln("beat3: ${e.detail}"); 1u8 } }
+    for video in move open { video.close() }
+    code
+}
+
+/// The same solved endpoints appear in the score and on screen. Both treatments
+/// keep a small opening round the point so the underlying mark remains visible.
+priv fn Set.draw_leaders(r: Set, frame: u64, ink: ui.Color, paper: ui.Color,
+                         mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+    let scale = wide_of(stage)/r.cut.score.width.to_f64()
+    for i in 0..r.cut.score.leaders.len() {
+        let l = r.cut.score.leaders[i]
+        if frame < l.at || frame >= l.end { continue }
+        let p = l.points[frame-l.at]
+        let span = std.num.max(1.0,(l.end-l.at).to_f64()*0.18)
+        let show = cap((frame-l.at+1).to_f64()/std.num.min(5.0,span))
+        // Bloodshot culls zero-alpha nodes. Keep the last visible sample faint
+        // enough to end smoothly before removing it on the exclusive boundary.
+        let remaining = cap((l.end-frame).to_f64()/std.num.max(3.0,std.num.min(4.0,span)))
+        let fade = remaining*remaining
+        let u = 1.0-(1.0-show)*(1.0-show)
+        let x = l.x + l.width*(if l.side == "left" { 0.75 } else { 0.25 })
+        let y = l.y + l.size*3.1
+        let dx = p.x-x
+        let dy = p.y-y
+        let distance = std.num.max(1.0,std.f64.sqrt(dx*dx+dy*dy))
+        let reach = cap(1.0-l.size*1.6/distance)*u
+        let head = ui.canvas.Pt.new((scale*x).to_f32(),(scale*y).to_f32())
+        let tail = ui.canvas.Pt.new((scale*(x+dx*reach)).to_f32(),(scale*(y+dy*reach)).to_f32())
+        let pen = bloodshot.Sketch.new()
+        for j in 0..2 {
+            let width = if j == 0 { 0.45 } else { 0.19 }
+            let color = if j == 0 { paper } else { ink }
+            let stroke = ui.canvas.StrokeStyle { ink: color.with_alpha((fade*0.9).to_f32()), width: (scale*width*l.size).to_f32() }
+            if l.style == "sketch" {
+                let bend = cap(dy/distance)*l.size*2.6*(if l.side == "left" { -1.0 } else { 1.0 })
+                let mid = ui.canvas.Pt.new((scale*(x+0.5*dx*reach+bend*u)).to_f32(),(scale*(y+0.36*dy*reach)).to_f32())
+                pen.bezier(head,mid,tail,stroke)
+            } else { pen.line(head,tail,stroke) }
+            if u > 0.98 {
+                pen.arc(bloodshot.ArcSpec { center: ui.canvas.Pt.new((p.x*scale).to_f32(),(p.y*scale).to_f32()),
+                    radius: (scale*l.size*1.43).to_f32() },stroke)
+            }
+        }
+        view.canvas("link$i",ui.Size { w: stage.canvas.w,h: stage.canvas.h },{ mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })
+        bloodshot.draw_text(mut view,mut stage,"label$i",l.text,bloodshot.TextSpec {
+            x: (l.x*scale).to_f32(), y: (l.y*scale).to_f32(), size_pt: (2.0*scale*l.size).to_f32(),
+            face: ui.FACE_SEMIBOLD, ink: ink.with_alpha((std.num.min(u*1.7,1.0)*fade).to_f32()) })
     }
 }

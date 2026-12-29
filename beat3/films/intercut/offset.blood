@@ -1,0 +1,59 @@
+namespace bloodshot.beat3
+@motion {
+    styles "welch"
+    timeline 46f at 30
+    mark origin at 0f
+    mark higher at 30f
+}
+
+/// An independent sequence. Hold briefly at each endpoint and accelerate through the middle.
+pub fn sequence_offset() -> bloodshot.Seq {
+    let seq = bloodshot.Seq.new()
+    let height = seq.prop("height",0.0)
+    let _ = seq.beat("origin")
+    seq.seek(100_000_000)
+    height.ease_to(mut seq,800_000_000,1.0,bloodshot.Ease.whip())
+    seq.seek(1_000_000_000)
+    let _ = seq.beat("higher")
+    seq.seek(1_533_333_333)
+    move seq
+}
+
+priv fn rule(mut ink: bloodshot.Sketch, f: ShotFrame, x: f64, y: f64, x2: f64, y2: f64, width: f64, color: ui.Color) {
+    ink.line(f.pt(x,y),f.pt(x2,y2),ui.canvas.StrokeStyle { ink: color, width: (f.scale*width).to_f32() })
+}
+priv fn numeral(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame,
+                name: str, text: str, x: f64, y: f64, size: f64, color: ui.Color) {
+    let p = f.pt(x,y)
+    bloodshot.draw_text(mut view,mut stage,"${f.name}.$name",text,bloodshot.TextSpec {
+        x: p.x, y: p.y, loose: 1.0, size_pt: (f.scale*size).to_f32(), face: ui.FACE_SEMIBOLD, ink: color })
+}
+
+pub fn paint_offset(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage,
+                    f: ShotFrame, a: Controls_offset, seq: bloodshot.CompiledTimeline) {
+    let u = seq.at(bloodshot.TrackId { raw: 0u32 },f.ns()).to_f64()
+    let amber = ui.Color.srgb(255u8,205u8,85u8,1.0)
+    let cyan = ui.Color.srgb(94u8,202u8,220u8,1.0)
+    let pen = bloodshot.Sketch.new()
+    let y = 800.0 - 600.0*u
+    for i in 0..4 {
+        let h = 800.0 - 200.0*i.to_f64()
+        let edge = i == 0 || i == 3
+        rule(mut pen,f,230.0,h,if edge { 786.0 } else { 328.0 },h,if edge { 4.0 } else { 2.0 },f.ink.with_alpha(if edge { 0.65 } else { 0.26 }))
+    }
+    rule(mut pen,f,368.0,800.0,496.0,800.0,18.0,amber)
+    if u > 0.01 {
+        rule(mut pen,f,432.0,784.0,432.0,y+18.0,9.0,cyan)
+        let wing = 32.0*cap(u*4.0)
+        for sign in [-1.0f64,1.0] { rule(mut pen,f,432.0,y+12.0,432.0+sign*wing,y+12.0+wing,9.0,cyan) }
+        rule(mut pen,f,368.0,y,496.0,y,18.0,cyan)
+    }
+    view.canvas("${f.name}.scale",ui.Size { w: stage.canvas.w, h: stage.canvas.h },
+        { mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })
+    numeral(mut view,mut stage,f,"zero","0",120.0,744.0,96.0,amber)
+    numeral(mut view,mut stage,f,"three","3",120.0,144.0,96.0,cyan)
+    if u > 0.45 {
+        let weight = cap((u-0.45)/0.55)
+        numeral(mut view,mut stage,f,"difference","+3",535.0,400.0+38.0*(1.0-weight),150.0,f.ink.with_alpha(weight.to_f32()))
+    }
+}

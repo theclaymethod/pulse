@@ -1,0 +1,8 @@
+Package {
+    name: "placement"
+    src: "."
+    caps: []
+    batches: [
+        Batch { name: "placement", include: ["pkg/placement/*.blood"] }
+    ]
+}

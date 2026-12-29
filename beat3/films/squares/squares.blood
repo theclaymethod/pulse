@@ -1,0 +1,53 @@
+/// Each copy keeps its color. The unfilled space stays dark until that row is laid.
+namespace bloodshot.beat3
+
+priv fn tile(mut ink: bloodshot.Sketch, s: ShotFrame, x: f64, y: f64, w: f64, h: f64, color: ui.Color) {
+    if w < 0.2 || h < 0.2 { return }
+    ink.line(s.pt(x,y+0.5*h),s.pt(x+w,y+0.5*h),ui.canvas.StrokeStyle {
+        width: (s.scale*h).to_f32(), ink: color.with_alpha(cap(std.num.min(w,h)/14.0).to_f32()) })
+}
+
+priv fn readout(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, key: str, text: str, x: f64, y: f64, size: f64) {
+    let p = f.pt(x,y)
+    bloodshot.draw_text(mut view, mut stage, "${f.name}.$key", text,
+        bloodshot.TextSpec { x: p.x, y: p.y, loose: 1.0, size_pt: (f.scale*size).to_f32(), face: ui.FACE_SEMIBOLD, ink: ui.Color.srgb(251u8,246u8,226u8,1.0) })
+}
+
+pub fn paint_squares(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, a: Controls_squares) {
+    let ink = bloodshot.Sketch.new()
+    let colors = [
+        ui.Color.srgb(96u8,212u8,235u8,1.0), ui.Color.srgb(252u8,177u8,76u8,1.0),
+        ui.Color.srgb(126u8,218u8,159u8,1.0), ui.Color.srgb(246u8,127u8,109u8,1.0),
+    ]
+    let step = 355.0 / a.side
+    let span = a.side.round().to_u64()
+    let gap = 21.0*a.split
+    let left = 500.0 - step*a.across*0.5
+    let top = 400.0 - step*a.down*0.5
+    for row in 0..(span*2) {
+        for col in 0..(span*2) {
+            let group = (if col >= span { 1u64 } else { 0u64 }) + (if row >= span { 2u64 } else { 0u64 })
+            let x = left + step*col.to_f64() + (if col >= span { gap } else { -gap })
+            let y = top + step*row.to_f64() + (if row >= span { gap } else { -gap })
+            let w = step*cap(a.across-col.to_f64()) - 5.0
+            let h = step*cap(a.down-row.to_f64()) - 5.0
+            tile(mut ink,f,x+2.5,y+2.5,w,h,colors[group])
+        }
+    }
+    let size = ui.Size { w: stage.canvas.w, h: stage.canvas.h }
+    view.canvas("${f.name}.tiles",size,{ mut c, _ => let _ = bloodshot.paint_sketch(ink,mut c) })
+    let bar = bloodshot.Sketch.new()
+    // The bar counts complete floors. A color boundary is one original floor's worth of tiles.
+    let area = a.side*a.side
+    for i in 0..4 {
+        let share = cap(a.count/area-i.to_f64())
+        tile(mut bar,f,145.0+178.0*i.to_f64(),840.0,174.0*share,17.0,colors[i])
+    }
+    view.canvas("${f.name}.bar",size,{ mut c, _ => let _ = bloodshot.paint_sketch(bar,mut c) })
+    let width = a.columns.to_u64()
+    let depth = a.rows.to_u64()
+    let n = a.count.round().to_u64()
+    let label = "$width × $depth = $n"
+    let label_width = 260.0 + 36.0*(label.len()-10).to_f64()
+    readout(mut view,mut stage,f,"total",label,500.0-label_width*0.5,893.0,58.0)
+}

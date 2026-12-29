@@ -1,0 +1,17 @@
+film "Count the two legs"
+  frame 1080x1440 at 30
+  voice en-US-AvaMultilingualNeural at 1.5x
+  style "welch"
+
+cast
+  graph = blood("../lift/journey.blood", top = 8, stop = 3)
+bind graph.floor = round(8 * graph.up - 5 * graph.down)
+bind graph.distance = round(8 * graph.up + 5 * graph.down)
+pose graph.peak = (up = 1, first = 1)
+pose graph.both = (down = 1, second = 1)
+
+turn count
+  look at graph fill 96%
+  say "But you went up 8 floors," as up | "and down 5." as down
+  drive graph to peak during up
+  drive graph from peak to both during down

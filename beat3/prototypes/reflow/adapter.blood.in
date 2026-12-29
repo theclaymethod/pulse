@@ -1,0 +1,17 @@
+namespace bloodshot.beat3
+@motion {
+    styles "welch", "xkcd"
+    bounds box(0, 0, 1000, 1000)
+    transform reflow over 1s ease smooth
+    point shape over 600ms ease smooth
+    draw grid over 700ms ease smooth
+    grow coverage over 1.2s ease smooth
+    transform paint over 900ms ease smooth
+    anchor shaping = track(reflow, @SHAPING@)
+}
+
+pub fn paint_pipeline(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, a: Controls_pipeline) {
+    let frame = Board { key: f.name.clone(), x: f.x, y: f.y, scale: f.scale }
+    let cues = Steps { reflow: a.reflow, shape: a.shape, grid: a.grid, coverage: a.coverage, paint: a.paint }
+    diagram(mut view,mut stage,frame,cues,f.style == "xkcd")
+}

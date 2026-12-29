@@ -1,0 +1,29 @@
+film "What does a screen actually draw?"
+  frame 1080x1440 at 30
+  style "welch"
+  voice en-US-AvaMultilingualNeural at 1.5x
+  audience "Someone who types every day."
+  goal "Follow one letter from outline to lit pixels."
+
+cast
+  steps = blood("pipeline.blood")
+
+turn press
+  look at steps fill 96%
+  say "Press a key." as key | "Which part draws the letter?" as question
+  transform steps.reflow after key over 1.4s
+  expect steps.shaping inside box(180, 60, 210, 350) during question
+
+turn outline
+  say "Shaping picks the outline." as shape | "It can even join two letters."
+  point steps.shape during shape
+
+turn light
+  say "The rasterizer works out" as raster | "how much of each pixel it covers." as fill
+  draw steps.grid during raster
+  grow steps.coverage during fill
+
+turn display
+  say "The display gets the pixels." as display | "It never has to read the word." as end
+  transform steps.paint during display
+  claim end from steps.coverage equals 1

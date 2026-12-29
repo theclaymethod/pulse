@@ -1,0 +1,7 @@
+# The two halves of the rectangle share the same row count.
+template triangular_array
+  input drawing subject
+  input rows integer
+  cast
+    $drawing = blood("std:staircase.blood", rows = $rows)
+  bind $drawing.count = $drawing.rows * ($drawing.rows + 1) / 2

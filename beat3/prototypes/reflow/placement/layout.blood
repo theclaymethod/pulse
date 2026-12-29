@@ -1,0 +1,11 @@
+namespace placement
+
+/// A stable key travels between two layouts. The caller owns the clock.
+pub struct Slot { pub key: str, pub x: f64, pub y: f64 }
+pub struct Rail { pub x: f64, pub y: f64, pub dx: f64, pub dy: f64 }
+pub fn between_slots(key: str, index: u64, a: Rail, b: Rail, u: f64) -> Slot {
+    let i = index.to_f64()
+    Slot { key: key.clone(),
+           x: (a.x+i*a.dx)*(1.0-u)+(b.x+i*b.dx)*u,
+           y: (a.y+i*a.dy)*(1.0-u)+(b.y+i*b.dy)*u }
+}

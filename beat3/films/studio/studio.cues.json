@@ -1,0 +1,12 @@
+{
+  "schema": "beat.cues/1",
+  "fps": 30,
+  "frames": 126,
+  "markers": {
+    "ready": 0,
+    "headline": 36,
+    "first": 72,
+    "counter": 96,
+    "third": 120
+  }
+}

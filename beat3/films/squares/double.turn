@@ -1,0 +1,54 @@
+import "../../templates/teaching.turn"
+
+film "Twice as wide, four times as much?"
+  audience "Someone who can count tiles and double a number."
+  goal "Predict the cost of doubling both sides of a square floor."
+  frame 1080x1440 at 30
+  voice en-GB-RyanNeural at 1.5x
+
+let side = 3
+let width = 2 * side
+let original = side * side
+let back = width * side
+let total = width * width
+let copies = total / original
+
+cast
+  floor = blood("squares.blood", side = control(1, 8, @side), across = control(1, 16, @side), down = control(1, 16, @side), columns = control(1, 16, @side), rows = control(1, 16, @side), count = control(1, 256, @original), split = control(0, 1, 0))
+
+bind floor.columns = round(floor.across)
+bind floor.rows = round(floor.down)
+bind floor.count = floor.columns * floor.rows
+
+turn start
+  say "This floor is {side} tiles on each side." | "That's {original} tiles." as count
+  look at floor fill 96%
+  claim count from floor.count equals @original
+
+use predict as bid
+  question = "Double both sides. | Will twice as many tiles cover it?"
+  answer = floor.across
+
+turn widen reveals bid.guess
+  say "Let's double the width first." | "We used {back} tiles." as count
+  keep floor.down fixed
+  change floor.across to @width over 1s
+  claim count from floor.count equals @back
+
+turn deepen
+  say "But we still need to double the depth." | "That takes another {back}." as more
+  keep floor.across fixed
+  change floor.down to @width over 1.35s
+  claim more from floor.down equals @width
+
+turn count
+  say "See the original floor?" | "It fits {copies} times." as copies
+  change floor.split to 1 over 900ms ease out
+  claim copies from floor.count equals @total
+
+turn price
+  say "So budget for {total} tiles." as cost | "Each direction doubled the bill."
+  return to start
+  keep floor.count fixed
+  change floor.split to 0 over 1s
+  claim cost from floor.count equals @total

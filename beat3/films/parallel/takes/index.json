@@ -1,0 +1,494 @@
+{
+  "takes": [
+    {
+      "text": "Change the design. Keep the timing.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.324999,
+          "heard": true,
+          "word": "Change",
+          "count": 1
+        },
+        {
+          "start": 0.333333,
+          "end": 0.399999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.408333,
+          "end": 0.791666,
+          "heard": true,
+          "word": "design",
+          "count": 1
+        },
+        {
+          "start": 1.35,
+          "end": 1.508333,
+          "heard": true,
+          "word": "Keep",
+          "count": 1
+        },
+        {
+          "start": 1.516666,
+          "end": 1.574999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.583333,
+          "end": 1.908333,
+          "heard": true,
+          "word": "timing",
+          "count": 1
+        }
+      ],
+      "seconds": 2.52,
+      "wav": "eeb53a8e6c1fe30d-b50f8572b9aab8a6.wav",
+      "digest": "sha256:b50f8572b9aab8a6b870a75f3a4d47f60b9169dd327cb5d9af15f7c4ecca7187"
+    },
+    {
+      "text": "One design gives us both rows. The same job takes 12 seconds.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.241666,
+          "heard": true,
+          "word": "One",
+          "count": 1
+        },
+        {
+          "start": 0.25,
+          "end": 0.5,
+          "heard": true,
+          "word": "design",
+          "count": 1
+        },
+        {
+          "start": 0.508333,
+          "end": 0.683333,
+          "heard": true,
+          "word": "gives",
+          "count": 1
+        },
+        {
+          "start": 0.691666,
+          "end": 0.774999,
+          "heard": true,
+          "word": "us",
+          "count": 1
+        },
+        {
+          "start": 0.783333,
+          "end": 0.974999,
+          "heard": true,
+          "word": "both",
+          "count": 1
+        },
+        {
+          "start": 0.983333,
+          "end": 1.358333,
+          "heard": true,
+          "word": "rows",
+          "count": 1
+        },
+        {
+          "start": 1.925,
+          "end": 2.008333,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 2.016666,
+          "end": 2.216666,
+          "heard": true,
+          "word": "same",
+          "count": 1
+        },
+        {
+          "start": 2.225,
+          "end": 2.4,
+          "heard": true,
+          "word": "job",
+          "count": 1
+        },
+        {
+          "start": 2.408333,
+          "end": 2.599999,
+          "heard": true,
+          "word": "takes",
+          "count": 1
+        },
+        {
+          "start": 2.608333,
+          "end": 3.283333,
+          "heard": true,
+          "word": "12 seconds",
+          "count": 2
+        }
+      ],
+      "seconds": 3.888,
+      "wav": "772699720cb521ee-426dd87f3b4a18e0.wav",
+      "digest": "sha256:426dd87f3b4a18e059553f334181e34ff28ca21f19369f52574f74a954196285"
+    },
+    {
+      "text": "Add a second worker. Only the shared work gets cut in half.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.191666,
+          "heard": true,
+          "word": "Add",
+          "count": 1
+        },
+        {
+          "start": 0.2,
+          "end": 0.2416659,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.25,
+          "end": 0.516666,
+          "heard": true,
+          "word": "second",
+          "count": 1
+        },
+        {
+          "start": 0.525,
+          "end": 0.85,
+          "heard": true,
+          "word": "worker",
+          "count": 1
+        },
+        {
+          "start": 1.408333,
+          "end": 1.608333,
+          "heard": true,
+          "word": "Only",
+          "count": 1
+        },
+        {
+          "start": 1.616666,
+          "end": 1.674999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 1.683333,
+          "end": 1.908333,
+          "heard": true,
+          "word": "shared",
+          "count": 1
+        },
+        {
+          "start": 1.916666,
+          "end": 2.099999,
+          "heard": true,
+          "word": "work",
+          "count": 1
+        },
+        {
+          "start": 2.108333,
+          "end": 2.274999,
+          "heard": true,
+          "word": "gets",
+          "count": 1
+        },
+        {
+          "start": 2.283333,
+          "end": 2.458333,
+          "heard": true,
+          "word": "cut",
+          "count": 1
+        },
+        {
+          "start": 2.466666,
+          "end": 2.533332,
+          "heard": true,
+          "word": "in",
+          "count": 1
+        },
+        {
+          "start": 2.541666,
+          "end": 2.908332,
+          "heard": true,
+          "word": "half",
+          "count": 1
+        }
+      ],
+      "seconds": 3.504,
+      "wav": "ded02233dd99f784-3a603ecbd15e3a35.wav",
+      "digest": "sha256:3a603ecbd15e3a35a08faf574c8060bf7a2b07339337782163513fe915e70e3a"
+    },
+    {
+      "text": "Setup still takes 4 seconds. That's 8 seconds in all.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.358333,
+          "heard": true,
+          "word": "Setup",
+          "count": 1
+        },
+        {
+          "start": 0.366666,
+          "end": 0.558332,
+          "heard": true,
+          "word": "still",
+          "count": 1
+        },
+        {
+          "start": 0.566666,
+          "end": 0.749999,
+          "heard": true,
+          "word": "takes",
+          "count": 1
+        },
+        {
+          "start": 0.758333,
+          "end": 1.291666,
+          "heard": true,
+          "word": "4 seconds",
+          "count": 2
+        },
+        {
+          "start": 1.858333,
+          "end": 2.049999,
+          "heard": true,
+          "word": "That's",
+          "count": 1
+        },
+        {
+          "start": 2.058333,
+          "end": 2.433333,
+          "heard": true,
+          "word": "8 seconds",
+          "count": 2
+        },
+        {
+          "start": 2.441666,
+          "end": 2.516666,
+          "heard": true,
+          "word": "in",
+          "count": 1
+        },
+        {
+          "start": 2.525,
+          "end": 2.775,
+          "heard": true,
+          "word": "all",
+          "count": 1
+        }
+      ],
+      "seconds": 3.384,
+      "wav": "ae495c0a10ae3e71-3dcad54148db7b92.wav",
+      "digest": "sha256:3dcad54148db7b92bc389351a089417b8d4135f050455a072bbb5bbec71f444c"
+    },
+    {
+      "text": "Now watch the shared work.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "Now",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.408332,
+          "heard": true,
+          "word": "watch",
+          "count": 1
+        },
+        {
+          "start": 0.416666,
+          "end": 0.474999,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 0.483333,
+          "end": 0.699999,
+          "heard": true,
+          "word": "shared",
+          "count": 1
+        },
+        {
+          "start": 0.708333,
+          "end": 1.041666,
+          "heard": true,
+          "word": "work",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "3351271301a26655-4931d81e9e8c1954.wav",
+      "digest": "sha256:4931d81e9e8c1954bf2628a40dccf55c85e4aed96fd29d4923a1ecefcb298b30"
+    },
+    {
+      "text": "One edit in Bleed updates both rows.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "One",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.416666,
+          "heard": true,
+          "word": "edit",
+          "count": 1
+        },
+        {
+          "start": 0.425,
+          "end": 0.508333,
+          "heard": true,
+          "word": "in",
+          "count": 1
+        },
+        {
+          "start": 0.516666,
+          "end": 0.716666,
+          "heard": true,
+          "word": "Bleed",
+          "count": 1
+        },
+        {
+          "start": 0.725,
+          "end": 1.016666,
+          "heard": true,
+          "word": "updates",
+          "count": 1
+        },
+        {
+          "start": 1.025,
+          "end": 1.208333,
+          "heard": true,
+          "word": "both",
+          "count": 1
+        },
+        {
+          "start": 1.216666,
+          "end": 1.591666,
+          "heard": true,
+          "word": "rows",
+          "count": 1
+        }
+      ],
+      "seconds": 2.184,
+      "wav": "947bb340a5e093ec-fd6911bb06e7c8f3.wav",
+      "digest": "sha256:fd6911bb06e7c8f35e42e88237a5b43edd61a83124a5fc4a6bfde48245f23267"
+    },
+    {
+      "text": "The design changed. Every word stayed on cue.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.166666,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.175,
+          "end": 0.45,
+          "heard": true,
+          "word": "design",
+          "count": 1
+        },
+        {
+          "start": 0.458333,
+          "end": 0.849999,
+          "heard": true,
+          "word": "changed",
+          "count": 1
+        },
+        {
+          "start": 1.408333,
+          "end": 1.591666,
+          "heard": true,
+          "word": "Every",
+          "count": 1
+        },
+        {
+          "start": 1.6,
+          "end": 1.791666,
+          "heard": true,
+          "word": "word",
+          "count": 1
+        },
+        {
+          "start": 1.8,
+          "end": 2.025,
+          "heard": true,
+          "word": "stayed",
+          "count": 1
+        },
+        {
+          "start": 2.033333,
+          "end": 2.124999,
+          "heard": true,
+          "word": "on",
+          "count": 1
+        },
+        {
+          "start": 2.133333,
+          "end": 2.408333,
+          "heard": true,
+          "word": "cue",
+          "count": 1
+        }
+      ],
+      "seconds": 3.0,
+      "wav": "5dfb37c6656a7af0-a1fa34e6d5bc65af.wav",
+      "digest": "sha256:a1fa34e6d5bc65af4901cbb21282bffa6419d4eaf6ae0c65ac94768fe4caa5d4"
+    }
+  ]
+}

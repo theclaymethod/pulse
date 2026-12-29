@@ -1,0 +1,60 @@
+/// A graduated strip. Position describes a fraction of the span. The values
+/// printed on it belong to the lesson so the same marks work for any unit.
+namespace bloodshot.beat3
+@motion {
+    styles "welch", "xkcd", "3b1b"
+    bounds box(12, 242, 976, 506)
+    inputs(total = control(1, 24, 8), value = control(0, 24, 0))
+    travel position over 1.4s ease smooth
+    enter answer over 280ms ease out
+    anchor zero = point(98, 500)
+    anchor cursor = track(position, 98, 500, 902, 500)
+    anchor finish = point(902, 500)
+    pose start = (position = 0)
+    pose quarter = (position = 0.25)
+    pose halfway = (position = 0.5)
+    pose end = (position = 1)
+}
+
+priv fn graduation(mut pen: bloodshot.Sketch, f: ShotFrame, a: f64, b: f64, c: f64, d: f64, width: f64, ink: ui.Color) {
+    let stroke = ui.canvas.StrokeStyle { ink, width: (width*f.scale).to_f32() }
+    if f.style == "xkcd" {
+        let wobble = std.f64.sin(a+c+d)*std.num.min(7.0,width*0.8)
+        pen.bezier(f.pt(a,b),f.pt((a+c)*0.5+wobble,(b+d)*0.5-wobble),f.pt(c,d),stroke)
+    } else { pen.line(f.pt(a,b),f.pt(c,d),stroke) }
+}
+priv fn interval_number(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame,
+                        key: str, value: f64, x: f64, y: f64, size: f64, color: ui.Color) {
+    let n = value.round().to_u64()
+    let label = "$n"
+    let p = f.pt(x,y)
+    let width = bloodshot.measure_text_tracked(label,(f.scale*size).to_f32(),ui.FACE_SEMIBOLD,0.0)
+    bloodshot.draw_text(mut view,mut stage,"${f.name}.$key",label,bloodshot.TextSpec {
+        x: p.x-width*0.5, y: p.y, size_pt: (f.scale*size).to_f32(), loose: 1.0, face: ui.FACE_SEMIBOLD, ink: color })
+}
+
+pub fn paint_interval(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, f: ShotFrame, a: Controls_interval) {
+    let pen = bloodshot.Sketch.new()
+    let accent = if f.style == "xkcd" { ui.Color.srgb(22u8,91u8,159u8,1.0) }
+          else if f.style == "3b1b" { ui.Color.srgb(95u8,216u8,214u8,1.0) }
+          else { ui.Color.srgb(251u8,196u8,81u8,1.0) }
+    let count = a.total.round().to_u64()
+    let here = 98.0+804.0*a.position
+    graduation(mut pen,f,98.0,500.0,902.0,500.0,8.0,f.ink.with_alpha(0.52))
+    for i in 0..count+1 {
+        let x = 98.0+804.0*i.to_f64()/count.to_f64()
+        let tall = i == 0 || i == count
+        let h = if tall { 64.0 } else { 31.0 }
+        graduation(mut pen,f,x,500.0-h,x,500.0+h,if tall { 7.0 } else { 4.0 },f.ink.with_alpha(if tall { 0.95 } else { 0.7 }))
+    }
+    if a.position > 0.001 { graduation(mut pen,f,98.0,500.0,here,500.0,16.0,accent) }
+    let r = (f.scale*15.0).to_f32()
+    pen.arc(bloodshot.ArcSpec { center: f.pt(here,500.0), radius: r*0.5 },ui.canvas.StrokeStyle { ink: accent, width: r*1.08 })
+    view.canvas("${f.name}.strip",ui.Size { w: stage.canvas.w,h: stage.canvas.h },
+        { mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })
+    interval_number(mut view,mut stage,f,"left",0.0,98.0,596.0,78.0,f.ink)
+    interval_number(mut view,mut stage,f,"right",a.total,902.0,596.0,78.0,f.ink)
+    if a.answer > 0.001 {
+        interval_number(mut view,mut stage,f,"value",a.value,here,275.0+(1.0-a.answer)*28.0,118.0,accent.with_alpha(a.answer.to_f32()))
+    }
+}

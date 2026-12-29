@@ -1,0 +1,14 @@
+namespace beat
+
+/// Use the scene's actual cuts. Scrubber markers need not be cuts.
+/// Supply a measured or planned fill per shot, including the opening shot.
+pub fn from_scene<Rig>(scene: bloodshot.Scene<Rig>, fills: Vec<f64>) -> Timeline {
+    let rate = scene.spec.fps
+    let t = Timeline { fps: rate.to_u64(), frames: bloodshot.total_frames_for(scene.duration_ns,rate), shots: [] }
+    t.shots.push(Shot { start: 0, fill: if fills.len() == 1+scene.cuts.len() { fills[0] } else { 0.0 } })
+    for i in 0..scene.cuts.len() {
+        t.shots.push(Shot { start: bloodshot.ns_to_frame(scene.cuts[i],rate),
+            fill: if i+1 < fills.len() { fills[i+1] } else { 0.0 } })
+    }
+    move t
+}

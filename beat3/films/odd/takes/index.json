@@ -1,0 +1,405 @@
+{
+  "takes": [
+    {
+      "text": "Here's a square of four dots.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.249999,
+          "heard": true,
+          "word": "Here's",
+          "count": 1
+        },
+        {
+          "start": 0.258333,
+          "end": 0.2999989,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.308333,
+          "end": 0.524999,
+          "heard": true,
+          "word": "square",
+          "count": 1
+        },
+        {
+          "start": 0.533333,
+          "end": 0.633333,
+          "heard": true,
+          "word": "of",
+          "count": 1
+        },
+        {
+          "start": 0.641666,
+          "end": 0.816666,
+          "heard": true,
+          "word": "four",
+          "count": 1
+        },
+        {
+          "start": 0.825,
+          "end": 1.15,
+          "heard": true,
+          "word": "dots",
+          "count": 1
+        }
+      ],
+      "seconds": 1.872,
+      "wav": "a0b2e9bfba2b1e80-14885f8cdde3152c.wav",
+      "digest": "sha256:14885f8cdde3152cc3b6ef23250f7c49261214d4a47b43bf96509f20f6565f9f"
+    },
+    {
+      "text": "How many more to make a square of nine?",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.233333,
+          "heard": true,
+          "word": "How",
+          "count": 1
+        },
+        {
+          "start": 0.241666,
+          "end": 0.399999,
+          "heard": true,
+          "word": "many",
+          "count": 1
+        },
+        {
+          "start": 0.408333,
+          "end": 0.541666,
+          "heard": true,
+          "word": "more",
+          "count": 1
+        },
+        {
+          "start": 0.55,
+          "end": 0.625,
+          "heard": true,
+          "word": "to",
+          "count": 1
+        },
+        {
+          "start": 0.633333,
+          "end": 0.774999,
+          "heard": true,
+          "word": "make",
+          "count": 1
+        },
+        {
+          "start": 0.783333,
+          "end": 0.8249989,
+          "heard": true,
+          "word": "a",
+          "count": 1
+        },
+        {
+          "start": 0.833333,
+          "end": 1.058333,
+          "heard": true,
+          "word": "square",
+          "count": 1
+        },
+        {
+          "start": 1.066666,
+          "end": 1.141666,
+          "heard": true,
+          "word": "of",
+          "count": 1
+        },
+        {
+          "start": 1.15,
+          "end": 1.466666,
+          "heard": true,
+          "word": "nine",
+          "count": 1
+        }
+      ],
+      "seconds": 2.04,
+      "wav": "0872599abc5024a7-4e49db074eeeb6ae.wav",
+      "digest": "sha256:4e49db074eeeb6ae471415cef5b08dafe2201720107c110a52d86274f9f415fb"
+    },
+    {
+      "text": "Five. Two below, two beside, and one in the corner.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.483333,
+          "heard": true,
+          "word": "Five",
+          "count": 1
+        },
+        {
+          "start": 1.041666,
+          "end": 1.174999,
+          "heard": true,
+          "word": "Two",
+          "count": 1
+        },
+        {
+          "start": 1.183333,
+          "end": 1.424999,
+          "heard": true,
+          "word": "below",
+          "count": 1
+        },
+        {
+          "start": 1.583333,
+          "end": 1.699999,
+          "heard": true,
+          "word": "two",
+          "count": 1
+        },
+        {
+          "start": 1.708333,
+          "end": 2.033333,
+          "heard": true,
+          "word": "beside",
+          "count": 1
+        },
+        {
+          "start": 2.183333,
+          "end": 2.266666,
+          "heard": true,
+          "word": "and",
+          "count": 1
+        },
+        {
+          "start": 2.275,
+          "end": 2.441666,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        },
+        {
+          "start": 2.45,
+          "end": 2.508333,
+          "heard": true,
+          "word": "in",
+          "count": 1
+        },
+        {
+          "start": 2.516666,
+          "end": 2.566666,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 2.575,
+          "end": 2.875,
+          "heard": true,
+          "word": "corner",
+          "count": 1
+        }
+      ],
+      "seconds": 3.48,
+      "wav": "debd3c246f5ce7bd-23afefff994a4cd5.wav",
+      "digest": "sha256:23afefff994a4cd5085cb98d0fdd7edfb61270a9967af2e65cfd66874c89d4a3"
+    },
+    {
+      "text": "Add another border. Three below, three beside, plus one. That's seven.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.208333,
+          "heard": true,
+          "word": "Add",
+          "count": 1
+        },
+        {
+          "start": 0.216666,
+          "end": 0.433332,
+          "heard": true,
+          "word": "another",
+          "count": 1
+        },
+        {
+          "start": 0.441666,
+          "end": 0.741666,
+          "heard": true,
+          "word": "border",
+          "count": 1
+        },
+        {
+          "start": 1.3,
+          "end": 1.483333,
+          "heard": true,
+          "word": "Three",
+          "count": 1
+        },
+        {
+          "start": 1.491666,
+          "end": 1.741666,
+          "heard": true,
+          "word": "below",
+          "count": 1
+        },
+        {
+          "start": 1.883333,
+          "end": 2.041666,
+          "heard": true,
+          "word": "three",
+          "count": 1
+        },
+        {
+          "start": 2.05,
+          "end": 2.375,
+          "heard": true,
+          "word": "beside",
+          "count": 1
+        },
+        {
+          "start": 2.508333,
+          "end": 2.691666,
+          "heard": true,
+          "word": "plus",
+          "count": 1
+        },
+        {
+          "start": 2.7,
+          "end": 2.958333,
+          "heard": true,
+          "word": "one",
+          "count": 1
+        },
+        {
+          "start": 3.541666,
+          "end": 3.733332,
+          "heard": true,
+          "word": "That's",
+          "count": 1
+        },
+        {
+          "start": 3.741666,
+          "end": 4.041666,
+          "heard": true,
+          "word": "seven",
+          "count": 1
+        }
+      ],
+      "seconds": 4.632,
+      "wav": "a4a06de594220e20-37fae93dece5faa5.wav",
+      "digest": "sha256:37fae93dece5faa578867f287e8142c2fb6c31b9d5e1c9f16990ebf9fdb2bb07"
+    },
+    {
+      "text": "The two sides always match. That extra corner makes the difference odd.",
+      "voice": "en-GB-RyanNeural",
+      "model": "edge-tts/7.4.2",
+      "rate": 1.5,
+      "direction": "",
+      "pronunciation": "",
+      "words": [
+        {
+          "start": 0.083333,
+          "end": 0.174999,
+          "heard": true,
+          "word": "The",
+          "count": 1
+        },
+        {
+          "start": 0.183333,
+          "end": 0.324999,
+          "heard": true,
+          "word": "two",
+          "count": 1
+        },
+        {
+          "start": 0.333333,
+          "end": 0.599999,
+          "heard": true,
+          "word": "sides",
+          "count": 1
+        },
+        {
+          "start": 0.608333,
+          "end": 0.849999,
+          "heard": true,
+          "word": "always",
+          "count": 1
+        },
+        {
+          "start": 0.858333,
+          "end": 1.158333,
+          "heard": true,
+          "word": "match",
+          "count": 1
+        },
+        {
+          "start": 1.716666,
+          "end": 1.849999,
+          "heard": true,
+          "word": "That",
+          "count": 1
+        },
+        {
+          "start": 1.858333,
+          "end": 2.066666,
+          "heard": true,
+          "word": "extra",
+          "count": 1
+        },
+        {
+          "start": 2.075,
+          "end": 2.308333,
+          "heard": true,
+          "word": "corner",
+          "count": 1
+        },
+        {
+          "start": 2.316666,
+          "end": 2.508332,
+          "heard": true,
+          "word": "makes",
+          "count": 1
+        },
+        {
+          "start": 2.516666,
+          "end": 2.583332,
+          "heard": true,
+          "word": "the",
+          "count": 1
+        },
+        {
+          "start": 2.591666,
+          "end": 2.883332,
+          "heard": true,
+          "word": "difference",
+          "count": 1
+        },
+        {
+          "start": 2.891666,
+          "end": 3.091666,
+          "heard": true,
+          "word": "odd",
+          "count": 1
+        }
+      ],
+      "seconds": 3.696,
+      "wav": "af61bf8497617564-4e6052f961fa83bb.wav",
+      "digest": "sha256:4e6052f961fa83bbd209fc421fb6ff7b97fe806414dff1ab7598f009ec45a56f"
+    }
+  ]
+}

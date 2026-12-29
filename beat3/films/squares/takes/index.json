@@ -1,0 +1,358 @@
+{
+  "takes": [
+    {
+      "text": "This floor is 3 tiles on each side. That's 9 tiles.",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.672,
+      "wav": "0.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.241666,
+          "heard": true
+        },
+        {
+          "start": 0.25,
+          "end": 0.46666599999999997,
+          "heard": true
+        },
+        {
+          "start": 0.475,
+          "end": 0.625,
+          "heard": true
+        },
+        {
+          "start": 0.6333329999999999,
+          "end": 0.8249989999999999,
+          "heard": true
+        },
+        {
+          "start": 0.833333,
+          "end": 1.1249989999999999,
+          "heard": true
+        },
+        {
+          "start": 1.133333,
+          "end": 1.216666,
+          "heard": true
+        },
+        {
+          "start": 1.2249999999999999,
+          "end": 1.358333,
+          "heard": true
+        },
+        {
+          "start": 1.366666,
+          "end": 1.716666,
+          "heard": true
+        },
+        {
+          "start": 2.275,
+          "end": 2.4499999999999997,
+          "heard": true
+        },
+        {
+          "start": 2.458333,
+          "end": 2.6833329999999997,
+          "heard": true
+        },
+        {
+          "start": 2.6916659999999997,
+          "end": 3.083332,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "Double both sides. Will twice as many tiles cover it?",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.36,
+      "wav": "1.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.316666,
+          "heard": true
+        },
+        {
+          "start": 0.325,
+          "end": 0.516666,
+          "heard": true
+        },
+        {
+          "start": 0.525,
+          "end": 0.908333,
+          "heard": true
+        },
+        {
+          "start": 1.466666,
+          "end": 1.591666,
+          "heard": true
+        },
+        {
+          "start": 1.5999999999999999,
+          "end": 1.8333329999999999,
+          "heard": true
+        },
+        {
+          "start": 1.841666,
+          "end": 1.908332,
+          "heard": true
+        },
+        {
+          "start": 1.916666,
+          "end": 2.108332,
+          "heard": true
+        },
+        {
+          "start": 2.116666,
+          "end": 2.4083319999999997,
+          "heard": true
+        },
+        {
+          "start": 2.4166659999999998,
+          "end": 2.608332,
+          "heard": true
+        },
+        {
+          "start": 2.616666,
+          "end": 2.766666,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "Let's double the width first. We used 18 tiles.",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.336,
+      "wav": "2.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.29999899999999996,
+          "heard": true
+        },
+        {
+          "start": 0.30833299999999997,
+          "end": 0.516666,
+          "heard": true
+        },
+        {
+          "start": 0.525,
+          "end": 0.591666,
+          "heard": true
+        },
+        {
+          "start": 0.6,
+          "end": 0.783333,
+          "heard": true
+        },
+        {
+          "start": 0.791666,
+          "end": 1.166666,
+          "heard": true
+        },
+        {
+          "start": 1.7249999999999999,
+          "end": 1.825,
+          "heard": true
+        },
+        {
+          "start": 1.8333329999999999,
+          "end": 2.0416659999999998,
+          "heard": true
+        },
+        {
+          "start": 2.05,
+          "end": 2.341666,
+          "heard": true
+        },
+        {
+          "start": 2.35,
+          "end": 2.741666,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "But we still need to double the depth. That takes another 18.",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.456,
+      "wav": "3.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.183333,
+          "heard": true
+        },
+        {
+          "start": 0.191666,
+          "end": 0.283332,
+          "heard": true
+        },
+        {
+          "start": 0.291666,
+          "end": 0.508332,
+          "heard": true
+        },
+        {
+          "start": 0.516666,
+          "end": 0.666666,
+          "heard": true
+        },
+        {
+          "start": 0.6749999999999999,
+          "end": 0.7416659999999999,
+          "heard": true
+        },
+        {
+          "start": 0.75,
+          "end": 0.958333,
+          "heard": true
+        },
+        {
+          "start": 0.9666659999999999,
+          "end": 1.041666,
+          "heard": true
+        },
+        {
+          "start": 1.05,
+          "end": 1.341666,
+          "heard": true
+        },
+        {
+          "start": 1.9,
+          "end": 2.0416659999999998,
+          "heard": true
+        },
+        {
+          "start": 2.05,
+          "end": 2.225,
+          "heard": true
+        },
+        {
+          "start": 2.233333,
+          "end": 2.458333,
+          "heard": true
+        },
+        {
+          "start": 2.466666,
+          "end": 2.866666,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "See the original floor? It fits 4 times.",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.024,
+      "wav": "4.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.249999,
+          "heard": true
+        },
+        {
+          "start": 0.258333,
+          "end": 0.34166599999999997,
+          "heard": true
+        },
+        {
+          "start": 0.35,
+          "end": 0.666666,
+          "heard": true
+        },
+        {
+          "start": 0.6749999999999999,
+          "end": 0.958333,
+          "heard": true
+        },
+        {
+          "start": 1.525,
+          "end": 1.633333,
+          "heard": true
+        },
+        {
+          "start": 1.6416659999999998,
+          "end": 1.8249989999999998,
+          "heard": true
+        },
+        {
+          "start": 1.8333329999999999,
+          "end": 2.008333,
+          "heard": true
+        },
+        {
+          "start": 2.016666,
+          "end": 2.433332,
+          "heard": true
+        }
+      ]
+    },
+    {
+      "text": "So budget for 36 tiles. Each direction doubled the bill.",
+      "voice": "en-GB-RyanNeural",
+      "rate": 1.5,
+      "seconds": 3.72,
+      "wav": "5.wav",
+      "words": [
+        {
+          "start": 0.08333299999999999,
+          "end": 0.258333,
+          "heard": true
+        },
+        {
+          "start": 0.266666,
+          "end": 0.516666,
+          "heard": true
+        },
+        {
+          "start": 0.525,
+          "end": 0.591666,
+          "heard": true
+        },
+        {
+          "start": 0.6,
+          "end": 1.0833329999999999,
+          "heard": true
+        },
+        {
+          "start": 1.091666,
+          "end": 1.4833319999999999,
+          "heard": true
+        },
+        {
+          "start": 2.05,
+          "end": 2.1999999999999997,
+          "heard": true
+        },
+        {
+          "start": 2.208333,
+          "end": 2.5666659999999997,
+          "heard": true
+        },
+        {
+          "start": 2.5749999999999997,
+          "end": 2.7916659999999998,
+          "heard": true
+        },
+        {
+          "start": 2.8,
+          "end": 2.858333,
+          "heard": true
+        },
+        {
+          "start": 2.866666,
+          "end": 3.108332,
+          "heard": true
+        }
+      ]
+    }
+  ]
+}

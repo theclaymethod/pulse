@@ -1,0 +1,108 @@
+/// The two hosts map their own clocks into these five normalized values.
+priv struct Steps { reflow: f64, shape: f64, grid: f64, coverage: f64, paint: f64 }
+priv struct Board { key: str, x: f64, y: f64, scale: f64 }
+priv struct StageMark { key: str, label: str, ink: ui.Color, accent: ui.Color, mono: bool, span: f64, weight: f64, radius: f64 }
+
+priv fn Board.xy(b: Board, x: f64, y: f64) -> ui.canvas.Pt {
+    ui.canvas.Pt.new((b.x+x*b.scale).to_f32(),(b.y+y*b.scale).to_f32())
+}
+priv fn Board.line(b: Board, mut pen: bloodshot.Sketch, x: f64, y: f64, x2: f64, y2: f64,
+                   width: f64, color: ui.Color, rough: bool) {
+    let style = ui.canvas.StrokeStyle { ink: color, width: (width*b.scale).to_f32() }
+    if rough {
+        let bend = std.num.min(5.0,width)*0.75
+        pen.bezier(b.xy(x,y),b.xy((x+x2)*0.5-bend,(y+y2)*0.5+bend),b.xy(x2,y2),style)
+    } else { pen.line(b.xy(x,y),b.xy(x2,y2),style) }
+}
+priv fn Board.caption(b: Board, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage,
+                      slot: placement.Slot, m: StageMark, size: f64, ink: ui.Color) {
+    let p = b.xy(slot.x,slot.y-size*0.6)
+    let pt = (size*b.scale).to_f32()
+    let face = if m.mono { ui.FACE_MONO } else { ui.FACE_BOLD }
+    let width = bloodshot.measure_text_tracked(m.label,pt,face,0.0)
+    bloodshot.draw_text(mut view,mut stage,"${b.key}.${slot.key}",m.label,bloodshot.TextSpec {
+        x: p.x-width*0.5, y: p.y, size_pt: pt, loose: 1.0, face, ink })
+}
+
+/// An original block letter on a 12-unit em. Both the outline and the
+/// coverage sampler use the same straight sides and horizontal crossbar.
+priv fn covered(x: f64, y: f64) -> bool {
+    let half = 0.95 + (y-1.0)*0.385
+    let d = (x-6.0).abs()
+    y>=1.0 && y<11.0 && d<=half && (d>=half-1.9 || (y>=7.0 && y<8.6))
+}
+priv fn coverage(x: u64, y: u64) -> f64 {
+    let bits = 0.0f64
+    for i in 0..8 {
+        for j in 0..8 {
+            if covered(x.to_f64()+(i.to_f64()+0.5)/8.0,y.to_f64()+(j.to_f64()+0.5)/8.0) { bits += 1.0 }
+        }
+    }
+    bits/64.0
+}
+priv fn letter(mut stage: bloodshot.Stage, mut pen: bloodshot.Sketch, b: Board, a: Steps, m: StageMark, sketch: bool) {
+    // Give the last label room to clear the outline before expanding the letter.
+    let late = std.num.max(0.0,(a.reflow-0.68)/0.32)
+    let grow = late*late*(3.0-2.0*late)
+    let cx = 730.0-230.0*grow
+    let cy = 596.0-21.0*grow
+    let unit = 40.0 + 21.0*grow
+    let x0 = cx-unit*6.0
+    let y0 = cy-unit*6.0
+    let outline = (1.0-a.paint)*(1.0-0.55*a.coverage)
+    let alpha = (a.grid*(1.0-a.paint)).to_f32()
+    if alpha>0.0 {
+        for j in 0..13 {
+            let q = unit*j.to_f64()
+            let rail = m.ink.with_alpha(0.29*alpha)
+            b.line(mut pen,x0+q,y0,x0+q,y0+12.0*unit,1.8,rail,sketch)
+            b.line(mut pen,x0,y0+q,x0+12.0*unit,y0+q,1.8,rail,sketch)
+        }
+    }
+    if a.coverage>0.0 {
+        for j in 0..12 {
+            let amount = std.num.min(1.0,std.num.max(0.0,a.coverage*14.0-j.to_f64()))
+            for i in 0..12 {
+                let c = coverage(i,j)*amount
+                if c<=0.0 { continue }
+                let x = x0+unit*i.to_f64()
+                let y = y0+unit*j.to_f64()
+                let gap = 1.0-a.paint
+                stage.fill_polygon([b.xy(x+gap,y+gap),b.xy(x+unit-gap,y+gap),b.xy(x+unit-gap,y+unit-gap),b.xy(x+gap,y+unit-gap)],
+                                   m.accent.with_alpha(c.to_f32()),1.0)
+            }
+        }
+    }
+    // Outer contour and counter. The crossbar intersects the two inner diagonals.
+    let xs = [1.2f64,5.05,6.95,10.8,8.9,7.976,4.024,3.1,1.2,6.0,7.36,4.64,6.0]
+    let ys = [11.0f64,1.0,1.0,11.0,11.0,8.6,8.6,11.0,11.0,3.467532,7.0,7.0,3.467532]
+    for i in 0..12 {
+        if i==8 { continue }
+        let ink = m.ink.with_alpha(outline.to_f32())
+        b.line(mut pen,x0+unit*xs[i],y0+unit*ys[i],x0+unit*xs[i+1],y0+unit*ys[i+1],5.0,ink,sketch)
+    }
+}
+priv fn diagram(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, b: Board, a: Steps, sketch: bool) {
+    let pen = bloodshot.Sketch.new()
+    let column = placement.Rail { @COLUMN@ }
+    let row = placement.Rail { @ROW@ }
+    let weights = [1.0-a.shape,a.shape-a.grid,a.grid-a.paint,a.paint]
+    for i in 0..4 {
+        let m = if sketch { style_xkcd(i) } else { style_welch(i) }
+        let slot = placement.between_slots(m.key,i,column,row,a.reflow)
+        let active = weights[i].to_f32()
+        let color = bloodshot.mix_color(m.ink,m.accent,active)
+        let size = if m.mono { 36.0f64 } else { 40.0f64 }
+        b.caption(mut view,mut stage,slot,m,size,color)
+        let x = slot.x
+        let y = slot.y+size*0.92
+        let width = 0.5*m.span
+        b.line(mut pen,x-width,y,x+width,y,m.weight*0.46,color.with_alpha(0.23+active*0.77),sketch)
+        let radius = (m.radius*0.25*b.scale).to_f32()
+        pen.arc(bloodshot.ArcSpec { center: b.xy(x,y), radius: radius*0.5 },ui.canvas.StrokeStyle { ink: color, width: radius*1.04 })
+    }
+    let first = if sketch { style_xkcd(0) } else { style_welch(0) }
+    letter(mut stage,mut pen,b,a,first,sketch)
+    view.canvas("${b.key}.glyph",ui.Size { w: stage.canvas.w,h: stage.canvas.h },
+                { mut c, _ => let _ = bloodshot.paint_sketch(pen,mut c) })
+}

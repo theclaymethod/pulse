@@ -1,5 +1,10 @@
 namespace bloodshot.pulse
 
+@derive(Copy, Eq)
+pub enum Idiom { Clean, Wobbly, Vector, Drafting }
+@derive(Copy, Eq)
+pub enum Mascot { None, Bird, Stick, Compass }
+
 /// How every screen looks and moves. A Bleed design supplies these as tokens, one mode per theme.
 @derive(Copy)
 pub struct Theme {
@@ -7,6 +12,7 @@ pub struct Theme {
     head: u8, strong: u8, text: u8,
     radius: f64, stroke: f64, bounce: f64, wash: bool,
     muted: ui.Color, panel: ui.Color, rule: ui.Color, tone: f64,
+    idiom: Idiom = .Clean, mascot: Mascot = .None,
 }
 
 priv struct Fonts { head: str = "sans", body: str = "sans", weight: f64 = 700.0 }
@@ -56,6 +62,28 @@ priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts)
         let font=v.as_str() ?? ""
         if !"sans serif rounded mono".split(" ").contains(font) { fail unthemed("Theme token $name must be sans, serif, rounded or mono, got \"$font\"") }
         if name=="headline_font" {fonts.head=font.clone()} else {fonts.body=font.clone()}
+        return true
+    }
+    if name=="idiom" {
+        let style=v.as_str() ?? ""
+        th.idiom=match style {
+            "clean" => .Clean
+            "wobbly" => .Wobbly
+            "vector" => .Vector
+            "drafting" => .Drafting
+            _ => fail unthemed("Theme token idiom must be clean, wobbly, vector or drafting, got \"$style\"")
+        }
+        return true
+    }
+    if name=="mascot" {
+        let character=v.as_str() ?? ""
+        th.mascot=match character {
+            "none" => .None
+            "bird" => .Bird
+            "stick" => .Stick
+            "compass" => .Compass
+            _ => fail unthemed("Theme token mascot must be none, bird, stick or compass, got \"$character\"")
+        }
         return true
     }
     if name=="focus" {
@@ -180,7 +208,7 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
         fail unthemed("Theme mode $mode is not in $path. It has: ${std.text.join(modes,", ")}")
     }
     if used.is_empty() {
-        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, muted, panel, rule, headline_font, headline_weight, body_font, radius, stroke, bounce, focus")
+        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, muted, panel, rule, headline_font, headline_weight, body_font, radius, stroke, bounce, focus, idiom, mascot")
     }
     let sans=if fonts.weight<350.0 {ui.FACE_LIGHT} else if fonts.weight<450.0 {ui.FACE_REGULAR} else if fonts.weight<550.0 {ui.FACE_MEDIUM}
         else if fonts.weight<650.0 {ui.FACE_SEMIBOLD} else {ui.FACE_BOLD}
@@ -201,7 +229,7 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
         let seen=fading(inks[i],th.page)
         if seen<3.1 { fail unthemed("Theme ${hues[i]} is too close to page. Text in it holds $seen to 1 while it fades in, and needs 3.1 to 1. Move it further from the page color") }
     }
-    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 16 tokens")
+    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 18 tokens")
     th
 }
 
@@ -218,6 +246,7 @@ pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
         head: if late {b.head} else {a.head}, strong: if late {b.strong} else {a.strong}, text: if late {b.text} else {a.text},
         radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,
         wash: if late {b.wash} else {a.wash},
+        idiom: if late {b.idiom} else {a.idiom}, mascot: if late {b.mascot} else {a.mascot},
         muted: ui.Color.mix_srgb(a.muted,b.muted,q), panel: ui.Color.mix_srgb(a.panel,b.panel,q), rule: ui.Color.mix_srgb(a.rule,b.rule,q),
         tone: a.tone+(b.tone-a.tone)*t,
     }

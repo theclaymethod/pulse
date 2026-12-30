@@ -63,7 +63,7 @@ say We kept a hundred and twenty two.
 - Use words a child would follow. Say what a thing does, not what it is called inside the project.
 - No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
 - Two or three points. Cut the rest.
-- A short piece runs 15 to 25 seconds and a long article about a minute, with a new picture every few seconds. At `--rate +60%` a voice speaks about 4.7 words a second, so a minute is about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20 spoken words. A check without a voice prints the estimated length and word count.
+- A short piece runs 15 to 25 seconds and a long article about a minute, with a new picture every few seconds. At `--rate +60%` a voice speaks about 4.7 words a second, so a minute is about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20 spoken words. A check without a voice estimates list pauses at commas, semicolons and colons. With a voice, Pulse uses measured audio for both the check and the render.
 - A number goes on screen only when the story needs it. Prefer a big line, a struck-out old way, or steps.
 
 ## Choosing the picture
@@ -142,6 +142,7 @@ end 285
 ```
 
 - Write `keep ID` after a kinetic card. It takes no extra beat in an untimed script. Pin up to two cards, with room for a new picture. A new card followed by the same ID replaces the old one. Other layouts have their own stage. Pins return when you cut back to cards.
+- To move a pin as a new card appears, put `move`, `focus` or `accumulate` above that card on the same `say` beat. They start together. A beat containing only pin commands still plays them in sequence.
 - `move ID top`, `bottom`, `left`, `right`, `center` or `corner` shifts the entire object. The next card takes the other side. A centered object moves up to make space. With two pins and a third picture, the pins share the top row. `move ID clear` releases one.
 - `focus ID TARGET` takes a one-based index or the printed name of a stack layer, bar, step, pipeline stage, loop stop, chart series, waterfall step or lane. Use `focus ID all` to restore the group.
 - `accumulate ID 54 passes` sets the count. `accumulate ID +28` adds 28 and keeps the label. A minus sign subtracts. A numeric stat or tally changes in place. Other cards get a counter above the picture. Tally counts must stay within the grid.
@@ -175,7 +176,7 @@ A page opens under the last hook or statement. `headline TEXT` retitles it.
 `--check` checks the script, then runs Bloodshot’s picture verifier on the scheduled scene without encoding video. A script error points to the line. A picture failure reports the frame and finding, including motion, clipping, overflow, contrast or missing fonts.
 
 - Three cards of one kind in a row.
-- More than five seconds in which nothing on screen changes. Give the line another picture, or split it.
+- More than five seconds in which nothing on screen changes. One U4 message lists each long hold with its line and duration. Give the line another picture, or split it.
 - A page that draws nothing.
 - A missing music file or an unknown sound.
 - With `--voice`, narration that runs past the end or leaves less than three frames before the next spoken cue. The U2 message gives the earliest frame that works.
@@ -186,7 +187,27 @@ Text longer than its place reads best at is set smaller, with a note. Twice the 
 
 ## Themes
 
-`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 15 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`. A design supplies up to 16 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; optional colors `muted` (labels and credits), `panel` (boxes and cells) and `rule` (outlines, rails and rings), which the screens derive from ink and page when `muted` equals `ink` and `panel` equals `page`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 15 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`.
+
+A design supplies up to 18 tokens in one collection.
+
+- Set `page`, `ink`, `accent`, `good`, `bad` and `warn` as colors.
+- Use `muted` for labels and credits, `panel` for boxes and cells, and `rule` for outlines, rails and rings. When `muted` equals `ink` and `panel` equals `page`, Pulse derives those colors from ink and page.
+- Choose `sans`, `serif`, `rounded` or `mono` for `headline_font` and `body_font`. Set the title weight with `headline_weight`.
+- Use `radius`, `stroke` and `bounce` for shape and motion. Set `focus` to `bar` or `wash`.
+
+Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+
+Two optional string tokens control the drawing style and the character independently. The character reacts to new cards and focus changes in the upper left of the kinetic stage. Other layouts leave room for headlines and captured footage.
+
+| Mode | `idiom` | `mascot` |
+| --- | --- | --- |
+| Default | `clean` | `none` |
+| `kurzgesagt` | `vector` | `bird` |
+| `xkcd` | `wobbly` | `stick` |
+| `mustard` | `drafting` | `compass` |
+
+See the [three-style example](../launch/pulse/mascots-and-styles/proof.pulse) for a pinned pipeline that changes focus as the theme switches.
 
 ## Setting frames by hand
 

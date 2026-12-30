@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="820" viewBox="0 0 960 820">
+  <rect width="960" height="820" fill="#1a1040"/>
+  <g font-family="Helvetica Neue" fill="#fff8ec">
+    <text x="36" y="94" font-size="80" font-weight="700" letter-spacing="-3">Pulse theme styles</text>
+    <g fill="#ffc24b" font-weight="600" font-size="41">
+      <text x="38" y="220">Original Request</text>
+      <text x="38" y="510">What This Video Proves</text>
+    </g>
+    <g font-size="43">
+      <text x="38" y="293">Give each theme its own lines and mascot.</text>
+      <text x="38" y="351">Keep the steps in view as the story moves.</text>
+    </g>
+    <path d="M38 423H920" stroke="#c9bceb" stroke-opacity=".45" stroke-width="2"/>
+    <g font-size="41">
+      <text x="38" y="597">1. A bird bobs as the steps move up.</text>
+      <text x="38" y="673">2. A stick figure points at a hand-drawn line.</text>
+      <text x="38" y="749">3. A compass turns on a drafting grid.</text>
+    </g>
+  </g>
+</svg>

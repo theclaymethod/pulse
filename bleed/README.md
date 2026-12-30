@@ -27,7 +27,7 @@ mkdir -p .scratch
 ./bleed-blood emit-bloodshot "$story" --frame Work -o .scratch/live.blood
 ```
 
-Expect 13 resolved tokens, three storyboard frames and two output files.
+Expect 16 resolved tokens, three storyboard frames and two output files.
 The sample’s Closing frame has a known text overlap warning.
 `live.blood` contains the painter and `live.pin` protects local edits from
 accidental replacement.

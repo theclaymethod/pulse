@@ -1,0 +1,6 @@
+# One card for the sound beat. clips.sh gives it the trailer's own score from 26.0 s and renders it in update.bleed#3b1b.
+explain It hears the score
+music bed.wav -6
+0 shader ribbon
+0 passage The ribbon is the *spectrum* of the score. | shader ribbon
+end 144

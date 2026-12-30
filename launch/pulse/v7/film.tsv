@@ -1,0 +1,70 @@
+# Words and code pages for the beats that play film. Page rows give leading and column limit.
+P_RUN|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Just write the story.
+S_RUN|Menlo-Regular|22|1|0|0|0|real script · no frame numbers
+SCRIPT|Menlo-Regular|28|1|64|58|0|@evidence/story.pulse
+CMD|Menlo-Regular|30|1|0|0|0|$ pulse update story.pulse --theme update.bleed#
+PAPER|Menlo-Bold|30|1|0|0|9|Paper
+SIGNAL|Menlo-Bold|30|1|0|0|9|Signal
+P_STACK|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|One DSL. The whole stack.
+P_BRAIN|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Complex work, into your brain.
+S_STACK|Menlo-Regular|22|1|0|0|0|real output from each layer
+S_BRAIN|Menlo-Regular|22|1|0|0|0|a real 3D mesh, path-traced on Metal
+AGENTS|BodoniSvtyTwoITCTT-Book|72|0.9|0|0|0|Your agents
+A1|Menlo-Regular|26|1|0|0|0|Claude Code
+A2|Menlo-Regular|26|1|0|0|0|Codex
+A3|Menlo-Regular|26|1|0|0|0|Antigravity
+A4|Menlo-Regular|26|1|0|0|0|Cursor
+CORE|BodoniSvtyTwoITCTT-Bold|132|0.7|0|2.0|16|PULSE
+DSL|Menlo-Regular|24|1|0|0|0|storytelling DSL
+N1|BodoniSvtyTwoITCTT-Bold|68|0.72|0|1.8|12|Bleed
+N2|BodoniSvtyTwoITCTT-Bold|68|0.72|0|1.8|12|Bloodshot
+N3|BodoniSvtyTwoITCTT-Bold|68|0.72|0|1.8|12|Blood
+R1|Menlo-Regular|21|1|0|0|0|layout and themes
+R2|Menlo-Regular|21|1|0|0|0|Metal 3D
+R3|Menlo-Regular|21|1|0|0|0|native runtime
+NATIVE|Menlo-Regular|27|1|46|40|0|@evidence/native.txt
+P_RIG|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Drop in any 3D rig.
+S_RIG|Menlo-Regular|22|1|0|0|0|native Metal · M1 Max
+C_RIG|Menlo-Regular|34|1|0|0|0|> 282 rig rigs/bearing.mp4
+CURSOR|Menlo-Regular|34|1|0|0|0|█
+P_BEAT|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Built to beat HTML.
+S_RACE|Menlo-Regular|22|1|0|0|0|head-to-head · same prompt · replayed at measured speed
+S_FPS|Menlo-Regular|22|1|0|0|0|Metal render · 182 fps across three 48 s explainers
+WIN|BodoniSvtyTwoITCTT-Bold|150|0.7|0|2.0|14|8.9×
+WIN1|Menlo-Regular|26|1|0|0|0|fewer tokens
+WIN2|Menlo-Regular|26|1|0|0|0|0 retries
+RP|Menlo-Regular|30|1|0|0|0|Pulse
+RH|Menlo-Regular|30|1|0|0|0|HTML + Chrome
+LP|Menlo-Regular|30|1|0|0|0|278 tokens
+LH|Menlo-Regular|30|1|0|0|0|2,470 tokens
+MINIP|Menlo-Regular|4.4|1|4.86|104|0|@evidence/fix.update
+MINIH|Menlo-Regular|4.4|1|4.86|104|0|@evidence/html-arm.txt
+G0|Menlo-Regular|40|1|0|0|0|0
+G1|Menlo-Regular|40|1|0|0|0|1
+G2|Menlo-Regular|40|1|0|0|0|2
+G3|Menlo-Regular|40|1|0|0|0|3
+G4|Menlo-Regular|40|1|0|0|0|4
+G5|Menlo-Regular|40|1|0|0|0|5
+G6|Menlo-Regular|40|1|0|0|0|6
+G7|Menlo-Regular|40|1|0|0|0|7
+G8|Menlo-Regular|40|1|0|0|0|8
+G9|Menlo-Regular|40|1|0|0|0|9
+GDOT|Menlo-Regular|40|1|0|0|0|.
+DONE|Menlo-Regular|30|1|0|0|0|done
+OF21|Menlo-Regular|30|1|0|0|0|of 21 s
+SEC|Menlo-Regular|30|1|0|0|0|s
+P_CAST|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Give it a cast.
+S_CAST|Menlo-Regular|22|1|0|0|0|real films · one card each · characters trade lines on cue
+K1|Menlo-Regular|21|1|0|0|0|actor stick celebrate at left | Ready to ship!
+K2|Menlo-Regular|21|1|0|0|0|actor bird celebrate at left | Up we go!
+K3|Menlo-Regular|21|1|0|0|0|plane x, y | vec v: 2,2* | curve sin
+K4|Menlo-Regular|21|1|0|0|0|actor ponytail shrug at right | On a Friday?
+K5|Menlo-Regular|21|1|0|0|0|actor bird2 listen at right
+K6|Menlo-Regular|21|1|0|0|0|actor pi point at right | Look at the slope.
+P_SOUND|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|It hears its own score.
+S_SOUND|Menlo-Regular|22|1|0|0|0|five Metal shaders · rendered against this soundtrack
+H1|Menlo-Regular|26|1|0|0|0|shader field
+H2|Menlo-Regular|26|1|0|0|0|shader ribbon
+H3|Menlo-Regular|26|1|0|0|0|shader beat
+H4|Menlo-Regular|26|1|0|0|0|shader ink
+H5|Menlo-Regular|26|1|0|0|0|shader knit

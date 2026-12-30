@@ -1,0 +1,7 @@
+# Two cards for the sound beat, cut on a heartbeat. clips.sh gives it the trailer's own score from 26.0 s and renders it in update.bleed#knit.
+explain It hears the score
+music bed.wav -6
+0 shader knit
+0 hook Dyed *into the wool*
+72 versus Printed on top | *Knitted in*
+end 144

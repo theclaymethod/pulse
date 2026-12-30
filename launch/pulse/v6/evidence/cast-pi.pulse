@@ -1,0 +1,5 @@
+# One card for the cast beat. clips.sh renders it in update.bleed#3b1b.
+explain The slope at the origin
+0 plane x, y | vec v: 2,2* | curve sin
+0 actor pi point at right | Look at the slope.
+end 150

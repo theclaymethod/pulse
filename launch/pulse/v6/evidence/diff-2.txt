@@ -1,0 +1,180 @@
+@@ -2,11 +2,19 @@ namespace bloodshot.pulse
+ @derive(Copy)
+ priv struct Type { pt: f64, face: u8, ink: ui.Color, lead: f64 }
+-priv struct Shown { text: str = "", note: str = "", alpha: f64 = 0.0, rise: f64 = 0.0 }
++priv struct Shown { text: str = "", note: str = "", alpha: f64 = 0.0, rise: f64 = 0.0, sinc
++/// Where the accent rail sits when the cue that entered at since is the newest one.
++@derive(Copy)
++priv struct Rail { since: u64, x: f64 = 62.0, y: f64, h: f64, ink: u8 = 0 }
++/// Where the eye belongs at one sampled frame: the cue frames of the page, and how far set
++priv struct Focus { frame: f64, floor: f64, beats: Vec<u64>, rails: Vec<Rail> = [] }
+ priv const LEFT: f64 = 96.0
+ priv const RIGHT: f64 = 984.0
+ priv const MEASURE: f64 = 888.0
++priv const DIM: f64 = 0.42
++priv const REST: f64 = 0.72
++priv const SILENT: u8 = 9
+ priv fn fg(a:f64)->ui.Color { ui.Color.srgb(255u8,246u8,228u8,a.to_f32()) }
+ priv fn red(a:f64)->ui.Color { ui.Color.srgb(255u8,98u8,108u8,a.to_f32()) }
+@@ -23,6 +31,43 @@ priv fn ease(frame:f64,start:u64,length:f64)->f64 {
+     u*u*(3.0-2.0*u)
+ priv fn appear(frame:f64,start:u64)->f64 { if start==0 {1.0} else {ease(frame+1.0,start,6.0
++/// Fast off the mark and soft on landing.
++priv fn snap(frame:f64,start:u64,length:f64)->f64 {
++    if start==0 { return 1.0 }
++    let left=1.0-std.num.min(1.0,std.num.max(0.0,(frame+1.0-start.to_f64())/length))
++    1.0-left*left*left
++priv fn lift(frame:f64,start:u64)->f64 { 28.0*(1.0-snap(frame,start,11.0)) }
++priv fn focus(s:Story,frame:f64,layout:str)->Focus {
++    let own=if layout=="brief" {"before after"} else if layout=="diff" {"code before after"
++        else if layout=="choices" {"choice"} else if layout=="map" {"flow unflow state"} el
++    let kinds="goal change mechanism criterion proof limit decision $own".split(" ")
++    let beats=Vec.new<u64>()
++    let newest=0u64
++    for e in s.events {
++        if !kinds.contains(e.kind) {continue}
++        beats.push(e.frame)
++        if e.frame.to_f64()<=frame {newest=e.frame}
++    }
++    let floor=DIM
++    for e in s.events {
++        if e.kind=="decision" && e.frame==newest && e.frame.to_f64()<=frame { floor=DIM+(RE
++    }
++    Focus {frame,floor,beats}
++/// 1 while the cue that entered at since is the newest one, then 0 once the next one arriv
++priv fn hot(f:Focus,since:u64)->f64 {
++    for b in f.beats { if b>since { return 1.0-ease(f.frame,b,8.0) } }
++    1.0
++priv fn lit(f:Focus,since:u64)->f64 { f.floor+(1.0-f.floor)*hot(f,since) }
++/// Labels and file names stay a step under the text they belong to.
++priv fn soft(light:f64)->f64 { 0.25+0.4*light }
++/// Red and green read darker than cream, so a settled diff line dims less.
++priv fn tinted(light:f64)->f64 { 0.3+0.7*light }
++priv fn accent(ink:u8,a:f64)->ui.Color { if ink==1u8 {green(a)} else if ink==2u8 {red(a)} e
++priv fn result_ink(state:str)->u8 { if state=="passed" {1u8} else if state=="failed" {2u8} 
+ priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f64,color:ui.Color) {
+     pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
+@@ -32,6 +77,38 @@ priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f64,color:ui.Color) {
+ priv fn slab(mut view:ui.View<bloodshot.PreviewMsg>,key:str,x:f64,y:f64,w:f64,h:f64,spec:bl
+     let _=bloodshot.draw_panel(mut view,key,ui.Rect.new(x.to_f32(),y.to_f32(),w.to_f32(),h.
++/// One accent rail beside the newest cue. It travels from the previous cue, so the eye can
++priv fn guide(f:Focus,gain:f64,mut pen:bloodshot.Sketch) {
++    let now=0u64
++    let before=0u64
++    let seen=false
++    let moved=false
++    for b in f.beats {
++        if b.to_f64()>f.frame {break}
++        if seen && b!=now { before=now; moved=true }
++        now=b
++        seen=true
++    }
++    if !seen { return }
++    let live=Vec.new<Rail>()
++    let old=Vec.new<Rail>()
++    for r in f.rails {
++        if r.since==now {live.push(r)}
++        else if moved && r.since==before {old.push(r)}
++    }
++    let u=snap(f.frame,now,10.0)
++    if live.is_empty() {
++        for r in old { stroke(mut pen,r.x,r.y,r.x,r.y+r.h,7.0,accent(r.ink,gain*(1.0-u))) }
++    } else if live.len()==1 && old.len()==1 {
++        let a=old[0]
++        let b=live[0]
++        let x=a.x+(b.x-a.x)*u
++        let y=a.y+(b.y-a.y)*u
++        stroke(mut pen,x,y,x,y+a.h+(b.h-a.h)*u,7.0,accent(b.ink,gain))
++    } else {
++        for r in live { stroke(mut pen,r.x,r.y,r.x,r.y+r.h*u,7.0,accent(r.ink,gain)) }
++    }
+ /// The result mark for a node or a step, centred on x and y.
+ priv fn mark(mut pen:bloodshot.Sketch,state:str,x:f64,y:f64,a:f64) {
+     if state=="passed" {
+@@ -131,7 +208,8 @@ priv fn shown(s:Story,frame:f64,kinds:str)->Shown {
+             out.text=e.from.clone()
+             out.note=e.to.clone()
+             out.alpha=appear(frame,e.frame)
+-            out.rise=if e.frame==0 {0.0} else {18.0*(1.0-ease(frame,e.frame,9.0))}
++            out.rise=lift(frame,e.frame)
++            out.since=e.frame
+         } else {
+             out.alpha*=ease(e.frame.to_f64()-frame,0,5.0)
+             break
+@@ -152,28 +230,33 @@ priv fn depth(s:Story,kinds:str,t:Type,max_w:f64,max_rows:u64)->f64 {
+ /// Sets the newest cue of these kinds as a paragraph and returns the y below its tallest v
+ /// Text that sits in a different place on the brief page and the body pages gets a differe
+-priv fn para(s:Story,frame:f64,kinds:str,t:Type,x:f64,y:f64,max_w:f64,max_rows:u64,tag:str,
++priv fn para(s:Story,mut f:Focus,kinds:str,t:Type,x:f64,y:f64,max_w:f64,max_rows:u64,tag:st
+              mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->f64 {
+-    let now=shown(s,frame,kinds)
++    let now=shown(s,f.frame,kinds)
+     let fit=sized(now.text,t,max_w,max_rows)
+-    let ink=t.ink.with_alpha(t.ink.a*now.alpha.to_f32())
++    let ink=t.ink.with_alpha(t.ink.a*(now.alpha*lit(f,now.since)).to_f32())
+     let rows=wrap(now.text,fit,max_w,max_rows)
+     for i in 0..rows.len() { put(mut view,mut stage,"$tag.$kinds.$i",rows[i],x,y+now.rise+f
++    if bar!=SILENT && now.alpha>0.0 {
++        f.rails.push(Rail {since:now.since,y:y+fit.pt*0.14,h:fit.lead*(rows.len()-1).to_f64
++    }
+     y+depth(s,kinds,t,max_w,max_rows)
+ /// The criterion, the cited evidence line beside a green rule, and the file it was read fr
+-priv fn evidence_rows(s:Story,frame:f64,y:f64,claim_rows:u64,gain:f64,tag:str,mut view:ui.V
++priv fn evidence_rows(s:Story,mut f:Focus,y:f64,claim_rows:u64,gain:f64,tag:str,mut view:ui
+                       mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+     let quote=Type {lead:46.0,..face(32.0,ui.FACE_MONO,fg(gain))}
+-    let top=para(s,frame,"criterion",Type {lead:50.0,..face(38.0,ui.FACE_REGULAR,fg(0.64*ga
+-    let proof=shown(s,frame,"proof")
++    let top=para(s,mut f,"criterion",Type {lead:50.0,..face(38.0,ui.FACE_REGULAR,fg(gain))}
++    let proof=shown(s,f.frame,"proof")
+     if proof.alpha<=0.0 { return }
++    let light=lit(f,proof.since)
+     let fit=sized(proof.text,quote,MEASURE-30.0,3)
+-    let below=top+proof.rise+fit.lead*wrap(proof.text,fit,MEASURE-30.0,3).len().to_f64()
+-    let _=para(s,frame,"proof",quote,LEFT+30.0,top,MEASURE-30.0,3,tag,mut view,mut stage)
+-    stroke(mut pen,LEFT+2.0,top+proof.rise+4.0,LEFT+2.0,below+32.0,4.0,green(proof.alpha*ga
+-    put(mut view,mut stage,"$tag.source",proof.note,LEFT+30.0,below+4.0,MEASURE-30.0,face(2
++    let below=top+fit.lead*wrap(proof.text,fit,MEASURE-30.0,3).len().to_f64()
++    let _=para(s,mut f,"proof",quote,LEFT+30.0,top,MEASURE-30.0,3,tag,SILENT,mut view,mut s
++    stroke(mut pen,LEFT+2.0,top+proof.rise+4.0,LEFT+2.0,below+proof.rise+32.0,4.0,green(pro
++    f.rails.push(Rail {since:proof.since,x:LEFT+2.0,y:top+4.0,h:below+28.0-top,ink:1u8})
++    put(mut view,mut stage,"$tag.source",proof.note,LEFT+30.0,below+proof.rise+4.0,MEASURE-
+ /// False between a before cue and its after, so a stale after never sits under a new befor
+@@ -188,34 +271,36 @@ priv fn paired(s:Story,frame:f64)->bool {
+ /// Brief: the page is the update. Every statement keeps its place and the page fills in as
+-priv fn brief(s:Story,frame:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:b
++priv fn brief(s:Story,mut f:Focus,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage
++    let frame=f.frame
+     let head=Type {lead:104.0,..face(96.0,ui.FACE_BOLD,fg(gain))}
+     if depth(s,"goal",head,MEASURE,3)>220.0 { head=Type {lead:88.0,..face(80.0,ui.FACE_BOLD
+-    let y=para(s,frame,"goal",head,LEFT,128.0,MEASURE,3,"brief",mut view,mut stage)+52.0
+-    y=para(s,frame,"change",Type {lead:62.0,..face(48.0,ui.FACE_MEDIUM,fg(gain))},LEFT,y,ME
+-    y=para(s,frame,"mechanism",Type {lead:62.0,..face(48.0,ui.FACE_REGULAR,fg(0.64*gain))},
+-    let name=face(30.0,ui.FACE_REGULAR,fg(0.5*gain))
++    let y=para(s,mut f,"goal",head,LEFT,128.0,MEASURE,3,"brief",0u8,mut view,mut stage)+52.
++    y=para(s,mut f,"change",Type {lead:62.0,..face(48.0,ui.FACE_MEDIUM,fg(gain))},LEFT,y,ME
++    y=para(s,mut f,"mechanism",Type {lead:62.0,..face(48.0,ui.FACE_REGULAR,fg(gain))},LEFT,
++    let name=face(30.0,ui.FACE_REGULAR,fg(gain))
+     let was=shown(s,frame,"before")
+-    put(mut view,mut stage,"brief.was",if was.alpha>0.0 {"Before"} else {""},LEFT,y+13.0+wa
+-    let _=para(s,frame,"before",Type {lead:60.0,..face(42.0,ui.FACE_REGULAR,fg(0.64*gain))}
++    put(mut view,mut stage,"brief.was",if was.alpha>0.0 {"Before"} else {""},LEFT,y+13.0+wa
++    let _=para(s,mut f,"before",Type {lead:60.0,..face(42.0,ui.FACE_REGULAR,fg(gain))},LEFT
+     let now=shown(s,frame,"after")
+     let both=now.alpha>0.0 && paired(s,frame)
+     let pair=if depth(s,"before",name,MEASURE,1)>0.0 {184.0} else {0.0}
+-    put(mut view,mut stage,"brief.now",if both {"After"} else {""},LEFT,y+73.0+now.rise,150
+-    if both { let _=para(s,frame,"after",Type {lead:60.0,..face(42.0,ui.FACE_SEMIBOLD,fg(ga
++    put(mut view,mut stage,"brief.now",if both {"After"} else {""},LEFT,y+73.0+now.rise,150
++    if both { let _=para(s,mut f,"after",Type {lead:60.0,..face(42.0,ui.FACE_SEMIBOLD,fg(ga
+     let close=Type {lead:74.0,..face(64.0,ui.FACE_BOLD,fg(gain))}
+     let caveat=Type {lead:54.0,..face(40.0,ui.FACE_MEDIUM,warm(gain))}
+     let decided=1344.0-depth(s,"decision",close,MEASURE,2)
+     let limit=decided-72.0-depth(s,"limit",caveat,MEASURE,2)
+-    evidence_rows(s,frame,y+pair,2,gain,"brief",mut view,mut stage,mut pen)
+-    let _=para(s,frame,"limit",caveat,LEFT,limit,MEASURE,2,"brief",mut view,mut stage)
++    evidence_rows(s,mut f,y+pair,2,gain,"brief",mut view,mut stage,mut pen)
++    let _=para(s,mut f,"limit",caveat,LEFT,limit,MEASURE,2,"brief",0u8,mut view,mut stage)
+     stroke(mut pen,LEFT,decided-36.0,RIGHT,decided-36.0,2.0,fg(0.22*gain*shown(s,frame,"dec
+-    let _=para(s,frame,"decision",close,LEFT,decided,MEASURE,2,"brief",mut view,mut stage)
++    let _=para(s,mut f,"decision",close,LEFT,decided,MEASURE,2,"brief",0u8,mut view,mut sta

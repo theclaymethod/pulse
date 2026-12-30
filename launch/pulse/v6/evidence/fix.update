@@ -1,0 +1,30 @@
+update A black dot inside our shapes
+layout brief
+
+0 goal Our renderer drew a stray black dot.
+0 say Our video renderer drew a black dot in the dead center of outlined shapes.
+55 mechanism Metal: atan2(0, 0) returns NaN.
+110 say Apple's graphics layer can't compute an angle at that exact point.
+210 layout trace
+210 step quality Raise export quality
+210 state quality failed
+210 say Higher quality and more detail failed.
+235 step detail Add more detail
+235 state detail failed
+260 step guard Guard the center point
+260 state guard passed
+300 layout diff
+300 change One-line guard at line 68.
+300 say A one line guard fixed it, across every video.
+300 code ../../pulse_deck/webgpu.wgsl 68
+390 layout compare
+390 criterion Center must be as lit as its ring.
+390 delta Center pixel brightness | 16 | 76
+390 say The center pixel jumped from sixteen to seventy six.
+420 delta Surrounding pixels | 88 | 89
+450 proof facts.log center pixel brightness: before 16 (surrounding 88), after 76 (surrounding 89)
+495 layout brief
+495 limit No automatic NaN check exists yet.
+495 decision Check for NaN pixels on every change.
+495 say Next, check every change for broken pixels.
+end 585

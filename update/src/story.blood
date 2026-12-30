@@ -4,10 +4,11 @@ pub struct Issue { line: u64, detail: str, code: str = "U1" }
 pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 0 }
 /// Per row, samples for charts, start/end pairs for lanes, or opening and closing balances.
 pub struct Series { label:str, values:Vec<f64> = [], note:str = "" }
+pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// Pins and controls reference one-based event indices. Zero means no owner or release.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
     data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
-    until:u64 = 0 }
+    until:u64 = 0, acting:Option<Acting> = .None }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
@@ -25,7 +26,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation timeline stack pipeline myth loop fork chart waterfall lanes replay"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -202,6 +203,76 @@ priv fn magnitude(raw:str,line:u64)->f64 fails { Issue } {
     let v=std.num.parse_f64(digits) catch { _ => fail bad }
     if !std.f64.is_finite(v) || v>999999.0 { fail bad }
     if raw.starts_with("-") {0.0-v} else {v}
+}
+
+/// An actor is a direction on the picture, so it never consumes a time slot,
+/// splits a spoken line, triggers a sound or changes the active surface.
+priv fn direct(mut s:Story,e:Event,parts:Vec<str>) fails { Issue } {
+    let line=e.line
+    let n=s.events.len()
+    if n==0 || !picture(s.events[n-1].kind) || s.events[n-1].frame!=e.frame || s.events[n-1].acting.is_some() {
+        fail Issue {line,detail:"Put one actor directly after its kinetic card, at the same frame"}
+    }
+    let words=parts[0].split(" ")
+    if parts.len()>2 || parts.contains("") || (words.len()!=2 && words.len()!=4) {
+        fail Issue {line,detail:"Write actor RIG POSE [at TARGET] [| BUBBLE]"}
+    }
+    if !"stick bird pi".split(" ").contains(words[0]) { fail Issue {line,detail:"Choose stick, bird or pi"} }
+    if !"point push lift shrug think react surprised celebrate walk".split(" ").contains(words[1]) {
+        fail Issue {line,detail:"Choose point, push, lift, shrug, think, react (or surprised), celebrate or walk"}
+    }
+    let target=if s.events[n-1].kind=="plane" {"left"} else {"bottom"}
+    if words.len()==4 {
+        if words[2]!="at" || !"left right bottom center top".split(" ").contains(words[3]) {
+            fail Issue {line,detail:"Place the actor at left, right, bottom, center or top"}
+        }
+        target=words[3].clone()
+    }
+    let bubble=if parts.len()==2 {parts[1].clone()} else {""}
+    if chars(bubble)>32 { fail Issue {line,detail:"Keep the actor bubble to 32 characters"} }
+    plain_words(bubble,line)?
+    let pose=if words[1]=="surprised" {"react"} else {words[1].clone()}
+    s.events[n-1].acting=.Some(Acting {rig:words[0].clone(),pose,target,bubble})
+}
+
+priv fn read_plane(mut e:Event,parts:Vec<str>) fails { Issue } {
+    let line=e.line
+    let axes=parts[0].split(",")
+    if axes.len()!=2 || axes[0].trim().is_empty() || axes[1].trim().is_empty() || chars(axes[0].trim())>10 || chars(axes[1].trim())>10 {
+        fail Issue {line,detail:"Write plane X, Y with two axis labels of up to 10 characters"}
+    }
+    e.from=axes[0].trim().clone()
+    e.to=axes[1].trim().clone()
+    let lit=false
+    for i in 1..parts.len() {
+        let part=parts[i]
+        if part.starts_with("curve ") {
+            let curve=part[6..part.len()].trim()
+            if !e.extra.is_empty() || !"sin cos parabola exp line".split(" ").contains(curve) {
+                fail Issue {line,detail:"Use one curve: sin, cos, parabola, exp or line"}
+            }
+            e.extra=curve.clone()
+            continue
+        }
+        let pair=part.split(":")
+        let bad=Issue {line,detail:"Add up to three vectors as vec NAME: X,Y with a name of 1 to 8 characters. Star one tip, e.g. vec v: 3,-2*"}
+        if !part.starts_with("vec ") || pair.len()!=2 || e.data.len()>=3 { fail bad }
+        let label=pair[0][4..pair[0].len()].trim()
+        if label.is_empty() || chars(label)>8 || label.contains("*") { fail bad }
+        for v in e.data { if v.label==label { fail Issue {line,detail:"Give each vector a different name"} } }
+        let star=part.ends_with("*")
+        if star && lit { fail bad }
+        lit=lit || star
+        let raw=if star {pair[1][0..pair[1].len()-1].clone()} else {pair[1].clone()}
+        let xy=raw.split(",")
+        if xy.len()!=2 { fail bad }
+        let x=magnitude(xy[0].trim(),line)?
+        let y=magnitude(xy[1].trim(),line)?
+        if (x==0.0 && y==0.0) || std.f64.abs(x)>4.0 || std.f64.abs(y)>4.0 {
+            fail Issue {line,detail:"Use a nonzero vector with both coordinates between -4 and 4"}
+        }
+        e.data.push(Series {label:label.clone(),values:[x,y],note:if star {"*"} else {""}})
+    }
 }
 
 priv fn read_data(mut s:Story,mut e:Event,parts:Vec<str>) fails { Issue } {
@@ -488,7 +559,14 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             continue
         }
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
-        if CONTROLS.split(" ").contains(kind) {
+        if kind=="actor" {
+            if current!="kinetic" { fail Issue {line,detail:"Put actor after a kinetic card"} }
+            direct(mut s,e,split_bar(rest(w,2)))?
+            continue
+        } else if kind=="plane" {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            read_plane(mut e,split_bar(rest(w,2)))?
+        } else if CONTROLS.split(" ").contains(kind) {
             if current!="kinetic" { fail Issue {line,detail:"Keep and direct objects on layout kinetic"} }
             stage_command(mut s,mut e,w)?
             if kind=="keep" { continue }
@@ -765,7 +843,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
                 e.extra=w[4].clone()
             }
         } else {
-            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
+            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if !surface.is_empty() && kind!="say" {
             if current!="kinetic" || kind=="stamp" || kind=="layout" || kind=="after" {
@@ -985,7 +1063,7 @@ priv fn dwell(e:Event,with_card:bool)->u64 {
     if e.kind=="waterfall" { return 14*e.data.len() }
     if e.kind=="replay" { return std.num.max(BEAT,10*e.data.len()) }
     if walk(e.kind) { return 26 }
-    if e.kind=="chart" || e.kind=="lanes" { return 42 }
+    if e.kind=="chart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
     if e.kind=="loop" && !e.data.is_empty() {
         let laps=std.num.max(std.num.parse_u64(e.to.split(" ")[0]) ?? 0,e.data[0].values.len())
         return std.num.min(144u64,40+12*std.num.min(12u64,laps))

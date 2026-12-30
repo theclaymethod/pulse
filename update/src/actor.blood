@@ -1,0 +1,237 @@
+namespace bloodshot.pulse
+
+/// Fit the whole card composition, including any older pins, into the space
+/// opposite the performer. Nothing enters the caption strip at y=1204.
+priv fn acting_room(target:str)->Pose {
+    match target {
+        "left" => Pose {x:710.0,y:675.0,scale:0.64}
+        "right" => Pose {x:370.0,y:675.0,scale:0.64}
+        "top" => Pose {y:820.0,scale:0.64}
+        "center" => Pose {y:322.0,scale:0.49}
+        _ => Pose {y:446.0,scale:0.69}
+    }
+}
+
+/// Hand and foot targets in local coordinates, facing right. All motion
+/// comes from beat time, so scrubbing and subframe sampling agree.
+priv struct Gesture {
+    lean:f64=0.0, hop:f64=0.0, step:f64=0.0,
+    back:f64=-85.0, by:f64=53.0, front:f64=85.0, fy:f64=53.0,
+    gaze:f64=0.0, brow:f64=0.0, open:f64=0.0,
+}
+
+priv fn gesture(pose:str,age:f64)->Gesture {
+    let t=ease(age,3.0,16.0)
+    let swing=std.f64.sin(age*0.16)
+    let beat=0.5-0.5*std.f64.cos(age*0.18)
+    let g=Gesture {hop:4.0*swing}
+    match pose {
+        "point" => {
+            g.lean=15.0*t; g.back=-46.0; g.by=39.0
+            g.front=134.0; g.fy=-45.0-14.0*swing; g.gaze=-4.0; g.brow=6.0
+        }
+        "push" => {
+            g.lean=t*(24.0+19.0*beat); g.back=128.0+12.0*beat; g.front=g.back
+            g.by=30.0; g.fy=-26.0; g.brow=-10.0; g.hop-=10.0*beat
+        }
+        "lift" => {
+            g.by=-110.0-42.0*beat; g.fy=g.by; g.hop+=24.0*beat
+            g.gaze=-8.0; g.brow=-5.0
+        }
+        "shrug" => {
+            g.front=125.0; g.back=-125.0; g.by=-58.0-17.0*beat; g.fy=g.by
+            g.hop+=12.0*beat; g.brow=12.0; g.gaze=-3.0
+        }
+        "think" => {
+            g.lean=10.0+6.0*swing; g.front=38.0; g.fy=-42.0
+            g.back=38.0; g.by=29.0; g.gaze=-8.0; g.brow=9.0
+        }
+        "react" => {
+            g.lean=-32.0*t; g.hop+=30.0*t*(1.0-ease(age,18.0,14.0))
+            g.back=-127.0; g.front=102.0; g.by=-87.0; g.fy=6.0; g.open=1.0; g.brow=13.0
+        }
+        "celebrate" => {
+            g.hop+=39.0*beat; g.back=-113.0; g.front=113.0
+            g.by=-113.0+28.0*swing; g.fy=-113.0-28.0*swing; g.gaze=-5.0; g.open=0.6
+        }
+        "walk" => {
+            g.step=54.0*swing; g.hop=12.0*swing*swing; g.lean=13.0
+            g.front=36.0-g.step; g.back=-36.0+g.step; g.fy=61.0; g.by=61.0
+        }
+        _ => {}
+    }
+    g.front=69.0+(g.front-69.0)*t
+    g.back=-69.0+(g.back+69.0)*t
+    g.fy=64.0+(g.fy-64.0)*t
+    g.by=64.0+(g.by-64.0)*t
+    g
+}
+
+priv fn stick_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    let ink=th.ink
+    let (x,y)=(MID+g.lean,EYE-g.hop)
+    let head=ui.canvas.StrokeStyle {ink,width:8.0}
+    pen.cubic([at(x,y-45.0),at(x-66.0,y-47.0),at(x-62.0,y-142.0),at(x,y-143.0)],head)
+    pen.cubic([at(x,y-143.0),at(x+65.0,y-145.0),at(x+61.0,y-43.0),at(x,y-45.0)],head)
+    for i in 0..2 {
+        let d=if i==0 {-1.0} else {1.0}
+        let eye=x+16.0+14.0*d
+        disc(mut pen,eye,y-95.0+g.gaze,4.6+g.open*2.5,ink)
+        hand_line(mut pen,eye-8.0,y-112.0-g.brow*0.5,eye+7.0,y-112.0-g.brow*d,4.0,ink)
+        let step=d*g.step
+        let foot=MID+43.0*d+step
+        let floor=EYE+152.0-std.f64.max(0.0,step)*0.43-(if pose=="celebrate" {g.hop} else {0.0})
+        hand_line(mut pen,MID,y+59.0,foot,floor,9.0,ink)
+        hand_line(mut pen,foot,floor,foot+18.0,floor,9.0,ink)
+        let hx=MID+(if i==0 {g.back} else {g.front})
+        let hy=y+(if i==0 {g.by} else {g.fy})
+        let elbow=(x+hx)*0.5+19.0*d
+        let bend=(y+hy)*0.5+(if pose=="think" {48.0} else {12.0})
+        hand_line(mut pen,x,y-22.0,elbow,bend,8.0,ink)
+        hand_line(mut pen,elbow,bend,hx,hy,8.0,ink)
+        if pose=="push" { hand_line(mut pen,hx,hy-13.0,hx,hy+13.0,9.0,ink) }
+        if pose=="shrug" || pose=="lift" { hand_line(mut pen,hx-16.0,hy,hx+16.0,hy,8.0,ink) }
+    }
+    hand_line(mut pen,x,y-46.0,MID,y+60.0,9.0,ink)
+    if pose=="point" {
+        let (hx,hy)=(MID+g.front,y+g.fy)
+        hand_line(mut pen,hx-12.0,hy+20.0,hx+60.0,hy-115.0,6.0,th.accent)
+        disc(mut pen,hx+60.0,hy-115.0,10.0,th.accent)
+    }
+    if g.open>0.0 { disc(mut pen,x+15.0,y-69.0,9.0*g.open,ink) }
+}
+
+/// Eyebrows tilt in opposite directions. A dark rim separates the whites
+/// from the body even on paper and inverted surfaces.
+priv fn eyes(mut pen:bloodshot.Sketch,x:f64,y:f64,g:Gesture,r:f64) {
+    let dark=ui.Color.srgb(27u8,24u8,52u8,1.0)
+    let white=ui.Color.srgb(255u8,252u8,244u8,1.0)
+    for i in 0..2 {
+        let d=if i==0 {-1.0} else {1.0}
+        let cx=x+d*r
+        let size=r+g.open*3.0
+        disc(mut pen,cx,y,size+3.0,dark)
+        disc(mut pen,cx,y,size,white)
+        let px=cx+r*0.29
+        let py=y+g.gaze
+        disc(mut pen,px,py,r*(0.53-g.open*0.19),dark)
+        disc(mut pen,px+3.0,py-5.0,r*0.15,white)
+        let h=y-size-9.0-std.f64.abs(g.brow)*0.6
+        stroke(mut pen,cx-d*r*0.63,h-g.brow*0.5,cx+d*r*0.64,h+g.brow*0.5,7.0,dark)
+    }
+}
+
+priv fn wing(mut pen:bloodshot.Sketch,x:f64,y:f64,hx:f64,hy:f64,color:ui.Color) {
+    stroke(mut pen,x,y,hx,hy,39.0,color)
+    disc(mut pen,x,y,28.0,color)
+    disc(mut pen,hx,hy,19.5,color)
+}
+
+priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    let (x,y)=(MID+g.lean,EYE-g.hop)
+    let bill=th.warn
+    let shade=ui.Color.mix_srgb(th.good,th.page,0.24)
+    for i in 0..2 {
+        let d=if i==0 {-1.0} else {1.0}
+        let foot=MID+d*(30.0+g.step*0.75)
+        let floor=EYE+130.0-(if pose=="celebrate" || pose=="react" {g.hop} else {std.f64.max(0.0,d*g.step)*0.4})
+        stroke(mut pen,x+26.0*d,y+56.0,foot,floor,10.0,bill)
+        stroke(mut pen,foot-4.0,floor,foot+25.0,floor,11.0,bill)
+    }
+    let tip=if pose=="point" {g.fy-49.0} else {g.fy}
+    wing(mut pen,x+43.0,y+11.0,MID+g.front,y+tip,shade)
+    stroke(mut pen,x-45.0,y+38.0,x-126.0,y-12.0,32.0,bill)
+    disc(mut pen,x-9.0,y+14.0,83.0,th.accent)
+    disc(mut pen,x+30.0,y-46.0,75.0,th.accent)
+    disc(mut pen,x+23.0,y+22.0,54.0,ui.Color.mix_srgb(th.accent,th.ink,0.48))
+    wing(mut pen,x-42.0,y+11.0,MID+g.back,y+g.by,th.good)
+    // Taper the two halves of the beak independently as the mouth opens.
+    for i in 0..2 {
+        let d=if i==0 {-1.0} else {1.0}
+        for j in 0..16 {
+            let t=j.to_f64()/15.0
+            let py=y-27.0+d*(11.0*(1.0-t)+g.open*(4.0+16.0*t))
+            disc(mut pen,x+76.0+t*45.0,py,12.0-9.0*t,bill)
+        }
+    }
+    eyes(mut pen,x+40.0,y-65.0,g,24.0)
+}
+
+priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    let (x,y)=(MID+g.lean,EYE-g.hop)
+    let body=ui.canvas.StrokeStyle {ink:th.accent,width:41.0}
+    for i in 0..2 {
+        let d=if i==0 {-1.0} else {1.0}
+        let foot=MID+d*(65.0+g.step*0.7)
+        let floor=EYE+100.0-(if pose=="celebrate" {g.hop} else {std.f64.max(0.0,d*g.step)*0.45})
+        pen.cubic([at(x+42.0*d,y-62.0),at(x+57.0*d,y+23.0),at(foot-30.0*d,floor+44.0),at(foot+16.0*d,floor)],body)
+        let hx=MID+(if i==0 {g.back} else {g.front})
+        let hy=y+(if i==0 {g.by} else {g.fy})
+        pen.bezier(at(x+45.0*d,y+22.0),at(x+100.0*d,y+54.0),at(hx,hy),ui.canvas.StrokeStyle {ink:th.accent,width:13.0})
+        disc(mut pen,hx,hy,14.0,th.accent)
+        if pose=="point" && i==1 { stroke(mut pen,hx,hy,hx+25.0,hy-21.0,10.0,th.accent) }
+    }
+    pen.cubic([at(x-104.0,y-46.0),at(x-83.0,y-120.0),at(x+51.0,y-46.0),at(x+99.0,y-91.0)],body)
+    eyes(mut pen,x+9.0,y-39.0,g,32.0)
+    if pose=="react" { disc(mut pen,x+9.0,y+17.0,12.0,th.ink) }
+    else {
+        let smile=if pose=="think" || pose=="push" {-9.0} else if pose=="celebrate" {32.0} else {14.0}
+        pen.bezier(at(x-13.0,y+14.0),at(x+6.0,y+14.0+smile),at(x+27.0,y+14.0),ui.canvas.StrokeStyle {ink:th.ink,width:6.0})
+    }
+}
+
+priv fn balloon(cue:Acting,th:Theme,key:str,x:f64,y:f64,side:bool,a:f64,
+                mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let width=if side {276.0} else {440.0}
+    let t=sized(cue.bubble,face(40.0,th.strong,fg(th,a)),width,3)
+    let rows=wrap(cue.bubble,t,width,3)
+    let h=rows.len().to_f64()*t.lead+44.0
+    let w=std.f64.min(width,wide(cue.bubble,t))+48.0
+    let cx=if side {x} else {x+211.0+w*0.5}
+    let top=if side {y-244.0-h} else {y-h*0.5-28.0}
+    let ink=fg(th,a)
+    let pen=bloodshot.Sketch.new()
+    let bx=if side {x} else {cx-w*0.5}
+    let by=if side {top+h} else {top+h*0.6}
+    let dx=if side {if cue.target=="right" {0.42} else {-0.42}} else {-1.0}
+    let dy=if side {1.0} else {0.4}
+    if cue.pose=="think" {
+        disc(mut pen,bx+dx*24.0,by+dy*24.0,10.0,ink)
+        disc(mut pen,bx+dx*49.0,by+dy*49.0,6.0,ink)
+    } else {
+        let offset=if side {12.0} else {0.0}
+        let rise=if side {0.0} else {12.0}
+        stroke(mut pen,bx-offset,by-rise,bx+dx*41.0,by+dy*41.0,4.0,ink)
+        stroke(mut pen,bx+offset,by+rise,bx+dx*41.0,by+dy*41.0,4.0,ink)
+    }
+    view.canvas("$key.tail",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+    slab(mut view,key,cx-w*0.5,top,w,h,bloodshot.PanelSpec {radius:30.0,fill:tint(th.page,a),border:ink,border_w:4.0})
+    for i in 0..rows.len() {
+        readout(mut view,mut stage,"$key.$i",rows[i],cx,top+20.0+t.lead*i.to_f64(),width,t)
+    }
+}
+
+priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let age=p.frame-card.frame.to_f64()
+    let enter=ease(age,0.0,10.0)
+    let a=p.body*enter*ease(end-p.frame,0.0,9.0)
+    let th=p.th.blend(p.th.on("accent"),p.flood)
+    let side=cue.target=="left" || cue.target=="right"
+    let x=if side {if cue.target=="left" {196.0} else {884.0}} else if cue.bubble.is_empty() {MID} else {305.0}
+    let y=if side {if cue.bubble.is_empty() {680.0} else {778.0}} else if cue.target=="top" {278.0} else if cue.target=="center" {792.0} else {982.0}
+    let drift=if cue.pose=="walk" {60.0*ease(age,0.0,end-card.frame.to_f64())-30.0} else {0.0}
+    let k=if cue.target=="right" {-1.0} else {1.0}
+    let pen=bloodshot.Sketch.new()
+    let g=gesture(cue.pose,age)
+    if cue.rig=="stick" { stick_figure(mut pen,th,g,cue.pose) }
+    else if cue.rig=="bird" { stage_bird(mut pen,th,g,cue.pose) }
+    else { pi_figure(mut pen,th,g,cue.pose) }
+    let key="actor.${card.line}"
+    stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),
+        tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+26.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
+    view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+    stage.layer_end(view)
+    if !cue.bubble.is_empty() {
+        balloon(cue,th,"$key.bubble",x,y,side,a*ease(age,7.0,9.0),mut view,mut stage)
+    }
+}

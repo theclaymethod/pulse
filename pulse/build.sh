@@ -21,6 +21,14 @@ tmp=$(mktemp -d "$PWD/.build/sdk.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp"
 for item in src pkg scripts tools workspace.blood; do cp -R "$sdk/$item" "$tmp/"; done
+# Blood 0.0.27 rejects spreading a borrowed collision record back into its
+# own vector. Own that record in the disposable SDK copy, keeping the pin intact.
+if "$BLOOD_BIN" --version | grep -q '^blood 0\.0\.27 '; then
+  export BLOOD_TOOLCHAIN=local
+  file="$tmp/src/verify/visual_text.blood"
+  sed 's/let h = hits\[hi\]$/let h = hits[hi].clone()/' "$file" > "$file.new"
+  mv "$file.new" "$file"
+fi
 ln -s "$(cd "$sdk" && pwd)/.toolchain" "$tmp/.toolchain"
 mkdir -p "$tmp/src/examples/studies"
 # Replace any SDK copy instead of nesting our sources under an existing study.

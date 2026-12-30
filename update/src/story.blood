@@ -8,7 +8,7 @@ pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// Pins and controls reference one-based event indices. Zero means no owner or release.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
     data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
-    until:u64 = 0, acting:Option<Acting> = .None }
+    until:u64 = 0, acting:Vec<Acting> = [] }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
@@ -207,32 +207,50 @@ priv fn magnitude(raw:str,line:u64)->f64 fails { Issue } {
 
 /// An actor is a direction on the picture, so it never consumes a time slot,
 /// splits a spoken line, triggers a sound or changes the active surface.
+/// Up to two actors can share a kinetic card (left and right, facing each other).
 priv fn direct(mut s:Story,e:Event,parts:Vec<str>) fails { Issue } {
     let line=e.line
     let n=s.events.len()
-    if n==0 || !picture(s.events[n-1].kind) || s.events[n-1].frame!=e.frame || s.events[n-1].acting.is_some() {
-        fail Issue {line,detail:"Put one actor directly after its kinetic card, at the same frame"}
+    if n==0 || !picture(s.events[n-1].kind) || s.events[n-1].frame!=e.frame || s.events[n-1].acting.len()>=2 {
+        fail Issue {line,detail:"Put one or two actors directly after their kinetic card, at the same frame"}
     }
     let words=parts[0].split(" ")
     if parts.len()>2 || parts.contains("") || (words.len()!=2 && words.len()!=4) {
         fail Issue {line,detail:"Write actor RIG POSE [at TARGET] [| BUBBLE]"}
     }
-    if !"stick bird pi".split(" ").contains(words[0]) { fail Issue {line,detail:"Choose stick, bird or pi"} }
-    if !"point push lift shrug think react surprised celebrate walk".split(" ").contains(words[1]) {
-        fail Issue {line,detail:"Choose point, push, lift, shrug, think, react (or surprised), celebrate or walk"}
+    if !"stick ponytail hat bird bird2 pi pi2".split(" ").contains(words[0]) {
+        fail Issue {line,detail:"Choose stick, ponytail, hat, bird, bird2, pi or pi2"}
     }
-    let target=if s.events[n-1].kind=="plane" {"left"} else {"bottom"}
+    if !"point push lift shrug think react surprised celebrate walk listen".split(" ").contains(words[1]) {
+        fail Issue {line,detail:"Choose point, push, lift, shrug, think, react (or surprised), celebrate, walk or listen"}
+    }
+    let prior=s.events[n-1].acting.len()
+    let target=if prior==0 {
+        if s.events[n-1].kind=="plane" {"left"} else {"bottom"}
+    } else if s.events[n-1].acting[0].target=="right" {
+        "left"
+    } else {
+        "right"
+    }
     if words.len()==4 {
         if words[2]!="at" || !"left right bottom center top".split(" ").contains(words[3]) {
             fail Issue {line,detail:"Place the actor at left, right, bottom, center or top"}
         }
         target=words[3].clone()
     }
+    if prior==1 {
+        if s.events[n-1].acting[0].target=="bottom" && (target=="right" || target=="left") {
+            s.events[n-1].acting[0].target=if target=="right" {"left"} else {"right"}
+        }
+        if s.events[n-1].acting[0].target==target {
+            fail Issue {line,detail:"Place the two actors on opposite sides (at left and at right)"}
+        }
+    }
     let bubble=if parts.len()==2 {parts[1].clone()} else {""}
     if chars(bubble)>32 { fail Issue {line,detail:"Keep the actor bubble to 32 characters"} }
     plain_words(bubble,line)?
     let pose=if words[1]=="surprised" {"react"} else {words[1].clone()}
-    s.events[n-1].acting=.Some(Acting {rig:words[0].clone(),pose,target,bubble})
+    s.events[n-1].acting.push(Acting {rig:words[0].clone(),pose,target,bubble})
 }
 
 priv fn read_plane(mut e:Event,parts:Vec<str>) fails { Issue } {

@@ -46,11 +46,13 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
                        Label both axes (10 each). Add up to three named arrows from the origin
                        (names up to 8, components -4 to 4, nonzero vector). Star one for emphasis.
                        Add one optional curve: sin, cos, parabola, exp or line.
-  actor RIG POSE [at TARGET] [| BUBBLE]   once directly after a kinetic card, at its frame.
-                       Choose stick, bird or pi. Poses: point, push, lift, shrug, think, react
-                       (also surprised), celebrate, walk. Place at left, right, bottom, center or top.
-                       Defaults to left on plane, bottom otherwise. Up to 32 characters of speech.
-                       Example: actor pi think at left | Why does it turn?
+  actor RIG POSE [at TARGET] [| BUBBLE]   one or two directly after a kinetic card, at its frame.
+                       Rigs: stick, ponytail, hat, bird, bird2, pi, pi2. Poses: point, push, lift,
+                       shrug, think, react (also surprised), celebrate, walk, listen.
+                       Place at left, right, bottom, center or top (two actors default to left/right
+                       facing each other). Up to 32 characters of speech.
+                       Example: actor stick point at left | Ship it now.
+                                actor ponytail shrug at right | With zero tests?
   bars LABEL VALUE | LABEL VALUE    2 to 5 bars (30 each). Values can include commas and a unit.
                        A star lights one row, as in bars Old way 1,500 min | New way* 2 min
   tally N of M | LABEL    a grid of M dots with N lit (M up to 600), over a label (40), such as tally 122 of 340 | bugs caught early

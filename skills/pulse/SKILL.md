@@ -92,21 +92,22 @@ Pass `--theme update/themes/update.bleed#MODE`. All 15 modes enforce `>= 7:1` in
 - **11 Creator:** `kurzgesagt`, `xkcd`, `mustard`, `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
 - The `idiom` token selects clean lines, vector stars and rings, wobbly ink or a drafting grid. Legacy `mascot` values are accepted and draw nothing.
 
-## Acting and geometry
+## Acting, dialogue, and geometry
 
 ```text
-explain Which way does it turn?
-plane x, y | vec v: 3,2 | vec w: -1,3* | curve sin
-actor pi think at left | Why does it turn?
-say Watch both arrows start at the same point.
+explain Should we ship on Friday?
+hook Friday deploy?
+actor stick point at left | All tests pass!
+actor ponytail shrug at right | On your laptop?
+say Two characters can trade dialogue right on stage.
 ```
 
-Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card, before its `say`. In a timed script, give both cues the same frame. The actor shares the card's time and leaves when the next picture arrives. All themes start character-free.
+Write one or two `actor RIG POSE [at TARGET] [| BUBBLE]` lines directly after a kinetic card, before its `say`. In a timed script, give the card and its actors the same frame. Two actors default to `left` and `right` facing each other below the card, with non-overlapping fused speech bubbles. All themes start character-free.
 
-- Pick `stick`, `bird` or `pi`. Direct it to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate` or `walk`.
-- Place it at `left`, `right`, `bottom`, `center` or `top`. The default is left on a plane and bottom on other cards. A bubble holds up to 32 characters. Use `think` for thought dots. Only `say` is narrated when present.
-- Start with `plane X, Y` (axis labels up to 10 characters). Each tick is one unit. Add up to three `| vec NAME: X,Y` arrows from the origin. Use distinct names up to eight characters and coordinates from −4 to 4 with up to two decimal places. Both coordinates cannot be zero. A trailing `*` highlights one vector.
-- Add one optional `| curve NAME`. Choose `sin` or `cos` in radians, `parabola` for x², `exp` for eˣ or `line` for y = x. Curves draw from left to right within the grid.
+- **Rigs:** `stick`, `ponytail` (XKCD Ponytail), `hat` (XKCD Black Hat), `bird` (Kurzgesagt magenta duck), `bird2` (cerulean duck), `pi` (3B1B π), `pi2` (secondary warm gold π).
+- **Poses:** `point`, `push`, `lift`, `shrug`, `think`, `react` (or `surprised`), `celebrate`, `walk`, `listen`.
+- **Placement & speech:** `left`, `right`, `bottom`, `center`, or `top` (single actor defaults to `left` on `plane`, `bottom` elsewhere; two actors default to `left` and `right`). Bubbles hold up to 32 characters (`think` uses thought dots). Leave a listener's bubble blank so the active speaker holds focus, then swap turns on the next beat.
+- **Geometry (`plane`):** Start with `plane X, Y` (axis labels up to 10 characters). Add up to three `| vec NAME: X,Y` arrows (names up to 8 chars, coordinates −4 to 4, trailing `*` highlights) and one optional `| curve NAME` (`sin`, `cos`, `parabola`, `exp`, `line`).
 
 ## Voices & Pacing
 

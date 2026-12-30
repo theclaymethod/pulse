@@ -12,7 +12,11 @@ priv fn acting_room(target:str)->Pose {
     }
 }
 
-/// Hand and foot targets in local coordinates, facing right. All motion
+priv fn acting_room_for(cues:Vec<Acting>)->Pose {
+    if cues.len()>=2 { Pose {y:340.0,scale:0.56} }
+    else if cues.len()==1 { acting_room(cues[0].target) }
+    else { Pose {} }
+}
 /// comes from beat time, so scrubbing and subframe sampling agree.
 priv struct Gesture {
     lean:f64=0.0, hop:f64=0.0, step:f64=0.0,
@@ -57,6 +61,9 @@ priv fn gesture(pose:str,age:f64)->Gesture {
         "walk" => {
             g.step=54.0*swing; g.hop=12.0*swing*swing; g.lean=13.0
             g.front=36.0-g.step; g.back=-36.0+g.step; g.fy=61.0; g.by=61.0
+        }
+        "listen" => {
+            g.lean=6.0*t; g.hop=2.0*swing; g.front=44.0; g.fy=58.0; g.back=-44.0; g.by=60.0; g.brow=3.0
         }
         _ => {}
     }
@@ -119,6 +126,31 @@ priv fn stick_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
     }
 }
 
+/// Iconic XKCD Ponytail: stick figure + flowing hand-drawn ponytail behind the head.
+priv fn ponytail_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    stick_figure(mut pen,th,g,pose)
+    let ink=th.ink
+    let (x,y)=(MID+g.lean,EYE-g.hop)
+    let root_x=x-45.0
+    let root_y=y-114.0
+    disc(mut pen,root_x,root_y,8.0,ink)
+    bend_capsule(mut pen,root_x-2.0,root_y-2.0,root_x-44.0,root_y-16.0,root_x-56.0,root_y+38.0+g.hop*0.3,11.0,ink)
+    bend_capsule(mut pen,root_x-6.0,root_y+4.0,root_x-34.0,root_y+12.0,root_x-40.0,root_y+56.0+g.hop*0.4,8.0,ink)
+}
+
+/// Iconic XKCD Black Hat: stick figure + crisp wide-brim flat-top black hat.
+priv fn hat_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    stick_figure(mut pen,th,g,pose)
+    let ink=th.ink
+    let (x,y)=(MID+g.lean,EYE-g.hop)
+    // Wide flat brim + solid black crown + subtle accent band.
+    capsule(mut pen,x-64.0,y-134.0,x+64.0,y-134.0,11.0,ink)
+    stroke(mut pen,x-38.0,y-150.0,x+38.0,y-150.0,24.0,ink)
+    stroke(mut pen,x-34.0,y-170.0,x+34.0,y-170.0,22.0,ink)
+    capsule(mut pen,x-30.0,y-184.0,x+30.0,y-184.0,12.0,ink)
+    stroke(mut pen,x-37.0,y-144.0,x+37.0,y-144.0,5.5,th.accent)
+}
+
 /// Expressive studio eyes with eyelids and target-tracking pupils.
 priv fn eyes(mut pen:bloodshot.Sketch,x:f64,y:f64,g:Gesture,r:f64,pose:str,lid_color:ui.Color) {
     let dark=ui.Color.srgb(22u8,20u8,44u8,1.0)
@@ -158,12 +190,12 @@ priv fn bend_capsule(mut pen:bloodshot.Sketch,x0:f64,y0:f64,cx:f64,cy:f64,x1:f64
 /// Authentic Kurzgesagt Bauhaus flat-vector duck: pure smooth geometric silhouette,
 /// sleek neck with chin shadow, plump egg body, rounded-capsule two-tone golden bill,
 /// smooth paddle wings, and pure flat-white eye shaped by clean flat eyelid cuts.
-priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str,alt:bool) {
     let (x,y)=(MID+g.lean*0.65,EYE-g.hop)
-    let body_c=ui.Color.srgb(245u8,12u8,158u8,1.0)
-    let shade_c=ui.Color.srgb(190u8,6u8,126u8,1.0)
-    let wing_near=ui.Color.srgb(214u8,8u8,142u8,1.0)
-    let wing_far=ui.Color.srgb(156u8,5u8,106u8,1.0)
+    let body_c=if alt {ui.Color.srgb(24u8,186u8,232u8,1.0)} else {ui.Color.srgb(245u8,12u8,158u8,1.0)}
+    let shade_c=if alt {ui.Color.srgb(14u8,136u8,182u8,1.0)} else {ui.Color.srgb(190u8,6u8,126u8,1.0)}
+    let wing_near=if alt {ui.Color.srgb(18u8,156u8,204u8,1.0)} else {ui.Color.srgb(214u8,8u8,142u8,1.0)}
+    let wing_far=if alt {ui.Color.srgb(10u8,108u8,150u8,1.0)} else {ui.Color.srgb(156u8,5u8,106u8,1.0)}
     let bill_top=ui.Color.srgb(255u8,196u8,18u8,1.0)
     let bill_bot=ui.Color.srgb(242u8,136u8,16u8,1.0)
     let white=ui.Color.srgb(255u8,255u8,255u8,1.0)
@@ -248,10 +280,10 @@ priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
     }
 }
 
-priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str,alt:bool) {
     let (x,y)=(MID+g.lean,EYE-g.hop)
-    let main_c=th.accent
-    let shade_c=ui.Color.mix_srgb(th.accent,th.page,0.22)
+    let main_c=if alt {th.warn} else {th.accent}
+    let shade_c=ui.Color.mix_srgb(main_c,th.page,0.22)
     // Classic 3B1B curved π legs (back leg slightly shaded for depth, flared feet).
     for i in 0..2 {
         let d=if i==0 {-1.0} else {1.0}
@@ -331,6 +363,16 @@ priv fn balloon(cue:Acting,th:Theme,key:str,x:f64,y:f64,side:bool,a:f64,
     }
 }
 
+priv fn draw_rig(mut pen:bloodshot.Sketch,rig:str,th:Theme,g:Gesture,pose:str) {
+    if rig=="stick" { stick_figure(mut pen,th,g,pose) }
+    else if rig=="ponytail" { ponytail_figure(mut pen,th,g,pose) }
+    else if rig=="hat" { hat_figure(mut pen,th,g,pose) }
+    else if rig=="bird" { stage_bird(mut pen,th,g,pose,false) }
+    else if rig=="bird2" { stage_bird(mut pen,th,g,pose,true) }
+    else if rig=="pi2" { pi_figure(mut pen,th,g,pose,true) }
+    else { pi_figure(mut pen,th,g,pose,false) }
+}
+
 priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
     let age=p.frame-card.frame.to_f64()
     let enter=ease(age,0.0,10.0)
@@ -343,9 +385,7 @@ priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.
     let k=if cue.target=="right" {-1.0} else {1.0}
     let pen=bloodshot.Sketch.new()
     let g=gesture(cue.pose,age)
-    if cue.rig=="stick" { stick_figure(mut pen,th,g,cue.pose) }
-    else if cue.rig=="bird" { stage_bird(mut pen,th,g,cue.pose) }
-    else { pi_figure(mut pen,th,g,cue.pose) }
+    draw_rig(mut pen,cue.rig,th,g,cue.pose)
     let key="actor.${card.line}"
     stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),
         tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+26.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
@@ -353,5 +393,41 @@ priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.
     stage.layer_end(view)
     if !cue.bubble.is_empty() {
         balloon(cue,th,"$key.bubble",x,y,side,a*ease(age,7.0,9.0),mut view,mut stage)
+    }
+}
+
+/// Render one or two interacting actors on stage with non-overlapping fused speech bubbles.
+priv fn perform_cast(cues:Vec<Acting>,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    if cues.len()==1 {
+        perform(cues[0],card,p,end,mut view,mut stage)
+        return
+    }
+    let age=p.frame-card.frame.to_f64()
+    let enter=ease(age,0.0,10.0)
+    let a=p.body*enter*ease(end-p.frame,0.0,9.0)
+    let th=p.th.blend(p.th.on("accent"),p.flood)
+    let both_talk=!cues[0].bubble.is_empty() && !cues[1].bubble.is_empty()
+    for i in 0..cues.len() {
+        let cue=cues[i]
+        let is_right=cue.target=="right" || (cue.target!="left" && i==1)
+        let x=if is_right {828.0} else {252.0}
+        let y=962.0
+        let k=if is_right {-0.86} else {0.86}
+        let drift=if cue.pose=="walk" {42.0*ease(age,0.0,end-card.frame.to_f64())-21.0} else {0.0}
+        let pen=bloodshot.Sketch.new()
+        let g=gesture(cue.pose,age)
+        draw_rig(mut pen,cue.rig,th,g,cue.pose)
+        let key="actor.${card.line}.$i"
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),sy:0.86f32,
+            tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+22.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
+        view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+        stage.layer_end(view)
+        if !cue.bubble.is_empty() {
+            let delay=if both_talk && i==1 {15.0} else {7.0}
+            let b_x=if is_right {806.0} else {274.0}
+            let b_y=990.0
+            let placed=Acting {rig:cue.rig.clone(),pose:cue.pose.clone(),target:if is_right {"right"} else {"left"},bubble:cue.bubble.clone()}
+            balloon(placed,th,"$key.bubble",b_x,b_y,true,a*ease(age,delay,9.0),mut view,mut stage)
+        }
     }
 }

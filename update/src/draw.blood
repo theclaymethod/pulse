@@ -1128,7 +1128,7 @@ priv fn between(a:Pose,b:Pose,u:f64)->Pose {
 priv fn actors(s:Story,frame:f64)->Vec<Actor> {
     let live=Vec.new<Actor>()
     let kinetic_page=s.opening=="kinetic"
-    let acting:Option<Acting> = .None
+    let acting=Vec.new<Acting>()
     for i in 0..s.events.len() {
         let e=s.events[i]
         let at_frame=e.frame.to_f64()
@@ -1201,8 +1201,8 @@ priv fn actors(s:Story,frame:f64)->Vec<Actor> {
             let dest=if n>=3 && j<2 {
                 Pose {x:if (j==0)==(first!="right" && first!="corner") {284.0} else {796.0},y:350.0,scale:0.44}
             } else if n>=3 {placement("bottom",true)} else if j==0 {placement(first,n>1)} else {placement(second,true)}
-            if acting is .Some(cue) {
-                let room=acting_room(cue.target)
+            if !acting.is_empty() {
+                let room=acting_room_for(acting)
                 dest=Pose {x:room.x+(dest.x-MID)*room.scale,y:room.y+(dest.y-EYE)*room.scale,scale:dest.scale*room.scale}
             }
             if s.events[live[j].source-1].frame==e.frame {
@@ -1931,10 +1931,10 @@ impl bloodshot.Painter for Screen {
                 view.canvas("artwork",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ground,mut c)})
             }
             if lifted && layout!="kinetic" { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }
-            if layout=="kinetic" && (sc.story.staged || card.acting.is_some()) {
+            if layout=="kinetic" && (sc.story.staged || !card.acting.is_empty()) {
                 stage_cards(sc.story,p,mut view,mut stage)
-                if card.acting is .Some(cue) {
-                    perform(cue,card,p,if after>0.0 {after} else {p.until},mut view,mut stage)
+                if !card.acting.is_empty() {
+                    perform_cast(card.acting,card,p,if after>0.0 {after} else {p.until},mut view,mut stage)
                 }
             } else if layout=="kinetic" {
                 let born=card.frame.to_f64()

@@ -99,23 +99,24 @@ Cards are the default. Each one is set large in the middle of the screen.
 
 Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
 
-## Acting and geometry
+## Acting, dialogue, and geometry
 
 ```text
-explain Which way does it turn?
-plane x, y | vec v: 3,2 | vec w: -1,3* | curve sin
-actor pi think at left | Why does it turn?
-say Watch both arrows start at the same point.
+explain Why Friday Deploys Break
+hook Friday at *4:55 PM*
+actor stick celebrate at left | Ready to ship!
+actor ponytail shrug at right | On a Friday?
+say Two characters trade dialogue right on stage.
 ```
 
-Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card, before its `say`. In a timed script, give both cues the same frame. The actor shares the card's time and leaves when the next picture arrives. All themes start character-free.
+Write one or two `actor RIG POSE [at TARGET] [| BUBBLE]` lines directly after a kinetic card, before its `say`. In a timed script, give the card and its actors the same frame. Two actors default to `left` and `right` facing each other below the card, with non-overlapping fused speech bubbles. All themes start character-free.
 
-- Pick `stick`, `bird` or `pi`. Direct it to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate` or `walk`.
-- Place it at `left`, `right`, `bottom`, `center` or `top`. The default is left on a plane and bottom on other cards. A bubble holds up to 32 characters. Use `think` for thought dots. Only `say` is narrated when present.
+- Pick `stick`, `ponytail`, `hat`, `bird`, `bird2`, `pi` or `pi2`. Direct each to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate`, `walk` or `listen`.
+- Place a single actor at `left`, `right`, `bottom`, `center` or `top` (defaults to `left` on a plane, `bottom` otherwise). Two actors default to opposite sides (`left` and `right`). A bubble holds up to 32 characters (`think` uses thought dots). Leave a listener's bubble blank so the speaker holds focus, then swap turns on the next beat.
 - Start with `plane X, Y` (axis labels up to 10 characters). Each tick is one unit. Add up to three `| vec NAME: X,Y` arrows from the origin. Use distinct names up to eight characters and coordinates from −4 to 4 with up to two decimal places. Both coordinates cannot be zero. A trailing `*` highlights one vector.
 - Add one optional `| curve NAME`. Choose `sin` or `cos` in radians, `parabola` for x², `exp` for eˣ or `line` for y = x. Curves draw from left to right within the grid.
 
-For example, try `actor stick push at right | Force bends the path` after a plane or `actor bird celebrate` after a pipeline. See the [three-character script](../launch/pulse/character-acting/proof.pulse).
+See the [three-character script](../launch/pulse/character-acting/proof.pulse) and the [two-character dialogue script](../launch/pulse/dialogue/proof.pulse).
 
 ## Replay evidence and walk through a capture
 

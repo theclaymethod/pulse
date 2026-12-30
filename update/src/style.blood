@@ -79,6 +79,13 @@ priv fn orbit(mut pen:bloodshot.Sketch,th:Theme,a:f64,cw:f64,ch:f64) {
     pen.bezier(at(48.0,198.0),at(32.0,158.0),at(214.0,90.0),path)
     pen.bezier(at(214.0,90.0),at(370.0,58.0),at(198.0,158.0),path)
     pen.bezier(at(198.0,158.0),at(80.0,219.0),at(48.0,198.0),path)
+    if cw>1400.0 {
+        // Balance wide 16:9 cosmos with a subtle secondary ringed moon on the upper-right.
+        for i in 0..2 {
+            disc(mut pen,cw-172.0,186.0,68.0-20.0*i.to_f64(),tint(th.rule,0.11*a))
+        }
+        pen.bezier(at(cw-248.0,206.0),at(cw-172.0,148.0),at(cw-96.0,166.0),path)
+    }
     let span_x=cw-380.0
     let span_y=std.f64.max(300.0,ch-560.0)
     for i in 0..22 {

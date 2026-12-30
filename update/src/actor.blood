@@ -209,8 +209,18 @@ priv fn speech(text:str,th:Theme,width:f64)->(Type,Vec<str>,f64) {
     (t,rows,height)
 }
 
-priv fn blocking(cues:Vec<Acting>,th:Theme)->Blocking {
+priv fn blocking(cues:Vec<Acting>,th:Theme,wide:bool)->Blocking {
     let cue=cues[0]
+    if wide {
+        if cues.len()==2 {
+            // Widescreen 16:9: large center diagram flanked by left & right actors facing inward.
+            return Blocking {room:Placement {x:MID,y:650.0,scale:0.90},x:-250.0,y:870.0,size:1.12}
+        }
+        // Single actor on 16:9: split horizontally (actor on one side, large diagram on the other).
+        let right=cue.target=="right"
+        return Blocking {room:Placement {x:if right {220.0} else {860.0},y:650.0,scale:0.94},
+            x:if right {1240.0} else {-160.0},y:860.0,size:1.20}
+    }
     if cues.len()==2 {
         let bottom=748.0f64
         for actor in cues {
@@ -271,7 +281,7 @@ priv struct Player { g:Pose, head:Aim, x:f64, y:f64, facing:f64, alpha:f64 }
 priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
     let cues=card.acting
     let duo=cues.len()==2
-    let plan=blocking(cues,p.th)
+    let plan=blocking(cues,p.th,p.wide)
     let age=p.frame-card.frame.to_f64()
     let th=p.th.blend(p.th.on("accent"),p.flood)
     let (prev,_)=card_at(s,p.since,card.frame.to_f64()-0.5)
@@ -325,9 +335,12 @@ priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View
         stage.layer_end(view)
         if !cue.bubble.is_empty() {
             let delay=if i==1 && !cues[0].bubble.is_empty() {15.0} else {7.0}
+            let bx=if duo {MID-a.facing*(MID-plan.x)} else {plan.x}
+            let b_local=if p.wide {MID} else {bx}
+            let b_tx=if p.wide {(bx-MID)*p.stage_s+p.stage_tx} else {p.stage_tx}
             stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:p.stage_s.to_f32(),sy:p.stage_s.to_f32(),
-                tx:p.stage_tx.to_f32(),ty:p.stage_ty.to_f32(),opacity:(p.body*ease(age,delay,9.0)*ease(end-p.frame,0.0,8.0)).to_f32()})
-            balloon(cue,th,"$key.bubble",if duo {MID-a.facing*(MID-plan.x)} else {plan.x},plan.y,plan.above,duo,mut view,mut stage)
+                tx:b_tx.to_f32(),ty:p.stage_ty.to_f32(),opacity:(p.body*ease(age,delay,9.0)*ease(end-p.frame,0.0,8.0)).to_f32()})
+            balloon(cue,th,"$key.bubble",b_local,plan.y,plan.above,duo || p.wide,mut view,mut stage)
             stage.layer_end(view)
         }
     }

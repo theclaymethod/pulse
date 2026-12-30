@@ -14,7 +14,7 @@ priv struct Word { text: str, hot: bool }
 /// down to, how far the accent color has flooded the page, and the frames at which its items arrive.
 priv struct Page {
     frame: f64, since: f64, until: f64, rest: f64, gain: f64, body: f64, lift: f64, shift: f64, floor: f64, flood: f64,
-    th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {}, stage_s: f64 = 1.0, stage_tx: f64 = 0.0, stage_ty: f64 = 0.0,
+    th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {}, stage_s: f64 = 1.0, stage_tx: f64 = 0.0, stage_ty: f64 = 0.0, wide: bool = false,
 }
 /// The focus mark. It remembers where the newest item sits and where the one before it sat.
 @derive(Copy)
@@ -1118,7 +1118,11 @@ priv struct Actor {
     source:u64, pos:str = "center", pose:Placement = Placement {}, focus:Focus = Focus {},
     extent:f64 = 0.0, places:u64 = 0, numeric:bool = false, count:bool = false, counter_gain:f64 = 0.0, value:f64 = 0.0, label:str = "", label_gain:f64 = 1.0, opacity:f64 = 1.0,
 }
-priv fn placement(pos:str,shared:bool)->Placement {
+priv fn placement(pos:str,shared:bool,wide:bool)->Placement {
+    if wide && shared {
+        if pos=="left" || pos=="top" || pos=="corner" { return Placement {x:-40.0,y:660.0,scale:0.72} }
+        if pos=="right" || pos=="bottom" { return Placement {x:880.0,y:660.0,scale:0.88} }
+    }
     if pos=="left" { return Placement {x:284.0,y:646.0,scale:0.46} }
     if pos=="right" { return Placement {x:796.0,y:646.0,scale:0.46} }
     if pos=="corner" { return Placement {x:834.0,y:286.0,scale:0.36} }
@@ -1135,7 +1139,7 @@ priv fn between(a:Placement,b:Placement,u:f64)->Placement {
 
 /// Re-evaluate from cue time, never from a previous paint. Seeking, shutter samples and
 /// preflight therefore see the same poses, including a move interrupted by another move.
-priv fn actors(s:Story,frame:f64,th:Theme)->Vec<Actor> {
+priv fn actors(s:Story,frame:f64,th:Theme,wide:bool)->Vec<Actor> {
     let live=Vec.new<Actor>()
     let kinetic_page=s.opening=="kinetic"
     let room=Placement {}
@@ -1146,7 +1150,7 @@ priv fn actors(s:Story,frame:f64,th:Theme)->Vec<Actor> {
         let cut=e.kind=="layout" || e.kind=="rig"
         if cut { kinetic_page=e.kind=="layout" && e.from=="kinetic" }
         let fresh=kinetic_page && picture(e.kind)
-        if fresh || cut { room=if e.acting.is_empty() {Placement {}} else {blocking(e.acting,th).room} }
+        if fresh || cut { room=if e.acting.is_empty() {Placement {}} else {blocking(e.acting,th,wide).room} }
         if fresh || cut || (e.kind=="move" && e.to=="clear") {
             let left=Vec.new<Actor>()
             for a in live {
@@ -1210,21 +1214,23 @@ priv fn actors(s:Story,frame:f64,th:Theme)->Vec<Actor> {
         for j in 0..n {
             let dest=if n>=3 && j<2 {
                 Placement {x:if (j==0)==(first!="right" && first!="corner") {284.0} else {796.0},y:350.0,scale:0.44}
-            } else if n>=3 {placement("bottom",true)} else if j==0 {placement(first,n>1)} else {placement(second,true)}
+            } else if n>=3 {placement("bottom",true,wide)} else if j==0 {placement(first,n>1,wide)} else {placement(second,true,wide)}
             if room.scale!=1.0 {
                 dest=Placement {x:room.x+(dest.x-MID)*room.scale,y:room.y+(dest.y-EYE)*room.scale,scale:dest.scale*room.scale}
             }
             if s.events[live[j].source-1].frame==e.frame {
                 live[j].pose=dest
-                if n>1 && s.events[live[0].source-1].frame<e.frame {
+                if n>1 && !wide && s.events[live[0].source-1].frame<e.frame {
                     live[j].opacity=ease(frame,at_frame,10.0)
                     // Bring the bottom card up behind the retreating pin, keeping
                     // their edges apart without delaying the start of the reveal.
-                    let top=placement("top",true).y
-                    if dest.y==placement("bottom",true).y && live[0].pose.y>top {
+                    let top=placement("top",true,false).y
+                    if dest.y==placement("bottom",true,false).y && live[0].pose.y>top {
                         let clearance=std.f64.min(150.0,(live[0].pose.y-top)*0.43)
                         live[j].pose.y+=clearance
                     }
+                } else if n>1 && s.events[live[0].source-1].frame<e.frame {
+                    live[j].opacity=ease(frame,at_frame,10.0)
                 }
             } else {
                 live[j].pose=between(live[j].pose,dest,ease(frame,at_frame,12.0))
@@ -1236,7 +1242,7 @@ priv fn actors(s:Story,frame:f64,th:Theme)->Vec<Actor> {
 
 priv fn stage_cards(s:Story,p:Page,current:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
     let goal=Aim {}
-    let live=actors(s,p.frame,p.th)
+    let live=actors(s,p.frame,p.th,p.wide)
     for actor in live {
         let card=s.events[actor.source-1]
         let born=card.frame.to_f64()
@@ -1744,21 +1750,59 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
         }
         let landed=p.frame>=turn
         let dim=1.0-0.45*ease(p.frame,turn,8.0)
-        let old=fitted(card.from,th.text,quiet(th,0.8,g*dim),[96.0,84.0,72.0,62.0],880.0,2)
-        let new=fitted(new_text,th.head,fg(th,g),[140.0,120.0,102.0,88.0,76.0],900.0,3)
-        let old_rows=wrap(card.from,old,880.0,2)
-        let old_tall=old.lead*old_rows.len().to_f64()
-        let new_tall=new.lead*wrap(new_text,new,900.0,3).len().to_f64()
-        let top=EYE-(old_tall+84.0+new_tall)*0.5
-        goal.y=if landed {top+old_tall+84.0+new_tall*0.5} else {top+old_tall*0.5}
-        let _=slam(mut view,mut stage,mut pen,th.idiom,"old",card.from,old,fg(th,g),top+old_tall*0.5,880.0,2,p.frame,born,1.5,0,fg(th,0.0))
-        let struck=settle(p.frame,turn-6.0,10.0)
-        for i in 0..old_rows.len() {
-            let width=wide(old_rows[i],old)
-            let y=top+old.lead*i.to_f64()+old.pt*0.6
-            if struck>0.0 { ruled(mut pen,th.idiom,MID-width*0.5-10.0,y,MID-width*0.5-10.0+(width+20.0)*struck,y,std.f64.max(5.0,old.pt*0.08),bad(th,g)) }
+        if p.wide && !new_text.is_empty() {
+            // True 16:9 widescreen 2-column split: OLD crossed out on left, NEW bold on right.
+            let oa=g*dim*ease(p.frame,born,10.0)
+            let old=fitted(card.from,th.text,quiet(th,0.8,oa),[86.0,74.0,64.0,56.0],640.0,3)
+            let new=fitted(new_text,th.head,fg(th,g),[116.0,100.0,86.0,74.0,64.0],680.0,3)
+            let old_rows=wrap(card.from,old,640.0,3)
+            let new_rows=wrap(new_text,new,680.0,3)
+            let old_tall=old.lead*old_rows.len().to_f64()
+            let new_tall=new.lead*new_rows.len().to_f64()
+            let lx=MID-360.0
+            let rx=MID+360.0
+            let otop=EYE-old_tall*0.5
+            let ntop=EYE-new_tall*0.5
+            goal=Aim {x:if landed {rx} else {lx},y:EYE}
+            for i in 0..old_rows.len() {
+                let w=wide(old_rows[i],old)
+                let y=otop+old.lead*i.to_f64()
+                put(mut view,mut stage,"old.$i",old_rows[i],lx-std.f64.min(640.0,w)*0.5,y,640.0,old)
+                let struck=settle(p.frame,turn-6.0,10.0)
+                if struck>0.0 {
+                    let sy=y+old.pt*0.6
+                    ruled(mut pen,th.idiom,lx-w*0.5-10.0,sy,lx-w*0.5-10.0+(w+20.0)*struck,sy,std.f64.max(5.0,old.pt*0.08),bad(th,g))
+                }
+            }
+            let div_a=g*ease(p.frame,born+4.0,10.0)
+            ruled(mut pen,th.idiom,MID,EYE-150.0,MID,EYE+150.0,3.5,toned(th,fg(th,0.22*div_a),tint(th.rule,div_a)))
+            if landed {
+                let rise=24.0*(1.0-settle(p.frame,turn,10.0))
+                let na=g*ease(p.frame,turn,10.0)
+                for i in 0..new_rows.len() {
+                    let clean=new_rows[i].replace("*","")
+                    let w=wide(clean,new)
+                    let y=ntop+new.lead*i.to_f64()+rise
+                    put(mut view,mut stage,"new.$i",clean,rx-std.f64.min(680.0,w)*0.5,y,680.0,Type {ink:if new_rows[i].contains("*") {hot(th,na)} else {fg(th,na)},..new})
+                }
+            }
+        } else {
+            let old=fitted(card.from,th.text,quiet(th,0.8,g*dim),[96.0,84.0,72.0,62.0],880.0,2)
+            let new=fitted(new_text,th.head,fg(th,g),[140.0,120.0,102.0,88.0,76.0],900.0,3)
+            let old_rows=wrap(card.from,old,880.0,2)
+            let old_tall=old.lead*old_rows.len().to_f64()
+            let new_tall=new.lead*wrap(new_text,new,900.0,3).len().to_f64()
+            let top=EYE-(old_tall+84.0+new_tall)*0.5
+            goal.y=if landed {top+old_tall+84.0+new_tall*0.5} else {top+old_tall*0.5}
+            let _=slam(mut view,mut stage,mut pen,th.idiom,"old",card.from,old,fg(th,g),top+old_tall*0.5,880.0,2,p.frame,born,1.5,0,fg(th,0.0))
+            let struck=settle(p.frame,turn-6.0,10.0)
+            for i in 0..old_rows.len() {
+                let width=wide(old_rows[i],old)
+                let y=top+old.lead*i.to_f64()+old.pt*0.6
+                if struck>0.0 { ruled(mut pen,th.idiom,MID-width*0.5-10.0,y,MID-width*0.5-10.0+(width+20.0)*struck,y,std.f64.max(5.0,old.pt*0.08),bad(th,g)) }
+            }
+            if landed { let _=slam(mut view,mut stage,mut pen,th.idiom,"new",new_text,new,hot(th,g),top+old_tall+84.0+new_tall*0.5,900.0,3,p.frame,turn,2.0,1,fg(th,0.0)) }
         }
-        if landed { let _=slam(mut view,mut stage,mut pen,th.idiom,"new",new_text,new,hot(th,g),top+old_tall+84.0+new_tall*0.5,900.0,3,p.frame,turn,2.0,1,fg(th,0.0)) }
     } else if kind=="quote" {
         let t=fitted(card.from,th.head,fg(th,g),[98.0,86.0,74.0,64.0,56.0],860.0,7)
         let rows=wrap(card.from,t,860.0,7)
@@ -1961,17 +2005,18 @@ impl bloodshot.Painter for Screen {
         }
         let cw: f64 = stage.canvas.w.to_f64()
         let ch: f64 = stage.canvas.h.to_f64()
+        let is_wide: bool = cw>ch
         let scaled: bool = cw!=1080.0 || ch!=1440.0
-        let stage_s: f64 = if ch<1200.0 {0.74} else {1.0}
+        let stage_s: f64 = if is_wide {0.78} else if ch<1200.0 {0.74} else {1.0}
         let stage_tx: f64 = (cw-1080.0)*0.5
         let stage_ty: f64 = if ch<1200.0 {520.0-EYE} else if ch>1600.0 {220.0} else {0.0}
-        let cap_y: f64 = if ch<1200.0 {if cw>1400.0 {936.0} else {926.0}} else if ch>1600.0 {1560.0} else {1204.0}
-        let cap_w: f64 = if cw>1400.0 {1440.0} else {920.0}
+        let cap_y: f64 = if ch<1200.0 {if is_wide {936.0} else {926.0}} else if ch>1600.0 {1560.0} else {1204.0}
+        let cap_w: f64 = if is_wide {1440.0} else {920.0}
         let src_y: f64 = if ch<1200.0 {1024.0} else if ch>1600.0 {1810.0} else {1368.0}
         let foot: f64 = if ch<1200.0 {if sc.captions {890.0} else {1010.0}} else if ch>1600.0 {if sc.captions {1490.0} else {1760.0}} else {if sc.captions {1130.0} else {1330.0}}
         let p=Page {frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
             rest:settle(frame,sc.story.frames.to_f64()-16.0,10.0),gain:gain*theme_gain,body:enter*leave*theme_gain,lift:0.0,shift,theme_gain,
-            floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th:th.clone(),beats:move beats,stage_s,stage_tx,stage_ty}
+            floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th:th.clone(),beats:move beats,stage_s,stage_tx,stage_ty,wide:is_wide}
         let dye=ui.Color.mix_srgb(th.page,th.accent,flood.to_f32())
         let channels=levels(sc.story,frame)
         let lifted=layout!="rig" && !sc.fx.ids.is_empty() && channels[0]+channels[1]+channels[2]+channels[3]+channels[4]>0.0

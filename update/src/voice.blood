@@ -323,7 +323,7 @@ pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env
         while cue<sizes.len() && got<want { got+=sizes[cue]; cue+=1 }
         if got!=want { fail Issue { line: e.line, code: "U2", detail: "Edge TTS split this line differently than it was written. End it with a full stop and spell out symbols" } }
         let dry="$folder/line$i.wav"
-        let trim="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.01"
+        let trim="silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.04"
         if !cached || !(std.sys.Fs.exists(dry) ?? false) {
             let tag="$folder/line$i.gemini"
             if std.sys.Fs.exists(tag) ?? false { std.sys.Fs.remove(tag) catch { _ => fail refuse("Cannot invalidate $tag") } }

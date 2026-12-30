@@ -36,6 +36,27 @@ priv fn rig_spans(s: Story) -> Vec<RigSpan> {
     out
 }
 
+/// Keep dense stockinette knit MP4s under 10 MB with a clean CRF/maxrate pass when needed.
+priv fn compact_knit(film: str) needs { std.sys.Process } fails { Issue } {
+    let probe=std.sys.command("stat")
+    probe.args=["-f","%z",film.clone()]
+    let out=std.sys.Process.run(probe) catch { _ => return }
+    let bytes=std.num.parse_u64(out.stdout.trim()) ?? 0u64
+    if bytes<=9961472u64 { return }
+    let tmp="$film.compact.mp4"
+    let cmd=std.sys.command("ffmpeg")
+    cmd.args=["-v","error","-y","-i",film.clone(),"-c:v","libx264","-pix_fmt","yuv420p","-crf","23","-maxrate","3200k","-bufsize","6400k","-c:a","copy",tmp.clone()]
+    let _=std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail Issue { line: 0, code: "U2", detail: "ffmpeg knit compact failed: ${output.stderr.trim()}" }
+        std.sys.IoError { .. } => fail Issue { line: 0, code: "U2", detail: "Cannot start ffmpeg for knit compact" }
+    }
+    let mv=std.sys.command("mv")
+    mv.args=["-f",tmp,film.clone()]
+    let _=std.sys.Process.run(mv) catch {
+        _ => fail Issue { line: 0, code: "U2", detail: "Failed to replace $film with compacted knit video" }
+    }
+}
+
 priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process } fails { Issue } {
     if spans.is_empty() || film.is_empty() { return }
     let args: Vec<str> = ["-v","error","-y","-i",film.clone()]
@@ -209,6 +230,8 @@ pub fn main() -> u8 {
             cuts.push(e.frame*1000000000u64/30u64)
             turn+=1
         }
+        let has_knit=false
+        for sh in story.shades { if sh.active[4] { has_knit=true } }
         let rigs=rig_spans(story)
         try {
             params.apply_cli_overrides()?
@@ -239,6 +262,11 @@ pub fn main() -> u8 {
                     std.sys.Stdio.eprintln(summary)
                     if !checking && !rigs.is_empty() && !film_out.is_empty() {
                         try { composite_rigs(rigs,film_out)? } catch {
+                            e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
+                        }
+                    }
+                    if !checking && has_knit && !film_out.is_empty() {
+                        try { compact_knit(film_out)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
                         }
                     }

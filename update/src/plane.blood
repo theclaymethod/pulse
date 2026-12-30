@@ -12,6 +12,16 @@ priv fn graph_y(kind:str,x:f64)->f64 {
     }
 }
 
+priv fn graph_dy(kind:str,x:f64)->f64 {
+    match kind {
+        "sin" => std.f64.cos(x)
+        "cos" => 0.0-std.f64.sin(x)
+        "parabola" => 2.0*x
+        "exp" => std.f64.exp(x)
+        _ => 1.0
+    }
+}
+
 priv fn arrow(mut pen:bloodshot.Sketch,x:f64,y:f64,dx:f64,dy:f64,w:f64,ink:ui.Color) {
     let len=std.f64.hypot(dx,dy)
     if len<0.1 { return }
@@ -62,6 +72,12 @@ priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodsho
             if t>=done { break }
         }
         goal=Aim {x:cx+x*step,y:cy-y*step}
+        // Live animated tangent riding the moving curve tip.
+        let slope=graph_dy(e.extra,x)
+        let norm=std.f64.hypot(1.0,slope)
+        let tx=0.68*step/norm
+        let ty=-0.68*step*slope/norm
+        stroke(mut pen,goal.x-tx,goal.y-ty,goal.x+tx,goal.y+ty,4.5,hot(th,g*ease(done,0.0,0.08)*0.9))
         disc(mut pen,goal.x,goal.y,10.0,color)
         let name=match e.extra { "sin"=>"sin(x)", "cos"=>"cos(x)", "parabola"=>"x²", "exp"=>"exp(x)", _=>"y = x" }
         readout(mut view,mut stage,"${ck}function",name,980.0-pitch*0.5,1076.0,pitch-22.0,face(48.0,th.head,color))

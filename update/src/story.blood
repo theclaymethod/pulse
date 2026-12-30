@@ -996,7 +996,7 @@ priv fn place_map(mut s: Story, line: u64) fails { Issue } {
 
 priv const BEAT: u64 = 14
 priv const BREATH: u64 = 6
-priv const TAIL: u64 = 14
+priv const TAIL: u64 = 24
 
 /// True for a cue that is heard: a say cue, or a statement, hook or stamp when the story has no say cues.
 pub fn voiced(s: Story, e: Event) -> bool {
@@ -1027,7 +1027,7 @@ pub fn lint(s: Story) fails { Issue } {
             at=std.num.max(at,e.frame+(next-e.frame)*(count-1)/count)
         }
     }
-    if s.frames>at+STILL {
+    if s.frames>at+STILL+10 {
         if holds.is_empty() { first=line }
         let tenths=(s.frames-at+2)/3
         holds.push("\n  line $line: the last picture holds for ${tenths/10}.${tenths%10} s")

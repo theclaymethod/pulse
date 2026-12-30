@@ -109,7 +109,8 @@ priv fn stick_figure(mut pen:bloodshot.Sketch,th:Theme,g:Pose,target:Aim,head:Ai
 }
 
 priv fn bird_figure(mut pen:bloodshot.Sketch,g:Pose,target:Aim,head:Aim,alt:bool) {
-    let (x,y)=(MID+27.0*g.spine_lean,EYE-39.0*g.hop)
+    let lift=82.0*g.hop
+    let (x,y)=(MID+27.0*g.spine_lean,EYE-lift)
     let body_c=if alt {ui.Color.srgb(24u8,186u8,232u8,1.0)} else {ui.Color.srgb(245u8,12u8,158u8,1.0)}
     let shade_c=if alt {ui.Color.srgb(14u8,136u8,182u8,1.0)} else {ui.Color.srgb(190u8,6u8,126u8,1.0)}
     let wing_near=if alt {ui.Color.srgb(18u8,156u8,204u8,1.0)} else {ui.Color.srgb(214u8,8u8,142u8,1.0)}
@@ -122,7 +123,7 @@ priv fn bird_figure(mut pen:bloodshot.Sketch,g:Pose,target:Aim,head:Aim,alt:bool
         let leg=if d<0.0 {bill_bot} else {bill_top}
         let step=d*g.stride*27.0
         let ankle=x+12.0*d+step
-        let floor=EYE+130.0-std.f64.max(0.0,step)*0.7-31.0*std.f64.max(0.0,g.hop-0.3)
+        let floor=EYE+130.0-std.f64.max(0.0,step)*0.7-72.0*std.f64.max(0.0,g.hop-0.2)
         capsule(mut pen,x+10.0*d,y+72.0,ankle,floor-2.0,8.5,leg)
         capsule(mut pen,ankle-4.0,floor,ankle+24.0,floor,13.5,leg)
     }
@@ -295,7 +296,7 @@ priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View
         let drift=if cue.pose=="walk" {60.0*ease(age,0.0,end-card.frame.to_f64())-30.0} else {0.0}
         let x=(if duo {MID-facing*(MID-plan.x)} else {plan.x})+facing*drift*plan.size
         let y=plan.y+22.0*(1.0-enter)
-        let hy=EYE-39.0*g.hop
+        let hy=EYE-(if cue.rig.starts_with("bird") {82.0} else {39.0})*g.hop
         let head=if cue.rig.starts_with("bird") {Aim {x:MID+14.0+38.0*g.spine_lean+8.0*g.head_tilt,y:hy-68.0}}
             else if cue.rig.starts_with("pi") {Aim {x:MID+8.0+42.0*g.spine_lean,y:hy-36.0}}
             else {Aim {x:MID+42.0*g.spine_lean+20.0*g.head_tilt,y:hy-94.0}}

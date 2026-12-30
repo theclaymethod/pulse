@@ -21,6 +21,9 @@ priv fn unchanged(path: str, pin: str) -> str needs { std.sys.Fs } fails { Fault
     move hash
 }
 
+@derive(std.Json)
+priv struct EmitReport { frame: str, painter: str, checksum: str, channels: Vec<Channel>, diagnostics: Vec<Diagnostic> }
+
 fn emit(opt: Options, f: Frame, t: Theme, zip: Archive) -> str needs { std.sys.Fs } fails { Fault } {
     let path = opt.output
     let stem = path[0..path.len()-6].clone()
@@ -39,5 +42,5 @@ fn emit(opt: Options, f: Frame, t: Theme, zip: Archive) -> str needs { std.sys.F
         std.sys.Fs.write_atomic(path,bytes) catch { _ => fail bad("Cannot write $path") }
         std.sys.Fs.write_atomic(pin,"$hash\n") catch { _ => fail bad("Painter written but pin failed at $pin. Check the pair before retrying.") }
     }
-    "{\"frame\":${std.json.encode(f.nodes[0].name)},\"painter\":${std.json.encode(path)},\"checksum\":\"$hash\",\"channels\":${std.json.encode(p.channels)},\"diagnostics\":${std.json.encode(notes)}}"
+    std.json.encode(EmitReport { frame:f.nodes[0].name.clone(),painter:path.clone(),checksum:move hash,channels:move p.channels,diagnostics:move notes })
 }

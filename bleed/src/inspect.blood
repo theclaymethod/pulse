@@ -80,16 +80,19 @@ fn lint(f: Frame) -> Vec<Diagnostic> fails { Fault } {
 @derive(std.Json)
 priv struct Summary { id: str, name: str, bounds: Bounds, channels: Vec<Channel> }
 
+@derive(std.Json)
+priv struct InspectReport { mode: str, frames: Vec<Summary>, nodes: Vec<Node>, diagnostics: Vec<Diagnostic> }
+
 fn inspect(scenes: Vec<Frame>, t: Theme) -> str fails { Fault } {
     let summaries = Vec.new<Summary>()
-    let nodes = Vec.new<str>()
+    let nodes = Vec.new<Node>()
     let notes = Vec.new<Diagnostic>()
     for f in scenes {
         let root = f.nodes[0]
         let p = compile(f,t,"preview")?
         summaries.push(Summary { id:root.id.clone(),name:root.name.clone(),bounds:root.bounds,channels:move p.channels })
-        for n in f.nodes { nodes.push(std.json.encode(n)) }
+        for n in f.nodes { nodes.push(n.clone()) }
         for note in lint(f)? { notes.push(note.clone()) }
     }
-    "{\"mode\":${std.json.encode(t.mode)},\"frames\":${std.json.encode(summaries)},\"nodes\":[${std.text.join(nodes,",")}],\"diagnostics\":${std.json.encode(notes)}}"
+    std.json.encode(InspectReport { mode:t.mode.clone(),frames:move summaries,nodes:move nodes,diagnostics:move notes })
 }

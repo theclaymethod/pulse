@@ -84,6 +84,12 @@ pub fn run(opt: Options) -> str needs { std.sys.Fs } fails { Fault } {
     inspect(doc.scenes,doc.tokens)?
 }
 
+@derive(std.Json)
+priv struct ErrorNote { severity: str = "error", message: str }
+
+@derive(std.Json)
+priv struct ErrorReport { frames: Vec<str> = [], nodes: Vec<str> = [], diagnostics: Vec<ErrorNote> }
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -91,8 +97,8 @@ pub fn main() -> u8 {
         let opt = options(args) catch { err => { std.sys.Stdio.eprintln(err.message); return 2 } }
         let result = run(opt) catch { err => {
             if opt.command=="inspect" {
-                let msg = std.json.encode(err.message)
-                std.sys.Stdio.write_out("{\"frames\":[],\"nodes\":[],\"diagnostics\":[{\"severity\":\"error\",\"message\":$msg}]}\n") catch { _ => { std.sys.Stdio.eprintln("Failed to write stdout"); return 1 } }
+                let line = std.json.encode(ErrorReport { diagnostics:[ErrorNote { message:err.message.clone() }] })
+                std.sys.Stdio.write_out("$line\n") catch { _ => { std.sys.Stdio.eprintln("Failed to write stdout"); return 1 } }
             } else { std.sys.Stdio.eprintln("bleed-blood: ${err.message}") }
             return 1
         } }

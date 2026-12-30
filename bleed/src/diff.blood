@@ -51,9 +51,18 @@ priv fn token_delta(a: Theme, b: Theme) -> Vec<TokenDelta> {
 @derive(Copy)
 priv struct Location { frame: u64, node: u64 }
 
-priv fn node_delta(a: Vec<Frame>, b: Vec<Frame>) -> str fails { Fault } {
+@derive(std.Json)
+priv struct NodeDelta { id: str, change: str, before: Option<Node> = .None, after: Option<Node> = .None }
+
+@derive(std.Json)
+priv struct SideReport { mode: str, contrast: Vec<Contrast>, diagnostics: Vec<Diagnostic> }
+
+@derive(std.Json)
+priv struct DiffReport { before: SideReport, after: SideReport, tokens: Vec<TokenDelta>, nodes: Vec<NodeDelta> }
+
+priv fn node_delta(a: Vec<Frame>, b: Vec<Frame>) -> Vec<NodeDelta> fails { Fault } {
     let remaining = Map.new<str,Location>()
-    let out = Vec.new<str>()
+    let out = Vec.new<NodeDelta>()
     for i in 0..b.len() {
         for j in 0..b[i].nodes.len() {
             let id = b[i].nodes[j].id
@@ -65,30 +74,28 @@ priv fn node_delta(a: Vec<Frame>, b: Vec<Frame>) -> str fails { Fault } {
     for f in a {
         for n in f.nodes {
             if !seen.insert(n.id.clone()) { fail bad("Ambiguous expanded node ID ${n.id}") }
-            let id = std.json.encode(n.id)
-            let before = std.json.encode(n)
             if remaining.remove(n.id) is .Some(loc) {
-                let after = std.json.encode(b[loc.frame].nodes[loc.node])
-                if before==after { continue }
-                out.push("{\"id\":$id,\"change\":\"changed\",\"before\":$before,\"after\":$after}")
+                let after = b[loc.frame].nodes[loc.node]
+                if std.json.encode(n)==std.json.encode(after) { continue }
+                out.push(NodeDelta { id:n.id.clone(),change:"changed",before:.Some(n.clone()),after:.Some(after.clone()) })
             } else {
-                out.push("{\"id\":$id,\"change\":\"removed\",\"before\":$before,\"after\":null}")
+                out.push(NodeDelta { id:n.id.clone(),change:"removed",before:.Some(n.clone()) })
             }
         }
     }
     for f in b {
         for n in f.nodes {
             if remaining.contains(n.id) {
-                out.push("{\"id\":${std.json.encode(n.id)},\"change\":\"added\",\"before\":null,\"after\":${std.json.encode(n)}}")
+                out.push(NodeDelta { id:n.id.clone(),change:"added",after:.Some(n.clone()) })
             }
         }
     }
-    std.text.join(out,",")
+    move out
 }
 
 // Theme-only documents have no text boxes. Match named role pairs within
 // the same collection and group, never arbitrary combinations of swatches.
-priv fn report(doc: Document) -> str fails { Fault } {
+priv fn report(doc: Document) -> SideReport fails { Fault } {
     let audit = Audit {}
     for f in doc.scenes {
         let _ = compile(f,doc.tokens,"preview")?
@@ -112,13 +119,13 @@ priv fn report(doc: Document) -> str fails { Fault } {
             }
         }
     }
-    "{\"mode\":${std.json.encode(doc.tokens.mode)},\"contrast\":${std.json.encode(audit.checks)},\"diagnostics\":${std.json.encode(audit.notes)}}"
+    SideReport { mode:doc.tokens.mode.clone(),contrast:move audit.checks,diagnostics:move audit.notes }
 }
 
 fn diff(a: Document, b: Document) -> str fails { Fault } {
-    let left = report(a)?
-    let right = report(b)?
+    let before = report(a)?
+    let after = report(b)?
     let tokens = token_delta(a.tokens,b.tokens)
     let nodes = node_delta(a.scenes,b.scenes)?
-    "{\"before\":$left,\"after\":$right,\"tokens\":${std.json.encode(tokens)},\"nodes\":[$nodes]}"
+    std.json.encode(DiffReport { before:move before,after:move after,tokens:move tokens,nodes:move nodes })
 }

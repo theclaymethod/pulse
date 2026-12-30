@@ -77,10 +77,11 @@ Other CLI verbs:
 - `rig PATH [CAPTION]` — still (`.png`/`.jpg`) or clip (`.mp4`/`.mov`/`.webm`) with declarative overlays (normalized `0..1` coords from top-left):
   - `highlight X Y W H [LABEL]` · `click X Y [LABEL]` (pointer glide + ripple + click SFX) · `type X Y TEXT` · `zoom X Y SCALE` (`1` resets) · `loupe X Y W H [LABEL]` (%) · `hud A \| B*` · `wire LABEL X Y`.
 
-**Sound & timing:**
+**Sound, shaders & timing:**
 - `say TEXT` — spoken narration for the cues above it (auto-captioned; `--no-captions` hides).
 - `pause 0.4s` / `pause 350ms` — breathing room after a `say` cue.
 - `sfx KIND` — `tick`, `hit`, `rise`, `chime`, `buzz`, `pop`, `click`, `whoosh` (replaces automatic card ticks; `--no-sfx` mutes effects).
+- `shader NAME...` — sound-driven Metal shaders that read the finished soundtrack (`field`, `ribbon`, `beat`, `ink`, or `none`; combinable on one line like `shader field ribbon`, cross-fading over 1/3 s and resting cleanly during `rig`).
 - `theme MODE` — switch Bleed mode mid-film.
 
 ## 15 Bleed Themes (`update/themes/update.bleed`)
@@ -118,6 +119,18 @@ Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card
 
 - Default `--rate` is `+50%` (`1.5×`); use `+60%` (`1.6×`) for brisk internal explainers (~4.7 words/s).
 - Takes are cached in `FILM.mp4.voice` (or `FILE.voice`); pass the same `-o`, `--voice`, and `--rate` to `--check` and render to synthesize once.
+
+## Trailer Format vs. Explainer Format
+
+Do **not** default a **launch trailer** request to an upbeat SaaS explainer. Pick the format from the goal:
+
+| | Explainer / Update (`update.pulse`) | Launch Trailer (Blood / Horror House Style) |
+|---|---|---|
+| **Palette & theme** | `Paper`, `Signal`, `kurzgesagt`, `xkcd`, `mustard`, `3b1b`, etc. | `update.bleed#blood` — stark crimson (`#CC1111`) on deep obsidian, zero pastel chrome |
+| **Voice & copy** | Brisk plain-English narration (`+50%`–`+60%`, 2–3 key points) | **Silent title cards** or **sparse deadpan `Charon`**; minimal 3–5 word ominous punchlines + tiny honest provenance captions |
+| **Sound design** | Clear narration + subtle `sfx` / light `music` bed | Heavy Bloodsynth low drone, heartbeat pulse, hard cut slams (`sfx hit`), tension buzzer on glitches, and **true silence** before the final title slam |
+| **Pacing & motion** | Steady teaching beats (`15–35 s`, `1080×1440` portrait) | Hard rhythmic cuts (`30–40 s`, `1920×1080` widescreen or `1080×1440`), `shader beat` / `shader field`, real product footage filling ~90% of the frame, isolated single-object rhythm breaks |
+| **References** | `update/examples/`, `update/explainers/` | `launch/pulse/v5`, `launch/pulse/trailer` |
 
 ## Top Pitfalls
 

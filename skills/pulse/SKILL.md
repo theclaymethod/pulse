@@ -81,15 +81,16 @@ Other CLI verbs:
 - `say TEXT` — spoken narration for the cues above it (auto-captioned; `--no-captions` hides).
 - `pause 0.4s` / `pause 350ms` — breathing room after a `say` cue.
 - `sfx KIND` — `tick`, `hit`, `rise`, `chime`, `buzz`, `pop`, `click`, `whoosh` (replaces automatic card ticks; `--no-sfx` mutes effects).
-- `shader NAME...` — sound-driven Metal shaders that read the finished soundtrack (`field`, `ribbon`, `beat`, `ink`, or `none`; combinable on one line like `shader field ribbon`, cross-fading over 1/3 s and resting cleanly during `rig`).
+- `shader NAME...` — sound-driven Metal shaders that read the finished soundtrack (`field`, `ribbon`, `beat`, `ink`, `knit`, or `none`; combinable on one line like `shader field ribbon`, cross-fading over 1/3 s and resting cleanly during `rig`).
 - `theme MODE` — switch Bleed mode mid-film.
 
-## 15 Bleed Themes (`update/themes/update.bleed`)
+## 16 Bleed Themes (`update/themes/update.bleed`)
 
-Pass `--theme update/themes/update.bleed#MODE`. All 15 modes enforce `>= 7:1` ink contrast and `>= 3.1:1` fading hue contrast:
+Pass `--theme update/themes/update.bleed#MODE`. All 16 modes enforce `>= 7:1` ink contrast and `>= 3.1:1` fading hue contrast:
 
 - **4 Base:** `Paper` (light serif), `Signal` (dark mono), `Blueprint` (deep blue/yellow), `Poster` (yellow/blue rounded).
 - **11 Creator:** `kurzgesagt`, `xkcd`, `mustard`, `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
+- **Knit:** `knit` (black wool, bone type, crimson yarn). Pair it with `shader knit` before the first card: type and charts are dyed into real stitches, each cut pulls the thread until the piece comes undone and knits the next card in, and beats tug stitches loose. `surface ink` gives light wool and `stamp` crimson. Hold cards for 2 s or more. Not combinable with `shader ink`.
 - The `idiom` token selects clean lines, vector stars and rings, wobbly ink or a drafting grid. Legacy `mascot` values are accepted and draw nothing.
 
 ## Acting and geometry

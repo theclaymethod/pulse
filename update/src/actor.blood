@@ -385,6 +385,7 @@ priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.
     stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),
         tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+26.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
     view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+    if p.print.knit { p.print.placed(1.0,k,x-MID+k*drift,y-EYE+26.0*(1.0-enter)).over(true,p.frame,mut stage) }
     stage.layer_end(view)
     if !cue.bubble.is_empty() {
         balloon(cue,th,"$key.bubble",x,y,side,a*ease(age,7.0,9.0),mut view,mut stage)

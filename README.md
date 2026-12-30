@@ -34,10 +34,11 @@ bin/pulse update update/explainers/intent-debt.pulse \
 bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
 ```
 
-## 15 Built-in Themes (`update/themes/update.bleed`)
+## 16 Built-in Themes (`update/themes/update.bleed`)
 
 - **4 Base:** `Paper` (light serif), `Signal` (dark mono), `Blueprint` (deep blue/yellow), `Poster` (yellow/blue rounded).
 - **11 Creator:** `kurzgesagt` (stars and rings), `xkcd` (hand-drawn ink), `mustard` (drafting grid and crosshairs), `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
+- **Knit:** `knit` (black wool, bone type and a crimson yarn that unravels on every cut). Pair it with `shader knit`.
 
 See [skills/pulse/SKILL.md](skills/pulse/SKILL.md) for the complete agent reference and [LICENSE](LICENSE) (MIT).
 

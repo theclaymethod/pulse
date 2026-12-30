@@ -123,6 +123,10 @@ SHADERS    Metal shaders that follow the finished soundtrack, frame by frame
     ribbon             the voice as a ribbon above the captions, low pitch in the middle, high at the tips
     beat               a rule above the captions. Each beat runs a spark along it. sfx hit sweeps the frame.
     ink                prints the frame as ink on paper: a wobbling line, grain, the accent out of register
+    knit               makes the frame a piece of knitting. Words and shapes are dyed into the stitches,
+                       every cut pulls the thread until the piece comes undone, then knits the next
+                       picture in, and each beat tugs stitches loose. Use it with --theme ...#knit.
+                       surface ink knits a card in light wool. Write ink or knit, not both.
   Beats are the kicks in the music and every sfx cue. With neither, each card is a beat.
 
 THE CHECK REFUSES A DULL FILM

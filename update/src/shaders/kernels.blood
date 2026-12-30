@@ -44,6 +44,20 @@ inline void px_over(device uchar4 *img, uint idx, float3 lin, float cover, float
     float3 o = clamp(bm_to_srgb(max(lin, 0.0f) * k + own * (1.0f - k)) + dither * oa, 0.0f, 1.0f);
     img[idx] = uchar4(uchar(o.z * 255.0f + 0.5f), uchar(o.y * 255.0f + 0.5f), uchar(o.x * 255.0f + 0.5f), uchar(oa * 255.0f + 0.5f));
 }
+inline float4 px_tap(const device uchar4 *src, float2 at, constant BmCustomUni &u) {
+    float2 t = clamp(at - 0.5f, float2(0.0f), float2(float(max(u.w, 1u) - 1u), float(max(u.h, 1u) - 1u)));
+    uint x0 = uint(t.x);
+    uint y0 = uint(t.y);
+    uint x1 = min(x0 + 1u, max(u.w, 1u) - 1u);
+    uint y1 = min(y0 + 1u, max(u.h, 1u) - 1u);
+    float2 f = t - float2(float(x0), float(y0));
+    float4 a = float4(src[y0 * u.stride + x0]);
+    float4 b = float4(src[y0 * u.stride + x1]);
+    float4 c = float4(src[y1 * u.stride + x0]);
+    float4 d = float4(src[y1 * u.stride + x1]);
+    float4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * (1.0f / 255.0f);
+    return float4(m.z, m.y, m.x, m.w);
+}
 "
 
 /// The luminous field. It lights the page: slow orbs that circle the
@@ -273,20 +287,6 @@ kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
 /// and the page takes fibre, mottle and grain. In a layer, which has no page, it wobbles and
 /// thins the ink and leaves the paper to the frame under it.
 priv const INK_MSL: str = "
-inline float4 px_tap(const device uchar4 *src, float2 at, constant BmCustomUni &u) {
-    float2 t = clamp(at - 0.5f, float2(0.0f), float2(float(max(u.w, 1u) - 1u), float(max(u.h, 1u) - 1u)));
-    uint x0 = uint(t.x);
-    uint y0 = uint(t.y);
-    uint x1 = min(x0 + 1u, max(u.w, 1u) - 1u);
-    uint y1 = min(y0 + 1u, max(u.h, 1u) - 1u);
-    float2 f = t - float2(float(x0), float(y0));
-    float4 a = float4(src[y0 * u.stride + x0]);
-    float4 b = float4(src[y0 * u.stride + x1]);
-    float4 c = float4(src[y1 * u.stride + x0]);
-    float4 d = float4(src[y1 * u.stride + x1]);
-    float4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * (1.0f / 255.0f);
-    return float4(m.z, m.y, m.x, m.w);
-}
 inline float px_plate(float3 seen, float3 page, float3 accent) {
     float3 axis = accent - page;
     float span = max(dot(axis, axis), 0.0004f);
@@ -352,12 +352,13 @@ kernel void px_ink(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[b
 }
 "
 
-/// The four kernels in the order Fx keeps their ids: field, ribbon, beat, ink.
+/// The kernels in the order Fx keeps their ids: field, ribbon, beat, ink, knit.
 pub fn kernels(map: str) -> Vec<bloodshot.gpu.CustomShaderSpec> {
     let out=Vec.new<bloodshot.gpu.CustomShaderSpec>()
     out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_field",entry:"px_field",msl:"$SHARED_MSL$FIELD_MSL"})
     out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_ribbon",entry:"px_ribbon",msl:"$SHARED_MSL$RIBBON_MSL",data_map:map.clone()})
     out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_beat",entry:"px_beat",msl:"$SHARED_MSL$BEAT_MSL",data_map:map.clone()})
     out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_ink",entry:"px_ink",msl:"$SHARED_MSL$INK_MSL"})
+    out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_knit",entry:"px_knit",msl:"$SHARED_MSL$KNIT_MSL"})
     out
 }

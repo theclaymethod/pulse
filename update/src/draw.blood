@@ -1926,7 +1926,7 @@ impl bloodshot.Painter for Screen {
             let born=if cards {card.frame.to_f64()} else {since.to_f64()}
             let cut=if after>0.0 {after} else if next.is_empty() {-1.0} else {until.to_f64()}
             let pose=std.f64.floor(frame+0.5)
-            sc.fx.wool(sc.story,dye,plain.page,ui.Color.mix_srgb(plain.accent,plain.ink,flood.to_f32()),pose,foot,sc.fx.heard.undone(pose,born,cut,foot,!sc.story.staged,cards && !sc.story.staged))
+            sc.fx.wool(sc.story,dye,plain.page,ui.Color.mix_srgb(plain.accent,plain.ink,flood.to_f32()),pose,foot,sc.fx.heard.undone(pose,born,cut,foot,!sc.story.staged))
         }
         let ground=ui.Color.mix_srgb(dye,plain.page,knit.to_f32())
         if lifted { sc.fx.backdrop(sc.story,th,ground,frame,foot,print,mut stage) }
@@ -1974,6 +1974,13 @@ impl bloodshot.Painter for Screen {
                 else if layout=="map" { topology(sc.story,p,mut view,mut stage,mut pen) }
                 else { trace(sc.story,p,mut cur,mut view,mut stage,mut pen) }
                 footer(sc.story,p,mut view,mut stage,mut pen)
+                if print.knit {
+                    cur.draw(p,mut pen)
+                    cur=Cursor {}
+                    let lines=pen
+                    pen=bloodshot.Sketch.new()
+                    view.canvas("lines",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(lines,mut c)})
+                }
                 print.over(true,frame,mut stage)
             }
             if lifted { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }

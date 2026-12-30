@@ -21,19 +21,19 @@ pub fn cloth_box(floor: f64) -> ui.Rect {
 
 /// Knitting comes undone from its last row down and is knitted from its first row up. So the thread
 /// is pulled out over twelve frames and is out four before the cut, taking the old picture with it, and
-/// the new picture is knitted in over the fourteen after it. In between, every beat pulls stitches
-/// out of the top row. `whole` is false where something stays on screen across the cut, and `tugged` lets a beat take whole rows.
+/// the new picture is knitted in over the fourteen after it. Both ease at each end, and the stitch the
+/// thread leaves from crosses the piece once, so the thread glides. In between it lies still: sound moves
+/// the cloth and the light and never the thread. `whole` is false where something stays on screen across the cut.
 /// The film poses the piece once a frame, as in stop motion. A shutter would smear stitches this fine into copies.
-pub fn Heard.undone(h: Heard, frame: f64, born: f64, next: f64, floor: f64, whole: bool, tugged: bool) -> Undone {
+pub fn Heard.undone(h: Heard, frame: f64, born: f64, next: f64, floor: f64, whole: bool) -> Undone {
     let deep=if whole {cloth_rows(floor)*0.92} else {0.0}
     let pulled=if next>0.0 {std.f64.clamp(1.0-(next-4.0-frame)/12.0,0.0,1.0)} else {0.0}
     let left=1.0-std.f64.clamp((frame-born)/14.0,0.0,1.0)
-    let struck=h.struck(frame)
-    let fast=deep*std.f64.max(pulled*pulled,left*left*left)
-    let rows=1.0+fast+(if tugged {2.0*struck} else {0.0})
-    let stitch=24.0-14.0*struck-3.0*h.loud(frame)-6.0*std.f64.sin(fast*0.19)
-    Undone {rows,stitch,reel:h.travelled(frame)*3.0+struck*5.0+fast*0.9}
+    let out=std.f64.max(eased(pulled),1.0-eased(1.0-left*left))
+    Undone {rows:1.0+deep*out,stitch:if whole {24.0-11.0*out} else {24.0},reel:h.travelled(frame)*3.0}
 }
+
+priv fn eased(x: f64) -> f64 { x*x*(3.0-2.0*x) }
 
 /// Knitting. One yarn of four plies, each a bundle of hairs twisted the other way, runs through
 /// every stitch. A hair is too thin to have sides, so it shines where the light crosses it and is
@@ -50,14 +50,18 @@ constant float kn_twist = 0.135f;
 struct KnHit { float h; float across; float along; float2 run; float2 stitch; float side; float r; float dip; };
 struct KnPull { float rows; float stitch; float count; float struck; float loud; float age; float force; float reel; };
 
+inline float2 kn_lie(float2 p) {
+    return float2(4.2f * sin(p.y / 190.0f + 0.6f) + 1.6f * sin(p.y / 71.0f + p.x / 330.0f),
+                  4.6f * sin(p.x / 235.0f + 1.1f) + 1.4f * sin(p.x / 83.0f + 2.0f));
+}
+
+/// a beat runs through the cloth below the open row, which holds still because the thread hangs from it
 inline float2 kn_sway(float2 p, thread const KnPull &k) {
-    float2 d = float2(4.2f * sin(p.y / 190.0f + 0.6f) + 1.6f * sin(p.y / 71.0f + p.x / 330.0f),
-                      4.6f * sin(p.x / 235.0f + 1.1f) + 1.4f * sin(p.x / 83.0f + 2.0f));
     float2 from = p - float2(1044.0f, 80.0f);
     float away = length(from);
     float e = (away - k.age * 1500.0f) / 120.0f;
-    float wave = k.force * exp(-k.age * 2.6f) * exp(-e * e);
-    return d + from / max(away, 1.0f) * wave * 9.0f * sin(e * 2.2f);
+    float wave = k.force * exp(-k.age * 2.6f) * exp(-e * e) * smoothstep(30.0f, 220.0f, p.y - kn_origin.y - k.rows * kn_cell.y);
+    return kn_lie(p) + from / max(away, 1.0f) * wave * 9.0f * sin(e * 2.2f);
 }
 
 inline bool kn_there(float2 st, thread const KnPull &k) {
@@ -174,80 +178,77 @@ inline float3 kn_seen(float3 dye, float2 p, thread const KnHit &hit, thread cons
     return kn_wool(dye, hit, lamp, calm) * mix(shadow, 1.0f, calm) * mix(kn_pool(p, k), 1.0f, max(calm, 0.55f * smoothstep(0.05f, 0.4f, px_lum(dye))));
 }
 
-struct KnLine { float from; float to; float base; float rise; float amp; float wave; float reel; float keep; };
+struct KnEnd { float2 a; float2 b; float2 c; float len; float amp; float fade; float shift; };
 
-inline float2 kn_path(float x, thread const KnLine &l) {
-    float t = clamp((x - l.from) / max(l.to - l.from, 1.0f), 0.0f, 1.0f);
-    float ends = smoothstep(0.0f, 26.0f, x - l.from) * (l.keep > 0.5f ? smoothstep(0.0f, 26.0f, l.to - x) : 1.0f - smoothstep(0.40f, 0.82f, t));
-    float a = l.amp * ends;
-    float at = x / l.wave * 6.28318f + l.reel;
-    return float2(x - a * 0.55f * sin(2.0f * at), l.base - l.rise * pow(t, 2.1f) + a * sin(at));
+/// The pulled end hangs in one curve from the open stitch to the corner. Every number here is a smooth
+/// function of how far the piece is undone, so the curve cannot jump from one frame to the next.
+inline KnEnd kn_end(thread const KnPull &k) {
+    KnEnd l;
+    float pull = clamp((k.rows - 1.0f) / max(k.count, 1.0f), 0.0f, 1.0f);
+    float going = smoothstep(0.0f, 0.35f, pull);
+    l.a = kn_origin + float2(k.stitch + 0.1f, k.rows + 0.3f) * kn_cell;
+    l.a += kn_lie(l.a);
+    l.c = float2(1118.0f, 6.0f);
+    l.len = length(l.c - l.a);
+    l.b = 0.5f * (l.a + l.c) + float2(0.0f, 24.0f + 0.12f * l.len);
+    l.amp = mix(4.6f, 8.0f, going);
+    l.fade = mix(80.0f, 170.0f, going);
+    l.shift = 3.0f * pull;
+    return l;
 }
 
-inline void kn_strand(thread KnHit &best, float2 p, thread const KnLine &l, float r) {
-    if (l.to - l.from < 2.0f || p.x < l.from - 14.0f || p.x > l.to + 14.0f) return;
-    float t = clamp((p.x - l.from) / max(l.to - l.from, 1.0f), 0.0f, 1.0f);
-    float reach = l.amp + r + 3.0f + l.rise * 0.10f;
-    if (abs(p.y - l.base + l.rise * pow(t, 2.1f)) > reach) return;
-    float low = max(p.x - l.wave * 0.7f, l.from);
-    float high = min(p.x + l.wave * 0.7f, l.to);
-    if (high <= low) return;
-    float stride = (high - low) / 28.0f;
-    float2 a = kn_path(low, l);
-    float near = 1e9f;
-    float along = low;
-    float2 at = a;
-    for (int i = 1; i <= 28; i++) {
-        float x = low + stride * float(i);
-        float2 b = kn_path(x, l);
-        float2 ab = b - a;
-        float u = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4f), 0.0f, 1.0f);
-        float2 gap = p - a - ab * u;
-        float d = dot(gap, gap);
-        if (d < near) { near = d; along = x - stride * (1.0f - u); at = a + ab * u; }
-        a = b;
-    }
-    float2 dir = normalize(kn_path(along + 0.6f, l) - kn_path(along - 0.6f, l) + float2(1e-4f, 0.0f));
-    float2 gap = p - at;
-    float side = gap.x * -dir.y + gap.y * dir.x;
-    kn_take(best, (side < 0.0f ? -1.0f : 1.0f) * sqrt(near), along * 1.5f, 6.0f, r, dir, float2(3.0f, 5.0f), 0.0f);
+inline float2 kn_hang(float t, thread const KnEnd &l) {
+    return mix(mix(l.a, l.b, t), mix(l.b, l.c, t), t);
 }
 
-inline void kn_turn(thread KnHit &best, float2 p, float x, float y0, float y1, float side, float r) {
-    float2 q = p - float2(x, 0.5f * (y0 + y1));
-    if (q.x * side < 0.0f) return;
-    float round_ = 0.5f * abs(y1 - y0);
-    float away = length(q);
-    if (away < 0.1f) return;
-    float2 out = q / away;
-    kn_take(best, (away - round_) * side, atan2(q.y, q.x) * round_, 6.0f, r, float2(-out.y, out.x) * side, float2(3.0f, 5.0f), 0.0f);
+inline float2 kn_heading(float t, thread const KnEnd &l) {
+    return 2.0f * mix(l.b - l.a, l.c - l.b, t);
 }
 
-/// one yarn: out of the last stitch, along the row, back over itself, and off to whoever pulls it
-inline KnHit kn_loose(float2 p, thread const KnPull &k) {
+/// fresh out of its stitch the yarn still ripples; the ripples lengthen and flatten as it is drawn tight
+inline float2 kn_path(float t, thread const KnEnd &l) {
+    float s = t * l.len;
+    float2 dir = normalize(kn_heading(t, l));
+    float a = l.amp * smoothstep(0.0f, 24.0f, s) * exp(-s / l.fade);
+    float ease_ = 1.6f * l.fade;
+    float at = 6.28318f * ease_ / 36.0f * log(1.0f + s / ease_) - l.shift;
+    return kn_hang(t, l) + float2(dir.y, -dir.x) * a * sin(at) - dir * a * 0.30f * sin(2.0f * at);
+}
+
+inline KnHit kn_loose(float2 p, thread const KnEnd &l) {
     KnHit best;
     best.h = -99.0f; best.across = 0.0f; best.along = 0.0f; best.run = float2(1.0f, 0.0f);
     best.stitch = float2(3.0f, 5.0f); best.side = 0.0f; best.r = kn_r; best.dip = 0.0f;
     float r = 5.6f;
-    float edge = kn_origin.y + (k.rows + smoothstep(1.0f, 3.0f, k.rows) * 0.5f) * kn_cell.y;
-    float from = kn_origin.x + (k.stitch + 0.1f) * kn_cell.x;
-    float fast = smoothstep(2.6f, 11.0f, k.rows);
-    float right = mix(from, 1000.0f, fast);
-    float left = mix(from, 84.0f, fast);
-    float y0 = edge + 4.0f;
-    float y1 = y0 - 40.0f * fast;
-    float y2 = y1 - 48.0f * fast;
-    float hum = (1.5f + 5.0f * k.loud) * sin(k.reel * 2.1f + p.x * 0.012f) * smoothstep(from, 1080.0f, p.x);
-    if (fast > 0.02f) {
-        KnLine first = { from, right, y0, 0.0f, 9.0f * fast, 30.0f, k.reel, 1.0f };
-        KnLine second = { left, right, y1, 0.0f, 10.0f * fast, 34.0f, -k.reel, 1.0f };
-        kn_strand(best, p, first, r);
-        kn_strand(best, p, second, r);
-        kn_turn(best, p, right, y0, y1, 1.0f, r);
-        kn_turn(best, p, left, y1, y2, -1.0f, r);
+    float2 chord = l.c - l.a;
+    float t = clamp(dot(p - l.a, chord) / dot(chord, chord), 0.0f, 1.0f);
+    for (int i = 0; i < 3; i++) {
+        float2 v = kn_heading(t, l);
+        t = clamp(t + dot(p - kn_hang(t, l), v) / max(dot(v, v), 1.0f), 0.0f, 1.0f);
     }
-    KnLine pull = { left, 1112.0f, y2, y2 - 14.0f, 10.5f, 34.0f, k.reel, 0.0f };
-    kn_strand(best, p + float2(0.0f, hum), pull, r);
+    float reach = 1.3f * l.amp * exp(-max(t * l.len - 30.0f, 0.0f) / l.fade);
+    if (length(p - kn_hang(t, l)) > reach + r + 2.0f) return best;
+    float window = (1.6f * reach + 8.0f) / l.len;
+    float low = max(t - window, 0.0f);
+    float stride = (min(t + window, 1.0f) - low) / 24.0f;
+    float2 a = kn_path(low, l);
+    float near = 1e9f;
+    float along = low;
+    float2 at = a;
+    for (int i = 1; i <= 24; i++) {
+        float2 b = kn_path(low + stride * float(i), l);
+        float2 ab = b - a;
+        float u = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4f), 0.0f, 1.0f);
+        float2 gap = p - a - ab * u;
+        float d = dot(gap, gap);
+        if (d < near) { near = d; along = low + stride * (float(i - 1) + u); at = a + ab * u; }
+        a = b;
+    }
+    float nudge = 0.8f / l.len;
+    float2 dir = normalize(kn_path(along + nudge, l) - kn_path(along - nudge, l));
+    float2 gap = p - at;
+    float side = gap.x * -dir.y + gap.y * dir.x;
+    kn_take(best, (side < 0.0f ? -1.0f : 1.0f) * sqrt(near), along * 620.0f, 6.0f, r, dir, float2(3.0f, 5.0f), 0.0f);
     return best;
 }
 
@@ -311,16 +312,18 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
         float2 cast2 = frame_pt - bend - float2(4.0f, 5.0f);
         float2 out2 = max(max(low - cast2, cast2 - high), 0.0f);
         float under = 0.62f * exp(-dot(out, out) / (34.0f * 34.0f)) + 0.30f * exp(-dot(out2, out2) / (9.0f * 9.0f));
+        KnEnd end_ = kn_end(k);
+        float3 still = normalize(float3(-0.52f, -0.62f, 0.62f));
         for (int i = 0; i < 4; i++) {
             float2 q = frame_pt + taps[i] * step_;
             float2 p = q - bend;
             KnHit hit = kn_cloth(p, k);
-            KnHit free_ = kn_loose(q, k);
+            KnHit free_ = kn_loose(q, end_);
             float3 c;
             if (free_.h > -90.0f) {
-                c = kn_wool(thread_, free_, kn_lamp(q, k), 0.0f) * 1.15f;
+                c = kn_wool(thread_, free_, still, 0.0f) * 1.15f;
             } else {
-                KnHit cast = kn_loose(q - float2(7.0f, 10.0f), k);
+                KnHit cast = kn_loose(q - float2(7.0f, 10.0f), end_);
                 float dim = cast.h > -90.0f ? 0.42f : 1.0f;
                 if (hit.h > -90.0f) c = kn_seen(dye, p, hit, k, 0.0f) * dim;
                 else {
@@ -353,7 +356,7 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
             nearby += float(src[uint(near.y) * u.stride + uint(near.x)].w) * (1.0f / 255.0f) * exp(-0.42f * float(x * x + y * y));
         }
     }
-    if (fine.w <= 0.0f && nearby <= 0.0f) return;
+    if (own.w <= 0.0f && fine.w <= 0.0f && nearby <= 0.0f) return;
     float pale = smoothstep(0.02f, 0.30f, px_lum(dye));
     float thick = 1.0f;
     float broad = 1.0f;

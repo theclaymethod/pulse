@@ -270,8 +270,8 @@ say The next picture can use any color of wool.
 Put `shader knit` before the first card. The picture becomes one piece of stockinette, 36 stitches wide, lying on the page with the end of its yarn pulled out of the corner. Captions and the credit stay on the plain page below it.
 
 - **Type and shapes are dye.** Large figures and bars end on whole stitches. Headlines keep their own outline, and labels are drawn flatter, so small type stays readable.
-- **A cut pulls the thread.** The piece comes undone from the top over twelve frames and the next card is knitted in from the bottom over fourteen. Give each card at least two seconds. Cards held with `keep` stay knitted, and only the top row moves.
-- **A beat tugs the yarn.** Each kick or `sfx` pulls stitches out of the top row and sends a ripple across the cloth.
+- **A cut pulls the thread.** The piece comes undone from the top over twelve frames and the next card is knitted in from the bottom over fourteen. Give each card at least two seconds. Cards held with `keep` stay knitted.
+- **A beat ripples the wool.** Each kick or `sfx` sends a ripple through the cloth. The loose end of the yarn lies still until the next cut.
 - **The wool takes the page color.** `surface ink` knits a card in the ink color. A stamp is knitted in the accent. Any other theme works too.
 
 The camera push, tilt and blur of a card are left out while it is knitted, so the type stays in line with its stitches. `knit` and `ink` each remake the whole frame and cannot run together. `field`, `ribbon` and `beat` can join either. A render takes about five times as long as a plain one. [examples/shaders/knit.pulse](examples/shaders/knit.pulse) is a short film in this style.

@@ -8,7 +8,7 @@ shader knit
 headline Knit, a new look for Pulse
 step wool Words are knitted into the wool
 step thread Every cut pulls the thread
-step beat Every beat tugs the stitches
+step beat Every beat ripples the wool
 say A knitted look for Pulse. Watch for three things.
 pause 0.7s
 
@@ -27,8 +27,8 @@ versus Printed on top | *Knitted in*
 say Then the next picture is knitted in, in any color of wool.
 
 sfx hit
-hook Every beat *tugs the thread*
-say Three. Every beat pulls a few stitches loose, and they knit straight back.
+hook Every beat *ripples the wool*
+say Three. Every beat sends a soft ripple through the wool.
 
 sfx hit
 stamp Pulse can *knit*

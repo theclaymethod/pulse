@@ -90,7 +90,7 @@ Pass `--theme update/themes/update.bleed#MODE`. All 16 modes enforce `>= 7:1` in
 
 - **4 Base:** `Paper` (light serif), `Signal` (dark mono), `Blueprint` (deep blue/yellow), `Poster` (yellow/blue rounded).
 - **11 Creator:** `kurzgesagt`, `xkcd`, `mustard`, `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
-- **Knit:** `knit` (black wool, bone type, crimson yarn). Pair it with `shader knit` before the first card: type and charts are dyed into real stitches, each cut pulls the thread until the piece comes undone and knits the next card in, and beats tug stitches loose. `surface ink` gives light wool and `stamp` crimson. Hold cards for 2 s or more. Not combinable with `shader ink`.
+- **Knit:** `knit` (black wool, bone type, crimson yarn). Pair it with `shader knit` before the first card: type and charts are dyed into real stitches, each cut pulls the thread until the piece comes undone and knits the next card in, and beats ripple the cloth while the loose yarn lies still. `surface ink` gives light wool and `stamp` crimson. Hold cards for 2 s or more. Not combinable with `shader ink`.
 - The `idiom` token selects clean lines, vector stars and rings, wobbly ink or a drafting grid. Legacy `mascot` values are accepted and draw nothing.
 
 ## Acting and geometry

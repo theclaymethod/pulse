@@ -4,5 +4,7 @@ out/
 captures/
 *.mp4
 *.mp4.voice/
+*.pulse.voice/
+*.update.voice/
 *.mov
 *.webm

@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-priv const USAGE: str = "usage: pulse update FILE [--check | -o FILM.mp4 [--voice edge:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions]]
+priv const USAGE: str = "usage: pulse update FILE [--check] [-o FILM.mp4] [--voice edge:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions] [--no-sfx]
        pulse update --help      the whole format on one screen"
 
 priv struct RigSpan { path: str, start: u64, end_frame: u64 }
@@ -117,8 +117,8 @@ priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs {
 }
 
 priv fn seconds(frames: u64) -> str {
-    let tenths=(frames*10+15)/30
-    "${tenths/10}.${tenths%10} s"
+    let ms=(frames*1000+15)/30
+    "${ms/1000}.${ms/100%10}${ms/10%10}${ms%10} s"
 }
 
 pub fn main() -> u8 {
@@ -159,30 +159,28 @@ pub fn main() -> u8 {
                 fonts.push(bloodshot.FontSpec { slot: SERIF+i.to_u8(), spec: files[i].clone() })
             }
         }
-        if args.contains("--check") {
-            schedule(mut story,guess(story,voice.rate))
-            try { lint(story,0)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
-            if story.untimed { std.sys.Stdio.eprintln("Verified update · about ${story.frames} frames (${seconds(story.frames)}) at ${voice.rate}, timed by its ${words(story)} spoken words") }
-            else { std.sys.Stdio.eprintln("Verified update · ${story.frames} frames") }
-            return 0
-        }
-        if !voice.name.is_empty() && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --voice needs -o FILM.mp4\n$USAGE"); return 2 }
+        let checking=args.contains("--check")
+        let narrated=!voice.name.is_empty()
+        if narrated && !checking && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --voice needs -o FILM.mp4\n$USAGE"); return 2 }
+        let film_out=voice.film.clone()
+        if film_out.is_empty() { voice.film=path.clone() }
         let params=try {bloodshot.FilmParams.parse(voice.rest)?} catch {u=>return cli.report(u)}
         let audio=Vec.new<bloodshot.AudioClip>()
-        if !voice.name.is_empty() {
-            let wav=try {
-                let lengths=take(story,voice)?
-                let spans=in_frames(lengths)
-                schedule(mut story,spans.clone())
-                story.spans=move spans
-                mix(story,voice,lengths)?
-            } catch {
-                e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
+        try {
+            if narrated {
+                story.spans=in_frames(take(story,voice)?)
+                schedule(mut story,story.spans.clone())
+                check_spans(story,voice.rate)?
+            } else { schedule(mut story,guess(story,voice.rate)) }
+            lint(story)?
+            if !checking && (narrated || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
+                audio.push(bloodshot.AudioClip.single(mix(story,voice)?))
             }
-            audio.push(bloodshot.AudioClip.single(wav))
-        } else { schedule(mut story,guess(story,voice.rate)) }
-        try { lint(story,18)? } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
-        std.sys.Stdio.eprintln("Verified update · ${story.frames} frames (${seconds(story.frames)})${if story.untimed {", timed by its narration"} else {""}}")
+        } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
+        let kind=if story.explainer {"explainer"} else {"update"}
+        let estimated=story.untimed && !narrated
+        let timing=if estimated {" at ${voice.rate}, estimated from ${words(story)} spoken words"} else {""}
+        let summary="Verified $kind · ${if estimated {"about "} else {""}}${story.frames} frames (${seconds(story.frames)})$timing"
         let images=try { load_stills(mut story,voice.film)? } catch {
             e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
         }
@@ -195,7 +193,6 @@ pub fn main() -> u8 {
             turn+=1
         }
         let rigs=rig_spans(story)
-        let film_out=voice.film.clone()
         try {
             params.apply_cli_overrides()?
             let seq=bloodshot.Seq.new()
@@ -218,8 +215,12 @@ pub fn main() -> u8 {
                 tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:voice.captions && !voice.name.is_empty()},audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
                 .Some(opts)=>{
+                    // --check selects Bloodshot's --lint dispatch. It shares verify_with_blur
+                    // with the render gate, including the adaptive shutter and registered fonts.
                     let rc=bloodshot.run_scene_cli(scene,opts)
-                    if rc==0u8 && !rigs.is_empty() {
+                    if rc!=0u8 { return rc }
+                    std.sys.Stdio.eprintln(summary)
+                    if !checking && !rigs.is_empty() && !film_out.is_empty() {
                         try { composite_rigs(rigs,film_out)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
                         }

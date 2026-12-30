@@ -4,6 +4,7 @@
 
 ```sh
 bin/pulse update FILE --check
+bin/pulse update FILE --check -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 bin/pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 ```
 
@@ -34,13 +35,33 @@ Start from a template in [templates](templates).
 
 Finished explainers are in [explainers](explainers).
 
+## Check the timing and place sounds
+
+With `--voice`, the check asks Edge to read the script and measures each line. It prints the exact frame count at 30 fps and the duration rounded to milliseconds. Give the check and render the same `-o` path to reuse the take in `FILM.mp4.voice`. Without `-o`, the check caches it beside the script in `FILE.voice`. Changing the spoken text, voice or rate requests a new take. Without a voice, the check estimates untimed speech and prints the word count.
+
+```
+explain The shorter cut
+music bed.wav -22
+sfx rise
+bars First draft 5 min | Final cut* 2 min
+say We cut three minutes. How many shots did we keep?
+pause 0.4s
+sfx chime
+tally 122 of 340 | shots in the final cut
+say We kept a hundred and twenty two.
+```
+
+- Put `sfx KIND` immediately before the picture it belongs to. In a timed script, `45 sfx hit` starts at sample 72,000. Choose `tick`, `hit`, `rise`, `chime`, `buzz`, `pop`, `click` or `whoosh`. Writing effects replaces the automatic ticks and stamp sounds. `--no-sfx` silences both kinds.
+- Put `pause 0.4s` or `pause 350ms` after a `say` in an untimed script. The pause adds to the usual space between lines. Pulse rounds to the nearest frame, with a minimum of one.
+- Put `music PATH [DB]` once before the first cue. The file can be relative to the script or absolute. The level defaults to −22 dB. Pulse loops or trims the track to length, lowers it under speech and effects, and masters the stereo mix to −14 LUFS. Both music and written effects work without `--voice`.
+
 ## Write for someone who has never seen the project
 
 - One idea on screen at a time. Each card fills the screen and clears the one before it.
 - Use words a child would follow. Say what a thing does, not what it is called inside the project.
 - No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
 - Two or three points. Cut the rest.
-- A short piece runs 15 to 25 seconds and a long article about a minute, with a new picture every few seconds. At `--rate +60%` a voice speaks about 4.7 words a second, so a minute is about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20 spoken words. The check prints the length and the word count.
+- A short piece runs 15 to 25 seconds and a long article about a minute, with a new picture every few seconds. At `--rate +60%` a voice speaks about 4.7 words a second, so a minute is about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20 spoken words. A check without a voice prints the estimated length and word count.
 - A number goes on screen only when the story needs it. Prefer a big line, a struck-out old way, or steps.
 
 ## Choosing the picture
@@ -60,8 +81,8 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `fork QUESTION \| PATH \| PATH*` | A choice between two ways. The starred one is taken. |
 | `timeline WHEN WHAT \| WHEN WHAT` | Moments in order, with a marker that travels between them. |
 | `equation TERM: MEANING \| TERM: MEANING` | A formula, explained one term at a time. |
-| `bars LABEL VALUE \| LABEL VALUE` | A ranked comparison of two to five numbers. |
-| `tally N of M \| LABEL` | How many out of how many, as a grid of dots. |
+| `bars LABEL VALUE \| LABEL VALUE` | Compare two to five numbers. Commas and units work, as in `1,500 min`. |
+| `tally N of M \| LABEL` | Light N dots in a grid of up to 600. |
 | `matrix HEAD, HEAD \| ROW: CELL, CELL` | A small grid of outcomes, such as right and wrong against yes and no. |
 | `passage TEXT \| SOURCE` | A quoted passage with its starred words highlighted. |
 | `redact TEXT \| SOURCE` | A quoted passage with everything but its starred words blacked out. |
@@ -87,11 +108,13 @@ A page opens under the last hook or statement. `headline TEXT` retitles it.
 
 ## What the check refuses
 
-`--check` fails with the line to change, before anything is rendered.
+`--check` checks the script, then runs Bloodshot’s picture verifier on the scheduled scene without encoding video. A script error points to the line. A picture failure reports the frame and finding, including motion, clipping, overflow, contrast or missing fonts.
 
 - Three cards of one kind in a row.
 - More than five seconds in which nothing on screen changes. Give the line another picture, or split it.
 - A page that draws nothing.
+- A missing music file or an unknown sound.
+- With `--voice`, narration that runs past the end or leaves less than three frames before the next spoken cue. The U2 message gives the earliest frame that works.
 - Project shorthand on screen or in speech, and words that sell instead of telling, such as "seamless".
 - For `update`: a missing goal, change, criterion, proof, limit or decision, and a proof line that is not in its file.
 
@@ -99,7 +122,7 @@ Text longer than its place reads best at is set smaller, with a note. Twice the 
 
 ## Themes
 
-`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 22 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eighteen follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `swiss`, `hinoki`, `braun`, `glass`, `obsidian`, `blood`, `real_engineering`, `branch` and `codingtrain`. A design supplies up to 16 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; optional colors `muted` (labels and credits), `panel` (boxes and cells) and `rule` (outlines, rails and rings), which the screens derive from ink and page when `muted` equals `ink` and `panel` equals `page`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 15 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`. A design supplies up to 16 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; optional colors `muted` (labels and credits), `panel` (boxes and cells) and `rule` (outlines, rails and rings), which the screens derive from ink and page when `muted` equals `ink` and `panel` equals `page`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
 
 ## Setting frames by hand
 

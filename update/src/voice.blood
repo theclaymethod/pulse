@@ -3,9 +3,9 @@ namespace bloodshot.pulse
 pub struct Voice { name: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
-priv const GAP: u64 = 4800
+priv const GAP_FRAMES: u64 = 3
 priv const LOUDNESS: f64 = -14.0
-priv const LIMITER: str = "alimiter=limit=0.794:level=false:attack=5:release=60"
+priv const LIMITER: str = "alimiter=limit=0.794:level=false:attack=5:release=60:latency=1"
 
 priv fn refuse(detail: str) -> Issue { Issue { line: 0, detail: detail.clone(), code: "U2" } }
 
@@ -41,18 +41,22 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
                 }
                 v.name=value[5..value.len()].clone()
             }
+        } else if arg=="--check" {
+            v.rest.push("--lint")
         } else if arg=="--no-captions" {
             v.captions=false
         } else if arg=="--no-sfx" {
             v.sfx=false
         } else {
+            if args.contains("--check") && "--session --view-worker --audio-out --dump-layout --export-glb --pick --scout --params --beat --chunk --from --to".split(" ").contains(name) {
+                fail refuse("--check verifies the whole film and cannot be combined with $name")
+            }
             if (name=="-o" || name=="--render") && pair.len()==1 && i+1<args.len() { v.film=args[i+1].clone() }
             if name=="--render" && pair.len()>1 { v.film=arg[9..arg.len()].clone() }
             v.rest.push(arg.clone())
         }
         i+=1
     }
-    if !v.name.is_empty() && v.film.is_empty() { fail refuse("--voice needs -o FILM.mp4") }
     move v
 }
 
@@ -136,8 +140,8 @@ priv fn stamp(time: str) -> u64 fails { Issue } {
 
 priv fn reading(report: str, name: str) -> str fails { Issue } {
     let mark="\"$name\" : \""
-    let start=(report.find(mark) catch { _ => fail refuse("ffmpeg did not report $name for the narration") })+mark.len()
-    let end=report.find_from("\"",start) catch { _ => fail refuse("ffmpeg did not report $name for the narration") }
+    let start=(report.find(mark) catch { _ => fail refuse("ffmpeg did not report $name for the mix") })+mark.len()
+    let end=report.find_from("\"",start) catch { _ => fail refuse("ffmpeg did not report $name for the mix") }
     report[start..end].clone()
 }
 
@@ -156,14 +160,14 @@ pub fn words(s: Story) -> u64 {
 }
 pub fn guess(s: Story, rate: str) -> Vec<u64> {
     let out=Vec.new<u64>()
-    for e in spoken(s) { out.push((letters(speakable(e.from)).to_f64()*30.0/(13.0*speed(rate))).to_u64()+3) }
+    for e in spoken(s) { out.push((letters(speakable(e.from)).to_f64()*30.0/(14.0*speed(rate))).to_u64()+3) }
     out
 }
 
 /// Speaks the script once and keeps the take in FILM.voice, so a render with the same script, voice
 /// and rate does not ask Edge again. Cuts the take where Edge marks each sentence and returns the
 /// length of every line in samples.
-pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Issue } {
+pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Issue } {
     let folder="${v.film}.voice"
     std.sys.Fs.make_dir_all(folder) catch { _ => fail refuse("Cannot create $folder") }
     let lines=spoken(s)
@@ -177,9 +181,14 @@ pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env
         script.push("\n")
     }
     let asked="${v.name} ${v.rate}\n$script"
-    if (std.sys.Fs.read_text("$folder/script.txt") ?? "")!=asked {
+    let cached=(std.sys.Fs.read_text("$folder/script.txt") ?? "")==asked
+        && (std.sys.Fs.exists("$folder/take.mp3") ?? false) && (std.sys.Fs.exists("$folder/take.srt") ?? false)
+    if cached {
+        std.sys.Stdio.eprintln("Using cached narration...")
+    } else {
+        std.sys.Stdio.eprintln("Speaking ${lines.len()} lines with ${v.name} at ${v.rate}...")
+        std.sys.write_text("$folder/script.txt","") catch { _ => fail refuse("Cannot invalidate $folder/script.txt") }
         speak(v,script,"$folder/take.mp3","$folder/take.srt")?
-        std.sys.write_text("$folder/script.txt",asked) catch { _ => fail refuse("Cannot write $folder/script.txt") }
     }
     let starts=Vec.new<u64>()
     let ends=Vec.new<u64>()
@@ -206,11 +215,14 @@ pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env
         if got!=want { fail Issue { line: e.line, code: "U2", detail: "Edge TTS split this line differently than it was written. End it with a full stop and spell out symbols" } }
         let dry="$folder/line$i.wav"
         let trim="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.01"
-        let _=run("ffmpeg",["-v","error","-y","-i","$folder/take.mp3","-af","aresample=$RATE,atrim=start_sample=${starts[first]}:end_sample=${ends[cue-1]},$trim,areverse,$trim,areverse","-ac","1","-c:a","pcm_s16le",dry.clone()],e.line)?
+        if !cached || !(std.sys.Fs.exists(dry) ?? false) {
+            let _=run("ffmpeg",["-v","error","-y","-i","$folder/take.mp3","-af","aresample=$RATE,atrim=start_sample=${starts[first]}:end_sample=${ends[cue-1]},$trim,areverse,$trim,areverse","-ac","1","-c:a","pcm_s16le",dry.clone()],e.line)?
+        }
         let probe=run("ffprobe",["-v","error","-show_entries","stream=duration_ts","-of","csv=p=0",dry.clone()],e.line)?
         let size=std.num.parse_u64(probe.stdout.trim()) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Edge TTS returned no speech for this line" } }
         lengths.push(size)
     }
+    if !cached { std.sys.write_text("$folder/script.txt",asked) catch { _ => fail refuse("Cannot write $folder/script.txt") } }
     lengths
 }
 
@@ -221,34 +233,77 @@ pub fn in_frames(lengths: Vec<u64>) -> Vec<u64> {
     out
 }
 
-/// Lays every line of the take on its cue frame and pads the mix to the exact sample the last frame
-/// ends on. Edge speech peaks about 18 dB over its loudness, so reaching -14 LUFS takes a limiter,
-/// and the gain is corrected until the meter agrees.
-pub fn mix(s: Story, v: Voice, lengths: Vec<u64>) -> str needs { std.sys.Process, std.sys.Stdio } fails { Issue } {
-    let folder="${v.film}.voice"
+/// Both check and render reserve the same gap before the next line.
+pub fn check_spans(s: Story, rate: str) fails { Issue } {
     let lines=spoken(s)
+    let late=""
+    let first=0u64
+    for i in 0..lines.len() {
+        let e=lines[i]
+        let end=e.frame+s.spans[i]
+        let need=end+(if i+1<lines.len() {GAP_FRAMES} else {0})
+        if need>(if i+1<lines.len() {lines[i+1].frame} else {s.frames}) {
+            if first==0 { first=e.line }
+            let fix=if i+1<lines.len() {"move the next spoken cue from frame ${lines[i+1].frame} to $need or later"} else {"end at frame $need or later"}
+            late.push("\n  line ${e.line}: the cue at frame ${e.frame} speaks until frame $end; $fix")
+        }
+    }
+    if first!=0 { fail Issue { line:first, code:"U2", detail:"Narration at $rate overruns its cues:$late" } }
+}
+
+/// One mono source per cue. Envelopes are local to the sound, before its sample delay.
+priv fn effect(kind: str) -> str {
+    if kind=="hit" { return "aevalsrc='0.19*exp(-13*t)*sin(2*PI*(68*t+4*(1-exp(-40*t))))':d=0.38:s=$RATE" }
+    if kind=="rise" { return "aevalsrc='0.08*sin(2*PI*(220+1400*t)*t)':d=0.45:s=$RATE,afade=t=in:d=0.4,afade=t=out:st=0.4:d=0.05" }
+    if kind=="chime" { return "aevalsrc='0.055*(sin(2*PI*880*t)+0.45*sin(2*PI*1320*t))*exp(-6*t)':d=0.8:s=$RATE" }
+    if kind=="buzz" { return "aevalsrc='0.065*tanh(4*sin(2*PI*148*t))':d=0.2:s=$RATE,afade=t=out:st=0.12:d=0.08" }
+    if kind=="pop" { return "aevalsrc='0.12*sin(2*PI*(320+1700*t)*t)':d=0.12:s=$RATE,afade=t=out:d=0.12" }
+    if kind=="click" { return "aevalsrc='0.07*tanh(2*(sin(2*PI*2470*t)+0.5*sin(2*PI*3910*t)))':d=0.065:s=$RATE,afade=t=out:d=0.065" }
+    if kind=="whoosh" { return "anoisesrc=seed=19:d=0.42:r=$RATE,bandpass=f=1100:w=900,afade=t=in:d=0.16,afade=t=out:st=0.16:d=0.26,volume=-11dB" }
+    "sine=f=1320:d=0.06:r=$RATE,afade=t=out:d=0.06,volume=-6dB"
+}
+
+/// Fade each end before repeating the decoded bed, then fade the final partial loop.
+priv fn bed(s: Story, total: u64) -> str needs { std.sys.Process } fails { Issue } {
+    let probe=run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","format=duration","-of","csv=p=0",s.music.clone()],0)?
+    let duration=std.num.parse_f64(probe.stdout.trim()) ?? 0.0
+    if !std.f64.is_finite(duration) || duration<=0.0 { fail refuse("Cannot measure music: ${s.music}") }
+    let length=std.num.min(total,(duration*RATE.to_f64()+0.5).to_u64())
+    if length<2 { fail refuse("Music too short: ${s.music}") }
+    let seam=std.num.min(length/2,480u64)
+    let fade=std.num.min(total/2,9600u64)
+    let chain="aresample=$RATE,aformat=channel_layouts=stereo,atrim=end_sample=$length,asetpts=PTS-STARTPTS"
+    if length<total {
+        chain.push(",afade=t=in:ns=$seam,afade=t=out:ss=${length-seam}:ns=$seam,aloop=loop=-1:size=$length")
+    }
+    chain.push(",atrim=end_sample=$total,afade=t=in:ns=$fade,afade=t=out:ss=${total-fade}:ns=$fade,volume=${s.music_db}dB")
+    chain
+}
+
+/// Master the same stereo samples we meter, with limiter lookahead compensated.
+pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Issue } {
+    let folder="${v.film}.voice"
+    std.sys.Fs.make_dir_all(folder) catch { _ => fail refuse("Cannot create $folder") }
+    let lines=if v.name.is_empty() {Vec.new<Event>()} else {spoken(s)}
     let total=s.frames*RATE/30
     let inputs=Vec.new<str>()
     let graph=""
     let mixed=""
-    let late=""
     for i in 0..lines.len() {
-        let e=lines[i]
-        let start=e.frame*RATE/30
-        let limit=if i+1<lines.len() {lines[i+1].frame*RATE/30-std.num.min(GAP,lines[i+1].frame*RATE/30)} else {total}
-        if start+lengths[i]>limit {
-            let need=(start+lengths[i]+(if i+1<lines.len() {GAP} else {0})+RATE/30-1)*30/RATE
-            let fix=if i+1<lines.len() {"move the next spoken cue from frame ${lines[i+1].frame} to $need or later"} else {"end at frame $need or later"}
-            late.push("\n  line ${e.line}: the cue at frame ${e.frame} speaks until frame ${(start+lengths[i]+RATE/30-1)*30/RATE}; $fix")
-        }
+        let start=lines[i].frame*RATE/30
         inputs.push("-i")
         inputs.push("$folder/line$i.wav")
         graph.push("[$i:a]adelay=${start}S:all=1[a$i];")
         mixed.push("[a$i]")
     }
-    if !late.is_empty() { fail Issue { line: lines[0].line, code: "U2", detail: "Narration at ${v.rate} overruns its cues:$late" } }
     let hits=0u64
-    if v.sfx {
+    if v.sfx && !s.sounds.is_empty() {
+        for cue in s.sounds {
+            graph.push("${effect(cue.kind)},adelay=${cue.frame*RATE/30}S:all=1[h$hits];")
+            mixed.push("[h$hits]")
+            hits+=1
+        }
+    } else if v.sfx && !lines.is_empty() {
         let heard=0u64
         for e in s.events {
             if e.frame==0 || e.frame==heard || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || e.kind=="layout") { continue }
@@ -267,14 +322,28 @@ pub fn mix(s: Story, v: Voice, lengths: Vec<u64>) -> str needs { std.sys.Process
             hits+=1
         }
     }
-    graph.push("${mixed}amix=inputs=${lines.len()+hits}:normalize=0,")
+    let count=lines.len()+hits
+    if count>0 {
+        graph.push("${mixed}amix=inputs=$count:normalize=0,aformat=channel_layouts=stereo,apad=whole_len=$total,atrim=end_sample=$total,")
+    }
+    if !s.music.is_empty() {
+        inputs.push("-i")
+        inputs.push(s.music.clone())
+        if count>0 { graph.push("asplit[front][key];") }
+        graph.push("[${lines.len()}:a:0]${bed(s,total)?},")
+        if count>0 {
+            graph.push("anull[bed];[bed][key]sidechaincompress=threshold=0.009:ratio=4:attack=6:release=260[duck];[front][duck]amix=inputs=2:normalize=0,")
+        }
+    }
+    // loudnorm needs a 400 ms block. Repeat shorter mixes only in the meter.
+    let pad=if total<RATE*4/10 {"aloop=loop=12:size=$total,"} else {""}
     let gain=0.0f64
     for pass in 0..12 {
         let meter=inputs.clone()
-        for arg in ["-hide_banner","-nostats","-filter_complex","${graph}volume=${gain}dB,$LIMITER,loudnorm=print_format=json[out]","-map","[out]","-f","null","-"] { meter.push(arg.clone()) }
+        for arg in ["-hide_banner","-nostats","-filter_complex","${graph}volume=${gain}dB,$LIMITER,${pad}loudnorm=print_format=json[out]","-map","[out]","-f","null","-"] { meter.push(arg.clone()) }
         let heard=reading(run("ffmpeg",meter,0)?.stderr,"input_i")?
-        let level=std.num.parse_f64(heard) catch { _ => fail refuse("The narration is too quiet or too short to master") }
-        if !std.f64.is_finite(level) { fail refuse("The narration is too quiet or too short to master") }
+        let level=std.num.parse_f64(heard) catch { _ => fail refuse("The soundtrack is too quiet or too short to master") }
+        if !std.f64.is_finite(level) { fail refuse("The soundtrack is too quiet or too short to master") }
         let miss=LOUDNESS-level
         if std.f64.abs(miss)<0.05 { break }
         gain+=if pass==0 {miss} else {miss*1.6}
@@ -283,6 +352,6 @@ pub fn mix(s: Story, v: Voice, lengths: Vec<u64>) -> str needs { std.sys.Process
     let master=inputs.clone()
     for arg in ["-v","error","-y","-filter_complex","${graph}volume=${gain}dB,$LIMITER,aresample=$RATE,apad,atrim=end_sample=$total[out]","-map","[out]","-ac","2","-c:a","pcm_s16le",wav.clone()] { master.push(arg.clone()) }
     let _=run("ffmpeg",master,0)?
-    std.sys.Stdio.eprintln("Narration · ${lines.len()} ${if lines.len()==1 {"line"} else {"lines"}} · ${v.name} at ${v.rate} · -14 LUFS · $total samples")
+    std.sys.Stdio.eprintln("Audio · ${lines.len()} spoken lines · $hits effects · $LOUDNESS LUFS · $total samples")
     wav
 }

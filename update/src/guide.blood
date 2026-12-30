@@ -116,6 +116,15 @@ SOUND AND TIME
   theme MODE           switch to another mode of the --theme DESIGN.bleed design
   Themes choose clean, vector, wobbly or drafting ink. Legacy mascot tokens draw nothing.
 
+SHADERS    Metal shaders that follow the finished soundtrack, frame by frame
+  shader NAME...       from the next picture on, run these shaders. Each line replaces the last.
+                       shader none stops them all. They rest while a rig fills the frame.
+    field              light behind the card: orbits that run faster when it is loud, a ring on every beat
+    ribbon             the voice as a ribbon above the captions, low pitch in the middle, high at the tips
+    beat               a rule above the captions. Each beat runs a spark along it. sfx hit sweeps the frame.
+    ink                prints the frame as ink on paper: a wobbling line, grain, the accent out of register
+  Beats are the kicks in the music and every sfx cue. With neither, each card is a beat.
+
 THE CHECK REFUSES A DULL FILM
   Three cards of one kind in a row, more than 5 seconds with nothing new on screen (about 20
   spoken words at +60%), and a page that draws nothing all fail --check.

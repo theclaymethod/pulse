@@ -2,7 +2,7 @@ namespace bloodshot.pulse
 
 /// A theme change part-way through the film. The page keeps its content while the colors cross over.
 pub struct Flip { frame: u64, theme: Theme }
-pub struct Screen { story: Story, theme: Theme, flips: Vec<Flip> = [], captions: bool = false }
+pub struct Screen { story: Story, theme: Theme, flips: Vec<Flip> = [], captions: bool = false, fx: Fx = Fx {} }
 
 @derive(Copy)
 priv struct Type { pt: f64, face: u8, ink: ui.Color, lead: f64 }
@@ -14,7 +14,7 @@ priv struct Word { text: str, hot: bool }
 /// down to, how far the accent color has flooded the page, and the frames at which its items arrive.
 priv struct Page {
     frame: f64, since: f64, until: f64, rest: f64, gain: f64, body: f64, lift: f64, shift: f64, floor: f64, flood: f64,
-    th: Theme, beats: Vec<f64>, theme_gain:f64,
+    th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {},
 }
 /// The focus mark. It remembers where the newest item sits and where the one before it sat.
 priv struct Cursor { at: f64 = -1.0, y: f64 = 0.0, h: f64 = 0.0, was: f64 = -1.0, was_y: f64 = 0.0, was_h: f64 = 0.0 }
@@ -1258,6 +1258,7 @@ priv fn stage_cards(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut st
             kinetic(s,Page {body:gain,until,..p.clone()},card,if held {-1.0} else {next},actor,mut view,mut stage,mut ink)
             view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
         }
+        p.print.over(true,p.frame,mut stage)
         stage.layer_end(view)
     }
 }
@@ -1915,7 +1916,12 @@ impl bloodshot.Painter for Screen {
         let p=Page {frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
             rest:settle(frame,sc.story.frames.to_f64()-16.0,10.0),gain:gain*theme_gain,body:enter*leave*theme_gain,lift:0.0,shift,theme_gain,
             floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th,beats:move beats}
-        let style=view.style(ui.Style { bg:.Some(ui.Color.mix_srgb(th.page,th.accent,flood.to_f32())) })
+        let ground=ui.Color.mix_srgb(th.page,th.accent,flood.to_f32())
+        let lifted=layout!="rig" && sc.fx.live(sc.story,frame)
+        let print=if lifted {sc.fx.print(sc.story,th,ground,frame)} else {Print {}}
+        if lifted { sc.fx.backdrop(sc.story,th,ground,frame,if sc.captions {1130.0} else {1330.0},print,mut stage) }
+        p.print=print
+        let style=view.style(ui.Style { bg:.Some(ground) })
         view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
             let pen=bloodshot.Sketch.new()
             let cur=Cursor {}
@@ -1924,6 +1930,7 @@ impl bloodshot.Painter for Screen {
                 artwork(p,mut ground)
                 view.canvas("artwork",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ground,mut c)})
             }
+            if lifted && layout!="kinetic" { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }
             if layout=="kinetic" && (sc.story.staged || card.acting.is_some()) {
                 stage_cards(sc.story,p,mut view,mut stage)
                 if card.acting is .Some(cue) {
@@ -1940,6 +1947,7 @@ impl bloodshot.Painter for Screen {
                     blur_px:(12.0*out).to_f32(),rotate_deg:if card.kind=="stamp" {-2.0f32} else {0.0f32}})
                 kinetic(sc.story,p,card,after,Actor {source:0},mut view,mut stage,mut ink)
                 view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
+                print.over(true,frame,mut stage)
                 stage.layer_end(view)
             }
             else if layout=="rig" { rig(sc.story,p,shot,mut view,mut stage,mut pen) }
@@ -1951,7 +1959,9 @@ impl bloodshot.Painter for Screen {
                 else if layout=="map" { topology(sc.story,p,mut view,mut stage,mut pen) }
                 else { trace(sc.story,p,mut cur,mut view,mut stage,mut pen) }
                 footer(sc.story,p,mut view,mut stage,mut pen)
+                print.over(true,frame,mut stage)
             }
+            if lifted { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }
             if !sc.story.source.is_empty() && layout!="rig" {
                 let src_a=(if prev=="rig" {enter} else {1.0})*(if next=="rig" {leave} else {1.0})
                 let credit=face(30.0,th.text,toned(th,tint(ui.Color.mix_srgb(th.ink,th.page,flood.to_f32()),0.5*src_a),tint(ui.Color.mix_srgb(th.muted,th.page,flood.to_f32()),0.8*src_a)))
@@ -1963,6 +1973,7 @@ impl bloodshot.Painter for Screen {
             }
             cur.draw(p,mut pen)
             view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+            print.over(true,frame,mut stage)
         }
     }
 }

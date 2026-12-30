@@ -145,142 +145,107 @@ priv fn eyes(mut pen:bloodshot.Sketch,x:f64,y:f64,g:Gesture,r:f64,pose:str,lid_c
     }
 }
 
-/// Swept, tapered studio-vector feather/wing built from tightly overlapping smooth discs.
-priv fn teardrop(mut pen:bloodshot.Sketch,sx:f64,sy:f64,ang:f64,len:f64,w:f64,bend:f64,steps:i64,color:ui.Color) {
-    let ca=std.f64.cos(ang)
-    let sa=std.f64.sin(ang)
-    let nx=0.0-sa
-    let ny=ca
-    let denom=(steps-1).to_f64()
-    for j in 0..steps {
-        let t=j.to_f64()/denom
-        let arc=bend*4.0*t*(1.0-t)
-        let px=sx+ca*(len*t)+nx*arc
-        let py=sy+sa*(len*t)+ny*arc
-        // Smooth studio vector teardrop: rounded shoulder, full belly, crisp tapered tip (no beads/whiskers).
-        let r=w*(0.42+0.58*std.f64.sin(3.1415926*std.f64.sqrt(t)))*(1.0-0.66*t*t)
-        disc(mut pen,px,py,std.f64.max(4.5,r),color)
-    }
+/// Smooth round-capped vector capsule (one GPU primitive, zero bumpy discs).
+priv fn capsule(mut pen:bloodshot.Sketch,x0:f64,y0:f64,x1:f64,y1:f64,w:f64,color:ui.Color) {
+    pen.line(at(x0,y0),at(x1,y1),ui.canvas.StrokeStyle {ink:color,width:w.to_f32(),caps:ui.CAP_ROUND})
 }
 
-/// Kurzgesagt-style studio flat-vector songbird: plump 3/4 pear silhouette, 3-feather head crest,
-/// fanned tail, curved tapered teardrop wings, protruding two-tone beak, and charming 3/4 eyes.
-priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
-    let (x,y)=(MID+g.lean*0.75,EYE-g.hop)
-    let body_c=ui.Color.srgb(44u8,158u8,224u8,1.0)
-    let shade_c=ui.Color.srgb(26u8,112u8,184u8,1.0)
-    let belly_c=ui.Color.srgb(198u8,236u8,255u8,1.0)
-    let wing_far=ui.Color.srgb(20u8,86u8,154u8,1.0)
-    let wing_near=ui.Color.srgb(28u8,128u8,202u8,1.0)
-    let wing_hi=ui.Color.srgb(96u8,202u8,248u8,1.0)
-    let beak_top=ui.Color.srgb(255u8,168u8,42u8,1.0)
-    let beak_bot=ui.Color.srgb(230u8,118u8,22u8,1.0)
-    let blush=ui.Color.srgb(255u8,126u8,154u8,0.55)
-    let dark=ui.Color.srgb(14u8,18u8,36u8,1.0)
-    let white=ui.Color.srgb(255u8,253u8,248u8,1.0)
+/// Smooth round-capped quadratic curve (one GPU primitive, zero seams).
+priv fn bend_capsule(mut pen:bloodshot.Sketch,x0:f64,y0:f64,cx:f64,cy:f64,x1:f64,y1:f64,w:f64,color:ui.Color) {
+    pen.bezier(at(x0,y0),at(cx,cy),at(x1,y1),ui.canvas.StrokeStyle {ink:color,width:w.to_f32(),caps:ui.CAP_ROUND})
+}
 
-    // 1. Sleek thin legs + crisp 3-toe feet (8 primitives).
+/// Authentic Kurzgesagt Bauhaus flat-vector duck: pure smooth geometric silhouette,
+/// sleek neck with chin shadow, plump egg body, rounded-capsule two-tone golden bill,
+/// smooth paddle wings, and pure flat-white eye shaped by clean flat eyelid cuts.
+priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+    let (x,y)=(MID+g.lean*0.65,EYE-g.hop)
+    let body_c=ui.Color.srgb(245u8,12u8,158u8,1.0)
+    let shade_c=ui.Color.srgb(190u8,6u8,126u8,1.0)
+    let wing_near=ui.Color.srgb(214u8,8u8,142u8,1.0)
+    let wing_far=ui.Color.srgb(156u8,5u8,106u8,1.0)
+    let bill_top=ui.Color.srgb(255u8,196u8,18u8,1.0)
+    let bill_bot=ui.Color.srgb(242u8,136u8,16u8,1.0)
+    let white=ui.Color.srgb(255u8,255u8,255u8,1.0)
+
+    // 1. Clean minimalist orange legs + smooth rounded webbed paddle feet.
     for i in 0..2 {
         let d=if i==0 {-1.0} else {1.0}
-        let leg_c=if i==0 {beak_bot} else {beak_top}
-        let ankle_x=x+16.0*d+d*g.step*0.55
-        let floor=EYE+128.0-(if pose=="celebrate" || pose=="react" {g.hop*0.85} else {std.f64.max(0.0,d*g.step)*0.35})
-        stroke(mut pen,x+14.0*d,y+64.0,ankle_x,floor,6.5,leg_c)
-        stroke(mut pen,ankle_x-12.0,floor,ankle_x+22.0,floor,6.0,leg_c)
-        stroke(mut pen,ankle_x+2.0,floor,ankle_x+16.0,floor+8.0,5.0,leg_c)
-        stroke(mut pen,ankle_x-4.0,floor,ankle_x-16.0,floor+7.0,5.0,leg_c)
+        let leg_c=if i==0 {bill_bot} else {bill_top}
+        let ankle_x=x+12.0*d+d*g.step*0.5
+        let floor=EYE+130.0-(if pose=="celebrate" || pose=="react" {g.hop*0.8} else {std.f64.max(0.0,d*g.step)*0.35})
+        capsule(mut pen,x+10.0*d,y+72.0,ankle_x,floor-2.0,8.5,leg_c)
+        capsule(mut pen,ankle_x-4.0,floor,ankle_x+24.0,floor,13.5,leg_c)
     }
 
-    // 2. Far wing hinged cleanly behind the right shoulder (14 discs).
-    let far_ang=if pose=="celebrate" {-0.84-0.16*g.open}
-        else if pose=="react" {-0.58}
-        else if pose=="point" {-0.22}
-        else if pose=="think" {0.18}
-        else {0.22}
-    let far_len=if pose=="point" {102.0} else if pose=="think" {56.0} else {86.0}
-    teardrop(mut pen,x+38.0,y-4.0,far_ang,far_len,20.0,-12.0,14,wing_far)
-
-    // 3. Fanned 3-feather tail extending cleanly from the back-lower rump (27 discs).
-    teardrop(mut pen,x-54.0,y+26.0,2.72,66.0,14.0,-7.0,9,shade_c)
-    teardrop(mut pen,x-56.0,y+34.0,2.94,62.0,13.0,-3.0,9,body_c)
-    teardrop(mut pen,x-52.0,y+42.0,3.16,52.0,11.0,2.0,9,shade_c)
-
-    // 4. Cute 3-feather head tuft / crest curving up and back from the crown (24 discs).
-    teardrop(mut pen,x+14.0,y-92.0,-2.05,34.0,9.5,5.0,8,shade_c)
-    teardrop(mut pen,x+22.0,y-96.0,-1.72,42.0,10.5,6.0,8,body_c)
-    teardrop(mut pen,x+30.0,y-94.0,-1.38,30.0,8.5,4.0,8,wing_hi)
-
-    // 5. Plump rounded songbird 3/4 pear silhouette (14 discs).
-    for j in 0..8 {
-        let t=j.to_f64()/7.0
-        let bx=x-30.0+t*56.0
-        let by=y+38.0-t*86.0
-        let br=56.0+20.0*std.f64.sin(3.1415926*t)-10.0*t
-        disc(mut pen,bx,by,br,body_c)
-    }
-    // Soft lower-back contour shading + warm sky-cream belly crescent.
-    disc(mut pen,x-14.0,y+34.0,58.0,shade_c)
-    disc(mut pen,x+6.0,y+20.0,66.0,body_c)
-    disc(mut pen,x+24.0,y+24.0,46.0,belly_c)
-    disc(mut pen,x+14.0,y+26.0,44.0,body_c)
-    disc(mut pen,x+26.0,y+24.0,38.0,belly_c)
-    disc(mut pen,x+26.0,y-46.0,54.0,body_c)
-
-    // 6. Protruding two-tone geometric beak (24 discs — razor smooth, zero jaggies).
-    let open_gap=if pose=="celebrate" {0.55} else if pose=="react" {0.85} else {g.open*0.4}
-    for j in 0..13 {
-        let t=j.to_f64()/12.0
-        let bx=x+74.0+t*44.0
-        let uy=y-46.0-4.0*(1.0-t)-open_gap*8.0*t+3.0*t*t
-        disc(mut pen,bx,uy,std.f64.max(2.8,13.5*(1.0-0.82*t)),beak_top)
-        if j<11 {
-            let lt=j.to_f64()/10.0
-            let ly=y-40.0+6.0*(1.0-lt)+open_gap*(4.0+15.0*lt)
-            disc(mut pen,x+72.0+lt*35.0,ly,std.f64.max(2.4,9.5*(1.0-0.80*lt)),beak_bot)
-        }
-    }
-
-    // 7. Near curved tapered teardrop wing hinged at the left-back shoulder (26 discs).
-    let near_ang=if pose=="celebrate" {-2.18+0.16*std.f64.sin(g.hop*0.12)}
-        else if pose=="react" {-2.44}
-        else if pose=="point" {2.12}
-        else if pose=="think" {1.92}
-        else if pose=="push" {-0.08}
-        else {2.24}
-    let near_bend=if pose=="celebrate" || pose=="react" {15.0} else {-12.0}
-    teardrop(mut pen,x-20.0,y+10.0,near_ang,90.0,24.0,near_bend,14,wing_near)
-    teardrop(mut pen,x-16.0,y+10.0,near_ang-0.08,68.0,13.0,near_bend*0.7,12,wing_hi)
-
-    // 8. Charming Kurzgesagt 3/4 eyes (properly proportioned, crisp catchlights, soft blush).
-    let ex1=x+40.0
-    let ey1=y-56.0+g.gaze*0.45
-    let ex2=x+66.0
-    let ey2=y-58.0+g.gaze*0.45
-    disc(mut pen,ex1-8.0,ey1+19.0,11.0,blush)
-    if pose=="react" {
-        disc(mut pen,ex1,ey1,16.0,white)
-        disc(mut pen,ex1+2.5,ey1,9.5,dark)
-        disc(mut pen,ex1+5.0,ey1-3.5,3.5,white)
-        disc(mut pen,ex2,ey2,13.0,white)
-        disc(mut pen,ex2+2.0,ey2,7.5,dark)
-        disc(mut pen,ex2+4.0,ey2-3.0,2.8,white)
+    // 2. Far wing behind chest (smooth single round-capped paddle).
+    if pose=="celebrate" {
+        bend_capsule(mut pen,x+28.0,y+12.0,x+64.0,y-14.0,x+88.0,y-54.0-g.open*10.0,30.0,wing_far)
+    } else if pose=="react" {
+        bend_capsule(mut pen,x+28.0,y+14.0,x+66.0,y-6.0,x+88.0,y-30.0,28.0,wing_far)
+    } else if pose=="point" {
+        bend_capsule(mut pen,x+28.0,y+16.0,x+72.0,y+4.0,x+112.0,y-12.0,26.0,wing_far)
+    } else if pose=="push" {
+        bend_capsule(mut pen,x+28.0,y+16.0,x+70.0,y+12.0,x+108.0,y+8.0,26.0,wing_far)
     } else {
-        disc(mut pen,ex1,ey1,14.5,dark)
-        disc(mut pen,ex1+4.5,ey1-4.5,4.8,white)
-        disc(mut pen,ex1-3.8,ey1+3.8,2.1,white)
-        disc(mut pen,ex2,ey2,11.5,dark)
-        disc(mut pen,ex2+3.5,ey2-3.8,3.6,white)
-        if pose=="celebrate" {
-            disc(mut pen,ex1,ey1+13.0,11.0,body_c)
-            disc(mut pen,ex2,ey2+10.5,8.8,body_c)
-        } else if pose=="think" {
-            stroke(mut pen,ex1-15.0,ey1-12.0,ex1+15.0,ey1-10.0,8.0,body_c)
-            stroke(mut pen,ex2-12.0,ey2-11.0,ex2+12.0,ey2-9.0,7.0,body_c)
-        }
+        bend_capsule(mut pen,x+24.0,y+24.0,x+44.0,y+44.0,x+46.0,y+64.0,24.0,wing_far)
     }
-    let brow_y=ey1-20.0-std.f64.abs(g.brow)*0.35
-    stroke(mut pen,ex1-10.0,brow_y-g.brow*0.35,ex1+10.0,brow_y+g.brow*0.35,4.2,shade_c)
-    stroke(mut pen,ex2-8.0,brow_y+g.brow*0.25,ex2+8.0,brow_y-g.brow*0.25,3.8,shade_c)
+
+    // 3. Plump smooth egg/teardrop duck body + subtle smooth tail rump + clean flat shadow plane.
+    capsule(mut pen,x-54.0,y+52.0,x-18.0,y+48.0,34.0,shade_c)
+    capsule(mut pen,x-50.0,y+46.0,x-14.0,y+44.0,34.0,body_c)
+    disc(mut pen,x-8.0,y+46.0,62.0,shade_c)
+    disc(mut pen,x+6.0,y+38.0,60.0,body_c)
+    capsule(mut pen,x-20.0,y+44.0,x+18.0,y+34.0,104.0,body_c)
+
+    // 4. Sleek curved Bauhaus neck flowing seamlessly from body into head + under-chin shadow.
+    let head_x=x+14.0+g.lean*0.25
+    let head_y=y-68.0
+    bend_capsule(mut pen,x-4.0,y+20.0,x-6.0,y-22.0,head_x-4.0,head_y+14.0,50.0,body_c)
+    // Clean flat shadow crescent right under the chin/jaw.
+    bend_capsule(mut pen,head_x-18.0,head_y+30.0,head_x+4.0,head_y+38.0,head_x+24.0,head_y+26.0,16.0,shade_c)
+
+    // 5. Iconic smooth rounded Kurzgesagt duck head with subtle back-of-head crown contour.
+    disc(mut pen,head_x,head_y,48.0,body_c)
+    capsule(mut pen,head_x-19.0,head_y-21.0,head_x-2.0,head_y-14.0,38.0,body_c)
+
+    // 6. Iconic two-tone rounded-capsule golden-yellow duck bill (2 smooth capsules, clean gap from eye).
+    let open_gap=if pose=="celebrate" {0.55} else if pose=="react" {0.85} else {g.open*0.35}
+    // Lower orange rounded capsule (tucked neatly underneath, tilts down when speaking/reacting).
+    capsule(mut pen,head_x+45.0,head_y+11.0,head_x+66.0,head_y+15.0+open_gap*16.0,21.0,bill_bot)
+    // Upper golden-yellow rounded capsule (plump, protruding cleanly forward).
+    capsule(mut pen,head_x+46.0,head_y-4.0,head_x+82.0,head_y-8.0-open_gap*7.0,27.0,bill_top)
+
+    // 7. Smooth flat-vector near wing hinged cleanly at the back-shoulder (never over face).
+    if pose=="celebrate" {
+        bend_capsule(mut pen,x-26.0,y+26.0,x-68.0,y-6.0,x-86.0,y-48.0-g.open*10.0,32.0,wing_near)
+    } else if pose=="react" {
+        bend_capsule(mut pen,x-26.0,y+26.0,x-66.0,y+4.0,x-88.0,y-22.0,30.0,wing_near)
+    } else if pose=="think" {
+        bend_capsule(mut pen,x-24.0,y+28.0,x-8.0,y+52.0,x+24.0,y+42.0,28.0,wing_near)
+    } else {
+        bend_capsule(mut pen,x-24.0,y+26.0,x-40.0,y+58.0,x-18.0,y+74.0,30.0,wing_near)
+    }
+
+    // 8. Minimalist pure-white Kurzgesagt eye shaped purely by clean flat eyelid cuts.
+    let ex=head_x+12.0
+    let ey=head_y-6.0+g.gaze*0.35
+    let er=18.0
+    disc(mut pen,ex,ey,er,white)
+    if pose=="react" {
+        // Wide-eyed shock: clean full white circle + tiny angled top-left brow cut.
+        stroke(mut pen,ex-20.0,ey-24.0,ex+10.0,ey-18.0,7.0,shade_c)
+    } else if pose=="celebrate" {
+        // Happy joyful eye: smooth curved lower eyelid slice.
+        disc(mut pen,ex,ey+17.0,17.0,body_c)
+    } else if pose=="think" {
+        // Iconic Kurzgesagt skeptical/deadpan flat eyelid cut across top half.
+        stroke(mut pen,ex-22.0,ey-11.0,ex+22.0,ey-7.0,18.0,body_c)
+        stroke(mut pen,ex-14.0,ey-23.0,ex+12.0,ey-20.0,5.5,shade_c)
+    } else {
+        // Clean expressive flat-vector eye with subtle friendly upper trim.
+        stroke(mut pen,ex-22.0,ey-19.0,ex+22.0,ey-17.0,9.0,body_c)
+    }
 }
 
 priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {

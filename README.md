@@ -1,6 +1,6 @@
 # Pulse
 
-A storytelling DSL written in [Blood](https://github.com/anomalyco/blood) that compiles plain-text scripts into verified, voiced, Metal-rendered explainer videos in seconds. Zero Python, zero WebGL, 15 built-in Bleed themes, and built-in pre-render motion/contrast checks.
+A storytelling DSL written in [Blood](https://github.com/anomalyco/blood) that compiles plain-text scripts (**278 tokens** vs. **2,470** for equivalent HTML — **8.9× fewer tokens** under `tiktoken o200k_base`) into verified, voiced, Metal-rendered explainer videos in seconds. Zero Python, zero WebGL, 16 built-in Bleed themes (including `knit` stockinette wool), 5 audio-reactive Metal shaders, two-character dialogue rigs, and built-in pre-render motion/contrast checks.
 
 ## Agent / Grok Bot Prompt
 
@@ -42,16 +42,17 @@ bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
 
 See [skills/pulse/SKILL.md](skills/pulse/SKILL.md) for the complete agent reference and [LICENSE](LICENSE) (MIT).
 
-## Acting and geometry
+## Acting, dialogue, and geometry
 
 ```text
-explain Which way does it turn?
-plane x, y | vec v: 3,2 | vec w: -1,3* | curve sin
-actor pi think at left | Why does it turn?
-say Watch both arrows start at the same point.
+explain Why Friday Deploys Break
+hook Friday at *4:55 PM*
+actor stick celebrate at left | Ready to ship!
+actor ponytail shrug at right | On a Friday?
+say Two characters trade dialogue right on stage.
 ```
 
-Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card, before its `say`. In a timed script, give both cues the same frame. The actor shares the card's time and leaves when the next picture arrives. All themes start character-free.
+Write one or two `actor RIG POSE [at TARGET] [| BUBBLE]` lines directly after a kinetic card, before its `say` (`stick`, `ponytail`, `hat`, `bird`, `bird2`, `pi`, `pi2`). Two actors default to `left` and `right` facing each other with non-overlapping fused speech bubbles. All themes start character-free.
 
 - Pick `stick`, `bird` or `pi`. Direct it to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate` or `walk`.
 - Place it at `left`, `right`, `bottom`, `center` or `top`. The default is left on a plane and bottom on other cards. A bubble holds up to 32 characters. Use `think` for thought dots. Only `say` is narrated when present.

@@ -50,7 +50,7 @@ fn dispatch(args: Vec<str>) -> u8
         return 0
     }
     if command == "--version" {
-        std.sys.Stdio.write_out("Pulse v1.0.0\n")?
+        std.sys.Stdio.write_out("Pulse v2.2.0\n")?
         return 0
     }
     if command == "eval" && args.len() > 1 && is_review_action(args[1]) {

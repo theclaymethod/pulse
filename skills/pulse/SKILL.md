@@ -5,7 +5,7 @@ description: Author, check, render, and verify Pulse explainer videos and agent 
 
 # Pulse
 
-Storytelling DSL compiled to native Blood + Metal/Bloodshot video (`1080×1440` portrait by default, `30 fps`, zero Python, zero WebGL).
+Storytelling DSL compiled to native Blood + Metal/Bloodshot video (`1080×1440` portrait by default, `30 fps`, zero Python, zero WebGL; **278 tokens** vs. **2,470** for equivalent HTML — **8.9× fewer tokens**, `tiktoken o200k_base`).
 
 - **Before writing:** run `bin/pulse update --help` (prints the entire format on one screen) and start from `update/templates/` (`article`, `longform`, `benchmark`, `mechanism`, `timeline`, `handoffs`, `report`).
 - **Inner loop:** write plain text (one cue per line, no frame numbers), run `bin/pulse update FILE --check` (catches `U1`–`U4` + Bloodshot preflight motion/overflow/contrast before rendering).

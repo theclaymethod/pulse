@@ -7,7 +7,7 @@ pub const SHADERS: str = "field ribbon beat ink knit"
 pub struct Shade { active: [bool;5], frame: u64, anchor: u64 }
 
 /// The compiled kernels, in the order of SHADERS, and what the soundtrack does on every frame.
-pub struct Fx { ids: Vec<bloodshot.gpu.ShaderId> = [], heard: Heard = Heard {} }
+pub struct Fx { ids: Vec<bloodshot.gpu.ShaderId> = [], heard: Heard = Heard {}, focus_id: u32 = 0u32, focus_mode: str = "flat" }
 
 /// What a layer needs to print itself as ink. A layer is composited after the frame's own pass,
 /// so the ink kernel has to run inside it as well.
@@ -114,4 +114,17 @@ pub fn Fx.wool(fx: Fx, level: f64, dye: ui.Color, table: ui.Color, thread: ui.Co
 /// line with the piece under it. A negative `flip` is a layer drawn in the mirror.
 pub fn Print.placed(p: Print, scale: f64, flip: f64, x: f64, y: f64) -> Print {
     Print {params:p.params.set(13,(scale*flip).to_f32()).set(14,x.to_f32()).set(15,y.to_f32()),..p}
+}
+
+/// Applies the optical focus shader (dim-mask or radial Metal DOF) over a rig viewport.
+pub fn Fx.focus_rect(fx: Fx, rig_box: ui.Rect, target: ui.Rect, radius: f64, page: ui.Color, accent: ui.Color, g: f64, frame: f64, mut stage: bloodshot.Stage) {
+    if fx.focus_id==0u32 || fx.focus_mode=="flat" || g<=0.0 { return }
+    let sigma=if fx.focus_mode=="dof4" {4.0f32} else if fx.focus_mode=="dof8" {8.0f32} else if fx.focus_mode=="dof14" {14.0f32} else {0.0f32}
+    let dim=if fx.focus_mode=="dim" {0.58f32} else {0.42f32}
+    let band=if fx.focus_mode=="dim" {18.0f32} else {56.0f32}
+    let params=bloodshot.gpu.CustomParams.zero()
+        .set(0,packed(page)).set(1,packed(accent))
+        .set(2,target.x).set(3,target.y).set(4,target.w).set(5,target.h)
+        .set(6,radius.to_f32()).set(7,sigma).set(8,dim).set(9,g.to_f32()).set(10,band)
+    stage.shader(rig_box,bloodshot.gpu.ShaderKind.custom(fx.focus_id,params.raw()),0.0f32,1.0)
 }

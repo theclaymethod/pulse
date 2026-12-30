@@ -644,7 +644,7 @@ priv fn percent_of(words:Vec<str>,i:u64)->f64 { (std.num.parse_u64(words[i]) ?? 
 /// Rig: a project still or clip under its caption. A loupe lifts one region of a still into a
 /// zoomed inset, a readout strip shows the state beside it, and a wire ties a readout to the
 /// place in the picture it describes. A clip is laid over this page after the render.
-priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,fx:Fx,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
     let th=p.th
     let g=p.body
     let opened=shot.frame.to_f64()
@@ -681,7 +681,7 @@ priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,mut view:ui.Vi
         bx=cw*0.5-bw*0.5
         by=top_edge+(max_h-bh)*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
-        if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),mut view,mut stage,mut pen) }
+        if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),fx,mut view,mut stage,mut pen) }
         if !lens.kind.is_empty() {
             let part=lens.from.split(" ")
             let sx=bx+bw*percent_of(part,0)
@@ -2072,7 +2072,7 @@ impl bloodshot.Painter for Screen {
                 else { p.print.over(true,frame,mut stage) }
                 stage.layer_end(view)
             }
-            else if layout=="rig" { rig(sc.story,p,shot,cw,ch,sc.captions,mut view,mut stage,mut pen) }
+            else if layout=="rig" { rig(sc.story,p,shot,cw,ch,sc.captions,sc.fx,mut view,mut stage,mut pen) }
             else {
                 let _=para(sc.story,p,HEADS,Type {lead:84.0,..face(76.0,th.head,fg(th,gain))},LEFT,120.0,MEASURE,2,"page",false,mut cur,mut view,mut stage)
                 if layout=="diff" { diff(sc.story,p,mut cur,mut view,mut stage,mut pen) }
@@ -2167,7 +2167,7 @@ priv fn terminal(s:Story,p:Page,card:Event,ck:str,g:f64,focus:Focus,mut view:ui.
 
 /// A camera maps the whole image, including its annotations, into the fixed rig viewport.
 /// Interpolating the two clamped origins prevents a push near an edge from exposing a gap.
-priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,bh:f64,opacity:f64,
+priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,bh:f64,opacity:f64,fx:Fx,
     mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
     let th=p.th
     let camera=Placement {x:bx,y:by,scale:1.0}
@@ -2212,9 +2212,13 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         let b=std.f64.min(by+bh,y+q[3]*h)
         if r<=l || b<=t { return }
         let rect=box(l,t,r-l,b-t)
-        let radius=std.f64.min(12.0,std.f64.min(r-l,b-t)*0.25).to_f32()
-        pen.round_rect(rect,radius,(0.0,1.0),ui.canvas.StrokeStyle {ink:tint(th.page,0.9*g),width:10.0})
-        pen.round_rect(rect,radius,(0.0,1.0),ui.canvas.StrokeStyle {ink:hot(th,g),width:5.0})
+        let radius=std.f64.min(12.0,std.f64.min(r-l,b-t)*0.25)
+        if fx.focus_id!=0u32 && fx.focus_mode!="flat" {
+            fx.focus_rect(box(bx,by,bw,bh),rect,radius,th.page,th.accent,g,p.frame,mut stage)
+        } else {
+            pen.round_rect(rect,radius.to_f32(),(0.0,1.0),ui.canvas.StrokeStyle {ink:tint(th.page,0.9*g),width:10.0})
+            pen.round_rect(rect,radius.to_f32(),(0.0,1.0),ui.canvas.StrokeStyle {ink:hot(th,g),width:5.0})
+        }
     } else if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return }
     else if e.kind=="type" {
         let u=unit((p.frame+1.0-born)/((e.until-e.frame).to_f64()*0.80))

@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", aspect: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
+pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", aspect: str = "", sheet: str = "", focus: str = "flat", rescore: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
 priv const GAP_FRAMES: u64 = 3
@@ -32,12 +32,17 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
         let arg=args[i]
         let pair=arg.split("=")
         let name=pair[0]
-        if name=="--voice" || name=="--rate" || name=="--theme" || name=="--aspect" {
+        if name=="--voice" || name=="--rate" || name=="--theme" || name=="--aspect" || name=="--focus-mode" || name=="--rescore" {
             let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {i+=1; args[i].clone()} else {""}
             if value.is_empty() { fail refuse("$name needs a value") }
             if name=="--rate" { v.rate=percent(value)? }
             else if name=="--theme" { v.theme=value.clone() }
             else if name=="--aspect" { let _=aspect_size(value)?; v.aspect=value.clone() }
+            else if name=="--focus-mode" {
+                if !"flat dim dof4 dof8 dof14".split(" ").contains(value) { fail refuse("Give --focus-mode as flat, dim, dof4, dof8 or dof14, got $value") }
+                v.focus=value.clone()
+            }
+            else if name=="--rescore" { v.rescore=value.clone() }
             else {
                 let parts=value.split(":")
                 if parts.len()!=2 || !"edge gemini gemini-full".split(" ").contains(parts[0]) || parts[1].trim().is_empty() || value.contains(" ") {
@@ -45,6 +50,14 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
                 }
                 v.model=if parts[0]=="gemini" {"gemini-3.8-flash-lite-tts"} else if parts[0]=="gemini-full" {"gemini-3.8-flash-tts"} else {""}
                 v.name=parts[1].clone()
+            }
+        } else if name=="--stills" {
+            let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {args[i+1].clone()} else {""}
+            if value.ends_with(".png") {
+                v.sheet=value.clone()
+                if pair.len()==1 && i+1<args.len() { i+=1 }
+            } else {
+                v.rest.push(arg.clone())
             }
         } else if arg=="--check" {
             v.rest.push("--lint")
@@ -473,4 +486,36 @@ pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, st
     let _=run("ffmpeg",master,0)?
     std.sys.Stdio.eprintln("Audio · ${lines.len()} spoken lines · $hits effects · $LOUDNESS LUFS · $total samples")
     wav
+}
+
+/// Checks cue spacing (>= 60 ms) and cut separation (>= 100 ms) on explicit sound cues.
+pub fn check_sound_discipline(s: Story) needs { std.sys.Stdio } {
+    let cuts=Vec.new<u64>()
+    for e in s.events {
+        if e.frame>0 && (e.kind=="layout" || e.kind=="rig") { cuts.push(e.frame) }
+    }
+    let last=0u64
+    let has_last=false
+    for cue in s.sounds {
+        if cue.automatic { continue }
+        if has_last && cue.frame>=last && (cue.frame-last)<2u64 {
+            std.sys.Stdio.eprintln("sound-warn: one-moment-one-sound · ${cue.kind} at frame ${cue.frame} is <60 ms after frame $last")
+        }
+        for c in cuts {
+            let d=if cue.frame>=c {cue.frame-c} else {c-cue.frame}
+            if d<3u64 {
+                std.sys.Stdio.eprintln("sound-warn: no-sound-on-a-cut · ${cue.kind} at frame ${cue.frame} is <100 ms from cut at frame $c")
+            }
+        }
+        last=cue.frame
+        has_last=true
+    }
+}
+
+/// Stream-copy re-mux: swaps the audio track of an existing MP4 without touching the video stream.
+pub fn rescore_video(video_in: str, wav: str, video_out: str) needs { std.sys.Process, std.sys.Stdio } fails { Issue } {
+    if video_in==video_out { fail refuse("--rescore input and -o output must be different files") }
+    let _=run("ffmpeg",["-v","error","-y","-i",video_in.clone(),"-i",wav.clone(),
+        "-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-b:a","192k","-ar","$RATE","-movflags","+faststart",video_out.clone()],0)?
+    std.sys.Stdio.eprintln("Rescored · stream-copied video from $video_in -> $video_out")
 }

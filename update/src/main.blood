@@ -150,6 +150,60 @@ priv fn seconds(frames: u64) -> str {
     "${ms/1000}.${ms/100%10}${ms/10%10}${ms%10} s"
 }
 
+/// Picks one settled keyframe per visual beat for pre-render contact sheets.
+priv fn beat_keyframes(s: Story) -> Vec<u64> {
+    let starts=Vec.new<u64>()
+    let prev=0u64
+    let has_any=false
+    for e in s.events {
+        let visual=CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind)
+            || e.kind=="layout" || e.kind=="rig" || walk(e.kind) || e.kind=="loupe"
+        if !visual { continue }
+        if !has_any || e.frame>=prev+10u64 {
+            starts.push(e.frame)
+            prev=e.frame
+            has_any=true
+        }
+    }
+    if starts.is_empty() { starts.push(0u64) }
+    let picks=Vec.new<u64>()
+    let last=if s.frames>0u64 {s.frames-1u64} else {0u64}
+    for i in 0..starts.len() {
+        let a=starts[i]
+        let b=if i+1<starts.len() {starts[i+1]} else {s.frames}
+        let span=if b>a {b-a} else {1u64}
+        let settled=std.num.min(last,a+std.num.min(20u64,span*55u64/100u64))
+        if picks.is_empty() || picks[picks.len()-1]!=settled { picks.push(settled) }
+    }
+    picks
+}
+
+/// Tiles individual PNG stills into one labeled contact sheet and removes the temp directory.
+priv fn tile_stills(dir: str, picks: Vec<u64>, out_png: str) needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+    if picks.is_empty() { fail Issue { line: 0, code: "U2", detail: "No beat stills to tile" } }
+    let cols=if picks.len()<=4u64 {picks.len()} else if picks.len()<=12u64 {4u64} else {5u64}
+    let rows=(picks.len()+cols-1u64)/cols
+    let args: Vec<str> = ["-v","error","-y"]
+    let graph=""
+    for i in 0..picks.len() {
+        args.push("-i")
+        args.push("$dir/f${picks[i]}.png")
+        graph.push("[$i:v]scale=360:-1[s$i];")
+    }
+    for i in 0..picks.len() { graph.push("[s$i]") }
+    graph.push("concat=n=${picks.len()}:v=1:a=0,tile=${cols}x${rows}:padding=12:margin=12:color=0x141416[out]")
+    for a in ["-filter_complex",graph,"-map","[out]","-frames:v","1",out_png.clone()] { args.push(a.clone()) }
+    let cmd=std.sys.command("ffmpeg")
+    cmd.args=move args
+    let _=std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail Issue { line: 0, code: "U2", detail: "ffmpeg stills tile failed: ${output.stderr.trim()}" }
+        std.sys.IoError { .. } => fail Issue { line: 0, code: "U2", detail: "Cannot start ffmpeg for stills tile" }
+    }
+    let rm=std.sys.command("rm")
+    rm.args=["-rf",dir.clone()]
+    let _=std.sys.Process.run(rm) catch { _ => return }
+}
+
 pub fn main() -> u8 {
     provide { bloodshot.FilmHost } {
         let args=std.os.args()
@@ -189,13 +243,15 @@ pub fn main() -> u8 {
             }
         }
         let checking=args.contains("--check")
+        let making_sheet=!voice.sheet.is_empty()
+        let rescoring=!voice.rescore.is_empty()
         let narrated=!voice.name.is_empty()
-        if narrated && !checking && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --voice needs -o FILM.mp4\n$USAGE"); return 2 }
+        if narrated && !checking && !making_sheet && !rescoring && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --voice needs -o FILM.mp4\n$USAGE"); return 2 }
+        if rescoring && voice.film.is_empty() { std.sys.Stdio.eprintln("$path: U2 --rescore needs -o FILM.mp4\n$USAGE"); return 2 }
         let film_out=voice.film.clone()
         if film_out.is_empty() { voice.film=path.clone() }
-        let params=try {bloodshot.FilmParams.parse(voice.rest)?} catch {u=>return cli.report(u)}
         let audio=Vec.new<bloodshot.AudioClip>()
-        let fx=Fx {}
+        let fx=Fx { focus_mode: voice.focus.clone() }
         let shaders=bloodshot.gpu.ShaderTable {}
         try {
             if narrated {
@@ -205,14 +261,20 @@ pub fn main() -> u8 {
             } else { schedule(mut story,guess(story,voice.rate)) }
             cue_spans(mut story)
             lint(story)?
-            if !checking && (narrated || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
+            check_sound_discipline(story)
+            if rescoring {
+                let wav=mix(story,voice)?
+                rescore_video(voice.rescore,wav,film_out)?
+                return 0u8
+            }
+            if !checking && !making_sheet && (narrated || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
                 let wav=mix(story,voice)?
                 if !story.shades.is_empty() { fx.heard=hear(wav,story,"${voice.film}.voice")? }
                 audio.push(bloodshot.AudioClip.single(wav))
             }
             if !story.shades.is_empty() {
                 if fx.heard.frames==0 { fx.heard=imagine(story) }
-                let map=if checking {""} else {fx.heard.chart("${voice.film}.voice")?}
+                let map=if checking || making_sheet {""} else {fx.heard.chart("${voice.film}.voice")?}
                 for spec in kernels(map) {
                     fx.ids.push(shaders.add(spec.clone()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register the shaders"} })
                 }
@@ -221,7 +283,24 @@ pub fn main() -> u8 {
                 let source=if fx.heard.measured {"heard in the soundtrack"} else {"placed on the cues, with no soundtrack to hear"}
                 std.sys.Stdio.eprintln("Shaders · $beats $source")
             }
+            if voice.focus!="flat" {
+                let fid=shaders.add(focus_kernel()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register focus shader"} }
+                fx.focus_id=bloodshot.gpu.SCENE_SHADER_BASE+fid.index().to_u32()
+            }
         } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
+        let sheet_picks=Vec.new<u64>()
+        let sheet_dir=""
+        if making_sheet {
+            sheet_picks=beat_keyframes(story)
+            sheet_dir="${voice.sheet}.frames"
+            let at_parts=Vec.new<str>()
+            for f in sheet_picks { at_parts.push("f$f") }
+            voice.rest.push("--stills")
+            voice.rest.push(sheet_dir.clone())
+            voice.rest.push("--at")
+            voice.rest.push(std.text.join(at_parts,","))
+        }
+        let params=try {bloodshot.FilmParams.parse(voice.rest)?} catch {u=>return cli.report(u)}
         let kind=if story.explainer {"explainer"} else {"update"}
         let estimated=story.untimed && !narrated
         let timing=if estimated {" at ${voice.rate}, estimated from ${words(story)} spoken words"} else {""}
@@ -271,13 +350,19 @@ pub fn main() -> u8 {
                     // with the render gate, including the adaptive shutter and registered fonts.
                     let rc=bloodshot.run_scene_cli(scene,opts)
                     if rc!=0u8 { return rc }
+                    if making_sheet {
+                        try { tile_stills(sheet_dir,sheet_picks,voice.sheet)? } catch {
+                            e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
+                        }
+                        std.sys.Stdio.eprintln("Stills · ${sheet_picks.len()} beats -> ${voice.sheet}")
+                    }
                     std.sys.Stdio.eprintln(summary)
-                    if !checking && !rigs.is_empty() && !film_out.is_empty() {
+                    if !checking && !making_sheet && !rigs.is_empty() && !film_out.is_empty() {
                         try { composite_rigs(rigs,film_out,w_px,h_px,has_captions)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
                         }
                     }
-                    if !checking && has_knit && !film_out.is_empty() {
+                    if !checking && !making_sheet && has_knit && !film_out.is_empty() {
                         try { compact_knit(film_out)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
                         }

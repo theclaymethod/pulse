@@ -343,6 +343,69 @@ kernel void px_ink(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[b
 }
 "
 
+/// Optical focus lens for rig walkthroughs: sharp focus target inside the rounded rect,
+/// progressive Vogel-spiral optical DOF blur and subtle ground haze outside.
+priv const FOCUS_MSL: str = "
+inline float px_rbox_sdf(float2 p, float2 c, float2 b, float r) {
+    float2 q = abs(p - c) - b + r;
+    return min(max(q.x, q.y), 0.0f) + length(max(q, 0.0f)) - r;
+}
+kernel void px_focus(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                     const device uchar4 *src [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+    PxSample samplePt;
+    if (!px_locate(u, gid, samplePt)) return;
+    float sc = max(u.scale, 0.001f);
+    float2 pt = (float2(samplePt.pixel) + 0.5f) / sc;
+    float3 page = bm_to_lin(px_rgb(u.params[0]));
+    float3 accent = bm_to_lin(px_rgb(u.params[1]));
+    float2 origin = float2(u.params[2], u.params[3]);
+    float2 half_sz = max(float2(u.params[4], u.params[5]) * 0.5f, 1.0f);
+    float2 center = origin + half_sz;
+    float rad = min(u.params[6], min(half_sz.x, half_sz.y));
+    float sigma = max(u.params[7], 0.0f);
+    float dim = clamp(u.params[8], 0.0f, 0.92f);
+    float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
+    float band = max(u.params[10], 4.0f);
+    float sd = px_rbox_sdf(pt, center, half_sz, rad);
+    float2 px = float2(samplePt.pixel) + 0.5f;
+    float2 lo = float2(float(u.x0) + 0.5f, float(u.y0) + 0.5f);
+    float2 hi = float2(float(u.x0 + u.rw) - 0.5f, float(u.y0 + u.rh) - 0.5f);
+    float4 own4 = px_tap(src, px, u);
+    float3 col = bm_to_lin(own4.rgb);
+    if (sd > 0.0f && gain > 0.001f) {
+        float falloff = smoothstep(0.0f, band, sd) * gain;
+        float blur_r = sigma * falloff * sc;
+        if (blur_r > 0.35f) {
+            float3 acc = col * 1.0f;
+            float wsum = 1.0f;
+            const int TAPS = 20;
+            const float GOLDEN = 2.39996323f;
+            for (int i = 0; i < TAPS; i++) {
+                float frac = sqrt((float(i) + 0.5f) / float(TAPS));
+                float ang = float(i) * GOLDEN;
+                float2 off = float2(cos(ang), sin(ang)) * (frac * blur_r);
+                float2 tap = clamp(px + off, lo, hi);
+                float w = exp(-1.8f * frac * frac);
+                acc += bm_to_lin(px_tap(src, tap, u).rgb) * w;
+                wsum += w;
+            }
+            col = acc / wsum;
+        }
+        col = mix(col, page, dim * falloff);
+    }
+    // Crisp 2 pt accent rim right along the focus boundary.
+    float rim = clamp(1.0f - abs(sd) / 2.2f, 0.0f, 1.0f) * gain * 0.92f;
+    col = mix(col, accent, rim);
+    float dither = (bm_ign(float2(samplePt.pixel)) - 0.5f) * (1.0f / 255.0f);
+    float3 out = clamp(bm_to_srgb(max(col, 0.0f)) + dither, 0.0f, 1.0f);
+    img[samplePt.idx] = uchar4(uchar(out.z * 255.0f + 0.5f), uchar(out.y * 255.0f + 0.5f), uchar(out.x * 255.0f + 0.5f), 255u);
+}
+"
+
+pub fn focus_kernel() -> bloodshot.gpu.CustomShaderSpec {
+    bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_focus",entry:"px_focus",msl:"$SHARED_MSL$FOCUS_MSL"}
+}
+
 /// The kernels in the order Fx keeps their ids: field, ribbon, beat, ink, knit.
 pub fn kernels(map: str) -> Vec<bloodshot.gpu.CustomShaderSpec> {
     let out=Vec.new<bloodshot.gpu.CustomShaderSpec>()

@@ -9,10 +9,10 @@ Build the [CLI](cli/src/main.blood) with `cli/build.sh` and the [update scene](u
 ```sh
 mkdir -p out
 bin/pulse update launch/swarm/replay.pulse --check
-bin/pulse update launch/swarm/replay.pulse --backend ffmpeg -o out/replay.mp4
+bin/pulse update launch/swarm/replay.pulse -o out/replay.mp4
 ```
 
-The same command makes explainers. A [script](update/AUTHORING.md) is a few plain lines with no frame numbers: a picture cue such as `hook`, `stat`, `versus`, `steps`, `quote` or `stamp`, then the line spoken over it. Each card fills the middle of the screen and clears the one before. A cue such as `flow`, `step` or `delta` cuts to a map, a trace or a comparison when the story has that shape. Add `--voice edge:VOICE` to narrate and caption it, and `--theme DESIGN.bleed#MODE` to restyle it from a Bleed design. `bin/pulse update --help` prints the whole format, and `--check` refuses a dull or jargon-filled script before anything renders. An update for work someone has to accept opens with `update TITLE` and must also state a criterion, cite a line of evidence, and say what remains uncertain and what to do. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
+The same command makes explainers. A [script](update/AUTHORING.md) is a few plain lines with no frame numbers: a picture cue (`hook`, `stat`, `versus`, `myth`, `steps`, `pipeline`, `loop`, `chart`, `waterfall`, `lanes`, `stack`, `fork`, `timeline`, `equation`, `bars`, `tally`, `matrix`, `passage`, `redact`, `quote`, `replay`, `stamp`), then the line spoken over it. Pin and evolve cards across cuts with `keep`, `move`, `focus` and `accumulate`; cut to structured pages (`flow`, `step`, `delta`, `choice`, `code`) or a `rig` screenshot/clip with `highlight`, `click`, `type` and `zoom`; add `sfx`, `music` and `pause`. Pass `--voice edge:VOICE`, `--voice gemini:VOICE` (Lite) or `--voice gemini-full:VOICE` to narrate and caption it (including `--check --voice` for exact voice-timed preflight), and `--theme update/themes/update.bleed#MODE` to pick any of 15 Bleed themes. `bin/pulse update --help` prints the whole format, and `--check` runs Bloodshot preflight (`motion`, overflow, contrast) before anything renders. An update for work someone has to accept opens with `update TITLE` and must also state a criterion, cite a line of evidence, and say what remains uncertain and what to do. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
 
 ```pulse
 turn ride

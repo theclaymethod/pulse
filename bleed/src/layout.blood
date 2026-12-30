@@ -17,7 +17,8 @@ fn viewport(size: str) -> Bounds fails { Fault } {
 // Layout is transient and indexed in the same preorder as the resolved nodes.
 struct Layout {
     children: Vec<u64> = [], mode: str = "free", main: str = "start", cross: str = "start",
-    gap: f64 = 8.0, pad: Bounds = Bounds {}, absolute: bool = false,
+    gap: f64 = 8.0, cross_gap: f64 = 8.0, wrap: bool = false, columns: u64 = 0,
+    pad: Bounds = Bounds {}, absolute: bool = false,
     width: str = "fixed", height: str = "fixed", horizontal: str = "center", vertical: str = "center"
 }
 
@@ -55,16 +56,21 @@ fn layout(v: std.json.Value) -> Layout fails { Fault } {
     let l = v.get("layout") ?? field(v,"auto_layout")
     if !l.is_object() { fail bad("Expected a layout object") }
     if l is .Object { keys, .. } {
-        let supported = "mode align_main align_cross gap gap_auto cross_gap pad padding sizing_w sizing_h min_w min_h max_w max_h has_min_w has_max_w has_min_h has_max_h abs_in_flow first_on_top strokes_included constraint_h constraint_v".split(" ")
+        let supported = "mode align_main align_cross gap gap_auto cross_gap wrap columns pad padding sizing_w sizing_h min_w min_h max_w max_h has_min_w has_max_w has_min_h has_max_h abs_in_flow first_on_top strokes_included constraint_h constraint_v".split(" ")
         for i in 0..keys.len() { if !supported.contains(keys[i]) { fail bad("Unsupported layout field ${keys[i]}") } }
     }
-    let mode = choice(l,"mode","free horizontal vertical row column")?
+    let mode = choice(l,"mode","free horizontal vertical row column grid")?
     if mode=="row" { mode="horizontal" }
     if mode=="column" { mode="vertical" }
     if mode!="free" && !"frame group component instance".split(" ").contains(string(v,"kind")) { fail bad("Expected stack container") }
     let main = choice(l,"align_main","start center end space-between space-around space-evenly")?
     let cross = choice(l,"align_cross","start center end stretch")?
     let gap = number(l,"gap",8.0)?
+    let cross_gap = number(l,"cross_gap",gap)?
+    let wrap = flag(l,"wrap")?
+    let cols_f = number(l,"columns",0.0)?
+    let columns = if cols_f>=1.0 { cols_f.to_u64() } else { 0u64 }
+    if mode=="grid" && columns==0 { fail bad("Grid layout requires columns >= 1") }
     if flag(l,"gap_auto")? { gap=0.0; main="space-between" }
     for k in "first_on_top strokes_included has_min_w has_min_h has_max_w has_max_h".split(" ") {
         if flag(l,k)? { fail bad("Unsupported layout $k") }
@@ -72,7 +78,7 @@ fn layout(v: std.json.Value) -> Layout fails { Fault } {
     let p = l.get("pad") ?? field(l,"padding")
     let pad = Bounds { x:inset(p,3,"left")?, y:inset(p,0,"top")?, w:inset(p,1,"right")?, h:inset(p,2,"bottom")? }
     if pad.x<0.0 || pad.y<0.0 || pad.w<0.0 || pad.h<0.0 { fail bad("Negative padding") }
-    Layout { mode,main,cross,gap,pad,absolute:flag(l,"abs_in_flow")?,
+    Layout { mode,main,cross,gap,cross_gap,wrap,columns,pad,absolute:flag(l,"abs_in_flow")?,
         width:choice(l,"sizing_w","fixed fill hug")?,height:choice(l,"sizing_h","fixed fill hug")?,
         horizontal:choice(l,"constraint_h","left right left-right center scale")?,
         vertical:choice(l,"constraint_v","top bottom top-bottom center scale")? }
@@ -99,7 +105,128 @@ priv fn align_offset(align: str, extra: f64) -> f64 {
     if align=="center" { extra*0.5 } else if align=="end" { extra } else { 0.0 }
 }
 
+priv fn grid_layout(l: Layout, rules: Vec<Layout>, mut boxes: Vec<Bounds>, index: u64, measure: bool) {
+    let b = boxes[index]
+    let pad = l.pad
+    let cols = std.num.max(1u64,l.columns)
+    let flow = Vec.new<u64>()
+    for j in l.children { if !rules[j].absolute { flow.push(j) } }
+    if flow.is_empty() {
+        if measure {
+            if l.width=="hug" { boxes[index].w=pad.x+pad.w }
+            if l.height=="hug" { boxes[index].h=pad.y+pad.h }
+        }
+        return
+    }
+    let rows = (flow.len()+cols-1)/cols
+    let row_h = Vec.filled<f64>(rows,0.0)
+    let col_w = Vec.filled<f64>(cols,0.0)
+    for k in 0..flow.len() {
+        let r = k/cols
+        let c = k%cols
+        let cb = boxes[flow[k]]
+        if cb.h>row_h[r] { row_h[r]=cb.h }
+        if cb.w>col_w[c] { col_w[c]=cb.w }
+    }
+    if measure {
+        let tw = pad.x+pad.w+l.gap*(cols-1).to_f64()
+        for c in 0..cols { tw+=col_w[c] }
+        let th = pad.y+pad.h+l.cross_gap*(rows-1).to_f64()
+        for r in 0..rows { th+=row_h[r] }
+        if l.width=="hug" { boxes[index].w=tw }
+        if l.height=="hug" { boxes[index].h=th }
+        return
+    }
+    let inner_w = std.num.max(0.0,b.w-pad.x-pad.w-l.gap*(cols-1).to_f64())
+    let cell_w = inner_w/cols.to_f64()
+    let y = b.y+pad.y
+    for r in 0..rows {
+        let x = b.x+pad.x
+        for c in 0..cols {
+            let k = r*cols+c
+            if k>=flow.len() { break }
+            let j = flow[k]
+            let cr = rules[j]
+            let cb = boxes[j]
+            let w = if cr.width=="fill" || l.cross=="stretch" { cell_w } else { cb.w }
+            let h = if cr.height=="fill" || l.cross=="stretch" { row_h[r] } else { cb.h }
+            boxes[j] = Bounds { x:x+align_offset(l.main,cell_w-w), y:y+align_offset(l.cross,row_h[r]-h), w, h }
+            x+=cell_w+l.gap
+        }
+        y+=row_h[r]+l.cross_gap
+    }
+}
+
+priv fn wrap_stack(l: Layout, rules: Vec<Layout>, mut boxes: Vec<Bounds>, index: u64, measure: bool) {
+    let vertical = l.mode=="vertical"
+    let b = axes(boxes[index],vertical)
+    let pad = axes(l.pad,vertical)
+    let avail = std.num.max(1.0,b.w-pad.x-pad.w)
+    let lines_start = Vec.new<u64>()
+    let lines_end = Vec.new<u64>()
+    let lines_w = Vec.new<f64>()
+    let lines_h = Vec.new<f64>()
+    let flow = Vec.new<u64>()
+    for j in l.children { if !rules[j].absolute { flow.push(j) } }
+    let cur_start = 0u64
+    let cur_w = 0.0f64
+    let cur_h = 0.0f64
+    for k in 0..flow.len() {
+        let child = axes(boxes[flow[k]],vertical)
+        let add = if k>cur_start { l.gap+child.w } else { child.w }
+        if k>cur_start && cur_w+add>avail {
+            lines_start.push(cur_start); lines_end.push(k); lines_w.push(cur_w); lines_h.push(cur_h)
+            cur_start=k; cur_w=child.w; cur_h=child.h
+        } else {
+            cur_w+=add
+            cur_h=std.num.max(cur_h,child.h)
+        }
+    }
+    if cur_start<flow.len() {
+        lines_start.push(cur_start); lines_end.push(flow.len()); lines_w.push(cur_w); lines_h.push(cur_h)
+    }
+    if measure {
+        let max_w = 0.0f64
+        let tot_h = 0.0f64
+        for li in 0..lines_w.len() {
+            if li>0 { tot_h+=l.cross_gap }
+            if lines_w[li]>max_w { max_w=lines_w[li] }
+            tot_h+=lines_h[li]
+        }
+        let natural = axes(Bounds { w:max_w+pad.x+pad.w, h:tot_h+pad.y+pad.h },vertical)
+        if l.width=="hug" { boxes[index].w=natural.w }
+        if l.height=="hug" { boxes[index].h=natural.h }
+        return
+    }
+    let y = b.y+pad.y
+    for li in 0..lines_start.len() {
+        let s = lines_start[li]
+        let e = lines_end[li]
+        let count = (e-s).to_f64()
+        let space = std.num.max(0.0,avail-lines_w[li])
+        let cursor = pad.x+align_offset(l.main,space)
+        let gap = l.gap
+        if space>0.0 && count>0.0 {
+            if l.main=="space-between" && count>1.0 { gap+=space/(count-1.0) }
+            if l.main=="space-around" { gap+=space/count; cursor+=space/(2.0*count) }
+            if l.main=="space-evenly" { gap+=space/(count+1.0); cursor+=space/(count+1.0) }
+        }
+        for k in s..e {
+            let j = flow[k]
+            let child = axes(boxes[j],vertical)
+            if l.cross=="stretch" { child.h=lines_h[li] }
+            child.x=b.x+cursor
+            child.y=y+align_offset(l.cross,lines_h[li]-child.h)
+            cursor+=child.w+gap
+            boxes[j]=axes(child,vertical)
+        }
+        y+=lines_h[li]+l.cross_gap
+    }
+}
+
 priv fn stack(l: Layout, rules: Vec<Layout>, mut boxes: Vec<Bounds>, index: u64, measure: bool) {
+    if l.mode=="grid" { grid_layout(l,rules,mut boxes,index,measure); return }
+    if l.wrap { wrap_stack(l,rules,mut boxes,index,measure); return }
     let vertical = l.mode=="vertical"
     let b = axes(boxes[index],vertical)
     let pad = axes(l.pad,vertical)

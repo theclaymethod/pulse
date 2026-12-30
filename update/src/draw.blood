@@ -310,7 +310,7 @@ priv fn footer(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:b
         let drawn=if now.at<=0.0 {1.0} else {settle(p.frame,now.at,11.0)}
         stroke(mut pen,LEFT+2.0,y+4.0,LEFT+2.0,y+4.0+(tall+30.0)*drawn,4.0,good(th,a))
         for i in 0..rows.len() { put(mut view,mut stage,"foot.proof.$i",rows[i],LEFT+30.0,y+fit.lead*i.to_f64(),MEASURE-30.0,fit) }
-        put(mut view,mut stage,"foot.source",now.note,LEFT+30.0,y+tall+4.0,MEASURE-30.0,face(24.0,th.text,fg(th,0.5*a)))
+        put(mut view,mut stage,"foot.source",now.note,LEFT+30.0,y+tall+4.0,MEASURE-30.0,face(24.0,th.text,quiet(th,0.5,a)))
         return
     }
     let t=if now.kind=="limit" {Type {lead:54.0,..face(42.0,th.strong,warn(th,a))}} else {Type {lead:54.0,..face(42.0,th.text,fg(th,0.8*a))}}
@@ -362,10 +362,10 @@ priv fn diff(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.PreviewMsg
         if e.to!=file {
             if !file.is_empty() {y+=20.0}
             file=e.to.clone()
-            put(mut view,mut stage,"file$i",file,LEFT,y,MEASURE,face(26.0,th.text,fg(th,0.5*g*appear(p.frame,born))))
+            put(mut view,mut stage,"file$i",file,LEFT,y,MEASURE,face(26.0,th.text,quiet(th,0.5,g*appear(p.frame,born))))
             y+=46.0
         }
-        put(mut view,mut stage,"no$i",e.extra,LEFT+64.0-wide(e.extra,mono),y+slide,64.0,Type {ink:fg(th,0.42*g*a),..mono})
+        put(mut view,mut stage,"no$i",e.extra,LEFT+64.0-wide(e.extra,mono),y+slide,64.0,Type {ink:quiet(th,0.42,g*a),..mono})
         let rows=ragged(e.from,mono,MEASURE-92.0,3)
         cur.see(p,born,y+2.0,50.0*k*rows.len().to_f64()-8.0)
         for j in 0..rows.len() {
@@ -432,7 +432,7 @@ priv fn compare(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.Preview
     let roomy=p.floor>1100.0
     let k=if count==1 {if roomy {2.0} else {1.5}} else if count==2 {if roomy {1.6} else {1.2}} else if roomy {1.25} else {1.0}
     let top=middle(p,(214.0*(std.num.max(1u64,count)-1).to_f64()+176.0)*k)
-    let name=face(28.0*k,th.text,fg(th,0.5*g))
+    let name=face(28.0*k,th.text,quiet(th,0.5,g))
     let i=0u64
     for e in s.events {
         if e.kind!="delta" {continue}
@@ -448,9 +448,9 @@ priv fn compare(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.Preview
         let new=face(46.0*k,th.head,fg(th,b))
         cur.see(p,born,y+4.0,170.0*k)
         put(mut view,mut stage,"label$i",e.from,LEFT,y+slide,MEASURE-150.0,face(34.0*k,th.strong,fg(th,0.72*a)))
-        put(mut view,mut stage,"was$i","Before",LEFT,y+73.0*k,130.0*k,Type {ink:fg(th,0.5*a),..name})
+        put(mut view,mut stage,"was$i","Before",LEFT,y+73.0*k,130.0*k,Type {ink:quiet(th,0.5,a),..name})
         put(mut view,mut stage,"old$i",e.to,LEFT+140.0*k,y+58.0*k,MEASURE-140.0*k,old)
-        put(mut view,mut stage,"now$i","After",LEFT,y+135.0*k,130.0*k,Type {ink:fg(th,0.5*b),..name})
+        put(mut view,mut stage,"now$i","After",LEFT,y+135.0*k,130.0*k,Type {ink:quiet(th,0.5,b),..name})
         put(mut view,mut stage,"new$i",e.extra,LEFT+140.0*k,y+120.0*k,MEASURE-140.0*k,new)
         let .Some(before)=amount(e.to) else {continue}
         let .Some(after)=amount(e.extra) else {continue}
@@ -459,14 +459,15 @@ priv fn compare(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.Preview
         if before!=0.0 {
             let pct=std.f64.round_ties_even((after-before)/before*100.0)
             let text=if pct<0.0 {"−${(0.0-pct).to_u64()}%"} else if pct>0.0 {"+${pct.to_u64()}%"} else {""}
-            let t=face(34.0*k,th.strong,hot(th,ease(p.frame,born+18.0,8.0)*g*w))
+            let pa=ease(p.frame,born+18.0,8.0)*g*w
+            let t=face(34.0*k,th.strong,if th.wash {fg(th,pa)} else {hot(th,pa)})
             put(mut view,mut stage,"pct$i",text,RIGHT-wide(text,t),y,150.0*k,t)
         }
         let x=LEFT+140.0*k+std.f64.max(wide(e.to,old),wide(e.extra,new))+32.0
         let room=RIGHT-x
         if room<180.0 {continue}
         let round=std.f64.min(10.0*k,th.radius).to_f32()
-        slab(mut view,"bar.old$i",x,y+76.0*k,std.f64.max(4.0,room*before/peak*settle(p.frame,born+3.0,12.0)),20.0*k,bloodshot.PanelSpec {radius:round,fill:fg(th,0.3*a)})
+        slab(mut view,"bar.old$i",x,y+76.0*k,std.f64.max(4.0,room*before/peak*settle(p.frame,born+3.0,12.0)),20.0*k,bloodshot.PanelSpec {radius:round,fill:toned(th,fg(th,0.3*a),tint(th.muted,0.5*a))})
         slab(mut view,"bar.new$i",x,y+138.0*k,std.f64.max(4.0,room*after/peak*spring(p.frame,born+10.0,th)),20.0*k,bloodshot.PanelSpec {radius:round,fill:fg(th,b)})
     }
 }
@@ -496,7 +497,7 @@ priv fn choices(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.Preview
         let a=appear(p.frame,born)*g*w
         let b=ease(p.frame,born+7.0,8.0)*g*w
         let slide=climb(p.frame,born)
-        let over=face(34.0*k,th.text,fg(th,0.5*b))
+        let over=face(34.0*k,th.text,quiet(th,0.5,b))
         let lead_in=wide("Instead of ",over)
         let rows=wrap(e.extra,reason,MEASURE,2)
         cur.see(p,born,y+6.0,(104.0+44.0*rows.len().to_f64())*k-4.0)
@@ -504,7 +505,7 @@ priv fn choices(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.Preview
         put(mut view,mut stage,"over$i","Instead of",LEFT,y+62.0*k,MEASURE,over)
         put(mut view,mut stage,"rejected$i",e.to,LEFT+lead_in,y+62.0*k,MEASURE-lead_in,over)
         let reach=std.f64.min(MEASURE-lead_in,wide(e.to,over))*settle(p.frame,born+13.0,10.0)
-        if reach>1.0 { stroke(mut pen,LEFT+lead_in-4.0,y+(62.0+22.0)*k,LEFT+lead_in+reach+4.0,y+(62.0+22.0)*k,2.5*k,fg(th,0.62*b)) }
+        if reach>1.0 { stroke(mut pen,LEFT+lead_in-4.0,y+(62.0+22.0)*k,LEFT+lead_in+reach+4.0,y+(62.0+22.0)*k,2.5*k,toned(th,fg(th,0.62*b),tint(th.rule,b))) }
         for j in 0..rows.len() { put(mut view,mut stage,"why$i.$j",rows[j],LEFT,y+(108.0+44.0*j.to_f64())*k,MEASURE,Type {ink:fg(th,0.82*b),..reason}) }
     }
 }
@@ -586,7 +587,7 @@ priv fn topology(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage
         let lit=(w-SETTLED)/(1.0-SETTLED)
         let cy=668.0+(n.y-668.0)*grow+drop
         slab(mut view,"box.${n.key}",n.x-s.box_w*0.5,cy-half,s.box_w,tall,bloodshot.PanelSpec {
-            radius:th.radius.to_f32(),fill:fg(th,(0.04+0.07*lit)*g),border:tone(th,state,g*(0.5+0.5*w)),border_w:th.stroke.to_f32() })
+            radius:th.radius.to_f32(),fill:plate(th,fg(th,(0.04+0.07*lit)*g),lit.to_f32(),g),border:if state=="ready" {rim(th,tone(th,state,g*(0.5+0.5*w)),lit.to_f32(),g*(0.5+0.5*w))} else {tone(th,state,g*(0.5+0.5*w))},border_w:th.stroke.to_f32() })
         if turned>0.0 && p.frame-turned<16.0 {
             let ring=settle(p.frame,turned,16.0)
             pen.round_rect(box(n.x-s.box_w*0.5-14.0*ring,cy-half-14.0*ring,s.box_w+28.0*ring,tall+28.0*ring),(th.radius+14.0*ring).to_f32(),(0.0,1.0),
@@ -626,8 +627,8 @@ priv fn trace(s:Story,p:Page,mut cur:Cursor,mut view:ui.View<bloodshot.PreviewMs
         let a=appear(p.frame,born)*g
         let slide=climb(p.frame,born)
         cur.see(p,turned,y+4.0,size+4.0)
-        if i>1 { stroke(mut pen,LEFT+13.0,y-pitch+size+16.0,LEFT+13.0,y-pitch+size+16.0+(pitch-size-24.0)*settle(p.frame,born,9.0),th.stroke,fg(th,0.24*g)) }
-        put(mut view,mut stage,"no$i","$i",LEFT,y+slide,40.0,face(size,th.head,if state=="ready" {fg(th,0.5*a*w)} else {tone(th,state,a*w)}))
+        if i>1 { stroke(mut pen,LEFT+13.0,y-pitch+size+16.0,LEFT+13.0,y-pitch+size+16.0+(pitch-size-24.0)*settle(p.frame,born,9.0),th.stroke,toned(th,fg(th,0.24*g),tint(th.rule,g))) }
+        put(mut view,mut stage,"no$i","$i",LEFT,y+slide,40.0,face(size,th.head,if state=="ready" {quiet(th,0.5,a*w)} else {tone(th,state,a*w)}))
         put(mut view,mut stage,"step$i",e.to,LEFT+80.0,y+slide,MEASURE-150.0,face(size,th.strong,if state=="failed" {bad(th,a*w)} else {fg(th,a*w)}))
         if state!="ready" { mark(mut pen,th,state,RIGHT-20.0,y+size*0.62,a,settle(p.frame,turned,9.0)) }
     }
@@ -1902,7 +1903,8 @@ impl bloodshot.Painter for Screen {
                 footer(sc.story,p,mut view,mut stage,mut pen)
             }
             if !sc.story.source.is_empty() && layout!="rig" {
-                let credit=face(30.0,th.text,toned(th,tint(ui.Color.mix_srgb(th.ink,th.page,flood.to_f32()),0.5),tint(ui.Color.mix_srgb(th.muted,th.page,flood.to_f32()),0.8)))
+                let src_a=(if prev=="rig" {enter} else {1.0})*(if next=="rig" {leave} else {1.0})
+                let credit=face(30.0,th.text,toned(th,tint(ui.Color.mix_srgb(th.ink,th.page,flood.to_f32()),0.5*src_a),tint(ui.Color.mix_srgb(th.muted,th.page,flood.to_f32()),0.8*src_a)))
                 put(mut view,mut stage,"source",sc.story.source,MID-std.f64.min(880.0,wide(sc.story.source,credit))*0.5,1368.0,880.0,credit)
             }
             if sc.captions {

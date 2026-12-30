@@ -1,0 +1,19 @@
+# The film each beat plays: beat|slot|clip|filter to one frame per output frame, at the size named in the beat's first line.
+# clip is a file in clips, or a film brain.sh made. Two clips joined by + arrive as [0:v] and [1:v].
+themes|0|story-Paper|select='between(n,4,39)+between(n,66,101)+between(n,122,169)+between(n,201,236)+between(n,273,316)',setpts=N/30/TB,tpad=stop_mode=clone:stop=4,scale=864:1152:flags=lanczos
+themes|1|story-Signal|select='between(n,4,39)+between(n,66,101)+between(n,122,169)+between(n,201,236)+between(n,273,316)',setpts=N/30/TB,tpad=stop_mode=clone:stop=4,scale=864:1152:flags=lanczos
+stack|0|tickets-Paper+tickets-Signal|scale=660:960:flags=lanczos[p];[1:v]scale=660:960:flags=lanczos[s];[p][s]hstack,select='between(n,0,29)+between(n,125,154)+between(n,210,246)+between(n,505,587)',setpts=N/30/TB,tpad=start_mode=clone:start=24
+stack|1|bearing|setpts=2.62*PTS,fps=30,crop=1620:1080,scale=1320:960:flags=lanczos
+stack|2|brain|null
+stack|3|alpha|null
+bearing|0|bearing|null
+race|0|bench-pulse|setpts=PTS*2.5/19.5+0.3/TB,fps=30:start_time=0,scale=576:768:flags=lanczos,tpad=stop_mode=clone:stop=120
+race|1|bench-html|setpts=PTS*21/18.8667+0.3/TB,fps=30:start_time=0,scale=576:768:flags=lanczos
+cast|0|cast-xkcd|scale=588:784:flags=lanczos
+cast|1|cast-duck|tpad=start_mode=clone:start=24,scale=588:784:flags=lanczos
+cast|2|cast-pi|tpad=start_mode=clone:start=48,scale=588:784:flags=lanczos
+sound|0|sound-field|crop=960:1280:60:120,scale=348:464:flags=lanczos
+sound|1|sound-ribbon|crop=960:1280:60:120,scale=348:464:flags=lanczos
+sound|2|sound-beat|crop=960:1280:60:120,scale=348:464:flags=lanczos
+sound|3|sound-ink|crop=960:1280:60:120,scale=348:464:flags=lanczos
+sound|4|sound-knit|crop=960:1280:20:60,scale=348:464:flags=lanczos

@@ -1,0 +1,4 @@
+$ file update/program
+Mach-O 64-bit executable arm64
+$ bin/pulse update fix.update --check
+Verified update · 585 frames

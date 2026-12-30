@@ -2,6 +2,7 @@ out/
 
 .scratch/
 captures/
+bleed/bleed-blood
 *.mp4
 *.mp4.voice/
 *.pulse.voice/

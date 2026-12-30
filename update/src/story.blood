@@ -946,15 +946,18 @@ pub fn voiced(s: Story, e: Event) -> bool {
 
 /// The longest a screen may hold still, in frames, before the eye has nothing to follow.
 pub const STILL: u64 = 150
-/// Refuses a stretch in which nothing on screen changes.
+/// Collect the whole timeline so a single edit pass can fix every long hold.
 pub fn lint(s: Story) fails { Issue } {
     let at=0u64
     let line=0u64
+    let first=0u64
+    let holds=""
     for e in s.events {
         if e.kind=="say" || e.kind=="theme" { continue }
         if e.frame>at+STILL {
-            let tenths=(e.frame-at)/3
-            fail Issue {line,code:"U4",detail:"Nothing on screen changes for ${tenths/10}.${tenths%10} s after this cue, and 5 s is the most. Give the line spoken here another picture cue, or split it in two"}
+            let tenths=(e.frame-at+2)/3
+            if holds.is_empty() { first=line }
+            holds.push("\n  line $line: nothing changes for ${tenths/10}.${tenths%10} s")
         }
         if e.frame>=at { at=e.frame; line=e.line }
         if e.kind=="steps" || e.kind=="replay" {
@@ -964,14 +967,20 @@ pub fn lint(s: Story) fails { Issue } {
             at=std.num.max(at,e.frame+(next-e.frame)*(count-1)/count)
         }
     }
-    if s.frames>at+STILL+30 {
-        fail Issue {line,code:"U4",detail:"The film holds its last picture for ${(s.frames-at)/30} s. End sooner, or add a closing card such as stamp TEXT"}
+    if s.frames>at+STILL {
+        if holds.is_empty() { first=line }
+        let tenths=(s.frames-at+2)/3
+        holds.push("\n  line $line: the last picture holds for ${tenths/10}.${tenths%10} s")
+    }
+    if !holds.is_empty() {
+        fail Issue {line:first,code:"U4",detail:"Picture holds longer than 5 s. Add a picture cue, split the spoken line or end sooner.$holds"}
     }
 }
 
 /// A reveal needs time even with a very short voice line. A release shares the next
 /// card's beat, so an untimed cut never inserts a blank picture after the last pin.
-priv fn dwell(e:Event)->u64 {
+priv fn dwell(e:Event,with_card:bool)->u64 {
+    if with_card && CONTROLS.split(" ").contains(e.kind) { return 0 }
     if UNSEEN.split(" ").contains(e.kind) || (e.kind=="move" && e.to=="clear") { return 0 }
     if e.kind=="waterfall" { return 14*e.data.len() }
     if e.kind=="replay" { return std.num.max(BEAT,10*e.data.len()) }
@@ -1006,10 +1015,14 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         } else {
             while j<n && !voiced(s,s.events[j]) { j+=1 }
         }
+        // A pin command accompanying a picture directs that reveal. Only standalone
+        // commands need time slots of their own.
+        let with_card=false
+        for k in i..j { if picture(s.events[k].kind) { with_card=true; break } }
         let minimum=0u64
         let last=0u64
         for k in i..j {
-            let duration=dwell(s.events[k])
+            let duration=dwell(s.events[k],with_card)
             if duration>0 { last=minimum; minimum+=duration }
         }
         let length=if heard && said<lengths.len() {lengths[said]} else {0}
@@ -1022,7 +1035,7 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
             pause+=s.events[k].pause
             let offset=if kind=="move" && s.events[k].to=="clear" {slot} else {std.num.min(slot,last)}
             s.events[k].frame=clock+(if minimum==0 || kind=="say" {0} else {offset*span/minimum})
-            slot+=dwell(s.events[k])
+            slot+=dwell(s.events[k],with_card)
         }
         clock+=if heard {std.num.max(length+BREATH,span)} else {span}
         clock+=pause

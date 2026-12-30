@@ -1,0 +1,32 @@
+# Convert cover.svg with sips -s format png cover.svg --out cover.png
+# Render with --theme update/themes/update.bleed#kurzgesagt --voice gemini:Kore --rate +60%
+explain Pulse theme styles
+rig cover.png
+say Watch one drawing pass through three styles.
+
+pipeline Sketch | Ink | Print
+keep page
+say We start with a sketch, add ink, and send it to print.
+move page top
+focus page Sketch
+hook Start with *shapes.*
+say Watch the bird bob as the steps slide up and the sketch comes into focus.
+
+theme xkcd
+focus page Ink
+hook Draw it *by hand.*
+say Now follow the stick figure. See the wobble in that red line?
+move page clear
+stack Pencil | Ink* | Paper
+say Even the edges of these boxes look like pen on paper.
+
+theme mustard
+pipeline Sketch | Ink | Print
+keep press
+say Now the paper turns gold and a drafting grid appears.
+focus press Print
+hook Ready to *print.*
+say The compass turns as the last step lights up, right on the beat.
+move press clear
+stamp One story. *Three styles.*
+say Same story, three styles, each with its own guide.

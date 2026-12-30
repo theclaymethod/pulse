@@ -1,0 +1,172 @@
+namespace bloodshot.pulse
+
+/// Use a fixed set of bends in local coordinates. The ink moves with its card
+/// and never re-rolls its shape between frames or shutter samples.
+priv fn hand_line(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f64,b:f64,size:f64,color:ui.Color) {
+    let (dx,dy)=(r-x,b-y)
+    let length=std.f64.sqrt(dx*dx+dy*dy)
+    if length<0.01 { return }
+    let wobble=std.f64.min(5.6,length*0.029)
+    let bends:[f64;5] = [0.9,-0.6,1.15,-0.75,0.52]
+    let prev=at(x,y)
+    for i in 0..5 {
+        let u=(i.to_f64()+0.5)/5.0
+        let v=(i+1).to_f64()/5.0
+        let off=bends[i]*wobble/length
+        let tip=at(x+dx*v,y+dy*v)
+        pen.bezier(prev,at(x+dx*u-dy*off,y+dy*u+dx*off),tip,ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
+        prev=tip
+    }
+}
+
+priv fn ruled(mut pen:bloodshot.Sketch,idiom:Idiom,x:f64,y:f64,r:f64,b:f64,size:f64,color:ui.Color) {
+    if idiom==.Wobbly { hand_line(mut pen,x,y,r,b,size,color) }
+    else { stroke(mut pen,x,y,r,b,size,color) }
+}
+
+priv fn outline(mut pen:bloodshot.Sketch,th:Theme,x:f64,y:f64,w:f64,h:f64,radius:f64,drawn:f64,size:f64,color:ui.Color) {
+    if th.idiom!=.Wobbly {
+        pen.round_rect(box(x,y,w,h),radius.to_f32(),(0.0,drawn.to_f32()),ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
+        return
+    }
+    let reach=drawn*2.0*(w+h)
+    hand_line(mut pen,x,y,x+std.f64.min(reach,w),y,size,color)
+    if reach>w { hand_line(mut pen,x+w,y,x+w,y+std.f64.min(reach-w,h),size,color) }
+    if reach>w+h { hand_line(mut pen,x+w,y+h,x+w-std.f64.min(reach-w-h,w),y+h,size,color) }
+    if reach>2.0*w+h { hand_line(mut pen,x,y+h,x,y+h-(reach-2.0*w-h),size,color) }
+}
+
+/// Preserve the panel's fill, identity and layout. Only the ink changes.
+priv fn bordered(mut view:ui.View<bloodshot.PreviewMsg>,mut pen:bloodshot.Sketch,th:Theme,key:str,
+                 x:f64,y:f64,w:f64,h:f64,spec:bloodshot.PanelSpec) {
+    if th.idiom==.Wobbly && spec.border_w>0.0 {
+        slab(mut view,key,x,y,w,h,bloodshot.PanelSpec {border_w:0.0,..spec})
+        outline(mut pen,th,x,y,w,h,0.0,1.0,spec.border_w.to_f64(),spec.border)
+    } else { slab(mut view,key,x,y,w,h,spec) }
+}
+
+priv fn drafting(mut pen:bloodshot.Sketch,th:Theme,a:f64) {
+    for i in 0..27 {
+        let d=44.0+52.0*i.to_f64()
+        let ink=fg(th,a*(if i%4==0 {0.17} else {0.095}))
+        if d<=1036.0 { stroke(mut pen,d,44.0,d,1396.0,1.0,ink) }
+        stroke(mut pen,44.0,d,1036.0,d,1.0,ink)
+    }
+    for i in 0..4 {
+        let x=if i%2==0 {44.0} else {1036.0}
+        let y=if i<2 {44.0} else {1396.0}
+        stroke(mut pen,x-16.0,y,x+16.0,y,2.0,fg(th,0.85*a))
+        stroke(mut pen,x,y-16.0,x,y+16.0,2.0,fg(th,0.85*a))
+    }
+    stroke(mut pen,200.0,148.0,252.0,96.0,1.6,hot(th,0.8*a))
+    stroke(mut pen,252.0,96.0,408.0,96.0,1.6,hot(th,0.8*a))
+    disc(mut pen,408.0,96.0,4.0,hot(th,a))
+}
+
+priv fn orbit(mut pen:bloodshot.Sketch,th:Theme,a:f64) {
+    for i in 0..3 {
+        disc(mut pen,153.0,140.0,114.0-24.0*i.to_f64(),tint(th.rule,0.13*a))
+    }
+    let path=ui.canvas.StrokeStyle {ink:tint(th.muted,0.42*a),width:1.6}
+    pen.bezier(at(48.0,198.0),at(32.0,158.0),at(214.0,90.0),path)
+    pen.bezier(at(214.0,90.0),at(370.0,58.0),at(198.0,158.0),path)
+    pen.bezier(at(198.0,158.0),at(80.0,219.0),at(48.0,198.0),path)
+    for i in 0..22 {
+        let x=if i<7 {320.0+106.0*i.to_f64()} else if i%2==0 {58.0} else {1022.0}
+        let y=if i<7 {76.0+(i*37%107).to_f64()} else {266.0+(i*193%880).to_f64()}
+        let ink=tint(if i%3==0 {th.good} else {th.ink},a*0.62)
+        if i%5==0 {
+            stroke(mut pen,x-6.0,y,x+6.0,y,2.2,ink)
+            stroke(mut pen,x,y-8.0,x,y+8.0,2.2,ink)
+        } else { disc(mut pen,x,y,if i%3==0 {3.2} else {1.9},ink) }
+    }
+}
+
+/// Feet stay on the perch while the body bobs and the wing lifts.
+priv fn bird(mut pen:bloodshot.Sketch,th:Theme,a:f64,pulse:f64) {
+    let y=150.0-8.0*pulse
+    let bill=tint(th.warn,a)
+    let body=hot(th,a)
+    stroke(mut pen,98.0,200.0,207.0,200.0,5.0,tint(th.muted,a))
+    for i in 0..2 {
+        let x=134.0+28.0*i.to_f64()
+        stroke(mut pen,x,y+26.0,x,196.0,6.0,bill)
+        stroke(mut pen,x,196.0,x+11.0,196.0,6.0,bill)
+    }
+    disc(mut pen,138.0,y,38.0,body)
+    disc(mut pen,157.0,y-4.0,37.0,body)
+    let head=173.0+4.0*pulse
+    disc(mut pen,head,y-31.0,36.0,body)
+    let tip=y-23.0+7.0*pulse
+    stroke(mut pen,head+25.0,y-23.0,head+47.0,tip,15.0,bill)
+    disc(mut pen,head+47.0,tip,7.5,bill)
+    disc(mut pen,head+9.0,y-37.0+3.0*pulse,12.0,fg(th,a))
+    disc(mut pen,head+12.0,y-36.0+3.0*pulse,8.0,tint(th.page,a))
+    disc(mut pen,head+14.0,y-39.0+3.0*pulse,2.8,fg(th,a))
+    let wing=y-5.0-20.0*pulse
+    stroke(mut pen,135.0,y+4.0,98.0,wing,34.0,good(th,a))
+    disc(mut pen,135.0,y+4.0,20.0,good(th,a))
+    disc(mut pen,98.0,wing,17.0,good(th,a))
+    stroke(mut pen,125.0,y+5.0,101.0,wing+3.0,4.0,tint(th.page,0.34*a))
+}
+
+priv fn stick(mut pen:bloodshot.Sketch,th:Theme,a:f64,pulse:f64) {
+    let ink=fg(th,a)
+    let x=144.0+6.0*pulse
+    let edge=ui.canvas.StrokeStyle {ink,width:5.0}
+    pen.cubic([at(x,123.0),at(x-41.0,124.0),at(x-35.0,66.0),at(x,68.0)],edge)
+    pen.cubic([at(x,68.0),at(x+38.0,67.0),at(x+35.0,124.0),at(x,123.0)],edge)
+    hand_line(mut pen,x,123.0,140.0,166.0,5.0,ink)
+    hand_line(mut pen,140.0,166.0,111.0,207.0,5.0,ink)
+    hand_line(mut pen,140.0,166.0,166.0,207.0,5.0,ink)
+    hand_line(mut pen,x,132.0,108.0,153.0,5.0,ink)
+    hand_line(mut pen,x,132.0,178.0,155.0-12.0*pulse,5.0,ink)
+    let tip=164.0-31.0*pulse
+    hand_line(mut pen,178.0,155.0-12.0*pulse,211.0,tip,5.0,ink)
+    hand_line(mut pen,207.0,tip-3.0,256.0,tip+42.0,5.0,hot(th,a))
+    hand_line(mut pen,88.0,210.0,195.0,210.0,3.0,fg(th,0.55*a))
+}
+
+priv fn compass(mut pen:bloodshot.Sketch,th:Theme,a:f64,pulse:f64) {
+    let ink=fg(th,a)
+    let (x,y)=(148.0f64,144.0f64)
+    pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:51.0},ui.canvas.StrokeStyle {ink:fg(th,0.7*a),width:1.8})
+    for i in 0..16 {
+        let angle=i.to_f64()*0.39269908+0.35*pulse
+        let (dx,dy)=(std.f64.cos(angle),std.f64.sin(angle))
+        let r=if i%4==0 {68.0} else {58.0}
+        stroke(mut pen,x+dx*46.0,y+dy*46.0,x+dx*r,y+dy*r,2.2,ink)
+    }
+    let spread=34.0+9.0*pulse
+    stroke(mut pen,x,y-54.0,x,y-32.0,7.0,ink)
+    stroke(mut pen,x,y-32.0,x-spread,y+42.0,7.0,ink)
+    stroke(mut pen,x,y-32.0,x+spread,y+42.0,8.0,hot(th,a))
+    stroke(mut pen,x-29.0,y+8.0,x+29.0,y+8.0,3.0,ink)
+    disc(mut pen,x,y-32.0,12.0,ink)
+    disc(mut pen,x,y-32.0,5.0,tint(th.page,a))
+}
+
+/// This pass is behind the content, above the caption band and clear of the
+/// upper-right pin. Leave full-bleed footage and its annotations alone.
+priv fn artwork(s:Story,p:Page,mut pen:bloodshot.Sketch) {
+    let th=p.th
+    let a=p.body
+    if th.idiom==.Drafting { drafting(mut pen,th,a) }
+    if th.idiom==.Vector { orbit(mut pen,th,a) }
+    if th.mascot==.None { return }
+    let pulse=0.0f64
+    for e in s.events {
+        let age=p.frame-e.frame.to_f64()
+        if age<0.0 { break }
+        if age>22.0 || (!picture(e.kind) && e.kind!="focus") { continue }
+        pulse=std.f64.max(pulse,ease(age,0.0,6.0)*(1.0-ease(age,6.0,16.0)))
+    }
+    // On a stamp the accent becomes the ground, so use the page as ink.
+    let palette=th.blend(th.on("accent"),p.flood)
+    match th.mascot {
+        .Bird => bird(mut pen,palette,a,pulse)
+        .Stick => stick(mut pen,palette,a,pulse)
+        .Compass => compass(mut pen,palette,a,pulse)
+        .None => {}
+    }
+}

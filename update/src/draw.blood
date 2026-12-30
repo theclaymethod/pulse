@@ -909,7 +909,7 @@ priv fn card_at(s:Story,since:f64,frame:f64)->(Event,f64) {
             if born>since {break}
             continue
         }
-        if !(CARDS.split(" ").contains(e.kind) || "goal change mechanism criterion limit decision headline proof before".split(" ").contains(e.kind)) {continue}
+        if !picture(e.kind) {continue}
         if born<=frame { card=e.clone() } else { next=born; break }
     }
     (card,next)
@@ -921,27 +921,353 @@ priv fn hangs(value:str)->bool {
     false
 }
 
-/// Kinetic: one idea at a time, set large in the middle of the screen. Each card clears the one before.
-priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+/// Numeric readouts use stable keys even when every frame has different text.
+priv fn decimal(v:f64)->str {
+    let raw=written(std.f64.abs(v),2)
+    let cut=if raw.ends_with(".00") {3u64} else if raw.ends_with("0") {1u64} else {0u64}
+    let digits=raw[0..raw.len()-cut]
+    if v< -0.005 {"-$digits"} else {digits.clone()}
+}
+priv fn readout(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,cx:f64,y:f64,room:f64,t:Type) {
+    let w=std.f64.max(1.0,wide(text,t))
+    let fit=std.f64.min(1.0,room/w)
+    bloodshot.draw_text(mut view,mut stage,key,text,bloodshot.TextSpec {
+        x:(cx-w*fit*0.5).to_f32(),y:(y+t.pt*(1.0-fit)*0.5).to_f32(),
+        size_pt:(t.pt*fit).to_f32(),face:t.face,loose:1.0,ink:t.ink })
+}
+
+/// Hold the left edge and type size fixed for the entire count, including digit changes.
+priv fn meter(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,v:f64,extent:f64,places:u64,label:str,y:f64,room:f64,t:Type) {
+    let digits=written(std.f64.abs(v),places)
+    let sign=if v<0.0 && digits!="0" && digits!="0.00" {"-"} else {""}
+    let unit=if label.is_empty() {""} else {" $label"}
+    let full=written(extent,places)
+    let width=wide("$full$unit",t)
+    let fit=std.f64.min(1.0,room/std.f64.max(1.0,width))
+    let pad=""
+    let count=digits.len()
+    let size=full.len()
+    if size>count && v>=0.0 { for i in count..size { pad.push(" ") } }
+    bloodshot.draw_text(mut view,mut stage,key,"$pad$sign$digits$unit",bloodshot.TextSpec {
+        x:(MID-width*fit*0.5).to_f32(),y:(y+t.pt*(1.0-fit)*0.5).to_f32(),
+        size_pt:(t.pt*fit).to_f32(),face:t.face,loose:1.0,ink:t.ink })
+}
+priv fn precision(v:f64)->u64 {
+    if std.f64.abs(v-std.f64.round_ties_even(v))<0.00001 {0} else {2}
+}
+
+@derive(Copy)
+priv struct Focus { index:u64 = 0, strength:f64 = 0.0, pulse:f64 = 0.0 }
+priv fn Focus.light(f:Focus,i:u64)->f64 {
+    if f.index==0 || f.index==i+1 {1.0} else {1.0-0.68*f.strength}
+}
+
+priv fn sample_line(values:Vec<f64>,u:f64)->f64 {
+    let t=unit(u)*(values.len()-1).to_f64()
+    let i=std.num.min(values.len()-2,std.f64.floor(t).to_u64())
+    values[i]+(values[i+1]-values[i])*(t-i.to_f64())
+}
+
+/// One narrow trapezoid per step. Split at a crossing to keep the fill between the two lines.
+priv fn band(mut stage:bloodshot.Stage,x:f64,y:f64,z:f64,x2:f64,y2:f64,z2:f64,ink:ui.Color) {
+    if (y-z)*(y2-z2)<0.0 {
+        let u=(y-z)/(y-z-y2+z2)
+        let mid=at(x+(x2-x)*u,y+(y2-y)*u)
+        let left:Vec<ui.canvas.Pt> = [at(x,y),mid,at(x,z)]
+        let right:Vec<ui.canvas.Pt> = [mid,at(x2,y2),at(x2,z2)]
+        stage.fill_polygon(left.view_of(),ink,1.0)
+        stage.fill_polygon(right.view_of(),ink,1.0)
+    } else {
+        let pts:Vec<ui.canvas.Pt> = [at(x,y),at(x2,y2),at(x2,z2),at(x,z)]
+        stage.fill_polygon(pts.view_of(),ink,1.0)
+    }
+}
+priv fn chart_card(e:Event,ck:str,th:Theme,g:f64,u:f64,f:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let low=0.0f64
+    let high=0.0f64
+    for row in e.data { for v in row.values { low=std.f64.min(low,v); high=std.f64.max(high,v) } }
+    if high==low { high=1.0 }
+    let scale=464.0/(high-low)
+    let axis=e.from.split("..")
+    let rule=fg(th,0.28*g)
+    let tick=face(36.0,th.strong,quiet(th,0.72,g))
+    stroke(mut pen,192.0,470.0,192.0,958.0,3.0,rule)
+    stroke(mut pen,192.0,958.0,768.0,958.0,3.0,rule)
+    if low<0.0 && high>0.0 { stroke(mut pen,192.0,494.0+high*scale,768.0,494.0+high*scale,2.0,rule) }
+    readout(mut view,mut stage,"${ck}max",decimal(high),115.0,470.0,125.0,tick)
+    readout(mut view,mut stage,"${ck}min",decimal(low),115.0,934.0,125.0,tick)
+    readout(mut view,mut stage,"${ck}first",axis[0],192.0,990.0,220.0,tick)
+    readout(mut view,mut stage,"${ck}last",axis[1],744.0,990.0,220.0,tick)
+    let a=e.data[0].values
+    let b=e.data[1].values
+    let x=192.0f64
+    let y=494.0+(high-a[0])*scale
+    let z=494.0+(high-b[0])*scale
+    let colors:Vec<ui.Color> = [hot(th,g*f.light(0)),fg(th,g*f.light(1))]
+    for i in 1..a.len() {
+        let v=std.f64.min(u,i.to_f64()/(a.len()-1).to_f64())
+        let nx=192.0+552.0*v
+        if nx<=x { break }
+        let ny=494.0+(high-sample_line(a,v))*scale
+        let nz=494.0+(high-sample_line(b,v))*scale
+        band(mut stage,x,y,z,nx,ny,nz,hot(th,0.22*g))
+        stroke(mut pen,x,z,nx,nz,8.0,colors[1])
+        stroke(mut pen,x,y,nx,ny,9.0,colors[0])
+        x=nx; y=ny; z=nz
+    }
+    // Anchor labels to the final endpoints, even when the curves cross during the reveal.
+    let ay=494.0+(high-a[a.len()-1])*scale
+    let bz=494.0+(high-b[b.len()-1])*scale
+    let lift=std.f64.max(0.0,120.0-std.f64.abs(ay-bz))*0.5
+    for i in 0..2 {
+        let pos=if i==0 {y} else {z}
+        let center=(if i==0 {ay} else {bz})+(if (ay<=bz)==(i==0) {0.0-lift} else {lift})
+        disc(mut pen,x,pos,12.0+(if f.index==i+1 {6.0*f.pulse} else {0.0}),colors[i])
+        let ink=tint(colors[i],ease(u,0.78,0.22))
+        put(mut view,mut stage,"${ck}line$i",e.data[i].label,780.0,center-50.0,238.0,face(39.0,th.strong,ink))
+        put(mut view,mut stage,"${ck}end$i",e.data[i].note,780.0,center-8.0,238.0,face(53.0,th.head,ink))
+    }
+    if !e.to.is_empty() { readout(mut view,mut stage,"${ck}gap",e.to,MID,296.0,880.0,face(72.0,th.head,fg(th,g))) }
+}
+
+priv fn waterfall_card(e:Event,ck:str,th:Theme,g:f64,u:f64,f:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let low=0.0f64
+    let high=0.0f64
+    for row in e.data { low=std.f64.min(low,row.values[1]); high=std.f64.max(high,row.values[1]) }
+    let scale=412.0/std.f64.max(0.01,high-low)
+    let zero=518.0+high*scale
+    let pitch=MEASURE/e.data.len().to_f64()
+    let balance=0.0f64
+    let places=0u64
+    for row in e.data { places=std.num.max(places,precision(row.values[1])) }
+    stroke(mut pen,LEFT,zero,RIGHT,zero,3.0,fg(th,0.24*g))
+    for i in 0..e.data.len() {
+        let row=e.data[i]
+        let start=row.values[0]
+        let end=row.values[1]
+        let total=i==0 || row.note.starts_with("=")
+        let v=ease(u*e.data.len().to_f64(),i.to_f64(),1.0)
+        let a=g*f.light(i)
+        let x=LEFT+pitch*(i.to_f64()+0.5)
+        let y=zero-start*scale
+        let h=(end-start)*scale*v
+        let color=if total {hot(th,a)} else if end<start {bad(th,a)} else {good(th,a)}
+        put(mut view,mut stage,"${ck}step$i",row.label,x-std.f64.min(pitch-12.0,wide(row.label,face(42.0,th.strong,th.ink)))*0.5,1020.0,pitch-12.0,face(42.0,th.strong,fg(th,a)))
+        if v<=0.0 { continue }
+        balance=start+(end-start)*(if total && i>0 {1.0} else {v})
+        let top=std.f64.min(y,y-h)
+        slab(mut view,"${ck}bar$i",x-pitch*0.34,top,pitch*0.68,std.f64.max(3.0,std.f64.abs(h)),bloodshot.PanelSpec {radius:std.f64.min(th.radius,8.0).to_f32(),fill:tint(color,ease(v,0.0,0.18))})
+        if i+1<e.data.len() { stroke(mut pen,x+pitch*0.34,y-h,x+pitch*0.66,y-h,3.0,fg(th,0.5*a*v)) }
+        readout(mut view,mut stage,"${ck}value$i",row.note.replace("=",""),x,top-67.0,pitch-10.0,face(46.0,th.head,tint(color,v)))
+    }
+    meter(mut view,mut stage,"${ck}balance",balance,std.f64.max(high,0.0-low),places,"",242.0,864.0,face(134.0,th.head,fg(th,g)))
+}
+
+priv fn lanes_card(e:Event,ck:str,th:Theme,g:f64,u:f64,f:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let duration=0.0f64
+    let serial=0.0f64
+    for row in e.data {
+        duration=std.f64.max(duration,row.values[row.values.len()-1])
+        for j in 0..row.values.len()/2 { serial+=row.values[j*2+1]-row.values[j*2] }
+    }
+    let pitch=std.f64.min(164.0,556.0/e.data.len().to_f64())
+    let top=710.0-pitch*e.data.len().to_f64()*0.5
+    let bottom=1420.0-top
+    let x=348.0+600.0*u
+    meter(mut view,mut stage,"${ck}clock",duration*u,duration,precision(duration),"elapsed",top-210.0,860.0,face(90.0,th.head,fg(th,g)))
+    for i in 0..e.data.len() {
+        let row=e.data[i]
+        let y=top+pitch*(i.to_f64()+0.5)
+        let a=g*f.light(i)
+        let h=pitch*(0.42+(if f.index==i+1 {0.08*f.pulse} else {0.0}))
+        put(mut view,mut stage,"${ck}name$i",row.label,LEFT,y-27.0,224.0,face(44.0,th.strong,fg(th,a)))
+        for j in 0..row.values.len()/2 {
+            let l=348.0+600.0*row.values[2*j]/duration
+            let r=348.0+600.0*row.values[2*j+1]/duration
+            let radius=std.f64.min(th.radius,h*0.25).to_f32()
+            slab(mut view,"${ck}rail$i.$j",l,y-h*0.5,r-l,h,bloodshot.PanelSpec {radius,fill:fg(th,0.14*a)})
+            if x>l {
+                slab(mut view,"${ck}run$i.$j",l,y-h*0.5,std.f64.min(x,r)-l,h,bloodshot.PanelSpec {radius,fill:tint(if i%2==0 {hot(th,a)} else {good(th,a)},ease(x,l,24.0))})
+            }
+        }
+    }
+    stroke(mut pen,948.0,top,948.0,bottom,4.0,fg(th,0.4*g))
+    stroke(mut pen,x,top,x,bottom,5.0,fg(th,g))
+    disc(mut pen,x,top,10.0,fg(th,g))
+    readout(mut view,mut stage,"${ck}serial","${decimal(serial)} in sequence",MID,bottom+60.0,840.0,face(52.0,th.strong,quiet(th,0.78,g)))
+}
+
+@derive(Copy)
+priv struct Pose { x:f64 = 540.0, y:f64 = 700.0, scale:f64 = 1.0 }
+priv struct Actor {
+    source:u64, pos:str = "center", pose:Pose = Pose {}, focus:Focus = Focus {},
+    extent:f64 = 0.0, places:u64 = 0, numeric:bool = false, count:bool = false, counter_gain:f64 = 0.0, value:f64 = 0.0, label:str = "", label_gain:f64 = 1.0, opacity:f64 = 1.0,
+}
+priv fn placement(pos:str,shared:bool)->Pose {
+    if pos=="left" { return Pose {x:284.0,y:646.0,scale:0.46} }
+    if pos=="right" { return Pose {x:796.0,y:646.0,scale:0.46} }
+    if pos=="corner" { return Pose {x:834.0,y:286.0,scale:0.36} }
+    if pos=="bottom" { return Pose {y:910.0,scale:0.53} }
+    if pos=="top" || shared { return Pose {y:350.0,scale:0.54} }
+    Pose {}
+}
+priv fn opposite(pos:str)->str {
+    if pos=="bottom" {"top"} else if pos=="left" {"right"} else if pos=="right" {"left"} else {"bottom"}
+}
+priv fn between(a:Pose,b:Pose,u:f64)->Pose {
+    Pose {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,scale:a.scale+(b.scale-a.scale)*u}
+}
+
+/// Re-evaluate from cue time, never from a previous paint. Seeking, shutter samples and
+/// preflight therefore see the same poses, including a move interrupted by another move.
+priv fn actors(s:Story,frame:f64)->Vec<Actor> {
+    let live=Vec.new<Actor>()
+    let kinetic_page=s.opening=="kinetic"
+    for i in 0..s.events.len() {
+        let e=s.events[i]
+        let at_frame=e.frame.to_f64()
+        if at_frame>frame { break }
+        let cut=e.kind=="layout" || e.kind=="rig"
+        if cut { kinetic_page=e.kind=="layout" && e.from=="kinetic" }
+        let fresh=kinetic_page && picture(e.kind)
+        if fresh || cut || (e.kind=="move" && e.to=="clear") {
+            let left=Vec.new<Actor>()
+            for a in live {
+                let card=s.events[a.source-1]
+                if card.release==i+1 || ((fresh || cut) && card.pin.is_empty()) { continue }
+                left.push(a.clone())
+            }
+            live=move left
+        }
+        if fresh {
+            let n=if e.kind=="stat" || e.kind=="tally" {std.num.parse_f64(e.from.split(" ")[0]) ?? 0.0} else {0.0}
+            let actor=Actor {source:i+1,value:n}
+            if e.kind=="stat" || e.kind=="tally" { actor.label=e.to.clone() }
+            if !e.pin.is_empty() {
+                for event in s.events {
+                    if event.owner!=i+1 || event.kind!="accumulate" { continue }
+                    if !event.extra.is_empty() && event.extra!=actor.label {
+                        let turn=event.frame.to_f64()
+                        if turn<=frame {
+                            actor.label=event.extra.clone()
+                            actor.label_gain=ease(frame,turn,5.0)
+                        } else { actor.label_gain*=ease(turn-frame,0.0,5.0) }
+                    }
+                    actor.numeric=true
+                    actor.extent=std.f64.max(actor.extent,std.f64.max(std.f64.abs(n),std.f64.abs(event.amount)))
+                    actor.places=std.num.max(actor.places,std.num.max(precision(n),precision(event.amount)))
+                }
+            }
+            live.push(move actor)
+        }
+        if e.kind=="accumulate" || e.kind=="focus" || e.kind=="move" {
+            for j in 0..live.len() {
+                if live[j].source!=e.owner { continue }
+                if e.kind=="accumulate" {
+                    if !live[j].count { live[j].counter_gain=ease(frame+1.0,at_frame,6.0) }
+                    live[j].count=true
+                    live[j].value+=(e.amount-live[j].value)*ease(frame,at_frame,12.0)
+                } else if e.kind=="focus" {
+                    live[j].focus=Focus {index:e.target,strength:ease(frame,at_frame,6.0),pulse:1.0-ease(frame,at_frame,16.0)}
+                } else { live[j].pos=e.to.clone() }
+            }
+        }
+        if !fresh && !cut && e.kind!="move" { continue }
+        let n=live.len()
+        if n==0 { continue }
+        let first=live[0].pos.clone()
+        let second=opposite(first)
+        if n==2 && live[1].pos!="center" && (first=="center" || live[1].source==e.owner) {
+            second=live[1].pos.clone()
+            first=opposite(second)
+        }
+        for j in 0..n {
+            let dest=if n>=3 && j<2 {
+                Pose {x:if (j==0)==(first!="right" && first!="corner") {284.0} else {796.0},y:350.0,scale:0.44}
+            } else if n>=3 {placement("bottom",true)} else if j==0 {placement(first,n>1)} else {placement(second,true)}
+            if live[j].source==i+1 {
+                live[j].pose=dest
+                if n>1 && s.events[live[0].source-1].frame<e.frame {
+                    live[j].opacity=ease(frame,at_frame+5.0,6.0)
+                }
+            } else {
+                live[j].pose=between(live[j].pose,dest,ease(frame,at_frame,12.0))
+            }
+        }
+    }
+    move live
+}
+
+priv fn stage_cards(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let live=actors(s,p.frame)
+    for actor in live {
+        let card=s.events[actor.source-1]
+        let born=card.frame.to_f64()
+        let next=0.0f64-1.0
+        for j in actor.source..s.events.len() {
+            let e=s.events[j]
+            if picture(e.kind) || e.kind=="layout" || e.kind=="rig" { next=e.frame.to_f64(); break }
+        }
+        let held=!card.pin.is_empty()
+        let end=if held {if card.release>0 {s.events[card.release-1].frame.to_f64()} else {-1.0}} else {next}
+        let fade=if end>0.0 {ease(end-p.frame,0.0,5.0)} else {1.0}
+        let pose=actor.pose
+        let key=if held {"pin.${card.pin}.${card.line}"} else {"cue.${card.line}"}
+        let ink=bloodshot.Sketch.new()
+        let solo=!"chart lanes stack loop waterfall pipeline steps bars".split(" ").contains(card.kind)
+        let pulse=if solo && actor.focus.index!=0 {actor.focus.pulse*actor.focus.strength} else {0.0}
+        let scale=(pose.scale*(1.0+0.04*pulse)).to_f32()
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:scale,sy:scale,
+            tx:(pose.x-MID).to_f32(),ty:(pose.y-EYE).to_f32(),opacity:(actor.opacity*fade).to_f32()})
+        view.stack(key,ui.Box {w:ui.Sizing.Fill,h:ui.Sizing.Fill}) { mut view =>
+            let th=p.th
+            let counter=actor.count && card.kind!="stat" && card.kind!="tally"
+            if counter {
+                let y=if card.kind=="loop" && !card.data.is_empty() && !card.data[0].note.is_empty() {84.0} else {135.0}
+                meter(mut view,mut stage,"counter",actor.value,actor.extent,actor.places,actor.label,y,900.0,face(98.0,th.head,hot(th,p.body*actor.counter_gain*actor.label_gain)))
+            }
+            let gain=if held {1.0} else {p.body}
+            let until=if next>born {next} else {p.until}
+            kinetic(s,Page {body:gain,until,..p.clone()},card,if held {-1.0} else {next},actor,mut view,mut stage,mut ink)
+            view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
+        }
+        stage.layer_end(view)
+    }
+}
+
+priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
     let th=p.th
-    let (card,next)=card_at(s,p.since,p.frame)
+    let f=actor.focus
     if card.kind.is_empty() { return }
     let born=card.frame.to_f64()
     let until=if next>0.0 {next} else {p.until}
     let g=p.body*(if next>0.0 {ease(next-p.frame,0.0,5.0)} else {1.0})
     let kind=card.kind
-    let ck="c${card.frame}."
+    let ck=if card.pin.is_empty() {"c${card.frame}."} else {"pin.${card.pin}.${card.line}."}
     let big: Vec<f64> = [168.0,146.0,126.0,108.0,94.0,82.0,72.0]
-    if kind=="stat" {
-        let pt=std.f64.min(380.0,380.0*860.0/std.f64.max(1.0,wide(card.from,face(380.0,th.head,th.ink))))
-        let label=fitted(card.to,th.strong,quiet(th,0.8,g*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
-        let rows=if card.to.is_empty() {Vec.new<str>()} else {wrap(card.to,label,860.0,2)}
+    let u=unit((p.frame-born)/std.f64.max(1.0,(until-born)*0.76))
+    if kind=="chart" { chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
+    else if kind=="waterfall" { waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
+    else if kind=="lanes" { lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
+    else if kind=="stat" {
+        let value=if actor.numeric {written(actor.extent,actor.places)} else {card.from.clone()}
+        let caption=if actor.label.is_empty() {card.to.clone()} else {actor.label.clone()}
+        let pt=std.f64.min(380.0,380.0*860.0/std.f64.max(1.0,wide(value,face(380.0,th.head,th.ink))))
+        let label=fitted(caption,th.strong,quiet(th,0.8,g*actor.label_gain*(1.0-0.56*f.strength)*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
+        let rows=if caption.is_empty() {Vec.new<str>()} else {wrap(caption,label,860.0,2)}
         let drop=if hangs(card.from) {pt*0.15} else {0.0}
         let tall=pt*1.02+(if rows.is_empty() {0.0} else {drop+36.0+label.lead*rows.len().to_f64()})
         let top=EYE-tall*0.5
-        bloodshot.draw_text(mut view,mut stage,"${ck}stat.value",counted(card.from,settle(p.frame,born+2.0,18.0)),bloodshot.TextSpec {
-            x:(MID-wide(card.from,face(pt,th.head,th.ink))*0.5).to_f32(),y:(top+24.0*(1.0-settle(p.frame,born,9.0))).to_f32(),
-            size_pt:pt.to_f32(),face:th.head,loose:1.0,ink:hot(th,g*ease(p.frame+1.0,born,5.0)) })
+        let y=top+24.0*(1.0-settle(p.frame,born,9.0))
+        let color=hot(th,g*ease(p.frame+1.0,born,5.0))
+        if actor.numeric {
+            let n=if actor.count {actor.value} else {actor.value*settle(p.frame,born+2.0,18.0)}
+            meter(mut view,mut stage,"${ck}stat.value",n,actor.extent,actor.places,"",y,860.0,face(pt,th.head,color))
+        } else {
+            bloodshot.draw_text(mut view,mut stage,"${ck}stat.value",counted(card.from,settle(p.frame,born+2.0,18.0)),bloodshot.TextSpec {
+                x:(MID-wide(value,face(pt,th.head,th.ink))*0.5).to_f32(),y:y.to_f32(),
+                size_pt:pt.to_f32(),face:th.head,loose:1.0,ink:color })
+        }
         centred(mut view,mut stage,"${ck}stat.label",rows,label,top+pt*1.02+drop+36.0+22.0*(1.0-settle(p.frame,born+8.0,10.0)))
     } else if kind=="bars" {
         let parts=card.from.split(" | ")
@@ -959,42 +1285,45 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         }
         for i in 0..parts.len() {
             let (label,value)=bar_parts(parts[i])
-            let lit=if starred {parts[i].contains("*")} else {i==0}
+            let lit=if f.index>0 {f.index==i+1} else if starred {parts[i].contains("*")} else {i==0}
             let start=born+5.0*i.to_f64()
-            let a=g*ease(p.frame+1.0,start,6.0)
+            let a=g*f.light(i)*ease(p.frame+1.0,start,6.0)
             let y=top+pitch*i.to_f64()
             put(mut view,mut stage,"${ck}bars.l$i",label,LEFT,y+22.0*(1.0-settle(p.frame,start,10.0)),MEASURE,face(size,th.strong,if lit {fg(th,a)} else {quiet(th,0.78,a)}))
             let num=face(size*1.3,th.head,if lit {hot(th,a)} else {fg(th,a)})
             let reach=(MEASURE-value_width-28.0)*figure(value)/peak
             let grown=std.f64.max(10.0,reach*ease(p.frame,start+3.0,18.0))
-            slab(mut view,"${ck}bars.b$i",LEFT,y+size*1.36,grown,size*0.92,bloodshot.PanelSpec {radius:std.f64.min(th.radius,size*0.46).to_f32(),fill:if lit {hot(th,a)} else {toned(th,fg(th,0.34*a),tint(th.muted,0.5*a))}})
+            slab(mut view,"${ck}bars.b$i",LEFT,y+size*1.36,grown,size*(0.92+(if f.index==i+1 {0.12*f.pulse} else {0.0})),bloodshot.PanelSpec {radius:std.f64.min(th.radius,size*0.46).to_f32(),fill:if lit {hot(th,a)} else {toned(th,fg(th,0.34*a),tint(th.muted,0.5*a))}})
             bloodshot.draw_text(mut view,mut stage,"${ck}bars.v$i",counted(value,settle(p.frame,start+3.0,16.0)),bloodshot.TextSpec {
                 x:(LEFT+grown+20.0).to_f32(),y:(y+size*1.36-size*0.3).to_f32(),size_pt:num.pt.to_f32(),face:num.face,loose:1.0,ink:num.ink })
         }
     } else if kind=="tally" {
         let pair=card.from.split(" ")
+        if actor.count { pair[0]=written(actor.value,0) }
+        let caption=if actor.label.is_empty() {card.to.clone()} else {actor.label.clone()}
         let hit=std.num.parse_u64(pair[0]) ?? 0
         let all=std.num.max(1u64,std.num.parse_u64(pair[1]) ?? 1)
         let cols=if all<=5 {all} else if all<=10 {5u64} else if all<=24 {6u64} else if all<=100 {10u64} else {20u64}
         let lines=(all+cols-1)/cols
         let cell=std.f64.min(128.0,std.f64.min(780.0/cols.to_f64(),520.0/lines.to_f64()))
-        let label=fitted(card.to,th.strong,quiet(th,0.8,g*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
-        let rows=if card.to.is_empty() {Vec.new<str>()} else {wrap(card.to,label,860.0,2)}
+        let label=fitted(caption,th.strong,quiet(th,0.8,g*actor.label_gain*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
+        let rows=if caption.is_empty() {Vec.new<str>()} else {wrap(caption,label,860.0,2)}
+        let slot=if actor.numeric {pair[1].clone()} else {pair[0].clone()}
         let rest=" of $all"
-        let pt=std.f64.min(170.0,170.0*860.0/std.f64.max(1.0,wide("${pair[0]}$rest",face(170.0,th.head,th.ink))))
+        let pt=std.f64.min(170.0,170.0*860.0/std.f64.max(1.0,wide("$slot$rest",face(170.0,th.head,th.ink))))
         let head=face(pt,th.head,fg(th,g*ease(p.frame+1.0,born,5.0)))
         let grid=cell*lines.to_f64()
         let under=pt*1.12+36.0
         let tall=under+grid+(if rows.is_empty() {0.0} else {36.0+label.lead*rows.len().to_f64()})
         let top=EYE-tall*0.5
-        let x=MID-(wide(pair[0],head)+wide(rest,head))*0.5
-        bloodshot.draw_text(mut view,mut stage,"${ck}tally.hit",counted(pair[0],settle(p.frame,born+8.0,20.0)),bloodshot.TextSpec {
+        let x=MID-(wide(slot,head)+wide(rest,head))*0.5
+        bloodshot.draw_text(mut view,mut stage,"${ck}tally.hit",if actor.count {pair[0].clone()} else {counted(pair[0],settle(p.frame,born+8.0,20.0))},bloodshot.TextSpec {
             x:x.to_f32(),y:top.to_f32(),size_pt:pt.to_f32(),face:th.head,loose:1.0,ink:hot(th,g*ease(p.frame+1.0,born,5.0)) })
-        put(mut view,mut stage,"${ck}tally.all",rest,x+wide(pair[0],head),top,700.0,head)
+        put(mut view,mut stage,"${ck}tally.all",rest,x+wide(slot,head),top,700.0,head)
         for i in 0..all {
             let cx=MID-cell*cols.to_f64()*0.5+cell*((i%cols).to_f64()+0.5)
             let cy=top+under+cell*((i/cols).to_f64()+0.5)
-            let shown=g*ease(p.frame+1.0,born+std.f64.min(0.3,14.0/all.to_f64())*i.to_f64(),5.0)
+            let shown=g*(1.0-0.5*f.strength)*ease(p.frame+1.0,born+std.f64.min(0.3,14.0/all.to_f64())*i.to_f64(),5.0)
             let on=if i<hit {ease(p.frame,born+8.0+20.0*i.to_f64()/std.num.max(1u64,hit).to_f64(),4.0)} else {0.0}
             disc(mut pen,cx,cy,cell*0.3,tint(ui.Color.mix_srgb(toned(th,th.ink.with_alpha(0.22),th.muted.with_alpha(0.38)),th.accent,on.to_f32()),shown))
         }
@@ -1140,7 +1469,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let n=parts.len()
         let h=if n<=3 {170.0} else if n==4 {150.0} else {128.0}
         let pitch=34.0+(h-10.0)*ease(p.frame,born+8.0,22.0)
-        let a=g*ease(p.frame+1.0,born,6.0)
+        let visible=g*ease(p.frame+1.0,born,6.0)
         let starred=card.from.contains("*")
         let looped=card.from.contains(" x")
         let span=std.f64.max(8.0,(until-born-34.0)/n.to_f64())
@@ -1148,30 +1477,31 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let i=n
         while i>0 {
             i-=1
+            let a=visible*f.light(i)
             let words=parts[i].replace("*","").split(" ")
             let tail=words[words.len()-1]
             let laps=if words.len()>1 && tail.starts_with("x") {std.num.parse_u64(tail[1..tail.len()]) ?? 0} else {0}
             let label=if laps>0 {std.text.join(words.slice(0,words.len()-1)," ")} else {std.text.join(words," ")}
             let turn=born+34.0+span*i.to_f64()
-            let glow=if starred {if parts[i].contains("*") {ease(p.frame,born+32.0,8.0)} else {0.0}} else {ease(p.frame,turn,6.0)-(if i+1<n {ease(p.frame,turn+span,6.0)} else {0.0})}
+            let glow=if f.index>0 {if f.index==i+1 {f.strength} else {0.0}} else if starred {if parts[i].contains("*") {ease(p.frame,born+32.0,8.0)} else {0.0}} else {ease(p.frame,turn,6.0)-(if i+1<n {ease(p.frame,turn+span,6.0)} else {0.0})}
             let lit=glow.to_f32()
             let y=EYE+(i.to_f64()-(n-1).to_f64()*0.5)*pitch-h*0.5
             if laps>0 {
                 let round=settle(p.frame,born+34.0,16.0)
                 let reach=h*0.46
                 if round>0.0 {
-                    pen.arc(bloodshot.ArcSpec {center:at(right+6.0,y+h*0.5),radius:reach.to_f32(),start_rad:-1.5707963f32,end_rad:(3.1415927*round-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:hot(th,g),width:(th.stroke+3.0).to_f32()})
+                    pen.arc(bloodshot.ArcSpec {center:at(right+6.0,y+h*0.5),radius:reach.to_f32(),start_rad:-1.5707963f32,end_rad:(3.1415927*round-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:hot(th,a),width:(th.stroke+3.0).to_f32()})
                 }
                 if round>=1.0 {
-                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach-16.0,th.stroke+3.0,hot(th,g))
-                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach+16.0,th.stroke+3.0,hot(th,g))
+                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach-16.0,th.stroke+3.0,hot(th,a))
+                    stroke(mut pen,right+6.0,y+h*0.5+reach,right+26.0,y+h*0.5+reach+16.0,th.stroke+3.0,hot(th,a))
                 }
-                let times=face(LABEL*1.3,th.head,hot(th,g*ease(p.frame+1.0,born+40.0,6.0)))
+                let times=face(LABEL*1.3,th.head,hot(th,a*ease(p.frame+1.0,born+40.0,6.0)))
                 put(mut view,mut stage,"stack.x$i","x$laps",right+reach+26.0,y+h*0.5-times.pt*0.62,150.0,times)
             }
             slab(mut view,"stack.$i",MID-380.0,y,right-MID+380.0,h,bloodshot.PanelSpec {radius:th.radius.to_f32(),
                 fill:plate(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.14),ui.Color.mix_srgb(th.page,th.ink,0.28),lit),a),lit,a),
-                border:rim(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.4),th.accent,lit),a),lit,a),border_w:th.stroke.to_f32() })
+                border:rim(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.4),th.accent,lit),a),lit,a),border_w:(th.stroke+(if f.index==i+1 {6.0*f.pulse} else {0.0})).to_f32() })
             let t=face(LABEL,th.strong,fg(th,a*ease(p.frame,born+22.0+2.0*i.to_f64(),6.0)))
             let room=right-MID+320.0
             put(mut view,mut stage,"stack.l$i",label,(MID-380.0+right)*0.5-std.f64.min(room,wide(label,t))*0.5,y+h*0.5-LABEL*0.62,room,t)
@@ -1189,8 +1519,8 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
             let x=LEFT+(bw+gap)*i.to_f64()
             let arrived=if i==0 {1.0} else {ease(p.frame,lit,6.0)}
             let leaving=if i+1<parts.len() {ease(p.frame,lit+span-5.0,5.0)} else {0.0}
-            let on=std.f64.max(0.0,arrived-leaving)
-            let a=g*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
+            let on=if f.index==0 {std.f64.max(0.0,arrived-leaving)} else if f.index==i+1 {1.0} else {0.0}
+            let a=g*f.light(i)*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
             slab(mut view,"${ck}pipe.$i",x,y,bw,bh,bloodshot.PanelSpec {radius:th.radius.to_f32(),
                 fill:plate(th,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.07),th.ink.with_alpha(0.2),on.to_f32()),a),on.to_f32(),a),
                 border:rim(th,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.25),th.accent,arrived.to_f32()),a),arrived.to_f32(),a),border_w:th.stroke.to_f32() })
@@ -1241,31 +1571,59 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         let n=parts.len().to_f64()
         let count=card.to.split(" ")
         let goal=std.num.parse_u64(count[0]) ?? 0
-        let life=std.f64.max(20.0,until-born-14.0)
-        let laps=if goal>0 {std.f64.min(goal.to_f64(),std.f64.max(2.0,std.f64.floor(life/30.0)))} else {std.f64.max(1.0,std.f64.floor(life/45.0))}
-        let u=ease(p.frame,born+8.0,life)
+        let life=if card.data.is_empty() {std.f64.max(20.0,until-born-14.0)} else {std.f64.max(1.0,until-born-21.0)}
+        let state=if card.data.is_empty() {Series {label:""}} else {card.data[0].clone()}
+        let carry=!state.values.is_empty()
+        let laps=if carry && state.values.len()>2 {(state.values.len()-1).to_f64()}
+            else if carry && goal>0 {goal.to_f64()}
+            else if carry {std.f64.max(2.0,std.f64.floor(life/30.0))}
+            else if goal>0 {std.f64.min(goal.to_f64(),std.f64.max(2.0,std.f64.floor(life/30.0)))}
+            else {std.f64.max(1.0,std.f64.floor(life/45.0))}
+        let u=if carry {unit((p.frame-born-8.0)/life)} else {ease(p.frame,born+8.0,life)}
         let turned=u*laps
         let cy=EYE+6.0
         let r=300.0f64
         let drawn=settle(p.frame,born,14.0)
-        pen.arc(bloodshot.ArcSpec {center:at(MID,cy),radius:r.to_f32(),start_rad:-1.5707963f32,end_rad:(6.2831853*drawn-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:toned(th,fg(th,0.22*g),tint(th.rule,g)),width:6.0})
+        // Paint the path before the pills so the stroke never runs through a label.
+        let ring=bloodshot.Sketch.new()
+        ring.arc(bloodshot.ArcSpec {center:at(MID,cy),radius:r.to_f32(),start_rad:-1.5707963f32,end_rad:(6.2831853*drawn-1.5707963).to_f32()},ui.canvas.StrokeStyle {ink:toned(th,fg(th,0.22*g),tint(th.rule,g)),width:6.0})
+        let marker=6.2831853*turned-1.5707963
+        if carry { disc(mut ring,MID+r*std.f64.cos(marker),cy+r*std.f64.sin(marker),16.0,hot(th,g*drawn)) }
+        view.canvas("${ck}ring",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ring,mut c)})
         for i in 0..parts.len() {
             let angle=6.2831853*i.to_f64()/n-1.5707963
             let (x,y)=(MID+r*std.f64.cos(angle),cy+r*std.f64.sin(angle))
             let past=turned-i.to_f64()/n
-            let near=if past<0.0 {0.0} else if u>=1.0 {if i==0 {1.0} else {0.0}} else {1.0-unit((past-std.f64.floor(past))*n)}
-            let a=g*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
+            let near=if f.index>0 {if f.index==i+1 {1.0} else {0.0}} else if past<0.0 {0.0} else if u>=1.0 {if i==0 {1.0} else {0.0}} else {1.0-unit((past-std.f64.floor(past))*n)}
+            let a=g*f.light(i)*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
+            let label=parts[i].replace("*","")
+            if parts[i].contains("*") && f.index==0 { near=std.f64.max(near,0.7) }
             let t=face(LABEL,th.strong,fg(th,a))
-            let w=std.f64.min(300.0,wide(parts[i],t)+60.0)
+            let w=std.f64.min(300.0,wide(label,t)+60.0)
             slab(mut view,"${ck}loop.$i",x-w*0.5,y-48.0,w,96.0,bloodshot.PanelSpec {radius:std.f64.min(48.0,th.radius*2.0).to_f32(),
                 fill:plate(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.14),ui.Color.mix_srgb(th.page,th.ink,0.28),near.to_f32()),a),near.to_f32(),a),
                 border:rim(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,th.ink,0.4),th.accent,near.to_f32()),a),near.to_f32(),a),border_w:th.stroke.to_f32() })
-            put(mut view,mut stage,"${ck}loop.l$i",parts[i],x-std.f64.min(w-44.0,wide(parts[i],t))*0.5,y-LABEL*0.62,w-44.0,t)
+            put(mut view,mut stage,"${ck}loop.l$i",label,x-std.f64.min(w-44.0,wide(label,t))*0.5,y-LABEL*0.62,w-44.0,t)
         }
-        let angle=6.2831853*turned-1.5707963
-        let dr=r-66.0
-        disc(mut pen,MID+dr*std.f64.cos(angle),cy+dr*std.f64.sin(angle),14.0,hot(th,g*drawn))
-        if goal>0 {
+        if !carry {
+            let dr=r-66.0
+            disc(mut pen,MID+dr*std.f64.cos(marker),cy+dr*std.f64.sin(marker),14.0,hot(th,g*drawn))
+        }
+        if !state.note.is_empty() {
+            readout(mut view,mut stage,"${ck}branch",state.note,MID,222.0,830.0,face(54.0,th.strong,hot(th,g*drawn)))
+        }
+        if carry {
+            let lap=std.f64.floor(turned)
+            let progress=(lap+ease(turned-lap,0.65,0.35))/laps
+            let value=sample_line(state.values,progress)
+            let limit=0.0f64
+            let places=0u64
+            for v in state.values { limit=std.f64.max(limit,std.f64.abs(v)); places=std.num.max(places,precision(v)) }
+            meter(mut view,mut stage,"${ck}carry",value,limit,places,"",cy-100.0,250.0,face(112.0,th.head,hot(th,g*drawn)))
+            if !state.label.is_empty() {
+                readout(mut view,mut stage,"${ck}unit",state.label,MID,cy+42.0,248.0,face(42.0,th.strong,fg(th,g*drawn)))
+            }
+        } else if goal>0 {
             let shown=if u>=1.0 {goal} else {std.num.min(goal,1+std.f64.floor(u*goal.to_f64()).to_u64())}
             let label=if count.len()>1 {std.text.join(count.slice(1,count.len())," ")} else {""}
             let num=face(if label.is_empty() {150.0} else {170.0},th.head,hot(th,g*ease(p.frame+1.0,born+6.0,6.0)))
@@ -1354,7 +1712,7 @@ priv fn kinetic(s:Story,p:Page,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:
         for i in 0..parts.len() {
             let lit=born+span*i.to_f64()
             let w=0.42+0.58*ease(p.frame,lit,6.0)-(if i+1<parts.len() {0.44*ease(p.frame,lit+span,8.0)} else {0.0})
-            let a=g*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)*(w+(1.0-w)*p.rest)
+            let a=g*f.light(i)*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)*(if f.index>0 {1.0} else {w+(1.0-w)*p.rest})
             let y=top+pitch*i.to_f64()
             put(mut view,mut stage,"steps.no$i","${i+1}",LEFT+10.0,y,70.0,face(size,th.head,hot(th,a)))
             put(mut view,mut stage,"steps.$i",parts[i],LEFT+120.0,y,MEASURE-120.0,face(size,th.head,fg(th,a)))
@@ -1451,7 +1809,7 @@ priv fn surfaces(s:Story,frame:f64)->(str,str,f64) {
     let now=""
     let turn=0.0f64
     for e in s.events {
-        if e.kind=="say" || e.kind=="theme" || e.kind=="after" {continue}
+        if CONTROLS.split(" ").contains(e.kind) || e.kind=="say" || e.kind=="theme" || e.kind=="after" {continue}
         let born=e.frame.to_f64()
         if born>frame+2.0 {break}
         if born<=frame-2.0 { was=e.surface.clone() }
@@ -1501,7 +1859,7 @@ impl bloodshot.Painter for Screen {
         let footed=false
         for e in sc.story.events {
             if "criterion proof limit".split(" ").contains(e.kind) { footed=true; continue }
-            if "say layout rig theme hud loupe wire".split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || CARDS.split(" ").contains(e.kind) {continue}
+            if CONTROLS.split(" ").contains(e.kind) || "say layout rig theme hud loupe wire".split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || CARDS.split(" ").contains(e.kind) {continue}
             beats.push(e.frame.to_f64())
         }
         let flood=0.0f64
@@ -1516,7 +1874,9 @@ impl bloodshot.Painter for Screen {
         view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
             let pen=bloodshot.Sketch.new()
             let cur=Cursor {}
-            if layout=="kinetic" {
+            if layout=="kinetic" && sc.story.staged {
+                stage_cards(sc.story,p,mut view,mut stage)
+            } else if layout=="kinetic" {
                 let (card,after)=card_at(sc.story,p.since,frame)
                 let born=card.frame.to_f64()
                 let out=if after>0.0 {ease(frame,after-5.0,5.0)} else {0.0}
@@ -1526,7 +1886,7 @@ impl bloodshot.Painter for Screen {
                 let ink=bloodshot.Sketch.new()
                 stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:scale,sy:scale,
                     blur_px:(12.0*out).to_f32(),rotate_deg:if card.kind=="stamp" {-2.0f32} else {0.0f32}})
-                kinetic(sc.story,p,mut view,mut stage,mut ink)
+                kinetic(sc.story,p,card,after,Actor {source:0},mut view,mut stage,mut ink)
                 view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
                 stage.layer_end(view)
             }

@@ -2,14 +2,18 @@ namespace bloodshot.pulse
 
 pub struct Issue { line: u64, detail: str, code: str = "U1" }
 pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 0 }
-pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0 }
+/// Per row, samples for charts, start/end pairs for lanes, or opening and closing balances.
+pub struct Series { label:str, values:Vec<f64> = [], note:str = "" }
+/// Pins and controls reference one-based event indices. Zero means no owner or release.
+pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
+    data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0 }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64 }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
 /// out of a clip takes over from the clip on the frame `since`.
 pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0 }
 pub struct Story {
-    nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
+    staged:bool = false, nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0,
     title: str = "", frames: u64 = 0, opening: str = "kinetic",
     box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
@@ -19,8 +23,8 @@ priv const LAYOUTS: str = "kinetic brief diff compare choices map trace"
 priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
-/// The cards of a kinetic page. Each fills the screen until the next one.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation timeline stack pipeline myth loop fork"
+/// A kinetic card takes the stage until the next one, unless it has a pin.
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation timeline stack pipeline myth loop fork chart waterfall lanes"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -187,6 +191,189 @@ priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } f
     path
 }
 
+/// Validate once, before voice synthesis. Preserve the printed number alongside its magnitude.
+priv fn magnitude(raw:str,line:u64)->f64 fails { Issue } {
+    let bad=Issue {line,detail:"Expected a number between -999999 and 999999 with up to two decimal places, got $raw"}
+    let digits=unsigned(raw)
+    let parts=digits.split(".")
+    if parts.len()>2 || parts.contains("") || (parts.len()==2 && parts[1].len()>2) { fail bad }
+    for part in parts { for i in 0..part.len() { if !digit(part.byte(i)) { fail bad } } }
+    let v=std.num.parse_f64(digits) catch { _ => fail bad }
+    if !std.f64.is_finite(v) || v>999999.0 { fail bad }
+    if raw.starts_with("-") {0.0-v} else {v}
+}
+
+priv fn read_data(mut s:Story,mut e:Event,parts:Vec<str>) fails { Issue } {
+    let line=e.line
+    let chart=e.kind=="chart"
+    if e.kind=="waterfall" {
+        let bad=Issue {line,detail:"Write waterfall Gross 100 | Fee -15 | Tax -20 | Net =65 with 2 to 6 steps"}
+        if parts.len()<2 || parts.len()>6 { fail bad }
+        let balance=0.0f64
+        for part in parts {
+            let words=part.split(" ")
+            if words.len()<2 { fail bad }
+            let label=std.text.join(words.slice(0,words.len()-1)," ")
+            let value=words[words.len()-1]
+            let total=value.starts_with("=")
+            let raw=if total {value[1..value.len()].clone()} else {value.clone()}
+            let v=magnitude(raw,line)?
+            if total && !e.data.is_empty() && std.f64.abs(balance-v)>0.00001 {
+                fail Issue {line,detail:"The stated total $raw does not match the preceding waterfall steps"}
+            }
+            let base=if total {0.0} else {balance}
+            balance=base+v
+            fits(mut s,label,12,"step label",line)?
+            e.data.push(Series {label,values:[base,balance],note:value.clone()})
+        }
+        return
+    }
+    let bad=Issue {line,detail:if chart {"Write chart X1..X4 | Series A: 10,25,45,80 | Series B: 10,18,22,26 | Gap label with 2 to 24 matching samples"} else {"Write lanes Agent A: 0-40, 45-85 | Agent B: 0-60 with 2 to 6 lanes and up to 8 ordered intervals per lane"}}
+    if chart {
+        if parts.len()<3 || parts.len()>4 { fail bad }
+        let axis=parts[0].split("..")
+        if axis.len()!=2 || axis.contains("") { fail bad }
+        for end in axis { fits(mut s,end,10,"axis label",line)? }
+        e.from=parts[0].clone()
+        if parts.len()==4 { e.to=parts[3].clone(); fits(mut s,e.to,28,"gap label",line)? }
+    } else if parts.len()<2 || parts.len()>6 { fail bad }
+    let start=if chart {1u64} else {0u64}
+    let stop=if chart {3u64} else {parts.len()}
+    for i in start..stop {
+        let pair=parts[i].split(":")
+        if pair.len()!=2 || pair[0].trim().is_empty() { fail bad }
+        let row=Series {label:pair[0].trim().clone()}
+        fits(mut s,row.label,14,"series label",line)?
+        let items=pair[1].split(",")
+        if chart && (items.len()<2 || items.len()>24 || (i==2 && items.len()!=e.data[0].values.len())) { fail bad }
+        if !chart && items.len()>8 { fail bad }
+        let end=0.0f64
+        for item in items {
+            if chart {
+                row.note=item.trim().clone()
+                row.values.push(magnitude(row.note,line)?)
+            } else {
+                let range=item.trim().split("-")
+                if range.len()!=2 { fail bad }
+                let a=magnitude(range[0].trim(),line)?
+                let b=magnitude(range[1].trim(),line)?
+                if a<end || b<=a { fail bad }
+                row.values.push(a); row.values.push(b)
+                end=b
+            }
+        }
+        e.data.push(move row)
+    }
+}
+
+priv fn loop_state(mut s:Story,mut e:Event,mut parts:Vec<str>) fails { Issue } {
+    let line=e.line
+    let state=Series {label:""}
+    while parts.len()>2 {
+        let last=parts[parts.len()-1]
+        let branch=last.starts_with("branch ")
+        if !branch && (!last.contains("->") || (!last.starts_with("carry ") && !last.starts_with("accumulate "))) { break }
+        let words=last.split(" ")
+        let bad=Issue {line,detail:"Use one carry 26 -> 54 -> 106 passes or accumulate 26 -> 106 passes, and optionally branch Try again"}
+        if branch {
+            if !state.note.is_empty() { fail bad }
+            state.note=rest(words,1)
+            fits(mut s,state.note,24,"branch",line)?
+        } else {
+            if !state.values.is_empty() { fail bad }
+            let seq=rest(words,1).split("->")
+            if seq.len()<2 || seq.len()>13 { fail bad }
+            for i in 0..seq.len() {
+                let piece=seq[i].trim().split(" ")
+                if piece.len()>1 {
+                    if i+1<seq.len() { fail bad }
+                    state.label=rest(piece,1)
+                    fits(mut s,state.label,14,"carry label",line)?
+                }
+                state.values.push(magnitude(piece[0],line)?)
+            }
+        }
+        let _=parts.pop() ?? ""
+    }
+    if !state.values.is_empty() || !state.note.is_empty() {
+        plain_words(state.label,line)?
+        plain_words(state.note,line)?
+        e.data.push(move state)
+    }
+}
+
+pub const CONTROLS:str="keep move focus accumulate"
+pub fn picture(kind:str)->bool {
+    CARDS.split(" ").contains(kind) || "goal change mechanism criterion limit decision headline proof before".split(" ").contains(kind)
+}
+
+/// Bind commands to the source card rather than its frame (timing is still unknown).
+priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
+    let line=e.line
+    let id=e.from
+    let current=0u64
+    let bound=0u64
+    let count=0u64
+    for i in 0..s.events.len() {
+        let old=s.events[i]
+        if old.kind=="layout" || old.kind=="rig" { current=0 }
+        if picture(old.kind) { current=i+1 }
+        if !old.pin.is_empty() && old.release==0 {
+            count+=1
+            if old.pin==id { bound=i+1 }
+        }
+    }
+    if e.kind=="keep" {
+        if w.len()!=3 || current==0 || !s.events[current-1].pin.is_empty() {
+            fail Issue {line,detail:"Write keep ID once after a new kinetic card"}
+        }
+        if bound!=0 { s.events[bound-1].release=current }
+        else if count>=2 { fail Issue {line,detail:"Two cards are pinned. Free one with move ID clear"} }
+        s.events[current-1].pin=id.clone()
+        s.staged=true
+        return
+    }
+    if bound==0 { fail Issue {line,detail:"Unknown stage object $id. Write keep $id after its card first"} }
+    e.owner=bound
+    let card=s.events[bound-1]
+    if e.kind=="move" {
+        if w.len()!=4 || !"top bottom left right center corner clear".split(" ").contains(w[3]) {
+            fail Issue {line,detail:"Write move ID top, bottom, left, right, center, corner or clear"}
+        }
+        e.to=w[3].clone()
+        if e.to=="clear" { s.events[bound-1].release=s.events.len()+1 }
+    } else if e.kind=="focus" {
+        if w.len()<4 { fail Issue {line,detail:"Write focus ID LABEL, focus ID 1 or focus ID all"} }
+        e.to=rest(w,3)
+        if e.to=="all" { return }
+        let names=Vec.new<str>()
+        if "lanes chart waterfall".split(" ").contains(card.kind) {
+            for row in card.data { names.push(row.label.clone()) }
+        } else if "stack pipeline loop bars steps".split(" ").contains(card.kind) {
+            for part in card.from.split(" | ") {
+                let (label,_)=bar_parts(part)
+                names.push(if card.kind=="bars" {label.clone()} else {plain(part)})
+            }
+        } else { names.push("value") }
+        for i in 0..names.len() {
+            if e.to=="${i+1}" || e.to==names[i] || names[i].starts_with("${e.to} x") { e.target=i+1; return }
+        }
+        fail Issue {line,detail:"Choose a target in $id by number or name: ${std.text.join(names,", ")}"}
+    } else {
+        if w.len()<4 { fail Issue {line,detail:"Write accumulate ID VALUE [LABEL]"} }
+        e.to=w[3].clone()
+        if w.len()>4 { e.extra=rest(w,4); fits(mut s,e.extra,24,"counter label",line)?; plain_words(e.extra,line)? }
+        let v=magnitude(e.to,line)?
+        let base=if card.kind=="stat" {magnitude(card.from,line)?} else if card.kind=="tally" {magnitude(card.from.split(" ")[0],line)?} else {0.0}
+        for old in s.events { if old.kind=="accumulate" && old.owner==bound { base=old.amount } }
+        e.amount=if e.to.starts_with("+") || e.to.starts_with("-") {base+v} else {v}
+        if !std.f64.is_finite(e.amount) || std.f64.abs(e.amount)>999999.0 { fail Issue {line,detail:"Counter outside -999999 to 999999"} }
+        if card.kind=="tally" && (e.amount<0.0 || e.amount>magnitude(card.from.split(" ")[1],line)? || e.amount!=std.f64.floor(e.amount)) {
+            fail Issue {line,detail:"A tally needs a whole count within its grid"}
+        }
+    }
+}
+
 pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails { Issue } {
     let s = Story {}
     let line = 0u64
@@ -300,7 +487,18 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             continue
         }
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
-        if STATEMENTS.split(" ").contains(kind) || kind=="headline" || kind=="before" || kind=="after" {
+        if CONTROLS.split(" ").contains(kind) {
+            if current!="kinetic" { fail Issue {line,detail:"Keep and direct objects on layout kinetic"} }
+            stage_command(mut s,mut e,w)?
+            if kind=="keep" { continue }
+        } else if "chart waterfall lanes".split(" ").contains(kind) {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            let parts=split_bar(rest(w,2))
+            if parts.contains("") { fail Issue {line,detail:"Give each $kind field a value"} }
+            read_data(mut s,mut e,parts)?
+            for series in e.data { plain_words(series.label,line)? }
+            plain_words(e.to,line)?
+        } else if STATEMENTS.split(" ").contains(kind) || kind=="headline" || kind=="before" || kind=="after" {
             if (kind=="before" || kind=="after") && current!="kinetic" { current=on_screen(mut s,current,"diff",kind,line)? }
             e.from=rest(w,2)
             fits(mut s,e.from,38,"statement",line)?
@@ -415,12 +613,18 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         } else if kind=="loop" {
             current=on_screen(mut s,current,"kinetic",kind,line)?
             let parts=split_bar(rest(w,2))
+            loop_state(mut s,mut e,mut parts)?
             let tail=parts[parts.len()-1].split(" ")
             let laps=if tail[0].starts_with("x") {std.num.parse_u64(tail[0][1..tail[0].len()]) ?? 0} else {0}
             let stops=Vec.new<str>()
             for i in 0..parts.len() { if laps==0 || i+1<parts.len() { stops.push(parts[i].clone()) } }
             if stops.len()<2 || stops.len()>5 || stops.contains("") || laps>999 { fail Issue {line,detail:"Write loop A | B | C, with 2 to 5 stops on the ring. Add a last part such as x8 passes to count the laps"} }
             for stop in stops { fits(mut s,stop,12,"stop",line)? }
+            if !e.data.is_empty() && !e.data[0].values.is_empty() {
+                if laps>12 || (e.data[0].values.len()>2 && laps>0 && e.data[0].values.len()!=laps+1) {
+                    fail Issue {line,detail:"Use up to 12 laps for carry. Give two endpoints or one value per lap plus the starting value"}
+                }
+            }
             e.from=std.text.join(stops," | ")
             e.to=if laps==0 {""} else if tail.len()>1 {"$laps ${rest(tail,1)}"} else {"$laps"}
             fits(mut s,e.to,14,"lap count",line)?
@@ -551,10 +755,8 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
                 }
                 e.extra=w[4].clone()
             }
-        } else if kind=="move" {
-            fail Issue {line,detail:"move is gone. The map places each node from its flows"}
         } else {
-            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, stack, fork, timeline, equation, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
+            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if !surface.is_empty() && kind!="say" {
             if current!="kinetic" || kind=="stamp" || kind=="layout" || kind=="after" {
@@ -609,6 +811,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             run=0
             continue
         }
+        if CONTROLS.split(" ").contains(e.kind) { continue }
         drawn+=1
         if HEADS.split(" ").contains(e.kind) { headline=e.from.clone(); titled=true }
         if page!="kinetic" { run=0; continue }
@@ -756,6 +959,19 @@ pub fn lint(s: Story) fails { Issue } {
     }
 }
 
+/// A reveal needs time even with a very short voice line. A release shares the next
+/// card's beat, so an untimed cut never inserts a blank picture after the last pin.
+priv fn dwell(e:Event)->u64 {
+    if UNSEEN.split(" ").contains(e.kind) || (e.kind=="move" && e.to=="clear") { return 0 }
+    if e.kind=="waterfall" { return 14*e.data.len() }
+    if e.kind=="chart" || e.kind=="lanes" { return 42 }
+    if e.kind=="loop" && !e.data.is_empty() {
+        let laps=std.num.max(std.num.parse_u64(e.to.split(" ")[0]) ?? 0,e.data[0].values.len())
+        return std.num.min(144u64,40+12*std.num.min(12u64,laps))
+    }
+    BEAT
+}
+
 /// Times an untimed story from the length of each spoken line, in frames. A line starts once the one
 /// before it has finished, and its picture cues are spread evenly across it. They are the cues
 /// written above the line when the script opens with a picture, and the cues under it when the
@@ -778,18 +994,23 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         } else {
             while j<n && !voiced(s,s.events[j]) { j+=1 }
         }
-        let slots=0u64
-        for k in i..j { if !UNSEEN.split(" ").contains(s.events[k].kind) { slots+=1 } }
+        let minimum=0u64
+        let last=0u64
+        for k in i..j {
+            let duration=dwell(s.events[k])
+            if duration>0 { last=minimum; minimum+=duration }
+        }
         let length=if heard && said<lengths.len() {lengths[said]} else {0}
         if heard { said+=1 }
-        let span=if heard {std.num.max(length,slots*BEAT)} else {slots*BEAT}
+        let span=std.num.max(length,minimum)
         let slot=0u64
         let pause=0u64
         for k in i..j {
             let kind=s.events[k].kind.clone()
             pause+=s.events[k].pause
-            s.events[k].frame=clock+(if slots==0 || kind=="say" {0} else {std.num.min(slot,slots-1)*span/slots})
-            if !UNSEEN.split(" ").contains(kind) { slot+=1 }
+            let offset=if kind=="move" && s.events[k].to=="clear" {slot} else {std.num.min(slot,last)}
+            s.events[k].frame=clock+(if minimum==0 || kind=="say" {0} else {offset*span/minimum})
+            slot+=dwell(s.events[k])
         }
         clock+=if heard {std.num.max(length+BREATH,span)} else {span}
         clock+=pause

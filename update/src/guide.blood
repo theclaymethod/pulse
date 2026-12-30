@@ -16,7 +16,7 @@ WRITE FOR SOMEONE WHO HAS NEVER SEEN THE PROJECT
   One idea on screen at a time, in words a child would follow. No file names, paths, ticket or
   milestone codes, or code names on screen or in speech. The check refuses them.
 
-CARDS    each fills the screen, centred, and clears the one before. Big lines arrive a different way
+CARDS    each replaces the previous card unless you keep it. Big lines arrive a different way
          each time, stressed words are underlined and the camera pushes in. None of that is written.
   hook TEXT            a big line of up to 48 characters. Put *stars* around the words to stress.
   stat VALUE | LABEL   a huge number that counts up (8 characters, such as 3x or 20 years), over a label (40)
@@ -25,6 +25,15 @@ CARDS    each fills the screen, centred, and clears the one before. Big lines ar
   steps A | B | C      2 to 4 steps that light in turn (26 each)
   pipeline A | B | C   2 to 4 boxes in a row that work passes through (16 each)
   loop A | B | C | x8 passes    2 to 5 stops on a ring that a dot keeps circling (12 each). The last part is optional and counts the laps.
+  loop Read | Gate* | Middle x2 | Output | carry 26 -> 54 -> 82 -> 106 passes
+                       Each arrow is a lap. Two endpoints interpolate over xN laps. Use carry or
+                       accumulate. Optional branch TEXT above the ring explains the starred stop.
+  chart X1..X4 | A: 10,25,45,80 | B: 10,18,22,26 | Gap label
+                       Two lines with a shaded gap. Give both 2 to 24 samples. The label is optional.
+  waterfall Gross 100 | Fee -15 | Tax -20 | Net =65
+                       2 to 6 steps. A signed change floats. A checked =total starts at zero.
+  lanes Agent A: 0-40, 45-85 | Agent B: 0-60 | Agent C: 10-75
+                       2 to 6 parallel lanes. Up to 8 ordered spans each, all on one clock.
   stack A | B* | C     2 to 5 layers that lift apart, top first (22 each). A star lights one; with no star
                        each lights in turn. End a layer with x2 to show it runs twice: Think x2
   fork QUESTION | PATH | PATH*    a road that splits in two. The starred path is taken (34, then 20 each)
@@ -45,6 +54,12 @@ CARDS    each fills the screen, centred, and clears the one before. Big lines ar
                        Not before a stamp, which floods the page by itself.
   goal, change, mechanism, criterion, limit, decision TEXT   the statements of an update, one card each
   proof FILE LINE      one whole line of FILE, which sits beside the script. It must match exactly.
+
+KEEP A CARD    on the kinetic stage
+  keep ID              pin the preceding card across cuts. Reuse ID to replace it. Up to two pins.
+  move ID POS          top, bottom, left, right, center or corner. Use move ID clear to release.
+  focus ID TARGET      row, layer, stop, step, bar, series or lane by name or number from 1. Use all to reset.
+  accumulate ID VALUE [LABEL]    set a counter, or add +N or subtract -N. A stat or tally updates in place.
 
 PAGES    a picture with structure. Writing the cue cuts to its page. Use one only when the story has that shape.
   flow A B             a map of parts that hand work to each other. Declare node KEY LABEL lines

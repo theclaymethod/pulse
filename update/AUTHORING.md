@@ -57,7 +57,7 @@ say We kept a hundred and twenty two.
 
 ## Write for someone who has never seen the project
 
-- One idea on screen at a time. Each card fills the screen and clears the one before it.
+- One idea on screen at a time. A new card replaces the previous one unless you pin it with `keep`.
 - Use words a child would follow. Say what a thing does, not what it is called inside the project.
 - No file names, paths, ticket or milestone codes, or code names, on screen or in speech. The check refuses them. A file belongs in `proof FILE LINE`, which shows the cited line as evidence.
 - Two or three points. Cut the rest.
@@ -77,6 +77,9 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `steps A \| B \| C` | Two to four things that happen in order. |
 | `pipeline A \| B \| C` | Two to four stages that work passes through. |
 | `loop A \| B \| C \| x8 passes` | Something that repeats. A dot circles the stops and the laps are counted. |
+| `chart X1..X4 \| A: 10,25,45,80 \| B: 10,18,22,26 \| Gap label` | Two lines on shared axes. The band shows their difference. |
+| `waterfall Gross 100 \| Fee -15 \| Tax -20 \| Net =65` | Additions and deductions with a running balance. |
+| `lanes Agent A: 0-40, 45-85 \| Agent B: 0-60 \| Agent C: 10-75` | Parallel jobs, a shared clock and a finish line. |
 | `stack A \| B x2 \| C` | Layers, top first. A star lights one, `x2` marks one that runs twice. |
 | `fork QUESTION \| PATH \| PATH*` | A choice between two ways. The starred one is taken. |
 | `timeline WHEN WHAT \| WHEN WHAT` | Moments in order, with a marker that travels between them. |
@@ -91,7 +94,45 @@ Cards are the default. Each one is set large in the middle of the screen.
 
 `surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
 
-Motion is not written. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
+Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
+
+## Keep an object on stage
+
+```text
+explain The middle runs twice
+0 stack First 26 | Middle 28 x2 | Last 24
+0 keep model
+30 focus model 1
+30 accumulate model 26 passes
+60 move model top
+75 hook First trip
+75 focus model Middle 28
+75 accumulate model +28
+120 hook Second trip
+120 accumulate model +28
+165 focus model 3
+165 accumulate model 106
+165 stat 24 | final layers
+220 move model clear
+220 stamp Same stack. More work.
+end 285
+```
+
+- Write `keep ID` after a kinetic card. It takes no extra beat in an untimed script. Pin up to two cards, with room for a new picture. A new card followed by the same ID replaces the old one. Other layouts have their own stage. Pins return when you cut back to cards.
+- `move ID top`, `bottom`, `left`, `right`, `center` or `corner` shifts the entire object. The next card takes the other side. A centered object moves up to make space. With two pins and a third picture, the pins share the top row. `move ID clear` releases one.
+- `focus ID TARGET` takes a one-based index or the printed name of a stack layer, bar, step, pipeline stage, loop stop, chart series, waterfall step or lane. Use `focus ID all` to restore the group.
+- `accumulate ID 54 passes` sets the count. `accumulate ID +28` adds 28 and keeps the label. A minus sign subtracts. A numeric stat or tally changes in place. Other cards get a counter above the picture. Tally counts must stay within the grid.
+
+## Show a changing quantity
+
+Use numbers up to 999999 in magnitude with up to two decimal places. Write units in labels.
+
+- **Chart** takes the first and last x labels separated by `..`, two named series with 2 to 24 equally spaced samples each, and an optional description of the gap. Both series need the same number of samples.
+- **Waterfall** takes 2 to 6 steps. Start with the opening amount. Positive steps add and negative steps subtract. Prefix a subtotal or final balance with `=` to draw it from zero. Pulse checks the arithmetic.
+- **Lanes** takes 2 to 6 jobs. Use one time unit throughout. Each job has up to eight non-overlapping intervals in order, starting at or after zero. The latest end sets the elapsed time. The sum of busy intervals gives the time in sequence.
+- **Loop** keeps its existing `x8 passes` form. Try `loop Read | Gate* | Middle x2 | Output | carry 26 -> 54 -> 82 -> 106 passes | branch Repeat the middle`. Each arrow advances the center count at the end of a lap. Use up to 12 arrows. With two endpoints, `x3 | carry 26 -> 106 passes` spreads the change across three laps. `accumulate` also works in place of `carry`. The optional branch note sits above the ring and a star marks the gate.
+
+## Pages
 
 A page is a picture with structure. Writing its cue cuts to it. Use one only when the story has that shape.
 

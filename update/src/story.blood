@@ -6,9 +6,10 @@ pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 
 pub struct Series { label:str, values:Vec<f64> = [], note:str = "" }
 /// Pins and controls reference one-based event indices. Zero means no owner or release.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
-    data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0 }
+    data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
+    until:u64 = 0 }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
-pub struct Sound { kind: str, frame: u64, anchor: u64 }
+pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
 /// out of a clip takes over from the clip on the frame `since`.
 pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0 }
@@ -24,7 +25,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation timeline stack pipeline myth loop fork chart waterfall lanes"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation timeline stack pipeline myth loop fork chart waterfall lanes replay"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -40,16 +41,16 @@ priv fn node_id(story: Story, key: str, line: u64) -> u64 fails { Issue } {
     for i in 0..story.nodes.len() { if story.nodes[i].key == key { return i } }
     fail Issue { line, detail: "Unknown node $key" }
 }
-priv fn rest(words: Vec<str>, start: u64) -> str {
+pub fn rest(words: Vec<str>, start: u64) -> str {
     std.text.join(words.slice(start,words.len())," ")
 }
-priv fn chars(text: str) -> u64 {
+pub fn chars(text: str) -> u64 {
     let n=0u64
     for c in text.chars() { n+=1 }
     n
 }
 /// Text longer than its place was drawn for is set smaller, and the author is told. Twice the length is refused.
-priv fn fits(mut s: Story, text: str, limit: u64, what: str, line: u64) fails { Issue } {
+pub fn fits(mut s: Story, text: str, limit: u64, what: str, line: u64) fails { Issue } {
     let n=chars(text)
     if n>limit*2 { fail Issue { line, detail: "Shorten this $what to $limit characters. It has $n" } }
     if n>limit { s.notes.push("$line note This $what has $n characters and is set smaller to fit. It reads best at $limit or fewer") }
@@ -69,7 +70,7 @@ priv fn squash(text: str) -> str {
     for part in text.split(" ") { if !part.is_empty() { words.push(part.clone()) } }
     std.text.join(words," ")
 }
-priv fn base_name(path: str) -> str {
+pub fn base_name(path: str) -> str {
     let parts=path.split("/")
     parts[parts.len()-1].clone()
 }
@@ -93,7 +94,7 @@ priv fn on_screen(mut s: Story, current: str, layout: str, kind: str, line: u64)
 priv fn plain(text: str) -> str { text.replace("*","") }
 /// The page a layout name opens. brief is the old name for the page of one statement at a time.
 priv fn page_of(name: str) -> str { if name=="brief" {"kinetic"} else {name.clone()} }
-priv fn letter(b: u8) -> bool { (b>='a' && b<='z') || (b>='A' && b<='Z') }
+pub fn letter(b: u8) -> bool { (b>='a' && b<='z') || (b>='A' && b<='Z') }
 priv fn edge(b: u8) -> bool { b=='.' || b==',' || b==';' || b==':' || b=='!' || b=='?' || b=='(' || b==')' || b=='"' || b==39u8 }
 priv fn digit(b: u8) -> bool { b>='0' && b<='9' }
 /// Split at the last numeric word, keeping any trailing unit with the number.
@@ -186,7 +187,7 @@ priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } f
     let ok=key.ends_with(".mp4") || key.ends_with(".mov") || key.ends_with(".webm")
         || key.ends_with(".png") || key.ends_with(".jpg") || key.ends_with(".jpeg")
     if !ok { fail Issue { line, detail: "Rig must be a video or image (.mp4, .mov, .webm, .png, .jpg, .jpeg), got $key" } }
-    let path=std.path.join(folder,key)
+    let path=if key.starts_with("/") {key.clone()} else {std.path.join(folder,key)}
     if !(std.sys.Fs.exists(path) ?? false) { fail Issue { line, detail: "Rig file not found: $path" } }
     path
 }
@@ -347,7 +348,7 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
         e.to=rest(w,3)
         if e.to=="all" { return }
         let names=Vec.new<str>()
-        if "lanes chart waterfall".split(" ").contains(card.kind) {
+        if "lanes chart waterfall replay".split(" ").contains(card.kind) {
             for row in card.data { names.push(row.label.clone()) }
         } else if "stack pipeline loop bars steps".split(" ").contains(card.kind) {
             for part in card.from.split(" | ") {
@@ -491,6 +492,14 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             if current!="kinetic" { fail Issue {line,detail:"Keep and direct objects on layout kinetic"} }
             stage_command(mut s,mut e,w)?
             if kind=="keep" { continue }
+        } else if kind=="replay" {
+            current=on_screen(mut s,current,"kinetic",kind,line)?
+            read_replay(mut e,folder,w)?
+        } else if kind=="highlight" && current=="kinetic" && w.len()==3 {
+            replay_highlight(s,mut e)?
+        } else if walk(kind) {
+            let _=on_screen(mut s,current,"rig",kind,line)?
+            read_walk(mut s,mut e,w)?
         } else if "chart waterfall lanes".split(" ").contains(kind) {
             current=on_screen(mut s,current,"kinetic",kind,line)?
             let parts=split_bar(rest(w,2))
@@ -811,7 +820,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             run=0
             continue
         }
-        if CONTROLS.split(" ").contains(e.kind) { continue }
+        if CONTROLS.split(" ").contains(e.kind) || e.kind=="row" { continue }
         drawn+=1
         if HEADS.split(" ").contains(e.kind) { headline=e.from.clone(); titled=true }
         if page!="kinetic" { run=0; continue }
@@ -948,10 +957,11 @@ pub fn lint(s: Story) fails { Issue } {
             fail Issue {line,code:"U4",detail:"Nothing on screen changes for ${tenths/10}.${tenths%10} s after this cue, and 5 s is the most. Give the line spoken here another picture cue, or split it in two"}
         }
         if e.frame>=at { at=e.frame; line=e.line }
-        if e.kind=="steps" {
+        if e.kind=="steps" || e.kind=="replay" {
             let next=s.frames
             for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
-            at=std.num.max(at,e.frame+(next-e.frame)*(e.from.split(" | ").len()-1)/e.from.split(" | ").len())
+            let count=if e.kind=="replay" {e.data.len()} else {e.from.split(" | ").len()}
+            at=std.num.max(at,e.frame+(next-e.frame)*(count-1)/count)
         }
     }
     if s.frames>at+STILL+30 {
@@ -964,6 +974,8 @@ pub fn lint(s: Story) fails { Issue } {
 priv fn dwell(e:Event)->u64 {
     if UNSEEN.split(" ").contains(e.kind) || (e.kind=="move" && e.to=="clear") { return 0 }
     if e.kind=="waterfall" { return 14*e.data.len() }
+    if e.kind=="replay" { return std.num.max(BEAT,10*e.data.len()) }
+    if walk(e.kind) { return 26 }
     if e.kind=="chart" || e.kind=="lanes" { return 42 }
     if e.kind=="loop" && !e.data.is_empty() {
         let laps=std.num.max(std.num.parse_u64(e.to.split(" ")[0]) ?? 0,e.data[0].values.len())

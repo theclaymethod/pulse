@@ -37,7 +37,9 @@ Finished explainers are in [explainers](explainers).
 
 ## Check the timing and place sounds
 
-With `--voice`, the check asks Edge to read the script and measures each line. It prints the exact frame count at 30 fps and the duration rounded to milliseconds. Give the check and render the same `-o` path to reuse the take in `FILM.mp4.voice`. Without `-o`, the check caches it beside the script in `FILE.voice`. Changing the spoken text, voice or rate requests a new take. Without a voice, the check estimates untimed speech and prints the word count.
+Use `--voice gemini:Kore` for Gemini 3.8 Flash Lite TTS or `--voice gemini-full:Kore` for Flash TTS. Pulse looks for `GEMINI_API_KEY` in the environment, then `~/.config/gemini/api_key`, then the macOS keychain service `GEMINI_API_KEY`. It sends each spoken cue to Gemini using curl 8.3 or newer. FFmpeg adjusts the tempo before Pulse measures the take. Gemini supports `--rate` from `-50%` to `+100%`. Edge voices still use the rate set on the service.
+
+With `--voice`, the check asks the selected voice to read the script and measures each line. It prints the exact frame count at 30 fps and the duration rounded to milliseconds. Give the check and render the same `-o` path to reuse the take in `FILM.mp4.voice`. Without `-o`, the check caches it beside the script in `FILE.voice`. Changing the spoken text, voice or rate requests a new take. Without a voice, the check estimates untimed speech and prints the word count.
 
 ```
 explain The shorter cut
@@ -96,6 +98,27 @@ Cards are the default. Each one is set large in the middle of the screen.
 
 Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
 
+## Replay evidence and walk through a capture
+
+```text
+explain Find a setting
+replay checks.log 1..3
+highlight 2
+say The second check passed.
+rig settings.png Search settings
+highlight 0.25 0.02 0.5 0.08
+click 0.28 0.06
+type 0.28 0.06 font size
+say Click the search field and type font size.
+rig result.mp4
+zoom 0.6 0.85 1.8
+say Here is the matching setting.
+```
+
+`replay FILE` reads a log, a JSON object or array of objects, or one object per line in a JSONL file. Paths start beside the script. Blank lines do not count. Give a maximum row count or an inclusive range starting at one. `highlight N` counts from the first selected row. Each page holds six rows. A long record ends with an ellipsis after 67 characters. Missing files, empty selections and malformed JSON fail the check.
+
+Walkthrough coordinates run from zero to one within the fitted image, measured from its top left. A highlight starts at X and Y and extends by W and H. A click lands halfway through its cue or after 16 frames, whichever comes first. `--no-sfx` silences the click. A zoom clears the previous overlay, keeps the point in view, stops at the image edge and accepts scales from 1 to 16. Use scale 1 to pull back. These cues annotate a capture. Show the next screenshot or clip to demonstrate an actual change in the app.
+
 ## Keep an object on stage
 
 ```text
@@ -143,7 +166,7 @@ A page is a picture with structure. Writing its cue cuts to it. Use one only whe
 | `delta LABEL \| BEFORE \| AFTER` | compare | One measure changed. Numbers get bars. |
 | `choice CHOSEN \| INSTEAD OF \| WHY` | choices | Someone could overrule a call you made. |
 | `code FILE N`, `before`, `after` | diff | The change is a line of code. |
-| `rig PATH` | rig | A still or clip from the project shows it best. `loupe`, `hud` and `wire` point into it. A clip freezes on the frame where its first loupe or wire lands. |
+| `rig PATH` | rig | A still or clip from the project shows it best. `loupe`, `hud` and `wire` point into it. A clip freezes on the frame where its first walkthrough cue, loupe or wire lands. |
 
 A page opens under the last hook or statement. `headline TEXT` retitles it.
 

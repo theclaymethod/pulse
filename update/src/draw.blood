@@ -671,7 +671,7 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
         bx=540.0-bw*0.5
         by=760.0-bh*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
-        if p.frame>=still.since.to_f64() { stage.image(still.slot,box(bx,by,bw,bh),(g*(1.0-0.5*unit(zoom))).to_f32()) }
+        if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),mut view,mut stage,mut pen) }
         if !lens.kind.is_empty() {
             let part=lens.from.split(" ")
             let sx=bx+bw*percent_of(part,0)
@@ -1246,7 +1246,8 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     let ck=if card.pin.is_empty() {"c${card.frame}."} else {"pin.${card.pin}.${card.line}."}
     let big: Vec<f64> = [168.0,146.0,126.0,108.0,94.0,82.0,72.0]
     let u=unit((p.frame-born)/std.f64.max(1.0,(until-born)*0.76))
-    if kind=="chart" { chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
+    if kind=="replay" { terminal(s,p,card,ck,g,f,mut view,mut stage,mut pen) }
+    else if kind=="chart" { chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="waterfall" { waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="lanes" { lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="stat" {
@@ -1912,4 +1913,153 @@ impl bloodshot.Painter for Screen {
             view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
         }
     }
+}
+
+/// Six fixed row slots per page. A later highlight can recall a previous page.
+priv fn terminal(s:Story,p:Page,card:Event,ck:str,g:f64,focus:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let th=p.th
+    let n=card.data.len()
+    let count=std.num.min(n,6u64)
+    let born=card.frame.to_f64()
+    let step=(card.until.to_f64()-born)*0.84/n.to_f64()
+    let shown=std.num.min(n,1+((p.frame-born)/step).to_u64())
+    let selected=focus.index
+    let turn=born
+    let leave=p.until
+    for e in s.events {
+        if e.kind!="row" || s.events[e.owner-1].line!=card.line { continue }
+        if e.frame.to_f64()<=p.frame { selected=e.target; turn=e.frame.to_f64() }
+        else { leave=e.frame.to_f64(); break }
+    }
+    let lit=if selected>0 && selected<=shown {selected} else {shown}
+    let start=(lit-1)/count*count
+    let next=born+step*(start+count).to_f64()
+    let away=if start+count<n && selected==0 {ease(next-p.frame,0.0,5.0)} else {1.0}
+    let gain=if n>count {away*ease(p.frame+1.0,turn,5.0)*(if leave>p.frame && leave<p.until {ease(leave-p.frame,0.0,5.0)} else {1.0})} else {1.0}
+    let pitch=if n<=4 {132.0} else {112.0}
+    let height=pitch*count.to_f64()+64.0
+    let top=EYE-height*0.5+36.0
+    put(mut view,mut stage,"${ck}file",card.from,LEFT,top-100.0,MEASURE,face(52.0,th.head,fg(th,g)))
+    slab(mut view,"${ck}terminal",60.0,top,960.0,height,bloodshot.PanelSpec {
+        radius:th.radius.to_f32(),fill:plate(th,fg(th,0.022*g),0.0,g),border:fg(th,0.18*g),border_w:2.0 })
+    for i in start..std.num.min(shown,start+count) {
+        let row=card.data[i]
+        let y=top+32.0+pitch*(i-start).to_f64()
+        let u=ease(p.frame+1.0,born+step*i.to_f64(),5.0)
+        let a=g*u*gain
+        let ink=if row.note=="good" {good(th,a)} else if row.note=="bad" {bad(th,a)} else if row.note=="warn" {warn(th,a)} else {fg(th,a)}
+        if lit==i+1 {
+            slab(mut view,"${ck}active$i",78.0,y+3.0,924.0,pitch-6.0,bloodshot.PanelSpec {radius:th.radius.to_f32(),fill:hot(th,0.09*a)})
+            stroke(mut pen,84.0,y+16.0,84.0,y+pitch-16.0,6.0,hot(th,a))
+        }
+        let style=face(36.0,ui.FACE_MONO,ui.Color.mix_srgb(ink,fg(th,a),0.25))
+        let rows=wrap(row.label,style,856.0,2)
+        let first=y+pitch*0.5-style.lead*rows.len().to_f64()*0.5+9.0*(1.0-u)
+        for j in 0..rows.len() {
+            put(mut view,mut stage,"${ck}row$i.$j",rows[j],112.0,first+j.to_f64()*style.lead,856.0,style)
+        }
+    }
+}
+
+/// A camera maps the whole image, including its annotations, into the fixed rig viewport.
+/// Interpolating the two clamped origins prevents a push near an edge from exposing a gap.
+priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,bh:f64,opacity:f64,
+    mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let th=p.th
+    let camera=Pose {x:bx,y:by,scale:1.0}
+    let active=0u64
+    let prev=0u64
+    for i in 0..s.events.len() {
+        let e=s.events[i]
+        if e.line<=shot.line { continue }
+        if e.kind=="layout" || e.kind=="rig" { break }
+        if !walk(e.kind) || e.frame.to_f64()>p.frame { continue }
+        if e.kind=="zoom" {
+            // Finish the preceding overlay before its anchor can leave the viewport.
+            if active>0 && s.events[active-1].frame<e.frame { active=0 }
+            let q=e.data[0].values
+            let z=e.amount
+            let x=bx-bw*std.f64.min(z-1.0,std.f64.max(0.0,q[0]*z-0.5))
+            let y=by-bh*std.f64.min(z-1.0,std.f64.max(0.0,q[1]*z-0.5))
+            let span=std.f64.max(1.0,(e.until-e.frame).to_f64()*0.8)
+            camera=between(camera,Pose {x,y,scale:z},ease(p.frame+1.0,e.frame.to_f64(),span))
+        } else {
+            if active>0 && s.events[active-1].kind=="click" { prev=active }
+            active=i+1
+        }
+    }
+    let w=bw*camera.scale
+    let h=bh*camera.scale
+    if camera.scale>1.0 {
+        stage.image_clipped(still.slot,box(camera.x,camera.y,w,h),box(bx,by,bw,bh),opacity.to_f32(),false)
+    } else { stage.image(still.slot,box(bx,by,bw,bh),opacity.to_f32()) }
+    if active==0 { return }
+    let e=s.events[active-1]
+    let q=e.data[0].values
+    let x=camera.x+w*q[0]
+    let y=camera.y+h*q[1]
+    let born=e.frame.to_f64()
+    let g=p.body*ease(p.frame+1.0,born,5.0)*ease(e.until.to_f64()-p.frame,0.0,5.0)
+    let label_y=by-72.0
+    if e.kind=="highlight" {
+        let l=std.f64.max(bx,x)
+        let t=std.f64.max(by,y)
+        let r=std.f64.min(bx+bw,x+q[2]*w)
+        let b=std.f64.min(by+bh,y+q[3]*h)
+        if r<=l || b<=t { return }
+        let rect=box(l,t,r-l,b-t)
+        let radius=std.f64.min(12.0,std.f64.min(r-l,b-t)*0.25).to_f32()
+        pen.round_rect(rect,radius,(0.0,1.0),ui.canvas.StrokeStyle {ink:tint(th.page,0.9*g),width:10.0})
+        pen.round_rect(rect,radius,(0.0,1.0),ui.canvas.StrokeStyle {ink:hot(th,g),width:5.0})
+    } else if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return }
+    else if e.kind=="type" {
+        let u=unit((p.frame+1.0-born)/((e.until-e.frame).to_f64()*0.80))
+        let shown=prefix_chars(e.to,std.num.max(1u64,(chars(e.to).to_f64()*u).to_u64()))
+        let font=face(34.0,ui.FACE_MONO,fg(th,g))
+        let room=std.f64.min(842.0,std.f64.max(300.0,wide(e.to,font)+64.0))
+        let left=std.f64.min(1028.0-room,std.f64.max(52.0,x-24.0))
+        let factor=std.f64.min(1.0,(room-60.0)/std.f64.max(1.0,wide(e.to,font)))
+        let style=face(font.pt*factor,ui.FACE_MONO,fg(th,g))
+        // Bloodshot composites the base image above ordinary panels and polygons.
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {})
+        slab(mut view,"typing${e.line}",left,y-36.0,room,72.0,bloodshot.PanelSpec {radius:12.0,fill:tint(th.page,g),border:hot(th,g),border_w:3.0})
+        bloodshot.draw_text(mut view,mut stage,"entry${e.line}",shown,bloodshot.TextSpec {
+            x:(left+20.0).to_f32(),y:(y-style.lead*0.5).to_f32(),size_pt:style.pt.to_f32(),face:style.face,loose:1.0,ink:style.ink })
+        let caret=left+22.0+wide(shown,style)
+        let cursor=bloodshot.Sketch.new()
+        if u<1.0 || ((p.frame-born).to_u64()/14)%2==0 { stroke(mut cursor,caret,y-20.0,caret,y+20.0,3.0,hot(th,g)) }
+        view.canvas("caret",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(cursor,mut c)})
+        stage.layer_end(view)
+        return
+    } else {
+        let hit=press_at(e).to_f64()
+        let glide=ease(p.frame+1.0,born,std.f64.max(1.0,hit-born))
+        let sx=bx+bw*(if q[0]>0.5 {0.25} else {0.75})
+        let sy=by+bh*(if q[1]>0.5 {0.2} else {0.8})
+        if prev!=0 {
+            let last=s.events[prev-1].data[0].values
+            sx=std.f64.max(bx,std.f64.min(bx+bw,camera.x+w*last[0]))
+            sy=std.f64.max(by,std.f64.min(by+bh,camera.y+h*last[1]))
+        }
+        let px=sx+(x-sx)*glide
+        let py=sy+(y-sy)*glide
+        let age=p.frame-hit
+        let ripple=settle(age,0.0,17.0)
+        if age>=0.0 && age<17.0 {
+            pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:(12.0+40.0*ripple).to_f32()},
+                ui.canvas.StrokeStyle {ink:hot(th,g*(1.0-ease(age,3.0,14.0))),width:5.0})
+        }
+        let size=1.0-0.27*(ease(age,-3.0,3.0)-ease(age,0.0,6.0))
+        let pointer:Vec<ui.canvas.Pt> = [at(px,py),at(px+size*4.0,py+size*43.0),at(px+size*15.0,py+size*31.0),
+            at(px+size*24.0,py+size*48.0),at(px+size*32.0,py+size*44.0),at(px+size*23.0,py+size*27.0),at(px+size*39.0,py+size*26.0)]
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {})
+        let outline=bloodshot.Sketch.new()
+        stage.fill_polygon(pointer.view_of(),fg(th,g),1.0)
+        for i in 0..pointer.len() {
+            outline.line(pointer[i],pointer[(i+1)%pointer.len()],ui.canvas.StrokeStyle {ink:tint(th.page,g),width:3.0})
+        }
+        view.canvas("pointer",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(outline,mut c)})
+        stage.layer_end(view)
+    }
+    put(mut view,mut stage,"walklabel",e.to,LEFT,label_y,MEASURE,face(36.0,th.strong,hot(th,g)))
 }

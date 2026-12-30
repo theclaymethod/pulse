@@ -1,0 +1,33 @@
+# Render with --theme update/themes/update.bleed#xkcd --voice gemini:Kore --rate +60%
+explain Acting in Pulse
+rig cover.png
+say Watch three characters explain how things move.
+
+bars Empty cart* 2 kg | Loaded cart 6 kg
+actor stick point at left | Same push?
+say First, look at these carts. The loaded cart weighs three times as much as the empty one.
+
+plane time, speed | vec heavy: 3,1 | vec light: 3,3*
+actor stick push at right | Push!
+say Give both the same steady push. The lighter cart picks up speed three times as fast.
+
+theme kurzgesagt
+stack Lift | Weight*
+actor bird react at left | Going down!
+say Now watch the bird. When its weight pulls harder than its wings lift, it starts to drop.
+
+pipeline Flap | More lift | Climb
+actor bird celebrate at bottom | Up we go!
+say A strong flap gives it more lift than it needs to balance its weight, and up it goes.
+
+theme 3b1b
+plane x, y | vec v: 3,1* | curve sin
+actor pi think at left | Why does it turn?
+say Finally, look at the arrow. It points up and to the right. Can it follow that wave?
+
+plane x, y | vec v: 2,2* | curve sin
+actor pi point at right | Look at the slope.
+say At the origin, the wave rises as fast as it runs to the right. This arrow matches that slope.
+
+hook Characters enter *on cue.*
+say Each character steps in to explain one idea, then leaves.

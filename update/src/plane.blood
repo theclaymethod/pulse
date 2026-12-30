@@ -1,0 +1,79 @@
+namespace bloodshot.pulse
+
+/// Equal units on both axes. Restrict the domain, never clamp the function
+/// to the frame edge (which would add a spurious horizontal segment).
+priv fn graph_y(kind:str,x:f64)->f64 {
+    match kind {
+        "sin" => std.f64.sin(x)
+        "cos" => std.f64.cos(x)
+        "parabola" => x*x
+        "exp" => std.f64.exp(x)
+        _ => x
+    }
+}
+
+priv fn arrow(mut pen:bloodshot.Sketch,x:f64,y:f64,dx:f64,dy:f64,w:f64,ink:ui.Color) {
+    let len=std.f64.sqrt(dx*dx+dy*dy)
+    if len<0.1 { return }
+    let k=std.f64.min(0.48,4.0*w/len)
+    stroke(mut pen,x,y,x+dx,y+dy,w,ink)
+    for side in [-0.5f64,0.5f64] {
+        stroke(mut pen,x+dx,y+dy,x+dx-k*(dx+side*dy),y+dy-k*(dy-side*dx),w,ink)
+    }
+}
+
+priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+    let (cx,cy,step)=(540.0f64,642.0f64,94.0f64)
+    let span=4.0*step
+    let show=ease(u,0.0,0.24)
+    let ink=fg(th,g*0.85)
+    for i in 0..9 {
+        if i==4 { continue }
+        let d=(i.to_f64()-4.0)*step
+        let a=g*ease(show,std.f64.abs(d)/span*0.65,0.35)
+        stroke(mut pen,cx+d,cy-span,cx+d,cy+span,1.8,fg(th,0.16*a))
+        stroke(mut pen,cx-span,cy+d,cx+span,cy+d,1.8,fg(th,0.16*a))
+        stroke(mut pen,cx+d,cy-10.0,cx+d,cy+10.0,4.0,fg(th,a))
+        stroke(mut pen,cx-10.0,cy+d,cx+10.0,cy+d,4.0,fg(th,a))
+    }
+    let reach=(span+22.0)*show
+    arrow(mut pen,cx-reach,cy,2.0*reach,0.0,4.5,ink)
+    arrow(mut pen,cx,cy+reach,0.0,-2.0*reach,4.5,ink)
+    let label=face(47.0,th.strong,fg(th,g*show))
+    readout(mut view,mut stage,"${ck}axis.x",e.from,995.0,cy-25.0,128.0,label)
+    readout(mut view,mut stage,"${ck}axis.y",e.to,cx,154.0,270.0,label)
+    let count=e.data.len()+(if e.extra.is_empty() {0} else {1})
+    let pitch=880.0/std.num.max(1u64,count).to_f64()
+    if !e.extra.is_empty() {
+        let start=if e.extra=="parabola" {-2.0} else {-4.0}
+        let end=if e.extra=="parabola" {2.0} else if e.extra=="exp" {1.38629436112} else {4.0}
+        let done=ease(u,0.18,0.82)
+        let color=warn(th,g*ease(done,0.0,0.05))
+        let x=start
+        let y=graph_y(e.extra,x)
+        for i in 1..161 {
+            let t=std.f64.min(done,i.to_f64()/160.0)
+            let nx=start+(end-start)*t
+            let ny=graph_y(e.extra,nx)
+            stroke(mut pen,cx+x*step,cy-y*step,cx+nx*step,cy-ny*step,7.0,color)
+            x=nx
+            y=ny
+            if t>=done { break }
+        }
+        disc(mut pen,cx+x*step,cy-y*step,10.0,color)
+        let name=match e.extra { "sin"=>"sin(x)", "cos"=>"cos(x)", "parabola"=>"x²", "exp"=>"exp(x)", _=>"y = x" }
+        readout(mut view,mut stage,"${ck}function",name,980.0-pitch*0.5,1076.0,pitch-22.0,face(48.0,th.head,color))
+    }
+    // A fixed key keeps labels apart even for almost parallel arrows.
+    let plain=0u64
+    for i in 0..e.data.len() {
+        let v=e.data[i]
+        let t=ease(u,0.17+0.12*i.to_f64(),0.46)
+        let a=g*ease(t,0.0,0.15)
+        let color=if v.note=="*" {hot(th,a)} else if plain==0 {good(th,a)} else if plain==1 {fg(th,a)} else {bad(th,a)}
+        if v.note!="*" { plain+=1 }
+        arrow(mut pen,cx,cy,v.values[0]*step*t,-v.values[1]*step*t,if v.note=="*" {10.0} else {7.0},color)
+        readout(mut view,mut stage,"${ck}vec$i",v.label,100.0+(i.to_f64()+0.5)*pitch,1076.0,pitch-22.0,face(48.0,th.head,color))
+    }
+    disc(mut pen,cx,cy,8.0,fg(th,g*show))
+}

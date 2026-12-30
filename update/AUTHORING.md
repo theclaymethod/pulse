@@ -85,6 +85,7 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `stack A \| B x2 \| C` | Layers, top first. A star lights one, `x2` marks one that runs twice. |
 | `fork QUESTION \| PATH \| PATH*` | A choice between two ways. The starred one is taken. |
 | `timeline WHEN WHAT \| WHEN WHAT` | Moments in order, with a marker that travels between them. |
+| `plane x, y \| vec v: 3,2* \| curve sin` | Animate a vector and a function on the same axes. |
 | `equation TERM: MEANING \| TERM: MEANING` | A formula, explained one term at a time. |
 | `bars LABEL VALUE \| LABEL VALUE` | Compare two to five numbers. Commas and units work, as in `1,500 min`. |
 | `tally N of M \| LABEL` | Light N dots in a grid of up to 600. |
@@ -97,6 +98,24 @@ Cards are the default. Each one is set large in the middle of the screen.
 `surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
 
 Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
+
+## Acting and geometry
+
+```text
+explain Which way does it turn?
+plane x, y | vec v: 3,2 | vec w: -1,3* | curve sin
+actor pi think at left | Why does it turn?
+say Watch both arrows start at the same point.
+```
+
+Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card, before its `say`. In a timed script, give both cues the same frame. The actor shares the card's time and leaves when the next picture arrives. All themes start character-free.
+
+- Pick `stick`, `bird` or `pi`. Direct it to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate` or `walk`.
+- Place it at `left`, `right`, `bottom`, `center` or `top`. The default is left on a plane and bottom on other cards. A bubble holds up to 32 characters. Use `think` for thought dots. Only `say` is narrated when present.
+- Start with `plane X, Y` (axis labels up to 10 characters). Each tick is one unit. Add up to three `| vec NAME: X,Y` arrows from the origin. Use distinct names up to eight characters and coordinates from −4 to 4 with up to two decimal places. Both coordinates cannot be zero. A trailing `*` highlights one vector.
+- Add one optional `| curve NAME`. Choose `sin` or `cos` in radians, `parabola` for x², `exp` for eˣ or `line` for y = x. Curves draw from left to right within the grid.
+
+For example, try `actor stick push at right | Force bends the path` after a plane or `actor bird celebrate` after a pipeline. See the [three-character script](../launch/pulse/character-acting/proof.pulse).
 
 ## Replay evidence and walk through a capture
 
@@ -198,7 +217,7 @@ A design supplies up to 18 tokens in one collection.
 
 Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
 
-Two optional string tokens control the drawing style and the character independently. The character reacts to new cards and focus changes in the upper left of the kinetic stage. Other layouts leave room for headlines and captured footage.
+The optional `idiom` token sets the line work and background. The legacy `mascot` token still parses for compatibility. Only an explicit `actor` cue draws a character.
 
 | Mode | `idiom` | `mascot` |
 | --- | --- | --- |

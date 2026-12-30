@@ -16,6 +16,8 @@ Install the skill locally for your agent harness:
 
 ## 3-Command Quickstart
 
+With the [pinned SDK](pulse/stack.lock.json) installed, the build uses its bundled compiler by default. To use Blood 0.0.27, set `export BLOOD_BIN="$(command -v blood)"` first. The build adapts one borrowed record in a temporary SDK copy for that compiler.
+
 ```sh
 # 1. Build the native Blood CLI, renderer, and verifier
 ./cli/build.sh && ./update/build.sh && ./delivery/build.sh
@@ -35,9 +37,27 @@ bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
 ## 15 Built-in Themes (`update/themes/update.bleed`)
 
 - **4 Base:** `Paper` (light serif), `Signal` (dark mono), `Blueprint` (deep blue/yellow), `Poster` (yellow/blue rounded).
-- **11 Creator:** `kurzgesagt` (vector stars + geometric bird mascot), `xkcd` (wobbly ink + stick-figure mascot), `mustard` (drafting grid + rotating compass mascot), `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
+- **11 Creator:** `kurzgesagt` (stars and rings), `xkcd` (hand-drawn ink), `mustard` (drafting grid and crosshairs), `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
 
 See [skills/pulse/SKILL.md](skills/pulse/SKILL.md) for the complete agent reference and [LICENSE](LICENSE) (MIT).
+
+## Acting and geometry
+
+```text
+explain Which way does it turn?
+plane x, y | vec v: 3,2 | vec w: -1,3* | curve sin
+actor pi think at left | Why does it turn?
+say Watch both arrows start at the same point.
+```
+
+Write `actor RIG POSE [at TARGET] [| BUBBLE]` once directly after a kinetic card, before its `say`. In a timed script, give both cues the same frame. The actor shares the card's time and leaves when the next picture arrives. All themes start character-free.
+
+- Pick `stick`, `bird` or `pi`. Direct it to `point`, `push`, `lift`, `shrug`, `think`, `react` (also `surprised`), `celebrate` or `walk`.
+- Place it at `left`, `right`, `bottom`, `center` or `top`. The default is left on a plane and bottom on other cards. A bubble holds up to 32 characters. Use `think` for thought dots. Only `say` is narrated when present.
+- Start with `plane X, Y` (axis labels up to 10 characters). Each tick is one unit. Add up to three `| vec NAME: X,Y` arrows from the origin. Use distinct names up to eight characters and coordinates from −4 to 4 with up to two decimal places. Both coordinates cannot be zero. A trailing `*` highlights one vector.
+- Add one optional `| curve NAME`. Choose `sin` or `cos` in radians, `parabola` for x², `exp` for eˣ or `line` for y = x. Curves draw from left to right within the grid.
+
+See the [three-character example](launch/pulse/character-acting/proof.pulse) for a voiced scene across three themes.
 
 ## Explain an agent update
 
@@ -49,7 +69,7 @@ bin/pulse update launch/swarm/replay.pulse --check
 bin/pulse update launch/swarm/replay.pulse -o out/replay.mp4
 ```
 
-The same command makes explainers. A [script](update/AUTHORING.md) is a few plain lines with no frame numbers: a picture cue (`hook`, `stat`, `versus`, `myth`, `steps`, `pipeline`, `loop`, `chart`, `waterfall`, `lanes`, `stack`, `fork`, `timeline`, `equation`, `bars`, `tally`, `matrix`, `passage`, `redact`, `quote`, `replay`, `stamp`), then the line spoken over it. Pin and evolve cards across cuts with `keep`, `move`, `focus` and `accumulate`; cut to structured pages (`flow`, `step`, `delta`, `choice`, `code`) or a `rig` screenshot/clip with `highlight`, `click`, `type` and `zoom`; add `sfx`, `music` and `pause`. Pass `--voice edge:VOICE`, `--voice gemini:VOICE` (Lite) or `--voice gemini-full:VOICE` to narrate and caption it (including `--check --voice` for exact voice-timed preflight), and `--theme update/themes/update.bleed#MODE` to pick any of 15 Bleed themes. `bin/pulse update --help` prints the whole format, and `--check` runs Bloodshot preflight (`motion`, overflow, contrast) before anything renders. An update for work someone has to accept opens with `update TITLE` and must also state a criterion, cite a line of evidence, and say what remains uncertain and what to do. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
+The same command makes explainers. A [script](update/AUTHORING.md) is a few plain lines with no frame numbers: a picture cue (`hook`, `stat`, `versus`, `myth`, `steps`, `pipeline`, `loop`, `chart`, `waterfall`, `lanes`, `stack`, `fork`, `timeline`, `equation`, `plane`, `bars`, `tally`, `matrix`, `passage`, `redact`, `quote`, `replay`, `stamp`), then the line spoken over it. Pin and evolve cards across cuts with `keep`, `move`, `focus` and `accumulate`; cut to structured pages (`flow`, `step`, `delta`, `choice`, `code`) or a `rig` screenshot/clip with `highlight`, `click`, `type` and `zoom`; add `sfx`, `music` and `pause`. Pass `--voice edge:VOICE`, `--voice gemini:VOICE` (Lite) or `--voice gemini-full:VOICE` to narrate and caption it (including `--check --voice` for exact voice-timed preflight), and `--theme update/themes/update.bleed#MODE` to pick any of 15 Bleed themes. `bin/pulse update --help` prints the whole format, and `--check` runs Bloodshot preflight (`motion`, overflow, contrast) before anything renders. An update for work someone has to accept opens with `update TITLE` and must also state a criterion, cite a line of evidence, and say what remains uncertain and what to do. Use [Bloodwork](tests/README.md), the testing library for Blood, to turn a working CLI session into a replayable check.
 
 ```pulse
 turn ride

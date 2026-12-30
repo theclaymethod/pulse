@@ -1124,6 +1124,7 @@ priv fn between(a:Pose,b:Pose,u:f64)->Pose {
 priv fn actors(s:Story,frame:f64)->Vec<Actor> {
     let live=Vec.new<Actor>()
     let kinetic_page=s.opening=="kinetic"
+    let acting:Option<Acting> = .None
     for i in 0..s.events.len() {
         let e=s.events[i]
         let at_frame=e.frame.to_f64()
@@ -1131,6 +1132,7 @@ priv fn actors(s:Story,frame:f64)->Vec<Actor> {
         let cut=e.kind=="layout" || e.kind=="rig"
         if cut { kinetic_page=e.kind=="layout" && e.from=="kinetic" }
         let fresh=kinetic_page && picture(e.kind)
+        if fresh || cut { acting=e.acting.clone() }
         if fresh || cut || (e.kind=="move" && e.to=="clear") {
             let left=Vec.new<Actor>()
             for a in live {
@@ -1195,6 +1197,10 @@ priv fn actors(s:Story,frame:f64)->Vec<Actor> {
             let dest=if n>=3 && j<2 {
                 Pose {x:if (j==0)==(first!="right" && first!="corner") {284.0} else {796.0},y:350.0,scale:0.44}
             } else if n>=3 {placement("bottom",true)} else if j==0 {placement(first,n>1)} else {placement(second,true)}
+            if acting is .Some(cue) {
+                let room=acting_room(cue.target)
+                dest=Pose {x:room.x+(dest.x-MID)*room.scale,y:room.y+(dest.y-EYE)*room.scale,scale:dest.scale*room.scale}
+            }
             if s.events[live[j].source-1].frame==e.frame {
                 live[j].pose=dest
                 if n>1 && s.events[live[0].source-1].frame<e.frame {
@@ -1263,7 +1269,8 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     let ck=if card.pin.is_empty() {"c${card.frame}."} else {"pin.${card.pin}.${card.line}."}
     let big: Vec<f64> = [168.0,146.0,126.0,108.0,94.0,82.0,72.0]
     let u=unit((p.frame-born)/std.f64.max(1.0,(until-born)*0.76))
-    if kind=="replay" { terminal(s,p,card,ck,g,f,mut view,mut stage,mut pen) }
+    if kind=="plane" { plane_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,mut view,mut stage,mut pen) }
+    else if kind=="replay" { terminal(s,p,card,ck,g,f,mut view,mut stage,mut pen) }
     else if kind=="chart" { chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="waterfall" { waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="lanes" { lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
@@ -1897,8 +1904,8 @@ impl bloodshot.Painter for Screen {
             beats.push(e.frame.to_f64())
         }
         let flood=0.0f64
+        let (card,after)=if layout=="kinetic" {card_at(sc.story,since.to_f64(),frame)} else {(Event {frame:0,kind:"",from:""},-1.0f64)}
         if layout=="kinetic" {
-            let (card,after)=card_at(sc.story,since.to_f64(),frame)
             if card.kind=="stamp" { flood=ease(frame,card.frame.to_f64(),7.0)*leave*(if after>0.0 {ease(after-frame,0.0,4.0)} else {1.0}) }
         }
         let p=Page {frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
@@ -1908,15 +1915,17 @@ impl bloodshot.Painter for Screen {
         view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
             let pen=bloodshot.Sketch.new()
             let cur=Cursor {}
-            if layout=="kinetic" && (th.idiom==.Drafting || th.idiom==.Vector || th.mascot!=.None) {
+            if layout=="kinetic" && (th.idiom==.Drafting || th.idiom==.Vector) {
                 let ground=bloodshot.Sketch.new()
-                artwork(sc.story,p,mut ground)
+                artwork(p,mut ground)
                 view.canvas("artwork",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ground,mut c)})
             }
-            if layout=="kinetic" && sc.story.staged {
+            if layout=="kinetic" && (sc.story.staged || card.acting.is_some()) {
                 stage_cards(sc.story,p,mut view,mut stage)
+                if card.acting is .Some(cue) {
+                    perform(cue,card,p,if after>0.0 {after} else {p.until},mut view,mut stage)
+                }
             } else if layout=="kinetic" {
-                let (card,after)=card_at(sc.story,p.since,frame)
                 let born=card.frame.to_f64()
                 let out=if after>0.0 {ease(frame,after-5.0,5.0)} else {0.0}
                 let push=if "hook stat quote".split(" ").contains(card.kind) {0.045*ease(frame,born,std.f64.max(1.0,(if after>0.0 {after} else {p.until})-born))} else {0.0}

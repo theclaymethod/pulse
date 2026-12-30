@@ -6,7 +6,6 @@ pub enum Idiom { Clean, Wobbly, Vector, Drafting }
 pub enum Mascot { None, Bird, Stick, Compass }
 
 /// How every screen looks and moves. A Bleed design supplies these as tokens, one mode per theme.
-@derive(Copy)
 pub struct Theme {
     page: ui.Color, ink: ui.Color, accent: ui.Color, good: ui.Color, bad: ui.Color, warn: ui.Color,
     head: u8, strong: u8, text: u8,
@@ -35,7 +34,8 @@ priv fn color_of(v: std.json.Value) -> Option<ui.Color> {
     let alpha=if v.get_view("alpha") is .Some(a) { a.as_f64() ?? 1.0 } else { 1.0 }
     let hex=if v.get_view("hex") is .Some(h) { h.as_str() ?? "" } else { v.as_str() ?? "" }
     if hex.len()!=7 || !hex.starts_with("#") { return .None }
-    let bytes=std.enc.hex_decode_vec(hex[1..hex.len()]) catch { _ => return .None }
+    let bytes=std.enc.hex_decode_vec(hex[1..hex.len()]) ?? []
+    if bytes.len()!=3 { return .None }
     .Some(ui.Color.srgb(bytes[0],bytes[1],bytes[2],alpha.to_f32()))
 }
 
@@ -47,15 +47,11 @@ priv fn number_of(name: str, v: std.json.Value, low: f64, high: f64, range: str)
 
 /// Applies one token. Returns false for a name the screens do not use, so a design can keep other tokens.
 priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts) -> bool fails { Issue } {
-    if "page ink accent good bad warn".split(" ").contains(name) {
+    if "page ink accent good bad warn muted panel rule".split(" ").contains(name) {
         let .Some(c)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
         if name=="page" {th.page=c} else if name=="ink" {th.ink=c} else if name=="accent" {th.accent=c}
-        else if name=="good" {th.good=c} else if name=="bad" {th.bad=c} else {th.warn=c}
-        return true
-    }
-    if name=="muted" || name=="panel" || name=="rule" {
-        let .Some(c)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
-        if name=="muted" {th.muted=c} else if name=="panel" {th.panel=c} else {th.rule=c}
+        else if name=="good" {th.good=c} else if name=="bad" {th.bad=c} else if name=="warn" {th.warn=c}
+        else if name=="muted" {th.muted=c} else if name=="panel" {th.panel=c} else {th.rule=c}
         return true
     }
     if name=="headline_font" || name=="body_font" {
@@ -132,12 +128,12 @@ priv fn lifted(c: ui.Color, page: ui.Color, ink: ui.Color) -> ui.Color {
 /// The theme of a card that sits on a flipped surface. `ink` swaps the page and the ink. `accent`
 /// floods the page with the accent. Any other name leaves the theme as it is.
 pub fn Theme.on(th: Theme, surface: str) -> Theme {
-    if surface!="ink" && surface!="accent" { return th }
+    if surface!="ink" && surface!="accent" { return th.clone() }
     let page=if surface=="ink" {th.ink} else {th.accent}
     let ink=if surface=="ink" || contrast(th.page,page)>=contrast(th.ink,page) {th.page} else {th.ink}
     Theme { page, ink, accent: if surface=="ink" {lifted(th.accent,page,ink)} else {ink},
         good: lifted(th.good,page,ink), bad: lifted(th.bad,page,ink), warn: lifted(th.warn,page,ink),
-        muted: ink, panel: page, rule: ink, tone: 0.0, ..th }
+        muted: ink, panel: page, rule: ink, tone: 0.0, ..th.clone() }
 }
 
 /// The tokens file of a Bleed document, an unpacked Bleed project folder or a bare tokens.json.
@@ -163,46 +159,33 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
     let fonts=Fonts {}
     let used=Vec.new<str>()
     let modes=Vec.new<str>()
-    match doc {
-        .Object { keys, values } => {
-            for i in 0..keys.len() {
-                if values[i].get_view("$$extensions") is .Some(ext) {
-                    if ext.get_view("dev.bleed.collection") is .Some(group) {
-                        if group.get_view("modes") is .Some(list) {
-                            for k in 0..list.len() {
-                                if list.at_view(k) is .Some(item) {
-                                    if item.get_view("name") is .Some(label) { modes.push((label.as_str() ?? "").clone()) }
-                                }
-                            }
-                        }
+    let .Object { keys, values }=doc else { fail unthemed("The tokens in $path are not a design-token file") }
+    for i in 0..keys.len() {
+        let group=values[i]
+        if group.get_view("$$extensions") is .Some(ext) {
+            if ext.get_view("dev.bleed.collection") is .Some(collection) {
+                if collection.get_view("modes") is .Some(list) {
+                    for k in 0..list.len() {
+                        let .Some(item)=list.at_view(k) else { continue }
+                        if item.get_view("name") is .Some(label) { modes.push((label.as_str() ?? "").clone()) }
                     }
-                }
-                match values[i] {
-                    .Object { keys: names, values: tokens } => {
-                        for j in 0..names.len() {
-                            let taken=false
-                            let known=false
-                            if !mode.is_empty() {
-                                if tokens[j].get_view("$$extensions") is .Some(ext) {
-                                    if ext.get_view("dev.bleed.modes") is .Some(by_mode) {
-                                        if by_mode.get_view(mode) is .Some(v) {
-                                            known=set_token(names[j],v,mut th,mut fonts)?
-                                            taken=true
-                                        }
-                                    }
-                                }
-                            }
-                            if !taken {
-                                if tokens[j].get_view("$$value") is .Some(v) { known=set_token(names[j],v,mut th,mut fonts)? }
-                            }
-                            if known && !used.contains(names[j]) { used.push(names[j].clone()) }
-                        }
-                    }
-                    _ => {}
                 }
             }
         }
-        _ => fail unthemed("The tokens in $path are not a design-token file")
+        let .Object { keys:names,values:tokens }=group else { continue }
+        for j in 0..names.len() {
+            let token=tokens[j]
+            let value=token.get_view("$$value")
+            if !mode.is_empty() {
+                if token.get_view("$$extensions") is .Some(ext) {
+                    if ext.get_view("dev.bleed.modes") is .Some(by_mode) {
+                        if by_mode.get_view(mode) is .Some(v) { value=.Some(v) }
+                    }
+                }
+            }
+            let .Some(v)=value else { continue }
+            if set_token(names[j],v,mut th,mut fonts)? && !used.contains(names[j]) { used.push(names[j].clone()) }
+        }
     }
     if !mode.is_empty() && !modes.contains(mode) {
         fail unthemed("Theme mode $mode is not in $path. It has: ${std.text.join(modes,", ")}")
@@ -236,18 +219,15 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
 /// The theme part-way from one to another. Colors and sizes cross over; fonts and the focus style
 /// change at the midpoint, where ink and page meet.
 pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
-    if t<=0.0 { return a }
-    if t>=1.0 { return b }
+    if t<=0.0 { return a.clone() }
+    if t>=1.0 { return b.clone() }
     let q=t.to_f32()
     let late=t>=0.5
     Theme {
         page: ui.Color.mix_srgb(a.page,b.page,q), ink: ui.Color.mix_srgb(a.ink,b.ink,q), accent: ui.Color.mix_srgb(a.accent,b.accent,q),
         good: ui.Color.mix_srgb(a.good,b.good,q), bad: ui.Color.mix_srgb(a.bad,b.bad,q), warn: ui.Color.mix_srgb(a.warn,b.warn,q),
-        head: if late {b.head} else {a.head}, strong: if late {b.strong} else {a.strong}, text: if late {b.text} else {a.text},
         radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,
-        wash: if late {b.wash} else {a.wash},
-        idiom: if late {b.idiom} else {a.idiom}, mascot: if late {b.mascot} else {a.mascot},
         muted: ui.Color.mix_srgb(a.muted,b.muted,q), panel: ui.Color.mix_srgb(a.panel,b.panel,q), rule: ui.Color.mix_srgb(a.rule,b.rule,q),
-        tone: a.tone+(b.tone-a.tone)*t,
+        tone: a.tone+(b.tone-a.tone)*t, ..(if late {b.clone()} else {a.clone()})
     }
 }

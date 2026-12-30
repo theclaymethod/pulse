@@ -6,6 +6,15 @@ namespace bloodshot.pulse
 /// is: a film that runs shaders draws its cards and captions in layers, which sit above.
 priv const SHARED_MSL: str = "
 constexpr sampler px_heard(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+struct PxSample { uint2 pixel; uint idx; float2 size, pt; };
+inline bool px_locate(constant BmCustomUni &u, uint2 gid, thread PxSample &s) {
+    s.pixel = uint2(u.x0, u.y0) + gid;
+    if (any(gid >= uint2(u.rw, u.rh)) || any(s.pixel >= uint2(u.w, u.h))) return false;
+    s.idx = s.pixel.y * u.stride + s.pixel.x;
+    s.size = max(float2(u.rw_pt, u.rh_pt), 1.0f);
+    s.pt = (float2(s.pixel) + 0.5f) / u.scale - float2(u.rx, u.ry);
+    return true;
+}
 inline float3 px_rgb(float packed) {
     uint c = uint(packed);
     return float3(float((c >> 16u) & 255u), float((c >> 8u) & 255u), float(c & 255u)) * (1.0f / 255.0f);
@@ -53,16 +62,11 @@ inline void px_over(device uchar4 *img, uint idx, float3 lin, float cover, float
 priv const FIELD_MSL: str = "
 kernel void px_field(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
                      uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= u.rw || gid.y >= u.rh) return;
-    uint gx = u.x0 + gid.x;
-    uint gy = u.y0 + gid.y;
-    if (gx >= u.w || gy >= u.h) return;
-    uint idx = gy * u.stride + gx;
-    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
-    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
-    float2 q = (pt - 0.5f * size) / size.y;
+    PxSample samplePt;
+    if (!px_locate(u, gid, samplePt)) return;
+    float2 q = (samplePt.pt - 0.5f * samplePt.size) / samplePt.size.y;
     q.y += 0.04f;
-    float3 page = px_held(img, idx);
+    float3 page = px_held(img, samplePt.idx);
     float3 warm = bm_to_lin(px_rgb(u.params[2]));
     float3 cool = bm_to_lin(px_rgb(u.params[3]));
     float loud = clamp(u.params[4], 0.0f, 1.0f);
@@ -132,8 +136,8 @@ kernel void px_field(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [
         lit = page * mix(float3(1.0f), warm / max(page, 0.02f), wash);
         lit = lit * mix(float3(1.0f), cool / max(page, 0.02f), second);
     }
-    float dither = (bm_ign(float2(float(gx), float(gy))) - 0.5f) * (1.0f / 255.0f);
-    px_over(img, idx, lit, 1.0f, dither);
+    float dither = (bm_ign(float2(samplePt.pixel)) - 0.5f) * (1.0f / 255.0f);
+    px_over(img, samplePt.idx, lit, 1.0f, dither);
 }
 "
 
@@ -159,23 +163,18 @@ inline float px_sheet(texture2d<float> heard, float now, float col, float x, flo
 }
 kernel void px_ribbon(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
                       texture2d<float> heard [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= u.rw || gid.y >= u.rh) return;
-    uint gx = u.x0 + gid.x;
-    uint gy = u.y0 + gid.y;
-    if (gx >= u.w || gy >= u.h) return;
-    uint idx = gy * u.stride + gx;
-    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
-    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
-    if (pt.x < 0.0f || pt.y < 0.0f || pt.x > size.x || pt.y > size.y) return;
-    float x = pt.x / size.x * 2.0f - 1.0f;
-    float y = pt.y / size.y * 2.0f - 1.0f;
+    PxSample samplePt;
+    if (!px_locate(u, gid, samplePt)) return;
+    if (samplePt.pt.x < 0.0f || samplePt.pt.y < 0.0f || samplePt.pt.x > samplePt.size.x || samplePt.pt.y > samplePt.size.y) return;
+    float x = samplePt.pt.x / samplePt.size.x * 2.0f - 1.0f;
+    float y = samplePt.pt.y / samplePt.size.y * 2.0f - 1.0f;
     float3 inks[3] = { bm_to_lin(px_rgb(u.params[2])), bm_to_lin(px_rgb(u.params[3])), bm_to_lin(px_rgb(u.params[1])) };
     float struck = clamp(u.params[5], 0.0f, 1.0f);
     float now = u.params[7];
     float col = u.params[8];
     float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
     float drift = u.params[10];
-    float half_px = 0.5f * size.y * u.scale;
+    float half_px = 0.5f * samplePt.size.y * u.scale;
     float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(bm_to_lin(px_rgb(u.params[0]))));
     float3 sum = float3(0.0f);
     float cover = 0.0f;
@@ -200,7 +199,7 @@ kernel void px_ribbon(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u 
         cover = cover * (1.0f - c) + c;
     }
     if (cover <= 0.002f) return;
-    px_over(img, idx, sum / cover, cover, 0.0f);
+    px_over(img, samplePt.idx, sum / cover, cover, 0.0f);
 }
 "
 
@@ -211,13 +210,8 @@ kernel void px_ribbon(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u 
 priv const BEAT_MSL: str = "
 kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
                     texture2d<float> heard [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= u.rw || gid.y >= u.rh) return;
-    uint gx = u.x0 + gid.x;
-    uint gy = u.y0 + gid.y;
-    if (gx >= u.w || gy >= u.h) return;
-    uint idx = gy * u.stride + gx;
-    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
-    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
+    PxSample samplePt;
+    if (!px_locate(u, gid, samplePt)) return;
     float3 rule = bm_to_lin(px_rgb(u.params[1]));
     float3 hot = bm_to_lin(px_rgb(u.params[2]));
     float now = u.params[11];
@@ -226,7 +220,7 @@ kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
     float line_y = u.params[13];
     float left = u.params[14];
     float right = u.params[15];
-    float x = (pt.x - left) / max(right - left, 1.0f);
+    float x = (samplePt.pt.x - left) / max(right - left, 1.0f);
     float lift = 0.0f;
     float heat = 0.0f;
     float flare = 0.0f;
@@ -244,13 +238,13 @@ kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
         heat = max(heat, force * exp(-age * 2.4f) * smoothstep(-0.55f, 0.0f, dx) * step(dx, 0.0f));
         flare = max(flare, force * fade * exp(-dx * dx / 0.0010f));
         if (force > 0.9f) {
-            float cross = (pt.x + (pt.y - line_y) * 0.35f) / size.x;
+            float cross = (samplePt.pt.x + (samplePt.pt.y - line_y) * 0.35f) / samplePt.size.x;
             float e = (cross - (head * 1.5f - 0.25f)) / 0.16f;
             band = max(band, exp(-e * e) * (1.0f - run) * 0.20f);
         }
     }
     float hum = heard.sample(px_heard, float2(now - (1.0f - clamp(x, 0.0f, 1.0f)) * 22.0f * col, 0.1f), level(0.0f)).g;
-    float d = abs(pt.y - line_y + lift + hum * 2.5f * sin(x * 21.0f - u.time_s * 5.0f)) * u.scale;
+    float d = abs(samplePt.pt.y - line_y + lift + hum * 2.5f * sin(x * 21.0f - u.time_s * 5.0f)) * u.scale;
     float ends = smoothstep(0.0f, 0.07f, x) * smoothstep(1.0f, 0.93f, x);
     float core = clamp(1.6f + 1.6f * flare - d, 0.0f, 1.0f) * ends;
     float halo = exp(-d * d / (2.0f * 144.0f)) * flare * ends;
@@ -259,11 +253,11 @@ kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
     float wash = clamp(band * gain, 0.0f, 1.0f);
     if (wash > 0.002f) {
         float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(bm_to_lin(px_rgb(u.params[0]))));
-        float3 under = px_held(img, idx);
-        float dither = (bm_ign(float2(float(gx), float(gy))) - 0.5f) * (1.0f / 255.0f);
-        px_over(img, idx, night > 0.5f ? under + hot * wash * 1.4f : mix(under, hot, wash * 0.8f), 1.0f, dither);
+        float3 under = px_held(img, samplePt.idx);
+        float dither = (bm_ign(float2(samplePt.pixel)) - 0.5f) * (1.0f / 255.0f);
+        px_over(img, samplePt.idx, night > 0.5f ? under + hot * wash * 1.4f : mix(under, hot, wash * 0.8f), 1.0f, dither);
     }
-    px_over(img, idx, mix(rule, hot, tint), c, 0.0f);
+    px_over(img, samplePt.idx, mix(rule, hot, tint), c, 0.0f);
 }
 "
 
@@ -296,13 +290,10 @@ inline float px_plate(float3 seen, float3 page, float3 accent) {
 }
 kernel void px_ink(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
                    const device uchar4 *src [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= u.rw || gid.y >= u.rh) return;
-    uint gx = u.x0 + gid.x;
-    uint gy = u.y0 + gid.y;
-    if (gx >= u.w || gy >= u.h) return;
-    uint idx = gy * u.stride + gx;
+    PxSample samplePt;
+    if (!px_locate(u, gid, samplePt)) return;
     float sc = max(u.scale, 0.001f);
-    float2 px = float2(float(gx) + 0.5f, float(gy) + 0.5f);
+    float2 px = float2(samplePt.pixel) + 0.5f;
     float2 pt = px / sc;
     float3 page = px_rgb(u.params[0]);
     float3 accent = px_rgb(u.params[2]);
@@ -348,7 +339,7 @@ kernel void px_ink(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[b
         o = float4(printed, 1.0f);
     }
     o = clamp(o, 0.0f, 1.0f);
-    img[idx] = uchar4(uchar(o.z * 255.0f + 0.5f), uchar(o.y * 255.0f + 0.5f), uchar(o.x * 255.0f + 0.5f), uchar(o.w * 255.0f + 0.5f));
+    img[samplePt.idx] = uchar4(uchar(o.z * 255.0f + 0.5f), uchar(o.y * 255.0f + 0.5f), uchar(o.x * 255.0f + 0.5f), uchar(o.w * 255.0f + 0.5f));
 }
 "
 

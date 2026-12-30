@@ -125,7 +125,6 @@ priv fn shorthand(w: str) -> str {
     let n=w.len()
     let dot=n
     let slashes=0u64
-    let caps=0u64
     let dash=n
     for i in 0..n {
         let b=w.byte(i)
@@ -186,7 +185,7 @@ priv fn evidence(folder: str, key: str, needle: str, line: u64) needs { std.sys.
 /// A 1-line project-specific rig cutaway (.mp4/.mov/.webm/.png/.jpg/.jpeg), verified at check time.
 priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } fails { Issue } {
     let ok=key.ends_with(".mp4") || key.ends_with(".mov") || key.ends_with(".webm")
-        || key.ends_with(".png") || key.ends_with(".jpg") || key.ends_with(".jpeg")
+        || is_still(key)
     if !ok { fail Issue { line, detail: "Rig must be a video or image (.mp4, .mov, .webm, .png, .jpg, .jpeg), got $key" } }
     let path=if key.starts_with("/") {key.clone()} else {std.path.join(folder,key)}
     if !(std.sys.Fs.exists(path) ?? false) { fail Issue { line, detail: "Rig file not found: $path" } }
@@ -225,13 +224,8 @@ priv fn direct(mut s:Story,e:Event,parts:Vec<str>) fails { Issue } {
         fail Issue {line,detail:"Choose point, push, lift, shrug, think, react (or surprised), celebrate, walk or listen"}
     }
     let prior=s.events[n-1].acting.len()
-    let target=if prior==0 {
-        if s.events[n-1].kind=="plane" {"left"} else {"bottom"}
-    } else if s.events[n-1].acting[0].target=="right" {
-        "left"
-    } else {
-        "right"
-    }
+    let target=if prior==1 {if s.events[n-1].acting[0].target=="right" {"left"} else {"right"}}
+        else if s.events[n-1].kind=="plane" {"left"} else {"bottom"}
     if words.len()==4 {
         if words[2]!="at" || !"left right bottom center top".split(" ").contains(words[3]) {
             fail Issue {line,detail:"Place the actor at left, right, bottom, center or top"}
@@ -240,7 +234,7 @@ priv fn direct(mut s:Story,e:Event,parts:Vec<str>) fails { Issue } {
     }
     if prior==1 {
         if s.events[n-1].acting[0].target=="bottom" && (target=="right" || target=="left") {
-            s.events[n-1].acting[0].target=if target=="right" {"left"} else {"right"}
+            s.events[n-1].acting[0].target=opposite(target)
         }
         if s.events[n-1].acting[0].target==target {
             fail Issue {line,detail:"Place the two actors on opposite sides (at left and at right)"}
@@ -581,19 +575,20 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             continue
         }
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
+        let card=CARDS.split(" ").contains(kind)
+        if card { current=on_screen(mut s,current,"kinetic",kind,line)? }
+        let parts=if card || kind=="actor" {split_bar(rest(w,2))} else {[]}
         if kind=="actor" {
             if current!="kinetic" { fail Issue {line,detail:"Put actor after a kinetic card"} }
-            direct(mut s,e,split_bar(rest(w,2)))?
+            direct(mut s,e,parts)?
             continue
         } else if kind=="plane" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            read_plane(mut e,split_bar(rest(w,2)))?
+            read_plane(mut e,parts)?
         } else if CONTROLS.split(" ").contains(kind) {
             if current!="kinetic" { fail Issue {line,detail:"Keep and direct objects on layout kinetic"} }
             stage_command(mut s,mut e,w)?
             if kind=="keep" { continue }
         } else if kind=="replay" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
             read_replay(mut e,folder,w)?
         } else if kind=="highlight" && current=="kinetic" && w.len()==3 {
             replay_highlight(s,mut e)?
@@ -601,8 +596,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             let _=on_screen(mut s,current,"rig",kind,line)?
             read_walk(mut s,mut e,w)?
         } else if "chart waterfall lanes".split(" ").contains(kind) {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.contains("") { fail Issue {line,detail:"Give each $kind field a value"} }
             read_data(mut s,mut e,parts)?
             for series in e.data { plain_words(series.label,line)? }
@@ -612,13 +605,10 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=rest(w,2)
             fits(mut s,e.from,38,"statement",line)?
         } else if kind=="hook" || kind=="stamp" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
             e.extra=rest(w,2)
             e.from=plain(e.extra)
             fits(mut s,e.from,48,kind,line)?
         } else if kind=="stat" || kind=="versus" || kind=="quote" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             let lone=kind!="versus" && parts.len()==1
             if !(parts.len()==2 || lone) || parts.contains("") {
                 fail Issue {line,detail:if kind=="stat" {"Write stat VALUE | LABEL, such as stat 3x | faster on the same laptop"} else if kind=="versus" {"Write versus OLD | NEW. The old way is struck out and the new one lands under it"} else {"Write quote TEXT | WHO"}}
@@ -628,8 +618,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=parts[0].clone()
             e.to=if parts.len()==2 {parts[1].clone()} else {""}
         } else if kind=="bars" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()<2 || parts.len()>5 || parts.contains("") { fail Issue {line,detail:"Write bars LABEL VALUE | LABEL VALUE, with 2 to 5 rows, such as bars Old way 30 min | New way* 2 min. A star marks the row to light"} }
             for part in parts {
                 let (label,value)=bar_parts(part)
@@ -638,8 +626,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             }
             e.from=std.text.join(parts," | ")
         } else if kind=="tally" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             let count=parts[0].split(" ")
             let hit=if count.len()==3 {std.num.parse_u64(count[0]) ?? 601} else {601}
             let all=if count.len()==3 {std.num.parse_u64(count[2]) ?? 0} else {0}
@@ -650,8 +636,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.to=if parts.len()==2 {parts[1].clone()} else {""}
             fits(mut s,e.to,40,"tally label",line)?
         } else if kind=="matrix" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             let help="Write matrix HEAD, HEAD | ROW: CELL, CELL | ROW: CELL, CELL, with 1 to 4 columns and rows. A star lights a cell, such as matrix Judge said pass, Judge said fail | Truly good: 45, 5* | Truly bad: 10*, 40"
             if parts.len()<2 || parts.len()>5 || parts[0].contains(":") { fail Issue {line,detail:help.clone()} }
             let heads=Vec.new<str>()
@@ -672,8 +656,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=std.text.join(heads,", ")
             e.to=std.text.join(grid," | ")
         } else if kind=="passage" || kind=="redact" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()>2 || parts.contains("") || parts[0].split("*").len()<3 {
                 fail Issue {line,detail:if kind=="passage" {"Write passage TEXT | SOURCE with stars around the *key words*, which are highlighted"} else {"Write redact TEXT | SOURCE with stars around the *words to keep*. The rest is blacked out"}}
             }
@@ -683,8 +665,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             fits(mut s,e.from,150,kind,line)?
             fits(mut s,e.to,40,"source",line)?
         } else if kind=="equation" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             let help="Write equation TERM: MEANING | TERM: MEANING, with 2 to 4 terms, such as equation speed: how fast | = distance: how far | / time: how long"
             if parts.len()<2 || parts.len()>4 { fail Issue {line,detail:help.clone()} }
             let terms=Vec.new<str>()
@@ -700,8 +680,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=std.text.join(terms," | ")
             e.to=std.text.join(notes," | ")
         } else if kind=="timeline" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             let help="Write timeline WHEN WHAT | WHEN WHAT, with 2 to 5 moments, such as timeline 1989 First proposal | 1991 Public release. WHEN is one word"
             if parts.len()<2 || parts.len()>5 { fail Issue {line,detail:help.clone()} }
             for part in parts {
@@ -712,16 +690,12 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             }
             e.from=std.text.join(parts," | ")
         } else if kind=="stack" || kind=="pipeline" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()<2 || parts.len()>(if kind=="stack" {5} else {4}) || parts.contains("") {
                 fail Issue {line,detail:if kind=="stack" {"Write stack A | B* | C, with 2 to 5 layers from top to bottom. A star lights one. End a layer with x2 to show it runs twice"} else {"Write pipeline A | B | C, with 2 to 4 stages in the order work passes through them"}}
             }
             for part in parts { fits(mut s,part.replace("*",""),if kind=="stack" {22} else {16},if kind=="stack" {"layer"} else {"stage"},line)? }
             e.from=std.text.join(parts," | ")
         } else if kind=="loop" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             loop_state(mut s,mut e,mut parts)?
             let tail=parts[parts.len()-1].split(" ")
             let laps=if tail[0].starts_with("x") {std.num.parse_u64(tail[0][1..tail[0].len()]) ?? 0} else {0}
@@ -738,8 +712,6 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.to=if laps==0 {""} else if tail.len()>1 {"$laps ${rest(tail,1)}"} else {"$laps"}
             fits(mut s,e.to,14,"lap count",line)?
         } else if kind=="fork" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()!=3 || parts.contains("") || parts[0].contains("*") || parts[1].contains("*")==parts[2].contains("*") {
                 fail Issue {line,detail:"Write fork QUESTION | PATH | PATH*, with a star on the one path that is taken"}
             }
@@ -748,16 +720,12 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             fits(mut s,parts[2].replace("*",""),20,"path",line)?
             e.from=std.text.join(parts," | ")
         } else if kind=="myth" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()!=2 || parts.contains("") { fail Issue {line,detail:"Write myth MYTH | TRUTH. The myth is crossed out and the truth lands under it"} }
             fits(mut s,parts[0],40,"myth",line)?
             fits(mut s,parts[1],40,"truth",line)?
             e.from=parts[0].clone()
             e.to=parts[1].clone()
         } else if kind=="steps" {
-            current=on_screen(mut s,current,"kinetic",kind,line)?
-            let parts=split_bar(rest(w,2))
             if parts.len()<2 || parts.len()>4 || parts.contains("") { fail Issue {line,detail:"Write steps A | B | C, with 2 to 4 steps. Each lights in turn while the line is spoken"} }
             for part in parts { fits(mut s,part,26,"step",line)? }
             e.from=std.text.join(parts," | ")
@@ -813,26 +781,19 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             e.from=rest(w,3)
             evidence(folder,key,e.from,line)?
             e.to=base_name(key)
-        } else if kind=="delta" {
-            current=on_screen(mut s,current,"compare",kind,line)?
-            let parts=split_bar(rest(w,2))
-            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write delta LABEL | BEFORE | AFTER"} }
-            fits(mut s,parts[0],30,"delta label",line)?
-            fits(mut s,parts[1],22,"delta value",line)?
-            fits(mut s,parts[2],22,"delta value",line)?
-            e.from=parts[0].clone()
-            e.to=parts[1].clone()
-            e.extra=parts[2].clone()
-        } else if kind=="choice" {
-            current=on_screen(mut s,current,"choices",kind,line)?
-            let parts=split_bar(rest(w,2))
-            if parts.len()!=3 || parts.contains("") { fail Issue {line,detail:"Write choice CHOSEN | INSTEAD OF | WHY"} }
-            fits(mut s,parts[0],34,"chosen option",line)?
-            fits(mut s,parts[1],34,"rejected option",line)?
-            fits(mut s,parts[2],64,"reason",line)?
-            e.from=parts[0].clone()
-            e.to=parts[1].clone()
-            e.extra=parts[2].clone()
+        } else if kind=="delta" || kind=="choice" {
+            let delta=kind=="delta"
+            current=on_screen(mut s,current,if delta {"compare"} else {"choices"},kind,line)?
+            let fields=split_bar(rest(w,2))
+            if fields.len()!=3 || fields.contains("") {
+                fail Issue {line,detail:if delta {"Write delta LABEL | BEFORE | AFTER"} else {"Write choice CHOSEN | INSTEAD OF | WHY"}}
+            }
+            fits(mut s,fields[0],if delta {30} else {34},if delta {"delta label"} else {"chosen option"},line)?
+            fits(mut s,fields[1],if delta {22} else {34},if delta {"delta value"} else {"rejected option"},line)?
+            fits(mut s,fields[2],if delta {22} else {64},if delta {"delta value"} else {"reason"},line)?
+            e.from=fields[0].clone()
+            e.to=fields[1].clone()
+            e.extra=fields[2].clone()
         } else if kind=="step" && w.len()>=4 {
             current=on_screen(mut s,current,"trace",kind,line)?
             for n in s.nodes { if n.key==key { fail Issue {line,detail:"Duplicate key $key"} } }
@@ -883,12 +844,11 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             pending=false
         }
         let checked=Vec.new<str>()
-        if kind=="stat" || kind=="step" || kind=="tally" { checked.push(e.to.clone()) }
+        if "stat step tally equation".split(" ").contains(kind) { checked.push(e.to.clone()) }
         else if kind=="matrix" { checked.push(e.from.replace(","," ")); checked.push(e.to.replace(","," ").replace(":"," ")) }
-        else if kind=="equation" { checked.push(e.to.clone()) }
         else if kind=="versus" || kind=="choice" || kind=="myth" { checked.push(e.from.clone()); checked.push(e.to.clone()); checked.push(e.extra.clone()) }
         else if STATEMENTS.split(" ").contains(kind) || "headline hook stamp steps say delta bars timeline stack pipeline loop fork".split(" ").contains(kind) { checked.push(e.from.clone()) }
-        for text in checked { plain_words(text,line)? }
+        for field in checked { plain_words(field,line)? }
         if kind=="proof" && !seen.contains("criterion") { fail Issue {line,detail:"State a criterion before proof"} }
         if kind=="decision" && !s.explainer && !seen.contains("proof") { fail Issue {line,detail:"Show proof before deciding"} }
         seen.push(kind.clone())
@@ -1117,8 +1077,7 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         }
         // A pin command accompanying a picture directs that reveal. Only standalone
         // commands need time slots of their own.
-        let with_card=false
-        for k in i..j { if picture(s.events[k].kind) { with_card=true; break } }
+        let with_card=for k in i..j { if picture(s.events[k].kind) { break true } } else { false }
         let minimum=0u64
         let last=0u64
         for k in i..j {
@@ -1141,15 +1100,12 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         clock+=pause
         i=j
     }
-    for k in 0..s.sounds.len() {
-        let anchor=s.sounds[k].anchor
-        if anchor==n || (anchor>0 && s.events[anchor].kind=="say" && s.events[anchor-1].kind!="say") { anchor-=1 }
-        s.sounds[k].frame=s.events[anchor].frame
-    }
-    for k in 0..s.shades.len() {
-        let anchor=s.shades[k].anchor
-        if anchor==n || (anchor>0 && s.events[anchor].kind=="say" && s.events[anchor-1].kind!="say") { anchor-=1 }
-        s.shades[k].frame=s.events[anchor].frame
-    }
+    for cue in mut s.sounds { cue.frame=anchor_frame(s.events,cue.anchor) }
+    for cue in mut s.shades { cue.frame=anchor_frame(s.events,cue.anchor) }
     s.frames=clock+TAIL
+}
+
+priv fn anchor_frame(events:Vec<Event>,anchor:u64)->u64 {
+    let prior=anchor==events.len() || (anchor>0 && events[anchor].kind=="say" && events[anchor-1].kind!="say")
+    events[if prior {anchor-1} else {anchor}].frame
 }

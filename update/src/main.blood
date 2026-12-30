@@ -91,7 +91,8 @@ priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs {
             let at=(frozen-e.frame).to_f64()/30.0
             let turns=std.f64.floor(at/length)
             let slot=(s.stills.len()+1).to_u32()
-            let frame="${if film.is_empty() {e.from.clone()} else {film.clone()}}.rig$slot.png"
+            let base=if film.is_empty() {e.from} else {film}
+            let frame="$base.rig$slot.png"
             let grab=std.sys.command("ffmpeg")
             grab.args=["-v","error","-y","-ss","${std.f64.max(0.0,std.f64.min(at-turns*length,length-0.05))}","-i",e.from.clone(),"-frames:v","1",frame.clone()]
             let _=std.sys.Process.run(grab) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot take the frame of ${e.from} for this rig" } }

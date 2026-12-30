@@ -50,9 +50,8 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
                        Rigs: stick, ponytail, hat, bird, bird2, pi, pi2. Poses: point, push, lift,
                        shrug, think, react (also surprised), celebrate, walk, listen.
                        Place at left, right, bottom, center or top (two actors default to left/right
-                       facing each other). Up to 32 characters of speech.
-                       Example: actor stick point at left | Ship it now.
-                                actor ponytail shrug at right | With zero tests?
+                       facing each other). Point tracks the diagram or partner. Up to 32 characters
+                       of speech, or a thought bubble for think. Example: actor stick point at left | Ship it!
   bars LABEL VALUE | LABEL VALUE    2 to 5 bars (30 each). Values can include commas and a unit.
                        A star lights one row, as in bars Old way 1,500 min | New way* 2 min
   tally N of M | LABEL    a grid of M dots with N lit (M up to 600), over a label (40), such as tally 122 of 340 | bugs caught early

@@ -107,7 +107,7 @@ priv fn speak(v: Voice, script: str, take: str, cues: str) needs { std.sys.Proce
                 "spoken"
             } catch {
                 std.sys.Nonzero { output } => last_row(output.stderr)
-                std.sys.IoError { .. } => ""
+                std.sys.IoError { .. } => break
             }
             if state=="spoken" { return }
             if state.is_empty() { break }
@@ -185,9 +185,10 @@ priv fn gemini_key() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } f
     }
     let cmd=std.sys.command("/usr/bin/security")
     cmd.args=["find-generic-password","-s","GEMINI_API_KEY","-w"]
-    let stored=try { std.sys.Process.run(cmd)?.stdout.trim().clone() } catch { _ => "" }
-    if !stored.is_empty() { return stored }
-    fail refuse("Gemini TTS needs GEMINI_API_KEY. Set it in the environment, ~/.config/gemini/api_key or a macOS keychain item with service GEMINI_API_KEY")
+    let missing=refuse("Gemini TTS needs GEMINI_API_KEY. Set it in the environment, ~/.config/gemini/api_key or a macOS keychain item with service GEMINI_API_KEY")
+    let stored=std.sys.Process.run(cmd) catch { _ => fail missing }
+    if stored.stdout.trim().is_empty() { fail missing }
+    stored.stdout.trim().clone()
 }
 
 /// Keep the key out of argv, disk and diagnostics. A WAV can carry provenance chunks after

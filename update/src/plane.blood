@@ -13,7 +13,7 @@ priv fn graph_y(kind:str,x:f64)->f64 {
 }
 
 priv fn arrow(mut pen:bloodshot.Sketch,x:f64,y:f64,dx:f64,dy:f64,w:f64,ink:ui.Color) {
-    let len=std.f64.sqrt(dx*dx+dy*dy)
+    let len=std.f64.hypot(dx,dy)
     if len<0.1 { return }
     let k=std.f64.min(0.48,4.0*w/len)
     stroke(mut pen,x,y,x+dx,y+dy,w,ink)
@@ -22,8 +22,9 @@ priv fn arrow(mut pen:bloodshot.Sketch,x:f64,y:f64,dx:f64,dy:f64,w:f64,ink:ui.Co
     }
 }
 
-priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
     let (cx,cy,step)=(540.0f64,642.0f64,94.0f64)
+    let goal=Aim {x:cx,y:cy}
     let span=4.0*step
     let show=ease(u,0.0,0.24)
     let ink=fg(th,g*0.85)
@@ -60,7 +61,8 @@ priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodsho
             y=ny
             if t>=done { break }
         }
-        disc(mut pen,cx+x*step,cy-y*step,10.0,color)
+        goal=Aim {x:cx+x*step,y:cy-y*step}
+        disc(mut pen,goal.x,goal.y,10.0,color)
         let name=match e.extra { "sin"=>"sin(x)", "cos"=>"cos(x)", "parabola"=>"x²", "exp"=>"exp(x)", _=>"y = x" }
         readout(mut view,mut stage,"${ck}function",name,980.0-pitch*0.5,1076.0,pitch-22.0,face(48.0,th.head,color))
     }
@@ -72,8 +74,11 @@ priv fn plane_card(e:Event,ck:str,th:Theme,g:f64,u:f64,mut view:ui.View<bloodsho
         let a=g*ease(t,0.0,0.15)
         let color=if v.note=="*" {hot(th,a)} else if plain==0 {good(th,a)} else if plain==1 {fg(th,a)} else {bad(th,a)}
         if v.note!="*" { plain+=1 }
-        arrow(mut pen,cx,cy,v.values[0]*step*t,-v.values[1]*step*t,if v.note=="*" {10.0} else {7.0},color)
+        let (dx,dy)=(v.values[0]*step*t,-v.values[1]*step*t)
+        if i==0 || v.note=="*" { goal=Aim {x:cx+dx,y:cy+dy} }
+        arrow(mut pen,cx,cy,dx,dy,if v.note=="*" {10.0} else {7.0},color)
         readout(mut view,mut stage,"${ck}vec$i",v.label,100.0+(i.to_f64()+0.5)*pitch,1076.0,pitch-22.0,face(48.0,th.head,color))
     }
     disc(mut pen,cx,cy,8.0,fg(th,g*show))
+    goal
 }

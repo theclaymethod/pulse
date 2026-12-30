@@ -1,197 +1,115 @@
 namespace bloodshot.pulse
 
-/// Fit the whole card composition, including any older pins, into the space
-/// opposite the performer. Nothing enters the caption strip at y=1204.
-priv fn acting_room(target:str)->Pose {
-    match target {
-        "left" => Pose {x:710.0,y:675.0,scale:0.64}
-        "right" => Pose {x:370.0,y:675.0,scale:0.64}
-        "top" => Pose {y:820.0,scale:0.64}
-        "center" => Pose {y:322.0,scale:0.49}
-        _ => Pose {y:446.0,scale:0.69}
+// Arm offsets are fractions of reach. Gaze and prop are tracking and pointer
+// weights, so a turn or a raised pointer can follow the same spring as a limb.
+priv struct Pose {
+    spine_lean:f64=0.0, head_tilt:f64=0.0, gaze:f64=1.0, eyelid:f64=0.0,
+    left_arm:[f64;2]=[-0.42,0.64], right_arm:[f64;2]=[0.42,0.64],
+    stride:f64=0.0, mouth_open:f64=0.0, prop:f64=0.0, hop:f64=0.0, palms:f64=0.0
+}
+
+priv fn pose_at(name:str,age:f64)->Pose {
+    let s=std.f64.sin(age*0.16)
+    let b=0.5-0.5*std.f64.cos(age*0.18)
+    match name {
+        "point"=>Pose {spine_lean:0.35,head_tilt:0.32,prop:1.0,left_arm:[-0.35,0.74]}
+        "push"=>Pose {spine_lean:0.56+0.42*b,eyelid:0.68,left_arm:[0.84,0.38],right_arm:[0.92,-0.04],palms:1.0,hop:-0.22*b}
+        "lift"=>Pose {left_arm:[-0.53,-0.62-0.22*b],right_arm:[0.53,-0.62-0.22*b],palms:-1.0,hop:0.53*b}
+        "shrug"=>Pose {head_tilt:-0.7,left_arm:[-0.9,-0.28-0.12*b],right_arm:[0.9,-0.28-0.12*b],palms:-1.0,hop:0.3*b}
+        "think"=>Pose {spine_lean:0.2+0.12*s,head_tilt:0.72,eyelid:1.0,left_arm:[0.29,0.38],right_arm:[0.32,-0.22]}
+        "react"=>Pose {spine_lean:-0.77,head_tilt:-0.6,left_arm:[-0.82,-0.49],right_arm:[0.76,0.2],mouth_open:1.0,hop:0.76*(1.0-ease(age,18.0,14.0))}
+        "celebrate"=>Pose {left_arm:[-0.85,-0.55+0.13*s],right_arm:[0.85,-0.55-0.13*s],hop:b,mouth_open:0.63,eyelid:-1.0}
+        "walk"=>Pose {stride:s,spine_lean:0.3,left_arm:[-0.26+0.39*s,0.64],right_arm:[0.26-0.39*s,0.64],hop:0.3*s*s}
+        "listen"=>Pose {spine_lean:0.16,head_tilt:-0.32,hop:0.06*s,left_arm:[-0.31,0.62],right_arm:[0.31,0.62]}
+        _=>Pose {gaze:0.0}
     }
 }
 
-priv fn acting_room_for(cues:Vec<Acting>)->Pose {
-    if cues.len()>=2 { Pose {y:340.0,scale:0.56} }
-    else if cues.len()==1 { acting_room(cues[0].target) }
-    else { Pose {} }
-}
-/// comes from beat time, so scrubbing and subframe sampling agree.
-priv struct Gesture {
-    lean:f64=0.0, hop:f64=0.0, step:f64=0.0,
-    back:f64=-85.0, by:f64=53.0, front:f64=85.0, fy:f64=53.0,
-    gaze:f64=0.0, brow:f64=0.0, open:f64=0.0,
+priv fn transition(a:Pose,b:Pose,t:f64)->Pose {
+    Pose {spine_lean:std.f64.lerp(a.spine_lean,b.spine_lean,t),head_tilt:std.f64.lerp(a.head_tilt,b.head_tilt,t),
+        gaze:std.f64.lerp(a.gaze,b.gaze,t),eyelid:std.f64.lerp(a.eyelid,b.eyelid,t),
+        left_arm:[std.f64.lerp(a.left_arm[0],b.left_arm[0],t),std.f64.lerp(a.left_arm[1],b.left_arm[1],t)],
+        right_arm:[std.f64.lerp(a.right_arm[0],b.right_arm[0],t),std.f64.lerp(a.right_arm[1],b.right_arm[1],t)],
+        stride:std.f64.lerp(a.stride,b.stride,t),mouth_open:std.f64.lerp(a.mouth_open,b.mouth_open,t),
+        prop:std.f64.lerp(a.prop,b.prop,t),hop:std.f64.lerp(a.hop,b.hop,t),palms:std.f64.lerp(a.palms,b.palms,t)}
 }
 
-priv fn gesture(pose:str,age:f64)->Gesture {
-    let t=ease(age,3.0,16.0)
-    let swing=std.f64.sin(age*0.16)
-    let beat=0.5-0.5*std.f64.cos(age*0.18)
-    let g=Gesture {hop:4.0*swing}
-    match pose {
-        "point" => {
-            g.lean=15.0*t; g.back=-46.0; g.by=39.0
-            g.front=134.0; g.fy=-45.0-14.0*swing; g.gaze=-4.0; g.brow=6.0
-        }
-        "push" => {
-            g.lean=t*(24.0+19.0*beat); g.back=128.0+12.0*beat; g.front=g.back
-            g.by=30.0; g.fy=-26.0; g.brow=-10.0; g.hop-=10.0*beat
-        }
-        "lift" => {
-            g.by=-110.0-42.0*beat; g.fy=g.by; g.hop+=24.0*beat
-            g.gaze=-8.0; g.brow=-5.0
-        }
-        "shrug" => {
-            g.front=125.0; g.back=-125.0; g.by=-58.0-17.0*beat; g.fy=g.by
-            g.hop+=12.0*beat; g.brow=12.0; g.gaze=-3.0
-        }
-        "think" => {
-            g.lean=10.0+6.0*swing; g.front=38.0; g.fy=-42.0
-            g.back=38.0; g.by=29.0; g.gaze=-8.0; g.brow=9.0
-        }
-        "react" => {
-            g.lean=-32.0*t; g.hop+=30.0*t*(1.0-ease(age,18.0,14.0))
-            g.back=-127.0; g.front=102.0; g.by=-87.0; g.fy=6.0; g.open=1.0; g.brow=13.0
-        }
-        "celebrate" => {
-            g.hop+=39.0*beat; g.back=-113.0; g.front=113.0
-            g.by=-113.0+28.0*swing; g.fy=-113.0-28.0*swing; g.gaze=-5.0; g.open=0.6
-        }
-        "walk" => {
-            g.step=54.0*swing; g.hop=12.0*swing*swing; g.lean=13.0
-            g.front=36.0-g.step; g.back=-36.0+g.step; g.fy=61.0; g.by=61.0
-        }
-        "listen" => {
-            g.lean=6.0*t; g.hop=2.0*swing; g.front=44.0; g.fy=58.0; g.back=-44.0; g.by=60.0; g.brow=3.0
-        }
-        _ => {}
-    }
-    g.front=69.0+(g.front-69.0)*t
-    g.back=-69.0+(g.back+69.0)*t
-    g.fy=64.0+(g.fy-64.0)*t
-    g.by=64.0+(g.by-64.0)*t
-    g
+// Solve in unmirrored rig coordinates. The elbow is the intersection of
+// equal-radius circles about shoulder and wrist, on the chosen bend side.
+@derive(Copy)
+priv struct Aim { x:f64=MID, y:f64=EYE }
+priv fn Aim.direction(p:Aim,x:f64,y:f64)->(f64,f64) {
+    let (dx,dy)=(p.x-x,p.y-y)
+    let r=std.f64.hypot(dx,dy)
+    if r<0.001 {(1.0,0.0)} else {(dx/r,dy/r)}
+}
+priv fn arm(g:Pose,target:Aim,d:f64,x:f64,y:f64,reach:f64)->(f64,f64,f64,f64) {
+    let offset=if d<0.0 {g.left_arm} else {g.right_arm}
+    let (ux,uy)=target.direction(x,y)
+    let aim=if d>0.0 {unit(g.prop)} else {0.0}
+    let dx=std.f64.lerp(offset[0],ux,aim)
+    let dy=std.f64.lerp(offset[1],uy,aim)
+    let len=std.f64.max(0.001,std.f64.hypot(dx,dy))
+    // Pass through full extension when the rear elbow changes bend direction.
+    let pole=if d<0.0 {std.f64.clamp(dy*5.0,-1.0,1.0)} else {1.0}
+    let span=reach*std.f64.lerp(1.0,std.f64.min(1.0,len),std.f64.abs(pole))
+    let bend=(if pole<0.0 {-0.5} else {0.5})*std.f64.sqrt(std.f64.max(0.0,reach*reach-span*span))
+    (x+(dx*span*0.5-dy*bend)/len,y+(dy*span*0.5+dx*bend)/len,x+dx*span/len,y+dy*span/len)
 }
 
-priv fn stick_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
+priv fn capsule(mut pen:bloodshot.Sketch,x:f64,y:f64,u:f64,v:f64,w:f64,c:ui.Color) {
+    pen.line(at(x,y),at(u,v),ui.canvas.StrokeStyle {ink:c,width:w.to_f32(),caps:ui.CAP_ROUND})
+}
+priv fn bend_capsule(mut pen:bloodshot.Sketch,x:f64,y:f64,cx:f64,cy:f64,u:f64,v:f64,w:f64,c:ui.Color) {
+    pen.bezier(at(x,y),at(cx,cy),at(u,v),ui.canvas.StrokeStyle {ink:c,width:w.to_f32(),caps:ui.CAP_ROUND})
+}
+
+priv fn stick_figure(mut pen:bloodshot.Sketch,th:Theme,g:Pose,target:Aim,head:Aim,rig:str) {
     let ink=th.ink
-    let (x,y)=(MID+g.lean,EYE-g.hop)
-    let head=ui.canvas.StrokeStyle {ink,width:7.5}
-    // Hand-drawn slightly organic oval head (XKCD / MinutePhysics proportions).
-    pen.cubic([at(x-2.0,y-48.0),at(x-60.0,y-50.0),at(x-56.0,y-138.0),at(x+1.0,y-140.0)],head)
-    pen.cubic([at(x+1.0,y-140.0),at(x+60.0,y-141.0),at(x+56.0,y-46.0),at(x-2.0,y-48.0)],head)
-    // Natural curved spine instead of a rigid vertical stick.
-    let hip_x=MID-g.lean*0.18
-    let hip_y=y+56.0
-    pen.bezier(at(x-1.0,y-47.0),at((x+hip_x)*0.5-g.lean*0.25,y+6.0),at(hip_x,hip_y),ui.canvas.StrokeStyle {ink,width:8.5})
-    for i in 0..2 {
-        let d=if i==0 {-1.0} else {1.0}
-        let eye=x+15.0+13.0*d
-        disc(mut pen,eye,y-96.0+g.gaze,4.2+g.open*2.2,ink)
-        hand_line(mut pen,eye-8.0,y-111.0-g.brow*0.45,eye+8.0,y-111.0-g.brow*0.85*d,3.8,ink)
-        // Articulated legs with subtle knee bend.
-        let step=d*g.step
+    let (x,y)=(MID+42.0*g.spine_lean,EYE-39.0*g.hop)
+    let (hx,hy)=(head.x,head.y)
+    let line=ui.canvas.StrokeStyle {ink,width:7.5,caps:ui.CAP_ROUND}
+    pen.cubic([at(hx-2.0,hy+46.0),at(hx-60.0,hy+44.0),at(hx-56.0,hy-44.0),at(hx+1.0,hy-46.0)],line)
+    pen.cubic([at(hx+1.0,hy-46.0),at(hx+60.0,hy-47.0),at(hx+56.0,hy+48.0),at(hx-2.0,hy+46.0)],line)
+    if rig=="ponytail" {
+        for k in [0.0f64,1.0f64] {
+            bend_capsule(mut pen,hx-35.0,hy-25.0,hx-68.0+6.0*k,hy-52.0+18.0*k,hx-78.0+12.0*k,hy-21.0+11.0*k+3.0*g.hop,10.0-3.0*k,ink)
+        }
+    } else if rig=="hat" {
+        let tilt=12.0*g.head_tilt
+        capsule(mut pen,hx-62.0,hy-40.0-tilt,hx+62.0,hy-40.0+tilt,11.0,ink)
+        stroke(mut pen,hx-38.0,hy-65.0-tilt*0.6,hx+38.0,hy-65.0+tilt*0.6,48.0,ink)
+    }
+    bend_capsule(mut pen,hx-2.0,hy+46.0,x,y+6.0,MID,y+56.0,8.5,ink)
+    for d in [-1.0f64,1.0f64] {
+        let step=d*54.0*g.stride
         let foot=MID+40.0*d+step
-        let floor=EYE+152.0-std.f64.max(0.0,step)*0.43-(if pose=="celebrate" {g.hop} else {0.0})
-        let knee_x=(hip_x+foot)*0.5+(if pose=="push" {16.0} else {8.0*d+step*0.18})
-        let knee_y=(hip_y+floor)*0.5-4.0
-        hand_line(mut pen,hip_x,hip_y,knee_x,knee_y,8.5,ink)
-        hand_line(mut pen,knee_x,knee_y,foot,floor,8.5,ink)
-        hand_line(mut pen,foot-2.0,floor,foot+18.0,floor,8.5,ink)
-        // Articulated arms with natural elbow bend.
-        let hx=MID+(if i==0 {g.back} else {g.front})
-        let hy=y+(if i==0 {g.by} else {g.fy})
-        let elbow=(x+hx)*0.5+(if pose=="push" {-12.0} else {16.0*d})
-        let bend=(y-18.0+hy)*0.5+(if pose=="think" {42.0} else if pose=="push" {18.0} else {14.0})
-        hand_line(mut pen,x,y-24.0,elbow,bend,7.5,ink)
-        hand_line(mut pen,elbow,bend,hx,hy,7.5,ink)
-        if pose=="push" {
-            hand_line(mut pen,hx,hy-14.0,hx,hy+14.0,8.5,ink)
-            hand_line(mut pen,hx,hy-10.0,hx+7.0,hy-10.0,5.0,ink)
-            hand_line(mut pen,hx,hy+10.0,hx+7.0,hy+10.0,5.0,ink)
+        let floor=EYE+152.0-std.f64.max(0.0,step)*0.43-39.0*std.f64.max(0.0,g.hop-0.4)
+        let knee=(MID+foot)*0.5+8.0*d+step*0.18+14.0*g.spine_lean
+        let ky=(y+56.0+floor)*0.5-4.0
+        hand_line(mut pen,MID,y+56.0,knee,ky,8.5,ink)
+        hand_line(mut pen,knee,ky,foot,floor,8.5,ink)
+        hand_line(mut pen,foot,floor,foot+18.0,floor,8.5,ink)
+        let sx=std.f64.lerp(hx-2.0,x,0.55)
+        let sy=y-24.0+12.0*std.f64.min(0.0,g.palms)
+        // A steep cue reaches around the head. The pointer still aims at the actual mark.
+        let clear=if target.y<sy {std.f64.max(target.x,sx+(sy-target.y)*1.05)} else {target.x}
+        let (ex,ey,wx,wy)=arm(g,Aim {x:clear,y:target.y},d,sx,sy,134.0)
+        hand_line(mut pen,sx,sy,ex,ey,7.5,ink)
+        hand_line(mut pen,ex,ey,wx,wy,7.5,ink)
+        let (u,v)=(15.0*std.f64.min(0.0,g.palms),15.0*std.f64.max(0.0,g.palms))
+        hand_line(mut pen,wx-u,wy-v,wx+u,wy+v,7.5,ink)
+        if d>0.0 && g.prop>0.01 {
+            let (ax,ay)=target.direction(wx,wy)
+            let r=70.0*unit(g.prop)
+            capsule(mut pen,wx,wy,wx+ax*r,wy+ay*r,5.5,th.accent)
+            disc(mut pen,wx+ax*r,wy+ay*r,9.0*unit(g.prop),th.accent)
         }
-        if pose=="shrug" || pose=="lift" { hand_line(mut pen,hx-16.0,hy,hx+16.0,hy,7.5,ink) }
-    }
-    if pose=="point" {
-        let (hx,hy)=(MID+g.front,y+g.fy)
-        hand_line(mut pen,hx-10.0,hy+16.0,hx+62.0,hy-116.0,5.5,th.accent)
-        disc(mut pen,hx+62.0,hy-116.0,9.5,th.accent)
-    }
-    // Expressive hand-drawn mouth.
-    if g.open>0.55 { disc(mut pen,x+16.0,y-70.0,8.5*g.open,ink) }
-    else {
-        let curve=if pose=="push" || pose=="think" {-7.0} else if pose=="celebrate" {14.0} else {7.0}
-        pen.bezier(at(x+4.0,y-71.0),at(x+16.0,y-71.0+curve),at(x+28.0,y-71.0),ui.canvas.StrokeStyle {ink,width:4.5})
     }
 }
 
-/// Iconic XKCD Ponytail: stick figure + flowing hand-drawn ponytail behind the head.
-priv fn ponytail_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
-    stick_figure(mut pen,th,g,pose)
-    let ink=th.ink
-    let (x,y)=(MID+g.lean,EYE-g.hop)
-    let root_x=x-45.0
-    let root_y=y-114.0
-    disc(mut pen,root_x,root_y,8.0,ink)
-    bend_capsule(mut pen,root_x-2.0,root_y-2.0,root_x-44.0,root_y-16.0,root_x-56.0,root_y+38.0+g.hop*0.3,11.0,ink)
-    bend_capsule(mut pen,root_x-6.0,root_y+4.0,root_x-34.0,root_y+12.0,root_x-40.0,root_y+56.0+g.hop*0.4,8.0,ink)
-}
-
-/// Iconic XKCD Black Hat: stick figure + crisp wide-brim flat-top black hat.
-priv fn hat_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str) {
-    stick_figure(mut pen,th,g,pose)
-    let ink=th.ink
-    let (x,y)=(MID+g.lean,EYE-g.hop)
-    // Wide flat brim + solid black crown + subtle accent band.
-    capsule(mut pen,x-64.0,y-134.0,x+64.0,y-134.0,11.0,ink)
-    stroke(mut pen,x-38.0,y-150.0,x+38.0,y-150.0,24.0,ink)
-    stroke(mut pen,x-34.0,y-170.0,x+34.0,y-170.0,22.0,ink)
-    capsule(mut pen,x-30.0,y-184.0,x+30.0,y-184.0,12.0,ink)
-    stroke(mut pen,x-37.0,y-144.0,x+37.0,y-144.0,5.5,th.accent)
-}
-
-/// Expressive studio eyes with eyelids and target-tracking pupils.
-priv fn eyes(mut pen:bloodshot.Sketch,x:f64,y:f64,g:Gesture,r:f64,pose:str,lid_color:ui.Color) {
-    let dark=ui.Color.srgb(22u8,20u8,44u8,1.0)
-    let white=ui.Color.srgb(255u8,252u8,244u8,1.0)
-    for i in 0..2 {
-        let d=if i==0 {-1.0} else {1.0}
-        let cx=x+d*(r*0.96)
-        let size=r+g.open*2.8
-        disc(mut pen,cx,y,size+3.0,dark)
-        disc(mut pen,cx,y,size,white)
-        let px=cx+r*0.32
-        let py=y+g.gaze
-        disc(mut pen,px,py,r*(0.48-g.open*0.16),dark)
-        disc(mut pen,px+r*0.12,py-r*0.16,r*0.15,white)
-        // Subtle expressive eyelids for think/push/celebrate.
-        if pose=="think" || pose=="push" {
-            stroke(mut pen,cx-size*0.92,y-size*0.72,cx+size*0.92,y-size*0.58,size*0.56,lid_color)
-            stroke(mut pen,cx-size*0.92,y-size*0.44,cx+size*0.92,y-size*0.32,4.5,dark)
-        } else if pose=="celebrate" {
-            stroke(mut pen,cx-size*0.85,y+size*0.74,cx+size*0.85,y+size*0.74,size*0.45,lid_color)
-        }
-        let h=y-size-8.0-std.f64.abs(g.brow)*0.55
-        stroke(mut pen,cx-d*r*0.64,h-g.brow*0.52,cx+d*r*0.64,h+g.brow*0.52,6.5,dark)
-    }
-}
-
-/// Smooth round-capped vector capsule (one GPU primitive, zero bumpy discs).
-priv fn capsule(mut pen:bloodshot.Sketch,x0:f64,y0:f64,x1:f64,y1:f64,w:f64,color:ui.Color) {
-    pen.line(at(x0,y0),at(x1,y1),ui.canvas.StrokeStyle {ink:color,width:w.to_f32(),caps:ui.CAP_ROUND})
-}
-
-/// Smooth round-capped quadratic curve (one GPU primitive, zero seams).
-priv fn bend_capsule(mut pen:bloodshot.Sketch,x0:f64,y0:f64,cx:f64,cy:f64,x1:f64,y1:f64,w:f64,color:ui.Color) {
-    pen.bezier(at(x0,y0),at(cx,cy),at(x1,y1),ui.canvas.StrokeStyle {ink:color,width:w.to_f32(),caps:ui.CAP_ROUND})
-}
-
-/// Authentic Kurzgesagt Bauhaus flat-vector duck: pure smooth geometric silhouette,
-/// sleek neck with chin shadow, plump egg body, rounded-capsule two-tone golden bill,
-/// smooth paddle wings, and pure flat-white eye shaped by clean flat eyelid cuts.
-priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str,alt:bool) {
-    let (x,y)=(MID+g.lean*0.65,EYE-g.hop)
+priv fn bird_figure(mut pen:bloodshot.Sketch,g:Pose,target:Aim,head:Aim,alt:bool) {
+    let (x,y)=(MID+27.0*g.spine_lean,EYE-39.0*g.hop)
     let body_c=if alt {ui.Color.srgb(24u8,186u8,232u8,1.0)} else {ui.Color.srgb(245u8,12u8,158u8,1.0)}
     let shade_c=if alt {ui.Color.srgb(14u8,136u8,182u8,1.0)} else {ui.Color.srgb(190u8,6u8,126u8,1.0)}
     let wing_near=if alt {ui.Color.srgb(18u8,156u8,204u8,1.0)} else {ui.Color.srgb(214u8,8u8,142u8,1.0)}
@@ -200,234 +118,212 @@ priv fn stage_bird(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str,alt:bool
     let bill_bot=ui.Color.srgb(242u8,136u8,16u8,1.0)
     let white=ui.Color.srgb(255u8,255u8,255u8,1.0)
 
-    // 1. Clean minimalist orange legs + smooth rounded webbed paddle feet.
-    for i in 0..2 {
-        let d=if i==0 {-1.0} else {1.0}
-        let leg_c=if i==0 {bill_bot} else {bill_top}
-        let ankle_x=x+12.0*d+d*g.step*0.5
-        let floor=EYE+130.0-(if pose=="celebrate" || pose=="react" {g.hop*0.8} else {std.f64.max(0.0,d*g.step)*0.35})
-        capsule(mut pen,x+10.0*d,y+72.0,ankle_x,floor-2.0,8.5,leg_c)
-        capsule(mut pen,ankle_x-4.0,floor,ankle_x+24.0,floor,13.5,leg_c)
+    for d in [-1.0f64,1.0f64] {
+        let leg=if d<0.0 {bill_bot} else {bill_top}
+        let step=d*g.stride*27.0
+        let ankle=x+12.0*d+step
+        let floor=EYE+130.0-std.f64.max(0.0,step)*0.7-31.0*std.f64.max(0.0,g.hop-0.3)
+        capsule(mut pen,x+10.0*d,y+72.0,ankle,floor-2.0,8.5,leg)
+        capsule(mut pen,ankle-4.0,floor,ankle+24.0,floor,13.5,leg)
     }
-
-    // 2. Far wing behind chest (smooth single round-capped paddle).
-    if pose=="celebrate" {
-        bend_capsule(mut pen,x+28.0,y+12.0,x+64.0,y-14.0,x+88.0,y-54.0-g.open*10.0,30.0,wing_far)
-    } else if pose=="react" {
-        bend_capsule(mut pen,x+28.0,y+14.0,x+66.0,y-6.0,x+88.0,y-30.0,28.0,wing_far)
-    } else if pose=="point" {
-        bend_capsule(mut pen,x+28.0,y+16.0,x+72.0,y+4.0,x+112.0,y-12.0,26.0,wing_far)
-    } else if pose=="push" {
-        bend_capsule(mut pen,x+28.0,y+16.0,x+70.0,y+12.0,x+108.0,y+8.0,26.0,wing_far)
-    } else {
-        bend_capsule(mut pen,x+24.0,y+24.0,x+44.0,y+44.0,x+46.0,y+64.0,24.0,wing_far)
-    }
-
-    // 3. Plump smooth egg/teardrop duck body + subtle smooth tail rump + clean flat shadow plane.
+    // Back paddle, body, front paddle in painter order.
+    let (ex,ey,wx,wy)=arm(g,target,1.0,x+28.0,y+16.0,86.0)
+    bend_capsule(mut pen,x+28.0,y+16.0,ex,ey,wx,wy,28.0,wing_far)
     capsule(mut pen,x-54.0,y+52.0,x-18.0,y+48.0,34.0,shade_c)
     capsule(mut pen,x-50.0,y+46.0,x-14.0,y+44.0,34.0,body_c)
     disc(mut pen,x-8.0,y+46.0,62.0,shade_c)
     disc(mut pen,x+6.0,y+38.0,60.0,body_c)
     capsule(mut pen,x-20.0,y+44.0,x+18.0,y+34.0,104.0,body_c)
-
-    // 4. Sleek curved Bauhaus neck flowing seamlessly from body into head + under-chin shadow.
-    let head_x=x+14.0+g.lean*0.25
-    let head_y=y-68.0
+    let (head_x,head_y)=(head.x,head.y)
     bend_capsule(mut pen,x-4.0,y+20.0,x-6.0,y-22.0,head_x-4.0,head_y+14.0,50.0,body_c)
-    // Clean flat shadow crescent right under the chin/jaw.
     bend_capsule(mut pen,head_x-18.0,head_y+30.0,head_x+4.0,head_y+38.0,head_x+24.0,head_y+26.0,16.0,shade_c)
-
-    // 5. Iconic smooth rounded Kurzgesagt duck head with subtle back-of-head crown contour.
     disc(mut pen,head_x,head_y,48.0,body_c)
     capsule(mut pen,head_x-19.0,head_y-21.0,head_x-2.0,head_y-14.0,38.0,body_c)
-
-    // 6. Iconic two-tone rounded-capsule golden-yellow duck bill (2 smooth capsules, clean gap from eye).
-    let open_gap=if pose=="celebrate" {0.55} else if pose=="react" {0.85} else {g.open*0.35}
-    // Lower orange rounded capsule (tucked neatly underneath, tilts down when speaking/reacting).
+    let open_gap=0.85*g.mouth_open
     capsule(mut pen,head_x+45.0,head_y+11.0,head_x+66.0,head_y+15.0+open_gap*16.0,21.0,bill_bot)
-    // Upper golden-yellow rounded capsule (plump, protruding cleanly forward).
     capsule(mut pen,head_x+46.0,head_y-4.0,head_x+82.0,head_y-8.0-open_gap*7.0,27.0,bill_top)
-
-    // 7. Smooth flat-vector near wing hinged cleanly at the back-shoulder (never over face).
-    if pose=="celebrate" {
-        bend_capsule(mut pen,x-26.0,y+26.0,x-68.0,y-6.0,x-86.0,y-48.0-g.open*10.0,32.0,wing_near)
-    } else if pose=="react" {
-        bend_capsule(mut pen,x-26.0,y+26.0,x-66.0,y+4.0,x-88.0,y-22.0,30.0,wing_near)
-    } else if pose=="think" {
-        bend_capsule(mut pen,x-24.0,y+28.0,x-8.0,y+52.0,x+24.0,y+42.0,28.0,wing_near)
-    } else {
-        bend_capsule(mut pen,x-24.0,y+26.0,x-40.0,y+58.0,x-18.0,y+74.0,30.0,wing_near)
+    let (cx,cy,u,v)=arm(g,target,-1.0,x-26.0,y+26.0,88.0)
+    bend_capsule(mut pen,x-26.0,y+26.0,cx,cy,u,v,30.0,wing_near)
+    let (ax,ay)=target.direction(head_x,head_y)
+    let (px,py)=(head_x+8.0+3.0*ax*g.gaze,head_y-6.0+6.0*ay*g.gaze)
+    disc(mut pen,px,py,18.0,white)
+    if g.eyelid<0.0 { disc(mut pen,px,py+35.0+18.0*g.eyelid,17.0,body_c) }
+    if g.eyelid>=0.0 && g.mouth_open<0.7 {
+        let cut=py-18.0+9.0*g.eyelid
+        stroke(mut pen,px-19.0,cut-2.0,px+19.0,cut+2.0,9.0+9.0*g.eyelid,body_c)
     }
-
-    // 8. Minimalist pure-white Kurzgesagt eye shaped purely by clean flat eyelid cuts.
-    let ex=head_x+12.0
-    let ey=head_y-6.0+g.gaze*0.35
-    let er=18.0
-    disc(mut pen,ex,ey,er,white)
-    if pose=="react" {
-        // Wide-eyed shock: clean full white circle + tiny angled top-left brow cut.
-        stroke(mut pen,ex-20.0,ey-24.0,ex+10.0,ey-18.0,7.0,shade_c)
-    } else if pose=="celebrate" {
-        // Happy joyful eye: smooth curved lower eyelid slice.
-        disc(mut pen,ex,ey+17.0,17.0,body_c)
-    } else if pose=="think" {
-        // Iconic Kurzgesagt skeptical/deadpan flat eyelid cut across top half.
-        stroke(mut pen,ex-22.0,ey-11.0,ex+22.0,ey-7.0,18.0,body_c)
-        stroke(mut pen,ex-14.0,ey-23.0,ex+12.0,ey-20.0,5.5,shade_c)
-    } else {
-        // Clean expressive flat-vector eye with subtle friendly upper trim.
-        stroke(mut pen,ex-22.0,ey-19.0,ex+22.0,ey-17.0,9.0,body_c)
+    if g.eyelid>0.0 || g.mouth_open>0.7 {
+        stroke(mut pen,px-14.0,py-23.0,px+12.0,py-20.0,5.5*std.f64.max(g.eyelid,g.mouth_open),shade_c)
     }
 }
 
-priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Gesture,pose:str,alt:bool) {
-    let (x,y)=(MID+g.lean,EYE-g.hop)
-    let main_c=if alt {th.warn} else {th.accent}
-    let shade_c=ui.Color.mix_srgb(main_c,th.page,0.22)
-    // Classic 3B1B curved π legs (back leg slightly shaded for depth, flared feet).
-    for i in 0..2 {
-        let d=if i==0 {-1.0} else {1.0}
-        let leg_c=if i==0 {shade_c} else {main_c}
-        let foot=MID+d*(62.0+g.step*0.68)
-        let floor=EYE+104.0-(if pose=="celebrate" {g.hop} else {std.f64.max(0.0,d*g.step)*0.45})
-        pen.cubic([at(x+38.0*d,y-64.0),at(x+44.0*d,y+18.0),at(foot-26.0*d,floor+36.0),at(foot+20.0*d,floor-4.0)],ui.canvas.StrokeStyle {ink:leg_c,width:38.0})
-        // Expressive slender arms + round hands.
-        let hx=MID+(if i==0 {g.back} else {g.front})
-        let hy=y+(if i==0 {g.by} else {g.fy})
-        pen.bezier(at(x+42.0*d,y+16.0),at(x+94.0*d,y+46.0),at(hx,hy),ui.canvas.StrokeStyle {ink:leg_c,width:12.0})
-        disc(mut pen,hx,hy,13.5,leg_c)
-        if pose=="point" && i==1 { stroke(mut pen,hx,hy,hx+26.0,hy-22.0,9.5,main_c) }
+priv fn pi_figure(mut pen:bloodshot.Sketch,th:Theme,g:Pose,target:Aim,head:Aim,alt:bool) {
+    let (x,y)=(head.x-8.0,head.y+36.0)
+    let ink=if alt {th.warn} else {th.accent}
+    let dark=ui.Color.srgb(22u8,20u8,44u8,1.0)
+    let white=ui.Color.srgb(255u8,252u8,244u8,1.0)
+    let span=1.0-0.055*g.hop
+    for d in [-1.0f64,1.0f64] {
+        let leg=if d<0.0 {ui.Color.mix_srgb(ink,th.page,0.22)} else {ink}
+        let step=d*g.stride*37.0
+        let foot=MID+d*62.0*span+step
+        let floor=EYE+104.0-std.f64.max(0.0,step)*0.65-39.0*std.f64.max(0.0,g.hop-0.32)
+        pen.cubic([at(x+38.0*d,y-64.0),at(x+44.0*d,y+18.0),at(foot-26.0*d,floor+36.0),at(foot+20.0*d,floor-4.0)],ui.canvas.StrokeStyle {ink:leg,width:38.0})
+        let sx=x+42.0*d
+        let (ex,ey,wx,wy)=arm(g,target,d,sx,y+16.0,116.0)
+        bend_capsule(mut pen,sx,y+16.0,ex,ey,wx,wy,12.0,leg)
+        disc(mut pen,wx,wy,13.5,leg)
+        if d>0.0 && g.prop>0.01 {
+            let (ax,ay)=target.direction(wx,wy)
+            capsule(mut pen,wx,wy,wx+ax*31.0*g.prop,wy+ay*31.0*g.prop,9.5,ink)
+        }
     }
-    // Iconic sweeping 3B1B π top bar with flared left hook and gentle right wave.
-    pen.cubic([at(x-112.0,y-42.0),at(x-86.0,y-124.0),at(x+44.0,y-50.0),at(x+108.0,y-92.0)],ui.canvas.StrokeStyle {ink:main_c,width:38.0})
-    eyes(mut pen,x+8.0,y-36.0,g,31.0,pose,main_c)
-    if pose=="react" { disc(mut pen,x+8.0,y+20.0,12.0,th.ink) }
-    else {
-        let smile=if pose=="think" || pose=="push" {-8.0} else if pose=="celebrate" {30.0} else {13.0}
-        pen.bezier(at(x-14.0,y+16.0),at(x+6.0,y+16.0+smile),at(x+26.0,y+16.0),ui.canvas.StrokeStyle {ink:th.ink,width:5.5})
+    let tilt=g.head_tilt*14.0
+    pen.cubic([at(x-112.0*span,y-42.0-tilt),at(x-86.0,y-124.0),at(x+44.0,y-50.0),at(x+108.0*span,y-92.0+tilt)],ui.canvas.StrokeStyle {ink,width:38.0})
+    for d in [-1.0f64,1.0f64] {
+        let (cx,cy)=(head.x+d*30.0,head.y+d*tilt*0.32)
+        let (ax,ay)=target.direction(cx,cy)
+        let (px,py)=(cx+11.0*ax*g.gaze,cy+11.0*ay*g.gaze)
+        let r=31.0+2.8*g.mouth_open
+        disc(mut pen,cx,cy,r+3.0,dark)
+        disc(mut pen,cx,cy,r,white)
+        disc(mut pen,px,py,15.0-5.0*g.mouth_open,dark)
+        disc(mut pen,px+4.0,py-5.0,4.5,white)
+        let brow=cy-42.0-9.0*g.mouth_open+5.0*g.eyelid
+        capsule(mut pen,cx-20.0*d,brow+6.0*g.eyelid,cx+20.0*d,brow-6.0*g.eyelid,6.5,dark)
+        if g.eyelid>0.0 { stroke(mut pen,cx-28.0,cy-29.0,cx+28.0,cy-23.0,19.0*g.eyelid,ink) }
     }
+    if g.mouth_open>0.8 { disc(mut pen,x+8.0,y+20.0,12.0,th.ink) }
+    else { bend_capsule(mut pen,x-14.0,y+16.0,x+6.0,y+29.0-20.0*g.eyelid,x+26.0,y+16.0,5.5,th.ink) }
 }
 
-/// Speech or thought balloon fused seamlessly into its tail with zero separating border seam.
-priv fn balloon(cue:Acting,th:Theme,key:str,x:f64,y:f64,side:bool,a:f64,
+// Reserve disjoint lanes for cards (including pins), actors and speech above
+// the caption baseline at 1204. A pair shares the lower lane, facing inward.
+@derive(Copy)
+priv struct Blocking { room:Placement, x:f64, y:f64, size:f64=1.0, above:bool=true }
+priv fn speech(text:str,th:Theme,width:f64)->(Type,Vec<str>,f64) {
+    let t=sized(text,face(40.0,th.strong,th.ink),width,3)
+    let rows=wrap(text,t,width,3)
+    let height=rows.len().to_f64()*t.lead+40.0
+    (t,rows,height)
+}
+
+priv fn blocking(cues:Vec<Acting>,th:Theme)->Blocking {
+    let cue=cues[0]
+    if cues.len()==2 {
+        let bottom=748.0f64
+        for actor in cues {
+            if actor.bubble.is_empty() { continue }
+            let (_,_,h)=speech(actor.bubble,th,408.0)
+            bottom=std.f64.min(bottom,738.0-h)
+        }
+        return Blocking {room:Placement {y:bottom*0.56,scale:bottom/1190.0},x:262.0,y:988.0,size:0.86}
+    }
+    if cue.target=="left" || cue.target=="right" {
+        let right=cue.target=="right"
+        return Blocking {room:Placement {x:if right {360.0} else {720.0},y:650.0,scale:0.63},
+            x:if right {890.0} else {190.0},y:770.0}
+    }
+    let y=match cue.target { "top"=>260.0, "center"=>812.0, _=>990.0 }
+    let room=if cue.target=="top" {Placement {y:842.0,scale:0.6}} else {Placement {y:(y-240.0)*0.56,scale:(y-240.0)/1190.0}}
+    Blocking {room,x:if cue.bubble.is_empty() {MID} else {278.0},y,above:false}
+}
+
+priv fn balloon(cue:Acting,th:Theme,key:str,x:f64,y:f64,above:bool,duo:bool,
                 mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
-    let width=if side {276.0} else {440.0}
-    let t=sized(cue.bubble,face(40.0,th.strong,fg(th,a)),width,3)
-    let rows=wrap(cue.bubble,t,width,3)
-    let h=rows.len().to_f64()*t.lead+44.0
-    let w=std.f64.min(width,wide(cue.bubble,t))+48.0
-    let cx=if side {x} else {x+211.0+w*0.5}
-    let top=if side {y-244.0-h} else {y-h*0.5-28.0}
-    let ink=fg(th,a)
-    let fill=tint(th.page,a)
-    // Paint the rounded-rect body first, then fuse the tail over the seam so zero border cuts across the base.
-    slab(mut view,key,cx-w*0.5,top,w,h,bloodshot.PanelSpec {radius:30.0,fill,border:ink,border_w:4.0})
+    let width=if duo {408.0} else if above {278.0} else {440.0}
+    let (t,rows,h)=speech(cue.bubble,th,width)
+    let w=std.f64.max(112.0,std.f64.min(width,wide(cue.bubble,t))+48.0)
+    let cx=if above {x} else {x+242.0+w*0.5}
+    let top=if above {y-(if duo {238.0} else {264.0})-h} else {y-h*0.5-28.0}
+    let body=box(cx-w*0.5,top,w,h)
+    slab(mut view,key,cx-w*0.5,top,w,h,bloodshot.PanelSpec {radius:28.0,fill:th.page})
     let pen=bloodshot.Sketch.new()
-    let bx=if side {x} else {cx-w*0.5+2.0}
-    let by=if side {top+h-2.0} else {top+h*0.58}
-    let dx=if side {if cue.target=="right" {0.42} else {-0.42}} else {-1.0}
-    let dy=if side {1.0} else {0.36}
+    let edge=ui.canvas.StrokeStyle {ink:th.ink,width:4.0,caps:ui.CAP_ROUND}
+    let (bx,by)=if above {(cx,top+h)} else {(cx-w*0.5,top+h*0.5)}
+    let (dx,dy)=if above {(if x>MID {0.38f64} else {-0.38f64},1.0f64)} else {(-1.0f64,0.36f64)}
     if cue.pose=="think" {
+        pen.round_rect(body,28.0,(0.0,1.0),edge)
         for k in 0..3 {
             let step=20.0+k.to_f64()*20.0
-            let r=11.0-k.to_f64()*2.6
-            disc(mut pen,bx+dx*step,by+dy*step,r+3.5,ink)
-            disc(mut pen,bx+dx*step,by+dy*step,r,fill)
+            let r=10.0-k.to_f64()*2.6
+            disc(mut pen,bx+dx*step,by+dy*step,r+3.5,th.ink)
+            disc(mut pen,bx+dx*step,by+dy*step,r,th.page)
         }
     } else {
-        let half=14.0
-        let tx=bx+dx*40.0
-        let ty=by+dy*40.0
-        let p0x=if side {bx-half} else {bx}
-        let p0y=if side {by} else {by-half}
-        let p1x=if side {bx+half} else {bx}
-        let p1y=if side {by} else {by+half}
-        // Step 1: mask out the bubble border across the tail opening and fill the tail continuously.
-        let in_x=if side {0.0} else {5.0}
-        let in_y=if side {-5.0} else {0.0}
-        stroke(mut pen,p0x+in_x,p0y+in_y,p1x+in_x,p1y+in_y,10.0,fill)
-        for j in 0..15 {
-            let f=j.to_f64()/14.0
-            let sx=p0x+(p1x-p0x)*f
-            let sy=p0y+(p1y-p0y)*f
-            stroke(mut pen,sx+in_x*0.5,sy+in_y*0.5,tx,ty,4.2,fill)
-        }
-        // Step 2: draw the two crisp outer tail edges meeting seamlessly at the tip.
-        stroke(mut pen,p0x,p0y,tx,ty,4.0,ink)
-        stroke(mut pen,p1x,p1y,tx,ty,4.0,ink)
-        disc(mut pen,tx,ty,2.0,ink)
+        // Sketch starts at the top-left tangent. Skip the tail base entirely.
+        let perimeter=2.0*(w+h-112.0)+56.0*std.f64.PI
+        let middle=if above {0.5*perimeter+(w-56.0)*0.5} else {perimeter-(h-56.0)*0.5-14.0*std.f64.PI}
+        pen.round_rect(body,28.0,(0.0,((middle-14.0)/perimeter).to_f32()),edge)
+        pen.round_rect(body,28.0,(((middle+14.0)/perimeter).to_f32(),1.0),edge)
+        let tip=at(bx+dx*40.0,by+dy*40.0)
+        let (u,v)=if above {(14.0f64,0.0f64)} else {(0.0f64,14.0f64)}
+        let tail:Vec<ui.canvas.Pt> = [at(bx-u,by-v),tip,at(bx+u,by+v)]
+        stage.fill_polygon(tail.view_of(),th.page,1.0)
+        pen.path(tail.view_of(),bloodshot.PathTrimOptions {},edge)
     }
     view.canvas("$key.tail",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
-    for i in 0..rows.len() {
-        readout(mut view,mut stage,"$key.$i",rows[i],cx,top+20.0+t.lead*i.to_f64(),width,t)
-    }
+    for i in 0..rows.len() { readout(mut view,mut stage,"$key.$i",rows[i],cx,top+18.0+t.lead*i.to_f64(),width,t) }
 }
 
-priv fn draw_rig(mut pen:bloodshot.Sketch,rig:str,th:Theme,g:Gesture,pose:str) {
-    if rig=="stick" { stick_figure(mut pen,th,g,pose) }
-    else if rig=="ponytail" { ponytail_figure(mut pen,th,g,pose) }
-    else if rig=="hat" { hat_figure(mut pen,th,g,pose) }
-    else if rig=="bird" { stage_bird(mut pen,th,g,pose,false) }
-    else if rig=="bird2" { stage_bird(mut pen,th,g,pose,true) }
-    else if rig=="pi2" { pi_figure(mut pen,th,g,pose,true) }
-    else { pi_figure(mut pen,th,g,pose,false) }
-}
-
-priv fn perform(cue:Acting,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+priv struct Player { g:Pose, head:Aim, x:f64, y:f64, facing:f64, alpha:f64 }
+priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let cues=card.acting
+    let duo=cues.len()==2
+    let plan=blocking(cues,p.th)
     let age=p.frame-card.frame.to_f64()
-    let enter=ease(age,0.0,10.0)
-    let a=p.body*enter*ease(end-p.frame,0.0,9.0)
     let th=p.th.blend(p.th.on("accent"),p.flood)
-    let side=cue.target=="left" || cue.target=="right"
-    let x=if side {if cue.target=="left" {196.0} else {884.0}} else if cue.bubble.is_empty() {MID} else {305.0}
-    let y=if side {if cue.bubble.is_empty() {680.0} else {778.0}} else if cue.target=="top" {278.0} else if cue.target=="center" {792.0} else {982.0}
-    let drift=if cue.pose=="walk" {60.0*ease(age,0.0,end-card.frame.to_f64())-30.0} else {0.0}
-    let k=if cue.target=="right" {-1.0} else {1.0}
-    let pen=bloodshot.Sketch.new()
-    let g=gesture(cue.pose,age)
-    draw_rig(mut pen,cue.rig,th,g,cue.pose)
-    let key="actor.${card.line}"
-    stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),
-        tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+26.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
-    view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
-    stage.layer_end(view)
-    if !cue.bubble.is_empty() {
-        balloon(cue,th,"$key.bubble",x,y,side,a*ease(age,7.0,9.0),mut view,mut stage)
-    }
-}
-
-/// Render one or two interacting actors on stage with non-overlapping fused speech bubbles.
-priv fn perform_cast(cues:Vec<Acting>,card:Event,p:Page,end:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
-    if cues.len()==1 {
-        perform(cues[0],card,p,end,mut view,mut stage)
-        return
-    }
-    let age=p.frame-card.frame.to_f64()
-    let enter=ease(age,0.0,10.0)
-    let a=p.body*enter*ease(end-p.frame,0.0,9.0)
-    let th=p.th.blend(p.th.on("accent"),p.flood)
-    let both_talk=!cues[0].bubble.is_empty() && !cues[1].bubble.is_empty()
+    let (prev,_)=card_at(s,p.since,card.frame.to_f64()-0.5)
+    let (next,_)=card_at(s,p.since,end)
+    let cast=Vec.new<Player>()
+    let right=cues[0].target=="right" || (duo && cues[1].target=="left")
     for i in 0..cues.len() {
         let cue=cues[i]
-        let is_right=cue.target=="right" || (cue.target!="left" && i==1)
-        let x=if is_right {828.0} else {252.0}
-        let y=962.0
-        let k=if is_right {-0.86} else {0.86}
-        let drift=if cue.pose=="walk" {42.0*ease(age,0.0,end-card.frame.to_f64())-21.0} else {0.0}
+        let prior=Pose {gaze:0.0}
+        let enter=ease(age,0.0,10.0)
+        let leave=ease(end-p.frame,0.0,9.0)
+        for old in prev.acting {
+            if old.rig!=cue.rig { continue }
+            prior=pose_at(old.pose,(card.frame-prev.frame).to_f64())
+            if old.target==cue.target && prev.acting.len()==cues.len() { enter=1.0; break }
+        }
+        for new in next.acting {
+            if new.rig==cue.rig && new.target==cue.target && next.acting.len()==cues.len() && next.frame>card.frame { leave=1.0 }
+        }
+        let g=transition(prior,pose_at(cue.pose,age),spring(age,0.0,th))
+        let facing=if right==(i==0) {-1.0} else {1.0}
+        let drift=if cue.pose=="walk" {60.0*ease(age,0.0,end-card.frame.to_f64())-30.0} else {0.0}
+        let x=(if duo {MID-facing*(MID-plan.x)} else {plan.x})+facing*drift*plan.size
+        let y=plan.y+22.0*(1.0-enter)
+        let hy=EYE-39.0*g.hop
+        let head=if cue.rig.starts_with("bird") {Aim {x:MID+14.0+38.0*g.spine_lean+8.0*g.head_tilt,y:hy-68.0}}
+            else if cue.rig.starts_with("pi") {Aim {x:MID+8.0+42.0*g.spine_lean,y:hy-36.0}}
+            else {Aim {x:MID+42.0*g.spine_lean+20.0*g.head_tilt,y:hy-94.0}}
+        cast.push(Player {g,head,x,y,facing,alpha:p.body*enter*leave})
+    }
+    for i in 0..cues.len() {
+        let cue=cues[i]
+        let a=cast[i]
+        let k=a.facing*plan.size
+        let goal=if duo {
+            let b=cast[1-i]
+            Aim {x:b.x+b.facing*plan.size*(b.head.x-MID),y:b.y+plan.size*(b.head.y-EYE)}
+        } else {mark}
+        let target=Aim {x:MID+(goal.x-a.x)/k,y:EYE+(goal.y-a.y)/plan.size}
         let pen=bloodshot.Sketch.new()
-        let g=gesture(cue.pose,age)
-        draw_rig(mut pen,cue.rig,th,g,cue.pose)
+        if cue.rig.starts_with("bird") { bird_figure(mut pen,a.g,target,a.head,cue.rig=="bird2") }
+        else if cue.rig.starts_with("pi") { pi_figure(mut pen,th,a.g,target,a.head,cue.rig=="pi2") }
+        else { stick_figure(mut pen,th,a.g,target,a.head,cue.rig) }
         let key="actor.${card.line}.$i"
-        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),sy:0.86f32,
-            tx:(x-MID+k*drift).to_f32(),ty:(y-EYE+22.0*(1.0-enter)).to_f32(),opacity:a.to_f32()})
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),sy:plan.size.to_f32(),
+            tx:(a.x-MID).to_f32(),ty:(a.y-EYE).to_f32(),opacity:a.alpha.to_f32()})
         view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
         stage.layer_end(view)
         if !cue.bubble.is_empty() {
-            let delay=if both_talk && i==1 {15.0} else {7.0}
-            let b_x=if is_right {806.0} else {274.0}
-            let b_y=990.0
-            let placed=Acting {rig:cue.rig.clone(),pose:cue.pose.clone(),target:if is_right {"right"} else {"left"},bubble:cue.bubble.clone()}
-            balloon(placed,th,"$key.bubble",b_x,b_y,true,a*ease(age,delay,9.0),mut view,mut stage)
+            let delay=if i==1 && !cues[0].bubble.is_empty() {15.0} else {7.0}
+            stage.layer_begin(view,bloodshot.gpu.LayerTransform {opacity:(p.body*ease(age,delay,9.0)*ease(end-p.frame,0.0,8.0)).to_f32()})
+            balloon(cue,th,"$key.bubble",if duo {MID-a.facing*(MID-plan.x)} else {plan.x},plan.y,plan.above,duo,mut view,mut stage)
+            stage.layer_end(view)
         }
     }
 }

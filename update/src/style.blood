@@ -4,17 +4,17 @@ namespace bloodshot.pulse
 /// and never re-rolls its shape between frames or shutter samples.
 priv fn hand_line(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f64,b:f64,size:f64,color:ui.Color) {
     let (dx,dy)=(r-x,b-y)
-    let length=std.f64.sqrt(dx*dx+dy*dy)
+    let length=std.f64.hypot(dx,dy)
     if length<0.01 { return }
-    let wobble=std.f64.min(5.6,length*0.029)
+    let wobble=std.f64.min(5.6/length,0.029)
     let bends:[f64;5] = [0.9,-0.6,1.15,-0.75,0.52]
     let prev=at(x,y)
     for i in 0..5 {
         let u=(i.to_f64()+0.5)/5.0
         let v=(i+1).to_f64()/5.0
-        let off=bends[i]*wobble/length
+        let off=bends[i]*wobble
         let tip=at(x+dx*v,y+dy*v)
-        pen.bezier(prev,at(x+dx*u-dy*off,y+dy*u+dx*off),tip,ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
+        pen.bezier(prev,at(x+dx*u-dy*off,y+dy*u+dx*off),tip,ui.canvas.StrokeStyle {ink:color,width:size.to_f32(),caps:ui.CAP_ROUND})
         prev=tip
     }
 }
@@ -84,6 +84,5 @@ priv fn orbit(mut pen:bloodshot.Sketch,th:Theme,a:f64) {
 
 /// Theme artwork stays behind the stage. Only an actor cue casts a character.
 priv fn artwork(p:Page,mut pen:bloodshot.Sketch) {
-    if p.th.idiom==.Drafting { drafting(mut pen,p.th,p.body) }
-    if p.th.idiom==.Vector { orbit(mut pen,p.th,p.body) }
+    if p.th.idiom==.Drafting { drafting(mut pen,p.th,p.body) } else { orbit(mut pen,p.th,p.body) }
 }

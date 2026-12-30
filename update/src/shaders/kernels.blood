@@ -366,36 +366,45 @@ kernel void px_focus(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [
     float dim = clamp(u.params[8], 0.0f, 0.92f);
     float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
     float band = max(u.params[10], 4.0f);
-    float sd = px_rbox_sdf(pt, center, half_sz, rad);
+    bool mono = u.params[11] > 0.5f;
+    bool has_box = u.params[4] > 0.5f && u.params[5] > 0.5f;
     float2 px = float2(samplePt.pixel) + 0.5f;
     float2 lo = float2(float(u.x0) + 0.5f, float(u.y0) + 0.5f);
     float2 hi = float2(float(u.x0 + u.rw) - 0.5f, float(u.y0 + u.rh) - 0.5f);
     float4 own4 = px_tap(src, px, u);
     float3 col = bm_to_lin(own4.rgb);
-    if (sd > 0.0f && gain > 0.001f) {
-        float falloff = smoothstep(0.0f, band, sd) * gain;
-        float blur_r = sigma * falloff * sc;
-        if (blur_r > 0.35f) {
-            float3 acc = col * 1.0f;
-            float wsum = 1.0f;
-            const int TAPS = 20;
-            const float GOLDEN = 2.39996323f;
-            for (int i = 0; i < TAPS; i++) {
-                float frac = sqrt((float(i) + 0.5f) / float(TAPS));
-                float ang = float(i) * GOLDEN;
-                float2 off = float2(cos(ang), sin(ang)) * (frac * blur_r);
-                float2 tap = clamp(px + off, lo, hi);
-                float w = exp(-1.8f * frac * frac);
-                acc += bm_to_lin(px_tap(src, tap, u).rgb) * w;
-                wsum += w;
+    if (has_box) {
+        float sd = px_rbox_sdf(pt, center, half_sz, rad);
+        if (sd > 0.0f && gain > 0.001f) {
+            float falloff = smoothstep(0.0f, band, sd) * gain;
+            float blur_r = sigma * falloff * sc;
+            if (blur_r > 0.35f) {
+                float3 acc = col * 1.0f;
+                float wsum = 1.0f;
+                const int TAPS = 20;
+                const float GOLDEN = 2.39996323f;
+                for (int i = 0; i < TAPS; i++) {
+                    float frac = sqrt((float(i) + 0.5f) / float(TAPS));
+                    float ang = float(i) * GOLDEN;
+                    float2 off = float2(cos(ang), sin(ang)) * (frac * blur_r);
+                    float2 tap = clamp(px + off, lo, hi);
+                    float w = exp(-1.8f * frac * frac);
+                    acc += bm_to_lin(px_tap(src, tap, u).rgb) * w;
+                    wsum += w;
+                }
+                col = acc / wsum;
             }
-            col = acc / wsum;
+            if (mono) col = float3(px_lum(col));
+            col = mix(col, page, dim * falloff);
+        } else if (mono) {
+            col = float3(px_lum(col));
         }
-        col = mix(col, page, dim * falloff);
+        // Crisp 2 pt accent rim right along the focus boundary.
+        float rim = clamp(1.0f - abs(sd) / 2.2f, 0.0f, 1.0f) * gain * 0.92f;
+        col = mix(col, accent, rim);
+    } else if (mono) {
+        col = float3(px_lum(col));
     }
-    // Crisp 2 pt accent rim right along the focus boundary.
-    float rim = clamp(1.0f - abs(sd) / 2.2f, 0.0f, 1.0f) * gain * 0.92f;
-    col = mix(col, accent, rim);
     float dither = (bm_ign(float2(samplePt.pixel)) - 0.5f) * (1.0f / 255.0f);
     float3 out = clamp(bm_to_srgb(max(col, 0.0f)) + dither, 0.0f, 1.0f);
     img[samplePt.idx] = uchar4(uchar(out.z * 255.0f + 0.5f), uchar(out.y * 255.0f + 0.5f), uchar(out.x * 255.0f + 0.5f), 255u);

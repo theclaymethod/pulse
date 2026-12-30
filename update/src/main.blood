@@ -283,7 +283,9 @@ pub fn main() -> u8 {
                 let source=if fx.heard.measured {"heard in the soundtrack"} else {"placed on the cues, with no soundtrack to hear"}
                 std.sys.Stdio.eprintln("Shaders · $beats $source")
             }
-            if voice.focus!="flat" {
+            let has_rig=false
+            for e in story.events { if e.kind=="rig" { has_rig=true; break } }
+            if has_rig || voice.focus!="flat" {
                 let fid=shaders.add(focus_kernel()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register focus shader"} }
                 fx.focus_id=bloodshot.gpu.SCENE_SHADER_BASE+fid.index().to_u32()
             }

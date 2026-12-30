@@ -34,6 +34,16 @@ fn plan(args: Vec<str>, root: str) -> Option<Route>
         return .Some(Route {program:"$root/delivery/program",args:args.clone(),logged})
     }
     if command == "update" { return .Some(Route { program: "$root/update/program", args: args.slice(1,args.len()), logged }) }
+    if command == "sound" {
+        let forwarded = Vec.new<str>()
+        for i in 1..args.len() {
+            let a = args[i]
+            if a == "--in" { forwarded.push("--rescore") }
+            else if a.starts_with("--in=") { forwarded.push("--rescore=${a[5..a.len()]}") }
+            else { forwarded.push(a.clone()) }
+        }
+        return .Some(Route { program: "$root/update/program", args: move forwarded, logged })
+    }
     let film = Route { program: "$root/pulse/pulse", args: args.clone(), logged: false }
     if is_film_command(command) { return .Some(film) }
     if command == "check" || command == "render" || command == "trace" || command == "export" {

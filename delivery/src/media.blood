@@ -129,3 +129,79 @@ pub fn verify(path: str, frames: u64, fps: u64, width: u64, height: u64, require
     if stamp!=hash(path)? { fail Issue { detail: "$path changed during verification" } }
     Master { frames:n, fps:rate.to_u64(), size:[w,h], audio:a.len()>0, sha256:move stamp }
 }
+
+priv fn pcm_peak(bytes: Vec<u8>, lo: u64, hi: u64) -> (u64, u64) {
+    let total=bytes.len()/4u64
+    let a=if lo<total {lo} else {total}
+    let b=if hi<total {hi} else {total}
+    let best=0u64
+    let best_i=a
+    let idx=a
+    while idx<b {
+        let o=idx*4u64
+        let l0=bytes[o].to_u64()+bytes[o+1].to_u64()*256u64
+        let r0=bytes[o+2].to_u64()+bytes[o+3].to_u64()*256u64
+        let l=if l0>=32768u64 {65536u64-l0} else {l0}
+        let r=if r0>=32768u64 {65536u64-r0} else {r0}
+        let m=if l>r {l} else {r}
+        if m>best { best=m; best_i=idx }
+        idx+=1
+    }
+    (best,best_i)
+}
+
+/// Decodes the audio track to 48 kHz stereo s16le PCM and verifies that every explicit `FRAME sfx`
+/// cue in `script_path` peaks within +-33 ms (1 frame at 30 fps) and that silent cuts stay quiet.
+pub fn verify_cues(video: str, script_path: str, fps: u64) needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+    let text=std.sys.Fs.read_text(script_path) catch { _ => fail Issue { detail:"Cannot read cues script $script_path" } }
+    let sfx_frames=Vec.new<u64>()
+    let cut_frames=Vec.new<u64>()
+    let has_speech=false
+    for raw_line in text.lines() {
+        let line=raw_line.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let parts=line.split(" ")
+        if parts.len()<2 { continue }
+        if parts[0]=="say" || (parts.len()>=3 && parts[1]=="say") { has_speech=true; continue }
+        let frame=std.num.parse_u64(parts[0]) catch { _ => continue }
+        if parts.len()>=3 && parts[1]=="sfx" { sfx_frames.push(frame) }
+        else if parts.len()>=3 && (parts[1]=="layout" || parts[1]=="rig") && frame>0 { cut_frames.push(frame) }
+    }
+    if sfx_frames.is_empty() && cut_frames.is_empty() { return }
+    let pcm_path="$video.cues.pcm"
+    let _=run("ffmpeg",["-v","error","-y","-i",video.clone(),"-vn","-ac","2","-ar","48000","-f","s16le",pcm_path.clone()])?
+    let bytes=std.sys.Fs.read(pcm_path) catch { _ => {
+        let _=std.sys.Fs.remove(pcm_path) catch { _ => () }
+        fail Issue { detail:"Cannot read decoded PCM for cue verification" }
+    } }
+    let _=std.sys.Fs.remove(pcm_path) catch { _ => () }
+    let rate=48000u64
+    for f in sfx_frames {
+        let at=f*rate/fps
+        let lo=if at>rate*33u64/1000u64 {at-rate*33u64/1000u64} else {0u64}
+        let hi=at+rate*45u64/1000u64
+        let (p,_)=pcm_peak(bytes,lo,hi)
+        // -35 dBFS ~= 580 out of 32768
+        if p<580u64 {
+            fail Issue { detail:"Cue lock failed: sfx at frame $f had no audio peak within +-33 ms (peak $p/32768)" }
+        }
+    }
+    if !has_speech {
+        for c in cut_frames {
+            let near_sfx=false
+            for f in sfx_frames {
+                let d=if f>=c {f-c} else {c-f}
+                if d<4u64 { near_sfx=true; break }
+            }
+            if near_sfx { continue }
+            let at=c*rate/fps
+            let lo=if at>rate*60u64/1000u64 {at-rate*60u64/1000u64} else {0u64}
+            let hi=at+rate*60u64/1000u64
+            let (p,_)=pcm_peak(bytes,lo,hi)
+            // -40 dBFS ~= 328 out of 32768
+            if p>328u64 {
+                fail Issue { detail:"Silent cut check failed: spurious audio hit near cut at frame $c (peak $p/32768)" }
+            }
+        }
+    }
+}

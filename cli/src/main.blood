@@ -2,10 +2,11 @@ namespace pulse_cli
 
 const HELP: str = r#"usage: pulse COMMAND [ARGS]
 
-Delivery verify MOVIE [--frames N] [--audio], deliver FILM -o DIR
-Explain  update FILE [--check | -o FILM.mp4 [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
+Delivery verify MOVIE [--frames N] [--audio] [--cues SCRIPT], deliver FILM -o DIR
+Explain  update FILE [--check | --stills SHEET.png | -o FILM.mp4 [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE] [--focus-mode dof8|dim|flat]]
          Explainers and work updates from a short script. update --help prints the whole format.
-Audio    speak TEXT -o TAKE.wav [--rate 0.5..2.5] [--timings], align AUDIO_OR_MP4 [--json]
+Audio    sound SCRIPT --in IN.mp4 -o OUT.mp4 [--voice ...] [--no-sfx] (stream-copy audio rescore)
+         speak TEXT -o TAKE.wav [--rate 0.5..2.5] [--timings], align AUDIO_OR_MP4 [--json]
 Design   bleed inspect|tokens|emit-bloodshot DESIGN.bleed [OPTIONS]
 Films    catalog, parts, graphics, templates, project, patch, plan, score, lines,
          script, record, preview, review, diff, timeline, inspect, why,
@@ -50,7 +51,7 @@ fn dispatch(args: Vec<str>) -> u8
         return 0
     }
     if command == "--version" {
-        std.sys.Stdio.write_out("Pulse v2.3.1\n")?
+        std.sys.Stdio.write_out("Pulse v2.4.0\n")?
         return 0
     }
     if command == "eval" && args.len() > 1 && is_review_action(args[1]) {

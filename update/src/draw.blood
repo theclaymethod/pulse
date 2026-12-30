@@ -2197,7 +2197,11 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
     if camera.scale>1.0 {
         stage.image_clipped(still.slot,box(camera.x,camera.y,w,h),box(bx,by,bw,bh),opacity.to_f32(),false)
     } else { stage.image(still.slot,box(bx,by,bw,bh),opacity.to_f32()) }
-    if active==0 { return }
+    let is_mono=shot.surface=="mono"
+    if active==0 {
+        if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
+        return
+    }
     let e=s.events[active-1]
     let q=e.data[0].values
     let x=camera.x+w*q[0]
@@ -2210,17 +2214,23 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         let t=std.f64.max(by,y)
         let r=std.f64.min(bx+bw,x+q[2]*w)
         let b=std.f64.min(by+bh,y+q[3]*h)
-        if r<=l || b<=t { return }
+        if r<=l || b<=t {
+            if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
+            return
+        }
         let rect=box(l,t,r-l,b-t)
         let radius=std.f64.min(12.0,std.f64.min(r-l,b-t)*0.25)
         if fx.focus_id!=0u32 && fx.focus_mode!="flat" {
-            fx.focus_rect(box(bx,by,bw,bh),rect,radius,th.page,th.accent,g,p.frame,mut stage)
+            fx.focus_rect(box(bx,by,bw,bh),rect,radius,th.page,th.accent,g,is_mono,mut stage)
         } else {
+            if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
             pen.round_rect(rect,radius.to_f32(),(0.0,1.0),ui.canvas.StrokeStyle {ink:tint(th.page,0.9*g),width:10.0})
             pen.round_rect(rect,radius.to_f32(),(0.0,1.0),ui.canvas.StrokeStyle {ink:hot(th,g),width:5.0})
         }
-    } else if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return }
-    else if e.kind=="type" {
+    } else {
+        if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
+        if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return }
+        if e.kind=="type" {
         let u=unit((p.frame+1.0-born)/((e.until-e.frame).to_f64()*0.80))
         let shown=prefix_chars(e.to,std.num.max(1u64,(chars(e.to).to_f64()*u).to_u64()))
         let font=face(34.0,ui.FACE_MONO,fg(th,g))
@@ -2268,6 +2278,7 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         }
         view.canvas("pointer",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(outline,mut c)})
         stage.layer_end(view)
+        }
     }
     put(mut view,mut stage,"walklabel",e.to,LEFT,label_y,MEASURE,face(36.0,th.strong,hot(th,g)))
 }

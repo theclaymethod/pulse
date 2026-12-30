@@ -159,10 +159,17 @@ priv fn serif_slot(text:str,i:u64)->u64 {
     }
     78
 }
-/// The width of a line. The built-in faces are measured by the engine. A serif line is the sum of
-/// its glyphs, so each word is as wide as it is drawn.
+/// The width of a line. macOS measures the built-in faces with the SF Pro tables the engine draws
+/// with. Linux draws those faces with the host sans, so it measures that face. A serif line is the
+/// sum of its glyphs, so each word is as wide as it is drawn.
 priv fn wide(text:str,t:Type)->f64 {
-    if t.face<SERIF { return bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64() }
+    if t.face<SERIF {
+        if std.os.target_os()==0u8 {
+            let host=linux_wide(text,t.pt,t.face)
+            if host>=0.0 { return host }
+        }
+        return bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.face,0.0).to_f64()
+    }
     let em=0u64
     let i=0u64
     while i<text.len() {

@@ -6,6 +6,9 @@ pub const GUIDE: str = "A script is plain text, one cue per line. Write the pict
   pulse update FILE --check --voice edge:en-US-AvaMultilingualNeural [-o FILM.mp4]
                                   measures the take and checks the exact frame count without video
   pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
+  pulse update FILE --check -o FILM.mp4 --voice gemini:Kore --rate +60%
+  gemini:VOICE uses Gemini 3.8 Flash Lite TTS. gemini-full:VOICE uses Gemini 3.8 Flash TTS.
+  Set GEMINI_API_KEY, ~/.config/gemini/api_key or keychain service GEMINI_API_KEY.
 
 OPEN WITH
   explain TITLE        an explainer. The title names the film and is not drawn. Nothing else is required.
@@ -54,6 +57,9 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
                        Not before a stamp, which floods the page by itself.
   goal, change, mechanism, criterion, limit, decision TEXT   the statements of an update, one card each
   proof FILE LINE      one whole line of FILE, which sits beside the script. It must match exactly.
+  replay FILE [N]      reveal the first N nonempty rows, or all rows. Use START..END for a range.
+                       Reads CLI output, JSON objects or arrays, and JSONL. highlight N selects
+                       a row in the selection. Both the range and highlight count from 1.
 
 KEEP A CARD    on the kinetic stage
   keep ID              pin the preceding card across cuts. Reuse ID to replace it. Up to two pins.
@@ -72,7 +78,12 @@ PAGES    a picture with structure. Writing the cue cuts to its page. Use one onl
   rig PATH [CAPTION]   a still (.png, .jpg) or clip (.mp4, .mov, .webm) from the project. Over it:
                        loupe X Y W H [LABEL] zooms on a box, in percent. hud CELL | CELL shows
                        readouts, * lights one. wire LABEL X Y ties a readout to a point.
-                       A clip freezes on the frame where its first loupe or wire lands.
+                       The following cues use fractions of the image from 0 to 1, from top left.
+  highlight X Y W H [LABEL]   outline a region inside the image
+  click X Y [LABEL]    glide and press with a ring and a click sound
+  type X Y TEXT        type into an overlay at the chosen point
+  zoom X Y SCALE       push in on a point, e.g. zoom 0.5 0.3 2. Use 1 to reset.
+                       Clips freeze at the first walkthrough cue, loupe or wire.
   headline TEXT        retitle a page. A page opens under the last hook or statement.
   layout kinetic       back to cards. Any card cue does this by itself.
 

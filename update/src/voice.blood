@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-pub struct Voice { name: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
+pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
 priv const GAP_FRAMES: u64 = 3
@@ -36,10 +36,12 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
             let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {i+=1; args[i].clone()} else {""}
             if value.is_empty() { fail refuse("$name needs a value") }
             if name=="--rate" { v.rate=percent(value)? } else if name=="--theme" { v.theme=value.clone() } else {
-                if !value.starts_with("edge:") || value.len()<6 || value.contains(" ") {
-                    fail refuse("Give --voice as edge:VOICE, such as edge:en-US-AndrewMultilingualNeural, got $value")
+                let parts=value.split(":")
+                if parts.len()!=2 || !"edge gemini gemini-full".split(" ").contains(parts[0]) || parts[1].trim().is_empty() || value.contains(" ") {
+                    fail refuse("Give --voice as edge:VOICE, gemini:VOICE or gemini-full:VOICE, such as gemini:Kore, got $value")
                 }
-                v.name=value[5..value.len()].clone()
+                v.model=if parts[0]=="gemini" {"gemini-3.8-flash-lite-tts"} else if parts[0]=="gemini-full" {"gemini-3.8-flash-tts"} else {""}
+                v.name=parts[1].clone()
             }
         } else if arg=="--check" {
             v.rest.push("--lint")
@@ -164,6 +166,101 @@ pub fn guess(s: Story, rate: str) -> Vec<u64> {
     out
 }
 
+priv fn gemini_key() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Issue } {
+    let key=std.sys.Env.var("GEMINI_API_KEY") ?? ""
+    if !key.trim().is_empty() { return key.trim().clone() }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        let saved=std.sys.Fs.read_text("$home/.config/gemini/api_key") ?? ""
+        if !saved.trim().is_empty() { return saved.trim().clone() }
+    }
+    let cmd=std.sys.command("/usr/bin/security")
+    cmd.args=["find-generic-password","-s","GEMINI_API_KEY","-w"]
+    let stored=try { std.sys.Process.run(cmd)?.stdout.trim().clone() } catch { _ => "" }
+    if !stored.is_empty() { return stored }
+    fail refuse("Gemini TTS needs GEMINI_API_KEY. Set it in the environment, ~/.config/gemini/api_key or a macOS keychain item with service GEMINI_API_KEY")
+}
+
+/// Keep the key out of argv, disk and diagnostics. A WAV can carry provenance chunks after
+/// its audio. Only a raw L16 response should be passed through the s16le demuxer.
+priv fn gemini_audio(v:Voice,key:str,text:str,line:u64) -> (Vec<u8>,str) needs { std.sys.Process } fails { Issue } {
+    let cmd=std.sys.command("curl")
+    cmd.env=.Some(["GEMINI_API_KEY=$key"])
+    let prompt=std.json.encode(text.clone())
+    let name=std.json.encode(v.name.clone())
+    let body="{\"contents\":[{\"parts\":[{\"text\":$prompt}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":$name}}}}}"
+    cmd.args=["-q","-sS","--max-time","90","--retry","2","--variable","%GEMINI_API_KEY",
+        "--expand-header","x-goog-api-key: {{GEMINI_API_KEY}}","-H","Content-Type: application/json",
+        "--data-binary",body,"https://generativelanguage.googleapis.com/v1beta/models/${v.model}:generateContent"]
+    let bad=Issue {line,code:"U2",detail:"Gemini TTS returned no audio for ${v.model} / ${v.name}"}
+    let res=std.sys.Process.run(cmd) catch { _ => fail Issue {line,code:"U2",detail:"Cannot reach Gemini TTS. Check the network and install curl 8.3 or later"} }
+    let doc=std.json.Doc.parse(res.stdout) catch { _ => fail bad }
+    let root=doc.root()
+    if root.get("error") is .Some(err) {
+        let status=if err.get("status") is .Some(code) {code.as_str() ?? "unknown"} else {"unknown"}
+        fail Issue {line,code:"U2",detail:"Gemini TTS refused ${v.model} / ${v.name} ($status). Check the API key, voice and quota"}
+    }
+    let list=root.get("candidates") ?? fail bad
+    let first=list.at(0) ?? fail bad
+    let content=first.get("content") ?? fail bad
+    let parts=content.get("parts") ?? fail bad
+    for i in 0..parts.len() {
+        let part=parts.at(i) ?? fail bad
+        let data=part.get("inlineData") ?? continue
+        let mime=data.get("mimeType") ?? fail bad
+        let kind=mime.as_str() ?? fail bad
+        let format=if kind.starts_with("audio/wav") || kind.starts_with("audio/x-wav") {"wav"}
+            else if kind.starts_with("audio/L16") || kind.starts_with("audio/pcm") {"s16le"}
+            else {fail Issue {line,code:"U2",detail:"Gemini TTS returned an unsupported audio format, expected WAV or 24 kHz PCM"}}
+        let encoded=data.get("data") ?? fail bad
+        let raw=encoded.as_str() ?? fail bad
+        if raw.is_empty() { fail bad }
+        let bytes=std.enc.base64_decode_vec_with(std.bytes.of_str(raw).view_of(),.Standard,.Strict) catch { _ => fail bad }
+        return (move bytes,format)
+    }
+    fail bad
+}
+
+/// One request per cue gives exact sample boundaries without estimating word timings.
+priv fn gemini_take(lines:Vec<Event>,v:Voice,folder:str,script:str) -> Vec<u64> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Issue } {
+    let tempo=speed(v.rate)
+    if tempo<0.5 || tempo>2.0 { fail refuse("Gemini --rate must be between -50% and +100%") }
+    let lengths=Vec.new<u64>()
+    let key=""
+    for i in 0..lines.len() {
+        let e=lines[i]
+        let dry="$folder/line$i.wav"
+        let tag="$folder/line$i.gemini"
+        let text=speakable(e.from)
+        let asked="audio2 ${v.model} ${v.name} ${v.rate}\n$text"
+        let cached=(std.sys.Fs.read_text(tag) ?? "")==asked && (std.sys.Fs.exists(dry) ?? false)
+        if !cached {
+            if key.is_empty() {
+                key=gemini_key()?
+                std.sys.Stdio.eprintln("Speaking with ${v.model} / ${v.name} at ${v.rate}...")
+                std.sys.write_text("$folder/script.txt","") catch { _ => fail refuse("Cannot invalidate $folder/script.txt") }
+            }
+            let (raw,format)=gemini_audio(v,key,text,e.line)?
+            let input="$folder/line$i.source.$format"
+            std.sys.Fs.write(input,raw) catch { _ => fail refuse("Cannot write $input") }
+            std.sys.write_text(tag,"") catch { _ => fail refuse("Cannot invalidate $tag") }
+            let trim="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.03"
+            let args:Vec<str> = ["-v","error","-y","-f",format.clone()]
+            if format=="s16le" { for a in ["-ar","24000","-ac","1"] { args.push(a.clone()) } }
+            for a in ["-i",input.clone(),"-af","$trim,areverse,$trim,areverse,atempo=$tempo,aresample=$RATE","-ac","1","-c:a","pcm_s16le",dry.clone()] { args.push(a.clone()) }
+            let _=run("ffmpeg",args,e.line)?
+            std.sys.Fs.remove(input) catch { _ => fail refuse("Cannot remove $input") }
+        }
+        let probe=run("ffprobe",["-v","error","-show_entries","stream=duration_ts","-of","csv=p=0",dry.clone()],e.line)?
+        let size=std.num.parse_u64(probe.stdout.trim()) ?? 0
+        if size==0 { fail Issue {line:e.line,code:"U2",detail:"Gemini TTS returned no speech for this line"} }
+        if !cached { std.sys.write_text(tag,asked) catch { _ => fail refuse("Cannot write $tag") } }
+        lengths.push(size)
+    }
+    if key.is_empty() { std.sys.Stdio.eprintln("Using cached narration...") }
+    std.sys.write_text("$folder/script.txt","${v.model} ${v.name} ${v.rate}\n$script") catch { _ => fail refuse("Cannot write $folder/script.txt") }
+    lengths
+}
+
 /// Speaks the script once and keeps the take in FILM.voice, so a render with the same script, voice
 /// and rate does not ask Edge again. Cuts the take where Edge marks each sentence and returns the
 /// length of every line in samples.
@@ -180,6 +277,7 @@ pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env
         if !(text.ends_with(".") || text.ends_with("!") || text.ends_with("?")) { script.push(".") }
         script.push("\n")
     }
+    if !v.model.is_empty() { return gemini_take(lines,v,folder,script)? }
     let asked="${v.name} ${v.rate}\n$script"
     let cached=(std.sys.Fs.read_text("$folder/script.txt") ?? "")==asked
         && (std.sys.Fs.exists("$folder/take.mp3") ?? false) && (std.sys.Fs.exists("$folder/take.srt") ?? false)
@@ -216,6 +314,8 @@ pub fn take(s: Story, v: Voice) -> Vec<u64> needs { std.sys.Process, std.sys.Env
         let dry="$folder/line$i.wav"
         let trim="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.01"
         if !cached || !(std.sys.Fs.exists(dry) ?? false) {
+            let tag="$folder/line$i.gemini"
+            if std.sys.Fs.exists(tag) ?? false { std.sys.Fs.remove(tag) catch { _ => fail refuse("Cannot invalidate $tag") } }
             let _=run("ffmpeg",["-v","error","-y","-i","$folder/take.mp3","-af","aresample=$RATE,atrim=start_sample=${starts[first]}:end_sample=${ends[cue-1]},$trim,areverse,$trim,areverse","-ac","1","-c:a","pcm_s16le",dry.clone()],e.line)?
         }
         let probe=run("ffprobe",["-v","error","-show_entries","stream=duration_ts","-of","csv=p=0",dry.clone()],e.line)?
@@ -297,13 +397,16 @@ pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, st
         mixed.push("[a$i]")
     }
     let hits=0u64
+    let manual=false
     if v.sfx && !s.sounds.is_empty() {
         for cue in s.sounds {
+            if !cue.automatic { manual=true }
             graph.push("${effect(cue.kind)},adelay=${cue.frame*RATE/30}S:all=1[h$hits];")
             mixed.push("[h$hits]")
             hits+=1
         }
-    } else if v.sfx && !lines.is_empty() {
+    }
+    if v.sfx && !manual && !lines.is_empty() {
         let heard=0u64
         for e in s.events {
             if e.frame==0 || e.frame==heard || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || e.kind=="layout") { continue }
@@ -337,10 +440,12 @@ pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, st
     }
     // loudnorm needs a 400 ms block. Repeat shorter mixes only in the meter.
     let pad=if total<RATE*4/10 {"aloop=loop=12:size=$total,"} else {""}
+    // Catch inter-sample peaks in Gemini speech before the encoder sees the 48 kHz mix.
+    let limiter=if v.model.is_empty() {LIMITER} else {"aresample=192000,$LIMITER,aresample=$RATE"}
     let gain=0.0f64
     for pass in 0..12 {
         let meter=inputs.clone()
-        for arg in ["-hide_banner","-nostats","-filter_complex","${graph}volume=${gain}dB,$LIMITER,${pad}loudnorm=print_format=json[out]","-map","[out]","-f","null","-"] { meter.push(arg.clone()) }
+        for arg in ["-hide_banner","-nostats","-filter_complex","${graph}volume=${gain}dB,$limiter,${pad}loudnorm=print_format=json[out]","-map","[out]","-f","null","-"] { meter.push(arg.clone()) }
         let heard=reading(run("ffmpeg",meter,0)?.stderr,"input_i")?
         let level=std.num.parse_f64(heard) catch { _ => fail refuse("The soundtrack is too quiet or too short to master") }
         if !std.f64.is_finite(level) { fail refuse("The soundtrack is too quiet or too short to master") }
@@ -350,7 +455,7 @@ pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, st
     }
     let wav="$folder/narration.wav"
     let master=inputs.clone()
-    for arg in ["-v","error","-y","-filter_complex","${graph}volume=${gain}dB,$LIMITER,aresample=$RATE,apad,atrim=end_sample=$total[out]","-map","[out]","-ac","2","-c:a","pcm_s16le",wav.clone()] { master.push(arg.clone()) }
+    for arg in ["-v","error","-y","-filter_complex","${graph}volume=${gain}dB,$limiter,aresample=$RATE,apad,atrim=end_sample=$total[out]","-map","[out]","-ac","2","-c:a","pcm_s16le",wav.clone()] { master.push(arg.clone()) }
     let _=run("ffmpeg",master,0)?
     std.sys.Stdio.eprintln("Audio · ${lines.len()} spoken lines · $hits effects · $LOUDNESS LUFS · $total samples")
     wav

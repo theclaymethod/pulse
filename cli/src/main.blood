@@ -3,7 +3,7 @@ namespace pulse_cli
 const HELP: str = r#"usage: pulse COMMAND [ARGS]
 
 Delivery verify MOVIE [--frames N] [--audio], deliver FILM -o DIR
-Explain  update FILE [--check | -o FILM.mp4 [--voice edge:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
+Explain  update FILE [--check | -o FILM.mp4 [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE]]
          Explainers and work updates from a short script. update --help prints the whole format.
 Audio    speak TEXT -o TAKE.wav [--rate 0.5..2.5] [--timings], align AUDIO_OR_MP4 [--json]
 Design   bleed inspect|tokens|emit-bloodshot DESIGN.bleed [OPTIONS]

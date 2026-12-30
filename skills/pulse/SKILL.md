@@ -28,6 +28,7 @@ bin/pulse verify out/my.mp4 --width 1080 --height 1440 --audio
 
 Other verbs:
 - `bin/pulse update FILE --still OUT.png --at 2.0s` — single-frame visual QA.
+- `--aspect 3:4|16:9|9:16|1:1` (`portrait`, `landscape`, `reel`, `square`) — `1080×1440`, `1920×1080`, `1080×1920`, or `1080×1080` (pass matching `--width`/`--height` to `bin/pulse verify`).
 - `bin/pulse bleed tokens update/themes/update.bleed --mode Signal` — inspect Bleed tokens (`./bleed/build.sh` builds the `.bleed` compiler).
 - `bin/pulse speak` / `bin/pulse align` — standalone speech & alignment utilities.
 
@@ -46,6 +47,7 @@ Other verbs:
 
 **Header (before first beat):**
 - `explain TITLE` | `update TITLE` (`update` requires `goal`, `change`, `criterion`, `proof`, `limit`, `decision`).
+- `aspect 3:4|16:9|9:16|1:1` (or `portrait|landscape|reel|square`; default `3:4` `1080×1440`; CLI `--aspect` overrides).
 - `source @WHO` (credit at foot; `Request:` provenance shows on the opening beat only).
 - `music PATH [DB]` (default `-22 dB`, works without `--voice`) · `node KEY LABEL` (for `map`).
 

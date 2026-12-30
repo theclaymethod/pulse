@@ -8,7 +8,7 @@ bin/pulse update FILE --check -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeur
 bin/pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 ```
 
-A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, and the film ends after the last line. A voiced film is captioned and gets a quiet tick as each card lands, with a short rise into the stamp. `--no-captions` and `--no-sfx` turn those off.
+A script is plain text with one cue per line and no frame numbers. Write the picture, then the line spoken over it. The narration sets the timing, and the film ends after the last line. A voiced film is captioned and gets a quiet tick as each card lands, with a short rise into the stamp. `--no-captions` and `--no-sfx` turn those off. Pass `--aspect 3:4|16:9|9:16|1:1` (or write `aspect 16:9` in the header) for `1080×1440` portrait (default), `1920×1080` landscape, `1080×1920` reel, or `1080×1080` square.
 
 ```
 explain Why agents need tickets

@@ -30,7 +30,7 @@ With the [pinned SDK](pulse/stack.lock.json) installed, the build uses its bundl
 bin/pulse update update/explainers/intent-debt.pulse --check \
   --theme update/themes/update.bleed#kurzgesagt
 
-# 3. Render with Edge or Gemini TTS and verify the MP4
+# 3. Render with Edge or Gemini TTS and verify the MP4 (add --aspect 16:9|9:16|1:1 for other formats)
 bin/pulse update update/explainers/intent-debt.pulse \
   --theme update/themes/update.bleed#kurzgesagt \
   --voice edge:en-US-AvaMultilingualNeural --rate +60% \
@@ -38,7 +38,7 @@ bin/pulse update update/explainers/intent-debt.pulse \
 bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
 ```
 
-Run `bin/pulse update --help` for the complete script grammar on one screen, or read [update/AUTHORING.md](update/AUTHORING.md) and [skills/pulse/SKILL.md](skills/pulse/SKILL.md).
+Supports `3:4` (`1080×1440`, default), `16:9` (`1920×1080`), `9:16` (`1080×1920`), and `1:1` (`1080×1080`) via `--aspect` or `aspect 16:9` in a script. Run `bin/pulse update --help` for the full grammar on one screen, or read [update/AUTHORING.md](update/AUTHORING.md) and [skills/pulse/SKILL.md](skills/pulse/SKILL.md).
 
 ## Dialogue, Acting, and Geometry
 

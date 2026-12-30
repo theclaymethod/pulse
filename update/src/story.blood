@@ -17,7 +17,7 @@ pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0 }
 pub struct Story {
     staged:bool = false, nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],
-    title: str = "", frames: u64 = 0, opening: str = "kinetic",
+    title: str = "", frames: u64 = 0, opening: str = "kinetic", aspect: str = "",
     box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
 }
 
@@ -109,6 +109,17 @@ pub fn bar_parts(row: str) -> (str,str) {
         }
     }
     ("","")
+}
+
+/// Resolve an aspect ratio name or alias to canvas pixel dimensions (width, height).
+pub fn aspect_size(raw: str) -> (u32, u32) fails { Issue } {
+    match raw {
+        "" | "3:4" | "portrait" => (1080u32, 1440u32)
+        "16:9" | "landscape" => (1920u32, 1080u32)
+        "9:16" | "reel" => (1080u32, 1920u32)
+        "1:1" | "square" => (1080u32, 1080u32)
+        _ => fail Issue { line: 0, code: "U2", detail: "Choose --aspect 3:4 (portrait), 16:9 (landscape), 9:16 (reel) or 1:1 (square), got $raw" }
+    }
 }
 
 priv fn pause_frames(text: str, line: u64) -> u64 fails { Issue } {
@@ -516,6 +527,14 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             let credit=rest(head,1)
             fits(mut s,credit,64,"source",line)?
             s.source=move credit
+            continue
+        }
+        if head[0]=="aspect" && s.events.is_empty() {
+            if !s.aspect.is_empty() || head.len()!=2 {
+                fail Issue {line,detail:"Write aspect 3:4, 16:9, 9:16 or 1:1 once before the first cue"}
+            }
+            let _=aspect_size(head[1]) catch { e => fail Issue {line,detail:e.detail} }
+            s.aspect=head[1].clone()
             continue
         }
         if head[0]=="layout" && s.events.is_empty() {

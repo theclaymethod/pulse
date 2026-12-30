@@ -12,11 +12,13 @@ priv const STITCHES: f64 = 36.0
 @derive(Copy)
 pub struct Undone { rows: f64 = 1.0, stitch: f64 = 22.0, reel: f64 = 0.0 }
 
+pub fn cloth_cols(width: f64) -> f64 { std.f64.max(12.0,std.f64.floor((width-CLOTH_LEFT*2.0)/STITCH_W)) }
+
 pub fn cloth_rows(floor: f64) -> f64 { std.f64.floor((floor-10.0-CLOTH_TOP)/STITCH_H) }
 
 /// Where the piece lies on the frame.
-pub fn cloth_box(floor: f64) -> ui.Rect {
-    ui.Rect.new(CLOTH_LEFT.to_f32(),CLOTH_TOP.to_f32(),(STITCHES*STITCH_W).to_f32(),(cloth_rows(floor)*STITCH_H).to_f32())
+pub fn cloth_box(width: f64, floor: f64) -> ui.Rect {
+    ui.Rect.new(CLOTH_LEFT.to_f32(),CLOTH_TOP.to_f32(),(cloth_cols(width)*STITCH_W).to_f32(),(cloth_rows(floor)*STITCH_H).to_f32())
 }
 
 /// Knitting comes undone from its last row down and is knitted from its first row up. So the thread
@@ -48,7 +50,7 @@ constant float kn_wide = 36.0f;
 constant float kn_r = 6.5f;
 constant float kn_twist = 0.135f;
 struct KnHit { float h; float across; float along; float2 run; float2 stitch; float side; float r; float dip; };
-struct KnPull { float rows; float stitch; float count; float struck; float loud; float age; float force; float reel; };
+struct KnPull { float rows; float stitch; float count; float struck; float loud; float age; float force; float reel; float wide; };
 
 inline float2 kn_lie(float2 p) {
     return float2(4.2f * sin(p.y / 190.0f + 0.6f) + 1.6f * sin(p.y / 71.0f + p.x / 330.0f),
@@ -57,7 +59,7 @@ inline float2 kn_lie(float2 p) {
 
 /// a beat runs through the cloth below the open row, which holds still because the thread hangs from it
 inline float2 kn_sway(float2 p, thread const KnPull &k) {
-    float2 from = p - float2(1044.0f, 80.0f);
+    float2 from = p - float2(kn_origin.x + k.wide * kn_cell.x, 80.0f);
     float away = length(from);
     float e = (away - k.age * 1500.0f) / 120.0f;
     float wave = k.force * exp(-k.age * 2.6f) * exp(-e * e) * smoothstep(30.0f, 220.0f, p.y - kn_origin.y - k.rows * kn_cell.y);
@@ -65,7 +67,7 @@ inline float2 kn_sway(float2 p, thread const KnPull &k) {
 }
 
 inline bool kn_there(float2 st, thread const KnPull &k) {
-    if (st.x < 0.0f || st.x >= kn_wide || st.y >= k.count) return false;
+    if (st.x < 0.0f || st.x >= k.wide || st.y >= k.count) return false;
     float open = floor(k.rows) + (st.x >= k.stitch ? 1.0f : 0.0f);
     return st.y >= open;
 }
@@ -188,7 +190,7 @@ inline KnEnd kn_end(thread const KnPull &k) {
     float going = smoothstep(0.0f, 0.35f, pull);
     l.a = kn_origin + float2(k.stitch + 0.1f, k.rows + 0.3f) * kn_cell;
     l.a += kn_lie(l.a);
-    l.c = float2(1118.0f, 6.0f);
+    l.c = float2(kn_origin.x + k.wide * kn_cell.x + 74.0f, 6.0f);
     l.len = length(l.c - l.a);
     l.b = 0.5f * (l.a + l.c) + float2(0.0f, 24.0f + 0.12f * l.len);
     l.amp = mix(4.6f, 8.0f, going);
@@ -290,6 +292,7 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
     KnPull k;
     k.rows = u.params[4]; k.struck = clamp(u.params[5], 0.0f, 1.0f); k.loud = clamp(u.params[6], 0.0f, 1.0f);
     k.stitch = u.params[7]; k.age = max(u.params[8], 0.0f); k.reel = u.params[10]; k.count = u.params[11]; k.force = u.params[12];
+    k.wide = max(12.0f, floor((float(u.w) / max(u.scale, 0.001f) - 72.0f) / kn_cell.x));
     float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
     bool layer = u.params[3] > 0.5f;
     float zoom = max(abs(u.params[13]), 0.05f);
@@ -306,7 +309,7 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
         float3 thread_ = bm_to_lin(px_rgb(u.params[1]));
         float3 sum = float3(0.0f);
         float2 low = float2(kn_origin.x, kn_origin.y + floor(k.rows) * kn_cell.y);
-        float2 high = kn_origin + float2(kn_wide, k.count) * kn_cell;
+        float2 high = kn_origin + float2(k.wide, k.count) * kn_cell;
         float2 cast_ = frame_pt - bend - float2(16.0f, 22.0f);
         float2 out = max(max(low - cast_, cast_ - high), 0.0f);
         float2 cast2 = frame_pt - bend - float2(4.0f, 5.0f);

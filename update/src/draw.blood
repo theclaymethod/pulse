@@ -14,7 +14,7 @@ priv struct Word { text: str, hot: bool }
 /// down to, how far the accent color has flooded the page, and the frames at which its items arrive.
 priv struct Page {
     frame: f64, since: f64, until: f64, rest: f64, gain: f64, body: f64, lift: f64, shift: f64, floor: f64, flood: f64,
-    th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {},
+    th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {}, stage_s: f64 = 1.0, stage_tx: f64 = 0.0, stage_ty: f64 = 0.0,
 }
 /// The focus mark. It remembers where the newest item sits and where the one before it sat.
 @derive(Copy)
@@ -644,11 +644,12 @@ priv fn percent_of(words:Vec<str>,i:u64)->f64 { (std.num.parse_u64(words[i]) ?? 
 /// Rig: a project still or clip under its caption. A loupe lifts one region of a still into a
 /// zoomed inset, a readout strip shows the state beside it, and a wire ties a readout to the
 /// place in the picture it describes. A clip is laid over this page after the render.
-priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
     let th=p.th
     let g=p.body
     let opened=shot.frame.to_f64()
-    put(mut view,mut stage,"rigcap",shot.to,48.0,72.0,984.0,face(48.0,th.head,fg(th,g)))
+    let cap_top=if ch<1200.0 {42.0} else if ch>1600.0 {96.0} else {72.0}
+    put(mut view,mut stage,"rigcap",shot.to,48.0,cap_top,cw-96.0,face(48.0,th.head,fg(th,g)))
     let lens=Event {frame:0,kind:"",from:""}
     let strip=Event {frame:0,kind:"",from:""}
     let before=""
@@ -664,16 +665,20 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
         if e.kind=="loupe" { lens=e.clone() }
         if e.kind=="hud" { before=strip.from.clone(); strip=e.clone() }
     }
-    let top_edge: f64 = if shot.to.is_empty() {64.0} else {148.0}
-    let bot_edge: f64 = if !strip.kind.is_empty() {1244.0} else if p.floor<1160.0 {1180.0} else {1356.0}
-    let max_w: f64 = 1032.0
-    let max_h: f64 = std.f64.max(600.0,bot_edge-top_edge)
+    let top_edge: f64 = if ch<1200.0 {if shot.to.is_empty() {44.0} else {124.0}}
+        else if ch>1600.0 {if shot.to.is_empty() {90.0} else {180.0}}
+        else {if shot.to.is_empty() {64.0} else {148.0}}
+    let bot_edge: f64 = if ch<1200.0 {if !strip.kind.is_empty() {932.0} else if captions {908.0} else {1028.0}}
+        else if ch>1600.0 {if !strip.kind.is_empty() {1640.0} else if captions {1500.0} else {1780.0}}
+        else {if !strip.kind.is_empty() {1244.0} else if captions {1180.0} else {1356.0}}
+    let max_w: f64 = cw-48.0
+    let max_h: f64 = std.f64.max(480.0,bot_edge-top_edge)
     let (bx,by,bw,bh)=(24.0f64,top_edge,max_w,max_h)
     if still_of(s,shot) is .Some(still) {
         let scale=std.f64.min(max_w/still.w,max_h/still.h)
         bw=still.w*scale
         bh=still.h*scale
-        bx=540.0-bw*0.5
+        bx=cw*0.5-bw*0.5
         by=top_edge+(max_h-bh)*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
         if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),mut view,mut stage,mut pen) }
@@ -1248,9 +1253,11 @@ priv fn stage_cards(s:Story,p:Page,current:Event,mut view:ui.View<bloodshot.Prev
         let ink=bloodshot.Sketch.new()
         let solo=!"chart lanes stack loop waterfall pipeline steps bars".split(" ").contains(card.kind)
         let pulse=if solo && actor.focus.index!=0 {actor.focus.pulse*actor.focus.strength} else {0.0}
-        let scale=(pose.scale*(1.0+0.04*pulse)).to_f32()
+        let scale=(pose.scale*(1.0+0.04*pulse)*p.stage_s).to_f32()
+        let tx=(pose.x-MID)*p.stage_s+p.stage_tx
+        let ty=(pose.y-EYE)*p.stage_s+p.stage_ty
         stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:scale,sy:scale,
-            tx:(pose.x-MID).to_f32(),ty:(pose.y-EYE).to_f32(),opacity:(actor.opacity*fade).to_f32()})
+            tx:tx.to_f32(),ty:ty.to_f32(),opacity:(actor.opacity*fade).to_f32()})
         view.stack(key,ui.Box {w:ui.Sizing.Fill,h:ui.Sizing.Fill}) { mut view =>
             let th=p.th
             let counter=actor.count && card.kind!="stat" && card.kind!="tally"
@@ -1261,10 +1268,10 @@ priv fn stage_cards(s:Story,p:Page,current:Event,mut view:ui.View<bloodshot.Prev
             let gain=if held {p.theme_gain} else {p.body}
             let until=if next>born {next} else {p.until}
             let point=kinetic(s,Page {body:gain,until,..p.clone()},card,if held {-1.0} else {next},actor,mut view,mut stage,mut ink)
-            if card.line==current.line { goal=Aim {x:pose.x+(point.x-MID)*scale.to_f64(),y:pose.y+(point.y-EYE)*scale.to_f64()} }
+            if card.line==current.line { goal=Aim {x:pose.x+(point.x-MID)*pose.scale*(1.0+0.04*pulse),y:pose.y+(point.y-EYE)*pose.scale*(1.0+0.04*pulse)} }
             view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
         }
-        p.print.placed(pose.scale*(1.0+0.04*pulse),1.0,pose.x-MID,pose.y-EYE).over(true,p.frame,mut stage)
+        p.print.placed(pose.scale*(1.0+0.04*pulse)*p.stage_s,1.0,tx,ty).over(true,p.frame,mut stage)
         stage.layer_end(view)
     }
     goal
@@ -1839,7 +1846,7 @@ priv fn phrases(text:str,limit:u64)->Vec<str> {
     out
 }
 /// Captions: the line being spoken, one short phrase at a time, in the band under the picture.
-priv fn caption(s:Story,frame:f64,ink:ui.Color,weight:u8,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+priv fn caption(s:Story,frame:f64,ink:ui.Color,weight:u8,cx:f64,cap_y:f64,cap_w:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
     let n=0u64
     for e in s.events {
         if e.kind!="say" {continue}
@@ -1847,10 +1854,11 @@ priv fn caption(s:Story,frame:f64,ink:ui.Color,weight:u8,mut view:ui.View<bloods
         n+=1
         let start=e.frame.to_f64()
         if span<=0.0 || frame<start-1.0 || frame>start+span+1.0 {continue}
-        let rows=phrases(e.from,30)
+        let limit=if cap_w>1100.0 {44u64} else {30u64}
+        let rows=phrases(e.from,limit)
         let total=0u64
         for row in rows { total+=row.len() }
-        let t=face(52.0,weight,ink)
+        let t=face(if cap_w>1100.0 {48.0} else {52.0},weight,ink)
         let floor=std.f64.min(18.0,span/std.num.max(1u64,rows.len()).to_f64())
         let extra=std.f64.max(0.0,span-floor*rows.len().to_f64())
         let from=start
@@ -1858,7 +1866,7 @@ priv fn caption(s:Story,frame:f64,ink:ui.Color,weight:u8,mut view:ui.View<bloods
             let length=floor+extra*rows[i].len().to_f64()/std.num.max(1u64,total).to_f64()
             if frame>=from && frame<from+length {
                 let a=ease(frame,from,5.0)*ease(from+length-1.0-frame,0.0,5.0)
-                put(mut view,mut stage,"cap$n.$i",rows[i],MID-std.f64.min(920.0,wide(rows[i],t))*0.5,1204.0,920.0,Type {ink:tint(ink,a),..t})
+                put(mut view,mut stage,"cap$n.$i",rows[i],cx-std.f64.min(cap_w,wide(rows[i],t))*0.5,cap_y,cap_w,Type {ink:tint(ink,a),..t})
             }
             from+=length
         }
@@ -1951,13 +1959,22 @@ impl bloodshot.Painter for Screen {
         if layout=="kinetic" {
             if card.kind=="stamp" { flood=ease(frame,card.frame.to_f64(),7.0)*leave*(if after>0.0 {ease(after-frame,0.0,4.0)} else {1.0}) }
         }
+        let cw: f64 = stage.canvas.w.to_f64()
+        let ch: f64 = stage.canvas.h.to_f64()
+        let scaled: bool = cw!=1080.0 || ch!=1440.0
+        let stage_s: f64 = if ch<1200.0 {0.74} else {1.0}
+        let stage_tx: f64 = (cw-1080.0)*0.5
+        let stage_ty: f64 = if ch<1200.0 {520.0-EYE} else if ch>1600.0 {220.0} else {0.0}
+        let cap_y: f64 = if ch<1200.0 {if cw>1400.0 {936.0} else {926.0}} else if ch>1600.0 {1560.0} else {1204.0}
+        let cap_w: f64 = if cw>1400.0 {1440.0} else {920.0}
+        let src_y: f64 = if ch<1200.0 {1024.0} else if ch>1600.0 {1810.0} else {1368.0}
+        let foot: f64 = if ch<1200.0 {if sc.captions {890.0} else {1010.0}} else if ch>1600.0 {if sc.captions {1490.0} else {1760.0}} else {if sc.captions {1130.0} else {1330.0}}
         let p=Page {frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
             rest:settle(frame,sc.story.frames.to_f64()-16.0,10.0),gain:gain*theme_gain,body:enter*leave*theme_gain,lift:0.0,shift,theme_gain,
-            floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th:th.clone(),beats:move beats}
+            floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th:th.clone(),beats:move beats,stage_s,stage_tx,stage_ty}
         let dye=ui.Color.mix_srgb(th.page,th.accent,flood.to_f32())
         let channels=levels(sc.story,frame)
         let lifted=layout!="rig" && !sc.fx.ids.is_empty() && channels[0]+channels[1]+channels[2]+channels[3]+channels[4]>0.0
-        let foot=if sc.captions {1130.0} else {1330.0}
         let knit=if lifted {channels[4]} else {0.0}
         let print=if !lifted {Print {}} else if knit<=0.0 {sc.fx.print(channels[3],th,dye,frame)} else {
             let cards=layout=="kinetic"
@@ -1973,16 +1990,21 @@ impl bloodshot.Painter for Screen {
         view.stack("update",ui.Box { style,w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut view =>
             let pen=bloodshot.Sketch.new()
             if knit>0.0 {
-                let piece=cloth_box(foot)
+                let piece=cloth_box(cw,foot)
                 slab(mut view,"knit",piece.x.to_f64(),piece.y.to_f64(),piece.w.to_f64(),piece.h.to_f64(),bloodshot.PanelSpec {fill:tint(dye,knit),border_w:0.0,radius:0.0})
             }
             let cur=Cursor {}
             if layout=="kinetic" && (th.idiom==.Drafting || th.idiom==.Vector) {
                 let ground=bloodshot.Sketch.new()
-                artwork(p,mut ground)
+                artwork(p,cw,ch,mut ground)
                 view.canvas("artwork",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ground,mut c)})
             }
-            if lifted && layout!="kinetic" { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }
+            let wrap_stage=scaled && layout!="rig" && layout!="kinetic"
+            if wrap_stage {
+                stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:stage_s.to_f32(),sy:stage_s.to_f32(),tx:stage_tx.to_f32(),ty:stage_ty.to_f32()})
+            } else if lifted && layout!="kinetic" {
+                stage.layer_begin(view,bloodshot.gpu.LayerTransform {})
+            }
             if layout=="kinetic" && (sc.story.staged || !card.acting.is_empty()) {
                 let goal=stage_cards(sc.story,p,card,mut view,mut stage)
                 if !card.acting.is_empty() {
@@ -1994,16 +2016,18 @@ impl bloodshot.Painter for Screen {
                 let push=if "hook stat quote".split(" ").contains(card.kind) {0.045*ease(frame,born,std.f64.max(1.0,(if after>0.0 {after} else {p.until})-born))} else {0.0}
                 let land=if card.kind=="stamp" {0.16*(1.0-settle(frame,born+5.0,8.0))} else {0.0-0.03*(1.0-settle(frame,born,9.0))}
                 let free=1.0-knit
-                let scale=(1.0+(push+land+0.03*out)*free).to_f32()
+                let scale=((1.0+(push+land+0.03*out)*free)*stage_s).to_f32()
                 let ink=bloodshot.Sketch.new()
                 stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:scale,sy:scale,
+                    tx:stage_tx.to_f32(),ty:stage_ty.to_f32(),
                     blur_px:(12.0*out*free).to_f32(),rotate_deg:if card.kind=="stamp" {(-2.0*free).to_f32()} else {0.0f32}})
                 let _=kinetic(sc.story,p,card,after,Actor {source:0},mut view,mut stage,mut ink)
                 view.canvas("card",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(ink,mut c)})
-                p.print.over(true,frame,mut stage)
+                if scaled && p.print.knit { p.print.placed(stage_s,1.0,stage_tx,stage_ty).over(true,frame,mut stage) }
+                else { p.print.over(true,frame,mut stage) }
                 stage.layer_end(view)
             }
-            else if layout=="rig" { rig(sc.story,p,shot,mut view,mut stage,mut pen) }
+            else if layout=="rig" { rig(sc.story,p,shot,cw,ch,sc.captions,mut view,mut stage,mut pen) }
             else {
                 let _=para(sc.story,p,HEADS,Type {lead:84.0,..face(76.0,th.head,fg(th,gain))},LEFT,120.0,MEASURE,2,"page",false,mut cur,mut view,mut stage)
                 if layout=="diff" { diff(sc.story,p,mut cur,mut view,mut stage,mut pen) }
@@ -2019,7 +2043,16 @@ impl bloodshot.Painter for Screen {
                     pen=bloodshot.Sketch.new()
                     view.canvas("lines",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(lines,mut c)})
                 }
-                p.print.over(true,frame,mut stage)
+                if scaled && p.print.knit { p.print.placed(stage_s,1.0,stage_tx,stage_ty).over(true,frame,mut stage) }
+                else { p.print.over(true,frame,mut stage) }
+            }
+            if wrap_stage {
+                cur.draw(p,mut pen)
+                cur=Cursor {}
+                let lines=pen
+                pen=bloodshot.Sketch.new()
+                view.canvas("stage_flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(lines,mut c)})
+                stage.layer_end(view)
             }
             if lifted { stage.layer_begin(view,bloodshot.gpu.LayerTransform {}) }
             let show_source=!sc.story.source.is_empty() && layout!="rig" && (!sc.story.source.starts_with("Request:") || (layout=="kinetic" && card.frame==0))
@@ -2027,12 +2060,12 @@ impl bloodshot.Painter for Screen {
                 let sunk=flood*(1.0-knit)
                 let src_a=(if prev=="rig" {enter} else {1.0})*(if next=="rig" {leave} else {1.0})
                 let credit=face(30.0,th.text,toned(th,tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.ink,plain.ink,knit.to_f32()),th.page,sunk.to_f32()),0.5*src_a),tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.muted,plain.muted,knit.to_f32()),th.page,sunk.to_f32()),0.8*src_a)))
-                put(mut view,mut stage,"source",sc.story.source,MID-std.f64.min(880.0,wide(sc.story.source,credit))*0.5,1368.0,880.0,credit)
+                put(mut view,mut stage,"source",sc.story.source,cw*0.5-std.f64.min(cw-160.0,wide(sc.story.source,credit))*0.5,src_y,cw-160.0,credit)
             }
             let bubble_dialogue=layout=="kinetic" && card.acting.len()>=2 && (!card.acting[0].bubble.is_empty() || !card.acting[1].bubble.is_empty())
             if sc.captions && !bubble_dialogue {
                 let clear=if knit>0.5 {1.0} else {(1.0-4.0*flood*(1.0-flood))*(1.0-4.0*flip*(1.0-flip))}
-                caption(sc.story,frame,tint(if knit>0.5 {plain.ink} else if flood<0.5 {th.ink} else {th.page},clear*clear*theme_gain),th.strong,mut view,mut stage)
+                caption(sc.story,frame,tint(if knit>0.5 {plain.ink} else if flood<0.5 {th.ink} else {th.page},clear*clear*theme_gain),th.strong,cw*0.5,cap_y,cap_w,mut view,mut stage)
             }
             cur.draw(p,mut pen)
             view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})

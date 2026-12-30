@@ -6,6 +6,7 @@ pub const GUIDE: str = "A script is plain text, one cue per line. Write the pict
   pulse update FILE --check --voice edge:en-US-AvaMultilingualNeural [-o FILM.mp4]
                                   measures the take and checks the exact frame count without video
   pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
+  pulse update FILE -o FILM.mp4 --aspect 16:9   (3:4 portrait default, 16:9 landscape, 9:16 reel, 1:1 square)
   pulse update FILE --check -o FILM.mp4 --voice gemini:Kore --rate +60%
   gemini:VOICE uses Gemini 3.8 Flash Lite TTS. gemini-full:VOICE uses Gemini 3.8 Flash TTS.
   Set GEMINI_API_KEY, ~/.config/gemini/api_key or keychain service GEMINI_API_KEY.
@@ -13,6 +14,7 @@ pub const GUIDE: str = "A script is plain text, one cue per line. Write the pict
 OPEN WITH
   explain TITLE        an explainer. The title names the film and is not drawn. Nothing else is required.
   update TITLE         a report on work. Needs goal, change, criterion, proof, limit and decision.
+  aspect 16:9          optional canvas aspect: 3:4 (portrait, default), 16:9 (landscape), 9:16 (reel), 1:1 (square)
   source @WHO on X     optional credit, shown small at the foot of the screen
 
 WRITE FOR SOMEONE WHO HAS NEVER SEEN THE PROJECT

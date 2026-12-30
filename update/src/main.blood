@@ -57,8 +57,15 @@ priv fn compact_knit(film: str) needs { std.sys.Process } fails { Issue } {
     }
 }
 
-priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process } fails { Issue } {
+priv fn composite_rigs(spans: Vec<RigSpan>, film: str, cw: u32, ch: u32, captions: bool) needs { std.sys.Process } fails { Issue } {
     if spans.is_empty() || film.is_empty() { return }
+    let max_w=cw-48u32
+    let top_edge=if ch<1200u32 {124u32} else if ch>1600u32 {180u32} else {148u32}
+    let bot_edge=if ch<1200u32 {if captions {908u32} else {1028u32}}
+        else if ch>1600u32 {if captions {1500u32} else {1780u32}}
+        else {if captions {1180u32} else {1356u32}}
+    let max_h=bot_edge-top_edge
+    let rig_cy=top_edge+max_h/2u32
     let args: Vec<str> = ["-v","error","-y","-i",film.clone()]
     let graph=""
     let prev="0:v"
@@ -69,8 +76,8 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
         args.push("-i"); args.push(r.path.clone())
         let idx=i+1
         let out_lbl="v$i"
-        graph.push("[$idx:v]scale=1032:1032:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS+(${r.start}/30)/TB[r$i];")
-        graph.push("[$prev][r$i]overlay=(W-w)/2:664-h/2:enable='between(n,${r.start},${r.end_frame})':eof_action=pass[$out_lbl];")
+        graph.push("[$idx:v]scale=$max_w:$max_h:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS+(${r.start}/30)/TB[r$i];")
+        graph.push("[$prev][r$i]overlay=(W-w)/2:$rig_cy-h/2:enable='between(n,${r.start},${r.end_frame})':eof_action=pass[$out_lbl];")
         prev=out_lbl
     }
     let trimmed=graph[0..graph.len()-1].clone()
@@ -233,6 +240,10 @@ pub fn main() -> u8 {
         let has_knit=false
         for sh in story.shades { if sh.active[4] { has_knit=true } }
         let rigs=rig_spans(story)
+        let aspect_key=if !voice.aspect.is_empty() {voice.aspect.clone()} else {story.aspect.clone()}
+        let (w_px,h_px)=try { aspect_size(aspect_key)? } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
+        }
         try {
             params.apply_cli_overrides()?
             let seq=bloodshot.Seq.new()
@@ -247,12 +258,13 @@ pub fn main() -> u8 {
                 }
             }
             seq.seek(duration)
+            let has_captions=voice.captions && !voice.name.is_empty()
             let spec=bloodshot.CanvasSpec {
-                width_px:bloodshot.EvenPx(1080u32),height_px:bloodshot.EvenPx(1440u32)
+                width_px:bloodshot.EvenPx(w_px),height_px:bloodshot.EvenPx(h_px)
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
             }
             let scene=bloodshot.Scene<Screen> {title:story.title.clone(),duration_ns:duration,spec,
-                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:voice.captions && !voice.name.is_empty(),fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
+                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:has_captions,fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
                 .Some(opts)=>{
                     // --check selects Bloodshot's --lint dispatch. It shares verify_with_blur
@@ -261,7 +273,7 @@ pub fn main() -> u8 {
                     if rc!=0u8 { return rc }
                     std.sys.Stdio.eprintln(summary)
                     if !checking && !rigs.is_empty() && !film_out.is_empty() {
-                        try { composite_rigs(rigs,film_out)? } catch {
+                        try { composite_rigs(rigs,film_out,w_px,h_px,has_captions)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
                         }
                     }

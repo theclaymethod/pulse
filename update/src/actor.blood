@@ -316,14 +316,17 @@ priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View
         else if cue.rig.starts_with("pi") { pi_figure(mut pen,th,a.g,target,a.head,cue.rig=="pi2") }
         else { stick_figure(mut pen,th,a.g,target,a.head,cue.rig) }
         let key="actor.${card.line}.$i"
-        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),sy:plan.size.to_f32(),
-            tx:(a.x-MID).to_f32(),ty:(a.y-EYE).to_f32(),opacity:a.alpha.to_f32()})
+        let ax=(a.x-MID)*p.stage_s+p.stage_tx
+        let ay=(a.y-EYE)*p.stage_s+p.stage_ty
+        stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:(k*p.stage_s).to_f32(),sy:(plan.size*p.stage_s).to_f32(),
+            tx:ax.to_f32(),ty:ay.to_f32(),opacity:a.alpha.to_f32()})
         view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
-        if p.print.knit { p.print.placed(plan.size,a.facing,a.x-MID,a.y-EYE).over(true,p.frame,mut stage) }
+        if p.print.knit { p.print.placed(plan.size*p.stage_s,a.facing,ax,ay).over(true,p.frame,mut stage) }
         stage.layer_end(view)
         if !cue.bubble.is_empty() {
             let delay=if i==1 && !cues[0].bubble.is_empty() {15.0} else {7.0}
-            stage.layer_begin(view,bloodshot.gpu.LayerTransform {opacity:(p.body*ease(age,delay,9.0)*ease(end-p.frame,0.0,8.0)).to_f32()})
+            stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:p.stage_s.to_f32(),sy:p.stage_s.to_f32(),
+                tx:p.stage_tx.to_f32(),ty:p.stage_ty.to_f32(),opacity:(p.body*ease(age,delay,9.0)*ease(end-p.frame,0.0,8.0)).to_f32()})
             balloon(cue,th,"$key.bubble",if duo {MID-a.facing*(MID-plan.x)} else {plan.x},plan.y,plan.above,duo,mut view,mut stage)
             stage.layer_end(view)
         }

@@ -65,13 +65,15 @@ pub fn Fx.backdrop(fx: Fx, gain: [f64;5], th: Theme, page: ui.Color, frame: f64,
     }
     if print.knit { print.over(false,frame,mut stage) }
     if gain[1]>0.0 {
-        let band=ui.Rect.new(60.0,(floor-150.0).to_f32(),960.0,170.0)
+        let pad=canvas.w*0.0555f32
+        let band=ui.Rect.new(pad,(floor-150.0).to_f32(),canvas.w-pad*2.0,170.0)
         stage.shader(band,fx.ids[1].stamp(base.set(5,struck).set(7,column).set(8,step).set(9,gain[1].to_f32()).set(10,drift)),time,1.0)
     }
     if gain[2]>0.0 {
+        let margin=canvas.w*0.0888f32
         let rule=if th.tone>0.0 {th.rule} else {ui.Color.mix_srgb(page,th.ink,0.55)}
         stage.shader(canvas,fx.ids[2].stamp(base.set(1,packed(rule)).set(4,(age0/30.0).to_f32()).set(5,force0.to_f32()).set(6,(age1/30.0).to_f32()).set(7,force1.to_f32())
-            .set(9,gain[2].to_f32()).set(11,column).set(12,step).set(13,(floor+28.0).to_f32()).set(14,96.0).set(15,984.0)),time,1.0)
+            .set(9,gain[2].to_f32()).set(11,column).set(12,step).set(13,(floor+28.0).to_f32()).set(14,margin).set(15,canvas.w-margin)),time,1.0)
     }
     if !print.knit { print.over(false,frame,mut stage) }
 }

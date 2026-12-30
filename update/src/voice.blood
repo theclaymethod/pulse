@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
+pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", aspect: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
 priv const GAP_FRAMES: u64 = 3
@@ -32,10 +32,13 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
         let arg=args[i]
         let pair=arg.split("=")
         let name=pair[0]
-        if name=="--voice" || name=="--rate" || name=="--theme" {
+        if name=="--voice" || name=="--rate" || name=="--theme" || name=="--aspect" {
             let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {i+=1; args[i].clone()} else {""}
             if value.is_empty() { fail refuse("$name needs a value") }
-            if name=="--rate" { v.rate=percent(value)? } else if name=="--theme" { v.theme=value.clone() } else {
+            if name=="--rate" { v.rate=percent(value)? }
+            else if name=="--theme" { v.theme=value.clone() }
+            else if name=="--aspect" { let _=aspect_size(value)?; v.aspect=value.clone() }
+            else {
                 let parts=value.split(":")
                 if parts.len()!=2 || !"edge gemini gemini-full".split(" ").contains(parts[0]) || parts[1].trim().is_empty() || value.contains(" ") {
                     fail refuse("Give --voice as edge:VOICE, gemini:VOICE or gemini-full:VOICE, such as gemini:Kore, got $value")

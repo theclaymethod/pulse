@@ -166,6 +166,8 @@ pub fn main() -> u8 {
         if film_out.is_empty() { voice.film=path.clone() }
         let params=try {bloodshot.FilmParams.parse(voice.rest)?} catch {u=>return cli.report(u)}
         let audio=Vec.new<bloodshot.AudioClip>()
+        let fx=Fx {}
+        let shaders=bloodshot.gpu.ShaderTable {}
         try {
             if narrated {
                 story.spans=in_frames(take(story,voice)?)
@@ -175,7 +177,20 @@ pub fn main() -> u8 {
             cue_spans(mut story)
             lint(story)?
             if !checking && (narrated || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
-                audio.push(bloodshot.AudioClip.single(mix(story,voice)?))
+                let wav=mix(story,voice)?
+                if !story.shades.is_empty() { fx.heard=hear(wav,story,"${voice.film}.voice")? }
+                audio.push(bloodshot.AudioClip.single(wav))
+            }
+            if !story.shades.is_empty() {
+                if fx.heard.frames==0 { fx.heard=imagine(story) }
+                let map=if checking {""} else {fx.heard.chart("${voice.film}.voice")?}
+                for spec in kernels(map) {
+                    fx.ids.push(shaders.add(spec.clone()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register the shaders"} })
+                }
+                let count=fx.heard.beats.len()
+                let beats=if count==1 {"1 beat"} else {"$count beats"}
+                let source=if fx.heard.measured {"heard in the soundtrack"} else {"placed on the cues, with no soundtrack to hear"}
+                std.sys.Stdio.eprintln("Shaders · $beats $source")
             }
         } catch { e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1} }
         let kind=if story.explainer {"explainer"} else {"update"}
@@ -213,7 +228,7 @@ pub fn main() -> u8 {
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
             }
             let scene=bloodshot.Scene<Screen> {title:story.title.clone(),duration_ns:duration,spec,
-                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:voice.captions && !voice.name.is_empty()},audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
+                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:voice.captions && !voice.name.is_empty(),fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
                 .Some(opts)=>{
                     // --check selects Bloodshot's --lint dispatch. It shares verify_with_blur

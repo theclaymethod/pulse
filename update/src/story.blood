@@ -15,7 +15,7 @@ pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0 }
 pub struct Story {
     staged:bool = false, nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
-    sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0,
+    sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],
     title: str = "", frames: u64 = 0, opening: str = "kinetic",
     box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
 }
@@ -485,6 +485,10 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             let kinds="tick hit rise chime buzz pop click whoosh"
             if w.len()!=3 || !kinds.split(" ").contains(key) { fail Issue {line,detail:"Choose one sfx: $kinds"} }
             s.sounds.push(Sound {kind:key.clone(),frame,anchor:s.events.len()})
+            continue
+        }
+        if kind=="shader" {
+            s.shades.push(shade_cue(w,frame,s.events.len(),line)?)
             continue
         }
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
@@ -1032,6 +1036,11 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         let anchor=s.sounds[k].anchor
         if anchor==n || (anchor>0 && s.events[anchor].kind=="say" && s.events[anchor-1].kind!="say") { anchor-=1 }
         s.sounds[k].frame=s.events[anchor].frame
+    }
+    for k in 0..s.shades.len() {
+        let anchor=s.shades[k].anchor
+        if anchor==n || (anchor>0 && s.events[anchor].kind=="say" && s.events[anchor-1].kind!="say") { anchor-=1 }
+        s.shades[k].frame=s.events[anchor].frame
     }
     s.frames=clock+TAIL
 }

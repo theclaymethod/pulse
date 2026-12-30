@@ -1,0 +1,45 @@
+# Four shaders that follow the soundtrack. Run bed.sh once for the music, then:
+#   pulse update shaders.pulse -o shaders.mp4 --theme ../../themes/update.bleed#kurzgesagt --voice edge:en-US-AvaMultilingualNeural --rate +60%
+explain Sound shaders for Pulse
+source Request: 3 or 4 reusable shaders that react to sound
+music bed.m4a -16
+layout trace
+
+headline Sound shaders for Pulse
+step ribbon The ribbon follows the voice
+step field The field rings on the beat
+step line The line sparks on each hit
+step ink The ink prints by hand
+say Four shaders for Pulse. Each one is driven by the sound you hear.
+
+shader ribbon
+passage One. The ribbon opens with *every syllable.* | The ribbon
+say One. The ribbon opens with every syllable. Low notes in the middle, high notes at the tips.
+
+theme 3b1b
+shader field
+stat 60 | rings a minute, one for each kick
+say Two. The field. Every kick sends out a ring, and the orbits speed up when it gets loud.
+
+theme blood
+shader field beat
+sfx hit
+pipeline Music | Beat | Spark
+say Three. The beat line. Each kick sends a spark along it, and a hard hit sweeps the whole frame.
+
+theme riso
+shader ink ribbon
+versus Drawn once | Drawn *by hand*
+say Four. Ink on paper. Every line is redrawn by hand, on the beat.
+theme xkcd
+quote The red plate slips out of register, like a riso print. | Shader four
+say The red plate slips out of register, like a riso print.
+
+theme kurzgesagt
+shader field ribbon beat
+sfx hit
+state ribbon passed
+state field passed
+state line passed
+state ink passed
+say All four, shown on one soundtrack. Not shown yet: music without a clear kick.

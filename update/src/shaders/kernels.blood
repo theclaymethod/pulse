@@ -1,0 +1,363 @@
+namespace bloodshot.pulse
+
+/// What every kernel here shares. A color arrives packed in one float as 0xRRGGBB. The frame is
+/// BGRA whose color was multiplied by its coverage in linear light and then encoded, so a pixel
+/// is decoded before it is divided by its alpha. Backdrops paint on the page in the frame's own pass, where only the page
+/// is: a film that runs shaders draws its cards and captions in layers, which sit above.
+priv const SHARED_MSL: str = "
+constexpr sampler px_heard(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+inline float3 px_rgb(float packed) {
+    uint c = uint(packed);
+    return float3(float((c >> 16u) & 255u), float((c >> 8u) & 255u), float(c & 255u)) * (1.0f / 255.0f);
+}
+inline float px_lum(float3 lin) { return dot(lin, float3(0.2126f, 0.7152f, 0.0722f)); }
+inline float px_hash(float2 p) {
+    uint x = uint(int(floor(p.x))) * 1597334677u;
+    uint y = uint(int(floor(p.y))) * 3812015801u;
+    return bm_u01(bm_hash32(x ^ y));
+}
+inline float px_noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = p - i;
+    f = f * f * (3.0f - 2.0f * f);
+    return mix(mix(px_hash(i), px_hash(i + float2(1.0f, 0.0f)), f.x),
+               mix(px_hash(i + float2(0.0f, 1.0f)), px_hash(i + float2(1.0f, 1.0f)), f.x), f.y);
+}
+inline float px_fbm(float2 p) {
+    float v = 0.0f;
+    float a = 0.5f;
+    for (int i = 0; i < 4; i++) { v += a * px_noise(p); p = p * 2.03f + float2(19.7f, 7.3f); a *= 0.5f; }
+    return v / 0.9375f;
+}
+inline float3 px_held(device uchar4 *img, uint idx) {
+    uchar4 d8 = img[idx];
+    float a = max(float(d8.w) * (1.0f / 255.0f), 1.0f / 255.0f);
+    return bm_to_lin(float3(float(d8.z), float(d8.y), float(d8.x)) * (1.0f / 255.0f)) / a;
+}
+inline void px_over(device uchar4 *img, uint idx, float3 lin, float cover, float dither) {
+    float k = clamp(cover, 0.0f, 1.0f);
+    if (k <= 0.0f) return;
+    uchar4 d8 = img[idx];
+    float a = float(d8.w) * (1.0f / 255.0f);
+    float3 own = bm_to_lin(float3(float(d8.z), float(d8.y), float(d8.x)) * (1.0f / 255.0f));
+    float oa = k + a * (1.0f - k);
+    float3 o = clamp(bm_to_srgb(max(lin, 0.0f) * k + own * (1.0f - k)) + dither * oa, 0.0f, 1.0f);
+    img[idx] = uchar4(uchar(o.z * 255.0f + 0.5f), uchar(o.y * 255.0f + 0.5f), uchar(o.x * 255.0f + 0.5f), uchar(oa * 255.0f + 0.5f));
+}
+"
+
+/// The luminous field. It lights the page: slow orbs that circle the
+/// middle of the frame and swell with the bass, hairline orbits whose beads run faster while the
+/// sound is loud, and one ring per beat that opens outwards from the centre. On a dark page the
+/// light is added. On a light page it is a wash of the accent, the way ink tints paper.
+priv const FIELD_MSL: str = "
+kernel void px_field(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint gx = u.x0 + gid.x;
+    uint gy = u.y0 + gid.y;
+    if (gx >= u.w || gy >= u.h) return;
+    uint idx = gy * u.stride + gx;
+    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
+    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
+    float2 q = (pt - 0.5f * size) / size.y;
+    q.y += 0.04f;
+    float3 page = px_held(img, idx);
+    float3 warm = bm_to_lin(px_rgb(u.params[2]));
+    float3 cool = bm_to_lin(px_rgb(u.params[3]));
+    float loud = clamp(u.params[4], 0.0f, 1.0f);
+    float struck = clamp(u.params[5], 0.0f, 1.0f);
+    float bass = clamp(u.params[6], 0.0f, 1.0f);
+    float gain = clamp(u.params[9], 0.0f, 1.0f);
+    float drift = u.params[10];
+    float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(bm_to_lin(px_rgb(u.params[0]))));
+    float reach = length(q * float2(1.0f, 0.82f));
+    float calm = mix(0.34f, 1.0f, smoothstep(0.10f, 0.40f, reach));
+
+    float a = 0.0f;
+    float b = 0.0f;
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        float turn = fi * 1.2566f + drift * (0.11f + 0.035f * fi) * (i % 2 == 0 ? 1.0f : -1.0f);
+        float orbit = 0.30f + 0.045f * sin(fi * 2.1f + drift * 0.07f);
+        float2 c = float2(cos(turn) * orbit * 0.86f, sin(turn) * orbit * 1.12f);
+        float r = (0.20f + 0.035f * fi) * (1.0f + 0.22f * bass + 0.10f * struck);
+        float2 d = q - c;
+        float w = exp(-dot(d, d) / (r * r)) * (0.55f + 0.45f * loud);
+        if (i % 2 == 0) a += w; else b += w;
+    }
+    a *= calm;
+    b *= calm;
+
+    float rings = 0.0f;
+    for (int i = 0; i < 2; i++) {
+        float age = u.params[7 + i];
+        float force = u.params[11 + i];
+        if (age < 0.0f || age > 1.6f) continue;
+        float radius = 0.05f + 0.62f * (1.0f - exp(-age * 1.9f));
+        float width = 0.004f + 0.014f * age;
+        float e = (reach - radius) / width;
+        rings += force * exp(-e * e) * exp(-age * 2.3f);
+    }
+
+    float beads = 0.0f;
+    float paths = 0.0f;
+    for (int o = 0; o < 3; o++) {
+        float fo = float(o);
+        float tilt = 0.5f + fo * 1.05f + drift * 0.012f;
+        float2 axes = float2(0.33f + 0.05f * fo, 0.17f + 0.045f * fo);
+        float ct = cos(tilt);
+        float st = sin(tilt);
+        float2 e = float2(q.x * ct + q.y * st, -q.x * st + q.y * ct) / axes;
+        float away = (length(e) - 1.0f) * min(axes.x, axes.y);
+        paths += exp(-away * away / (0.0011f * 0.0011f));
+        float spin = drift * (0.26f + 0.07f * fo) * (o == 1 ? -1.0f : 1.0f);
+        for (int k = 0; k < 7; k++) {
+            float at = float(k) * 0.8976f + spin + fo * 0.7f;
+            float2 bead = float2(cos(at), sin(at));
+            float2 gap = (e - bead) * axes;
+            float grow = 0.0042f * (1.0f + 0.9f * struck + 0.5f * loud) * (0.7f + 0.3f * sin(float(k) * 2.4f + fo));
+            beads += exp(-dot(gap, gap) / (grow * grow));
+        }
+    }
+
+    float3 lit;
+    if (night > 0.5f) {
+        float3 glow = warm * (a * 0.042f + rings * 0.26f + beads * 0.80f + paths * 0.05f) + cool * (b * 0.034f + beads * 0.30f);
+        float shade = 1.0f - 0.22f * smoothstep(0.25f, 0.75f, reach);
+        lit = page * shade + glow * gain * (0.85f + 0.3f * struck);
+    } else {
+        float wash = clamp((a * 0.15f + rings * 0.22f + beads * 0.6f + paths * 0.09f) * gain, 0.0f, 0.75f);
+        float second = clamp((b * 0.12f + beads * 0.2f) * gain, 0.0f, 0.75f);
+        lit = page * mix(float3(1.0f), warm / max(page, 0.02f), wash);
+        lit = lit * mix(float3(1.0f), cool / max(page, 0.02f), second);
+    }
+    float dither = (bm_ign(float2(float(gx), float(gy))) - 0.5f) * (1.0f / 255.0f);
+    px_over(img, idx, lit, 1.0f, dither);
+}
+"
+
+/// The spectrum ribbon. Low pitches sit in the middle and high ones at the tips, mirrored, so the
+/// voice opens it from the centre. Three sheets are drawn back to front. Each one behind listens a
+/// little later than the one before, and sound takes a few frames to travel to the tips, so a
+/// syllable is seen to ripple outwards. A beat thickens every sheet for a moment.
+priv const RIBBON_MSL: str = "
+inline float px_sheet(texture2d<float> heard, float now, float col, float x, float lag, float drift, float struck, float k) {
+    float late = lag + abs(x) * 5.0f;
+    float at = now - late * col;
+    float p = min(abs(x), 1.0f) * 7.0f;
+    float i = min(floor(p), 6.0f);
+    float f = p - i;
+    f = f * f * (3.0f - 2.0f * f);
+    float low = heard.sample(px_heard, float2(at, (i * 3.0f + 1.5f) / 24.0f), level(1.0f)).r;
+    float high = heard.sample(px_heard, float2(at, (i * 3.0f + 4.5f) / 24.0f), level(1.0f)).r;
+    float loud = heard.sample(px_heard, float2(at, 0.5f), level(1.0f)).g;
+    float wave = 0.5f + 0.5f * sin(x * (3.0f + 1.0f * k) * 3.14159f - drift * (2.6f + 0.7f * k) + k * 1.9f);
+    float taper = pow(max(0.0f, 1.0f - x * x), 1.6f);
+    float open = 1.0f - exp(-2.5f * (0.66f * mix(low, high, f) + 0.34f * loud * wave) * (1.0f + 0.3f * struck));
+    return taper * (0.03f + 0.83f * open * (1.0f - 0.16f * k));
+}
+kernel void px_ribbon(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                      texture2d<float> heard [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint gx = u.x0 + gid.x;
+    uint gy = u.y0 + gid.y;
+    if (gx >= u.w || gy >= u.h) return;
+    uint idx = gy * u.stride + gx;
+    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
+    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
+    if (pt.x < 0.0f || pt.y < 0.0f || pt.x > size.x || pt.y > size.y) return;
+    float x = pt.x / size.x * 2.0f - 1.0f;
+    float y = pt.y / size.y * 2.0f - 1.0f;
+    float3 inks[3] = { bm_to_lin(px_rgb(u.params[2])), bm_to_lin(px_rgb(u.params[3])), bm_to_lin(px_rgb(u.params[1])) };
+    float struck = clamp(u.params[5], 0.0f, 1.0f);
+    float now = u.params[7];
+    float col = u.params[8];
+    float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
+    float drift = u.params[10];
+    float half_px = 0.5f * size.y * u.scale;
+    float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(bm_to_lin(px_rgb(u.params[0]))));
+    float3 sum = float3(0.0f);
+    float cover = 0.0f;
+    for (int k = 2; k >= 0; k--) {
+        float fk = float(k);
+        float h = px_sheet(heard, now, col, x, fk * 3.0f, drift, struck, fk);
+        float lean = 0.10f * fk * sin(x * 3.0f + drift * 0.9f + fk);
+        float across = abs(y - lean * h);
+        float d = (across - h) * half_px;
+        float body = clamp(0.5f - d, 0.0f, 1.0f) * (k == 0 ? 0.17f : (k == 1 ? 0.10f : 0.0f));
+        float edge = clamp(1.5f - abs(d), 0.0f, 1.0f) * (k == 0 ? 0.95f : 0.6f);
+        float halo = k == 0 ? exp(-max(d, 0.0f) / (7.0f * u.scale)) * 0.20f * night : 0.0f;
+        float rungs = 0.0f;
+        if (k == 0 && d < 0.0f) {
+            float t = across / max(h, 0.0001f) * 4.0f;
+            float gap = abs(t - floor(t + 0.5f)) * 0.25f * h * half_px;
+            rungs = clamp(1.0f - gap, 0.0f, 1.0f) * 0.20f * smoothstep(14.0f, 36.0f, h * half_px) * step(0.5f, t);
+        }
+        float tips = smoothstep(1.0f, 0.90f, abs(x)) * smoothstep(1.0f, 0.90f, abs(y));
+        float c = clamp(max(max(max(body, edge), rungs), halo) * gain * tips, 0.0f, 1.0f);
+        sum = sum * (1.0f - c) + inks[k] * c;
+        cover = cover * (1.0f - c) + c;
+    }
+    if (cover <= 0.002f) return;
+    px_over(img, idx, sum / cover, cover, 0.0f);
+}
+"
+
+/// The beat divider. At rest it is a hairline rule that fades out at both ends. Every beat sends a
+/// bright head along it from left to right. The rule lifts where the head is and rings behind it
+/// like a plucked string, and what the head has passed stays tinted for a moment. A hard hit also
+/// sends one soft slanted band of the accent across the whole frame, under the type.
+priv const BEAT_MSL: str = "
+kernel void px_beat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                    texture2d<float> heard [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint gx = u.x0 + gid.x;
+    uint gy = u.y0 + gid.y;
+    if (gx >= u.w || gy >= u.h) return;
+    uint idx = gy * u.stride + gx;
+    float2 size = float2(max(u.rw_pt, 1.0f), max(u.rh_pt, 1.0f));
+    float2 pt = float2((float(gx) + 0.5f) / u.scale - u.rx, (float(gy) + 0.5f) / u.scale - u.ry);
+    float3 rule = bm_to_lin(px_rgb(u.params[1]));
+    float3 hot = bm_to_lin(px_rgb(u.params[2]));
+    float now = u.params[11];
+    float col = u.params[12];
+    float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
+    float line_y = u.params[13];
+    float left = u.params[14];
+    float right = u.params[15];
+    float x = (pt.x - left) / max(right - left, 1.0f);
+    float lift = 0.0f;
+    float heat = 0.0f;
+    float flare = 0.0f;
+    float band = 0.0f;
+    for (int i = 0; i < 2; i++) {
+        float age = u.params[4 + i * 2];
+        float force = u.params[5 + i * 2];
+        if (age < 0.0f || age > 1.4f || force <= 0.0f) continue;
+        float run = clamp(age / 0.62f, 0.0f, 1.0f);
+        float head = 1.0f - pow(1.0f - run, 3.0f);
+        float fade = 1.0f - smoothstep(0.55f, 1.0f, run);
+        float dx = x - head;
+        lift += force * fade * 34.0f * exp(-dx * dx / 0.0022f);
+        lift += force * 7.0f * exp(-age * 3.2f) * sin(dx * 46.0f) * exp(-abs(dx) * 5.0f) * step(dx, 0.0f);
+        heat = max(heat, force * exp(-age * 2.4f) * smoothstep(-0.55f, 0.0f, dx) * step(dx, 0.0f));
+        flare = max(flare, force * fade * exp(-dx * dx / 0.0010f));
+        if (force > 0.9f) {
+            float cross = (pt.x + (pt.y - line_y) * 0.35f) / size.x;
+            float e = (cross - (head * 1.5f - 0.25f)) / 0.16f;
+            band = max(band, exp(-e * e) * (1.0f - run) * 0.20f);
+        }
+    }
+    float hum = heard.sample(px_heard, float2(now - (1.0f - clamp(x, 0.0f, 1.0f)) * 22.0f * col, 0.1f), level(0.0f)).g;
+    float d = abs(pt.y - line_y + lift + hum * 2.5f * sin(x * 21.0f - u.time_s * 5.0f)) * u.scale;
+    float ends = smoothstep(0.0f, 0.07f, x) * smoothstep(1.0f, 0.93f, x);
+    float core = clamp(1.6f + 1.6f * flare - d, 0.0f, 1.0f) * ends;
+    float halo = exp(-d * d / (2.0f * 144.0f)) * flare * ends;
+    float tint = clamp(heat + flare, 0.0f, 1.0f);
+    float c = clamp((core * mix(0.62f, 1.0f, tint) + halo * 0.7f) * gain, 0.0f, 1.0f);
+    float wash = clamp(band * gain, 0.0f, 1.0f);
+    if (wash > 0.002f) {
+        float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(bm_to_lin(px_rgb(u.params[0]))));
+        float3 under = px_held(img, idx);
+        float dither = (bm_ign(float2(float(gx), float(gy))) - 0.5f) * (1.0f / 255.0f);
+        px_over(img, idx, night > 0.5f ? under + hot * wash * 1.4f : mix(under, hot, wash * 0.8f), 1.0f, dither);
+    }
+    px_over(img, idx, mix(rule, hot, tint), c, 0.0f);
+}
+"
+
+/// Ink on paper. Reads the finished frame and prints it again by hand: every edge is drawn a pixel
+/// or two off true along a slow wobble that is redrawn a few times a second, the accent is its own
+/// plate printed slightly out of register, solid ink thins where the paper's tooth shows through,
+/// and the page takes fibre, mottle and grain. In a layer, which has no page, it wobbles and
+/// thins the ink and leaves the paper to the frame under it.
+priv const INK_MSL: str = "
+inline float4 px_tap(const device uchar4 *src, float2 at, constant BmCustomUni &u) {
+    float2 t = clamp(at - 0.5f, float2(0.0f), float2(float(max(u.w, 1u) - 1u), float(max(u.h, 1u) - 1u)));
+    uint x0 = uint(t.x);
+    uint y0 = uint(t.y);
+    uint x1 = min(x0 + 1u, max(u.w, 1u) - 1u);
+    uint y1 = min(y0 + 1u, max(u.h, 1u) - 1u);
+    float2 f = t - float2(float(x0), float(y0));
+    float4 a = float4(src[y0 * u.stride + x0]);
+    float4 b = float4(src[y0 * u.stride + x1]);
+    float4 c = float4(src[y1 * u.stride + x0]);
+    float4 d = float4(src[y1 * u.stride + x1]);
+    float4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * (1.0f / 255.0f);
+    return float4(m.z, m.y, m.x, m.w);
+}
+inline float px_plate(float3 seen, float3 page, float3 accent) {
+    float3 axis = accent - page;
+    float span = max(dot(axis, axis), 0.0004f);
+    float share = clamp(dot(seen - page, axis) / span, 0.0f, 1.0f);
+    float3 off = seen - page - share * axis;
+    return share * clamp(1.0f - length(off) * 5.0f, 0.0f, 1.0f);
+}
+kernel void px_ink(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                   const device uchar4 *src [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint gx = u.x0 + gid.x;
+    uint gy = u.y0 + gid.y;
+    if (gx >= u.w || gy >= u.h) return;
+    uint idx = gy * u.stride + gx;
+    float sc = max(u.scale, 0.001f);
+    float2 px = float2(float(gx) + 0.5f, float(gy) + 0.5f);
+    float2 pt = px / sc;
+    float3 page = px_rgb(u.params[0]);
+    float3 accent = px_rgb(u.params[2]);
+    bool layer = u.params[3] > 0.5f;
+    float boil = u.params[4];
+    float gain = clamp(u.params[9], 0.0f, 1.0f) * clamp(u.alpha, 0.0f, 1.0f);
+    float wobble = u.params[5] * sc * gain;
+    float slip = u.params[6] * sc * gain;
+    float tooth = u.params[7] * gain;
+    float paper = u.params[8] * gain;
+    float2 seed = float2(boil * 17.31f, boil * 9.17f);
+    float2 sway = float2(px_fbm(pt / 38.0f + seed), px_fbm(pt / 38.0f + seed.yx + float2(31.7f, 5.3f))) - 0.5f;
+    sway += 0.35f * (float2(px_noise(pt / 9.0f + seed.yx), px_noise(pt / 9.0f + seed + 11.0f)) - 0.5f);
+    float2 at = px + sway * 2.0f * wobble;
+    float2 off = float2(0.82f, -0.57f) * slip;
+    float4 near = px_tap(src, at, u);
+    float4 far = px_tap(src, at + off, u);
+    float grit = 0.6f * px_hash(px) + 0.4f * px_noise(pt / 2.3f + 40.0f);
+    float mottle = px_fbm(pt / 110.0f + 3.0f);
+    float4 o;
+    if (layer) {
+        float4 here = float4(bm_to_lin(near.rgb), near.w);
+        float4 there = float4(bm_to_lin(far.rgb), far.w);
+        float3 flat0 = bm_to_srgb(here.rgb / max(here.w, 0.004f));
+        float3 flat1 = bm_to_srgb(there.rgb / max(there.w, 0.004f));
+        float mine = clamp(1.0f - length(flat0 - accent) * 4.0f, 0.0f, 1.0f);
+        float theirs = clamp(1.0f - length(flat1 - accent) * 4.0f, 0.0f, 1.0f);
+        float4 kept = here * (1.0f - mine);
+        float4 made = kept + there * theirs * (1.0f - kept.w);
+        made *= 1.0f - tooth * 0.30f * grit * smoothstep(0.35f, 0.65f, mottle + 0.25f * grit);
+        o = float4(bm_to_srgb(made.rgb), made.w);
+    } else {
+        float mine = px_plate(near.rgb, page, accent);
+        float theirs = px_plate(far.rgb, page, accent);
+        float light = dot(page, float3(0.299f, 0.587f, 0.114f));
+        float3 base = near.rgb - mine * (accent - page);
+        float3 printed = light > 0.35f ? mix(base, base * accent / max(page, 0.2f), theirs) : base + theirs * (accent - page);
+        float inked = smoothstep(0.25f, 0.6f, length(near.rgb - page));
+        printed = mix(printed, page, inked * tooth * 0.30f * grit * smoothstep(0.35f, 0.65f, mottle + 0.25f * grit));
+        float fibre = px_noise(float2(pt.x / 52.0f, pt.y / 1.3f) + 7.0f) * px_noise(float2(pt.x / 9.0f, pt.y / 0.9f) + 3.0f);
+        float sheet = (mottle - 0.5f) * 0.026f + (px_hash(px + 91.0f) - 0.5f) * 0.052f - smoothstep(0.52f, 0.80f, fibre) * 0.036f;
+        printed = light > 0.35f ? printed * (1.0f + sheet * paper) : printed + sheet * paper * 0.55f;
+        o = float4(printed, 1.0f);
+    }
+    o = clamp(o, 0.0f, 1.0f);
+    img[idx] = uchar4(uchar(o.z * 255.0f + 0.5f), uchar(o.y * 255.0f + 0.5f), uchar(o.x * 255.0f + 0.5f), uchar(o.w * 255.0f + 0.5f));
+}
+"
+
+/// The four kernels in the order Fx keeps their ids: field, ribbon, beat, ink.
+pub fn kernels(map: str) -> Vec<bloodshot.gpu.CustomShaderSpec> {
+    let out=Vec.new<bloodshot.gpu.CustomShaderSpec>()
+    out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_field",entry:"px_field",msl:"$SHARED_MSL$FIELD_MSL"})
+    out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_ribbon",entry:"px_ribbon",msl:"$SHARED_MSL$RIBBON_MSL",data_map:map.clone()})
+    out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_beat",entry:"px_beat",msl:"$SHARED_MSL$BEAT_MSL",data_map:map.clone()})
+    out.push(bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_ink",entry:"px_ink",msl:"$SHARED_MSL$INK_MSL"})
+    out
+}

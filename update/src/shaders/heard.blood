@@ -1,0 +1,341 @@
+namespace bloodshot.pulse
+
+/// Rows of the sound map, low pitch first. Each is one band of the spectrum.
+pub const BANDS: u64 = 24
+priv const FFT_SIZE: u64 = 4096
+priv const FRAME_SAMPLES: u64 = 1600
+priv const LOW_HZ: f64 = 70.0
+priv const HIGH_HZ: f64 = 9000.0
+/// Frames a beat needs to fade to a third.
+priv const BEAT_FADE: f64 = 7.5
+
+/// What the finished soundtrack does on every frame of the film, each value from 0 to 1:
+/// how loud it is, how much bass it carries, each band of its spectrum, and where its beats land.
+pub struct Heard {
+    frames: u64 = 0, level: Vec<f64> = [], bass: Vec<f64> = [], bands: Vec<f64> = [],
+    beats: Vec<f64> = [], force: Vec<f64> = [], flow: Vec<f64> = [], map: str = "", measured: bool = false
+}
+
+priv fn row_at(row: Vec<f64>, frame: f64) -> f64 {
+    if row.is_empty() { return 0.0 }
+    let f=std.f64.clamp(frame,0.0,(row.len()-1).to_f64())
+    let i=f.to_u64()
+    let j=std.num.min(i+1,row.len()-1)
+    let t=f-i.to_f64()
+    row[i]*(1.0-t)+row[j]*t
+}
+
+pub fn Heard.loud(h: Heard, frame: f64) -> f64 { row_at(h.level,frame) }
+pub fn Heard.low(h: Heard, frame: f64) -> f64 { row_at(h.bass,frame) }
+/// Loudness added up since the film opened, so motion driven by it speeds up without ever jumping.
+pub fn Heard.travelled(h: Heard, frame: f64) -> f64 { row_at(h.flow,frame) }
+
+/// Frames since beat number `back` before this frame (0 is the latest), and how hard it landed.
+/// A film that has had no such beat yet answers with an age no ring is still drawn at.
+pub fn Heard.beat(h: Heard, frame: f64, back: u64) -> (f64,f64) {
+    let seen=0u64
+    let k=h.beats.len()
+    while k>0 {
+        k-=1
+        if h.beats[k]>frame { continue }
+        if seen==back { return (frame-h.beats[k],h.force[k]) }
+        seen+=1
+    }
+    (100000.0,0.0)
+}
+
+/// The glow a beat leaves behind: full on the frame it lands, a third of that a quarter second on.
+pub fn Heard.struck(h: Heard, frame: f64) -> f64 {
+    let glow=0.0f64
+    for back in 0..3 {
+        let (age,force)=h.beat(frame,back)
+        glow=std.f64.max(glow,force*std.f64.exp(0.0-age/BEAT_FADE))
+    }
+    glow
+}
+
+/// Column of the sound map that holds this frame, as the texture coordinate a kernel samples.
+pub fn Heard.column(h: Heard, frame: f64) -> f64 {
+    if h.frames==0 { return 0.0 }
+    (std.f64.clamp(frame,0.0,(h.frames-1).to_f64())+0.5)/h.frames.to_f64()
+}
+
+priv fn fourier(mut re: Vec<f64>, mut im: Vec<f64>) {
+    let n=re.len()
+    let j=0u64
+    for i in 1..n {
+        let bit=n/2
+        while j>=bit && bit>0 { j-=bit; bit/=2 }
+        j+=bit
+        if i<j {
+            let r=re[i]; re[i]=re[j]; re[j]=r
+            let m=im[i]; im[i]=im[j]; im[j]=m
+        }
+    }
+    let size=2u64
+    while size<=n {
+        let half=size/2
+        let step=0.0-6.283185307179586/size.to_f64()
+        let start=0u64
+        while start<n {
+            for k in 0..half {
+                let turn=step*k.to_f64()
+                let c=std.f64.cos(turn)
+                let s=std.f64.sin(turn)
+                let a=start+k
+                let b=a+half
+                let r=re[b]*c-im[b]*s
+                let m=re[b]*s+im[b]*c
+                re[b]=re[a]-r; im[b]=im[a]-m
+                re[a]=re[a]+r; im[a]=im[a]+m
+            }
+            start+=size
+        }
+        size*=2
+    }
+}
+
+/// Lets a value fall no faster than `keep` a frame, so a picture driven by it breathes instead of flickering.
+priv fn hold(mut row: Vec<f64>, keep: f64) {
+    for i in 1..row.len() { row[i]=std.f64.max(row[i],row[i-1]*keep) }
+}
+
+priv fn top_of(row: Vec<f64>) -> f64 {
+    let top=0.0f64
+    for v in row { top=std.f64.max(top,v) }
+    top
+}
+
+priv fn pcm(raw: Vec<u8>, at: u64) -> f64 {
+    let v=raw[at].to_u64()+raw[at+1].to_u64()*256
+    (if v>=32768 {v.to_f64()-65536.0} else {v.to_f64()})/32768.0
+}
+
+/// Where the samples of a 16-bit WAV start and how many bytes they run.
+priv fn pcm_span(raw: Vec<u8>) -> (u64,u64) {
+    let i=12u64
+    while i+8<=raw.len() {
+        let size=raw[i+4].to_u64()+raw[i+5].to_u64()*256+raw[i+6].to_u64()*65536+raw[i+7].to_u64()*16777216
+        if raw[i]=='d' && raw[i+1]=='a' && raw[i+2]=='t' && raw[i+3]=='a' { return (i+8,std.num.min(size,raw.len()-i-8)) }
+        i+=8+size+size%2
+    }
+    (0,0)
+}
+
+/// The bass under 85 Hz on every frame. A bed shorter than the film repeats, as it does in the mix.
+priv fn rumble(mono: Vec<f64>, frames: u64) -> Vec<f64> {
+    let out=Vec.with_capacity<f64>(frames)
+    let pole=std.f64.exp(0.0-6.283185307179586*85.0/48000.0)
+    let l1=0.0f64
+    let l2=0.0f64
+    for f in 0..frames {
+        let under=0.0f64
+        for i in f*FRAME_SAMPLES..(f+1)*FRAME_SAMPLES {
+            let v=if mono.is_empty() {0.0} else {mono[i%mono.len()]}
+            l1=l1*pole+v*(1.0-pole)
+            l2=l2*pole+l1*(1.0-pole)
+            under+=l2*l2
+        }
+        out.push(std.f64.sqrt(under/FRAME_SAMPLES.to_f64()))
+    }
+    out
+}
+
+/// Every written sound cue is a beat. So is every card, in a film that has neither cues nor music.
+priv fn cue_beats(mut h: Heard, s: Story) {
+    for cue in s.sounds {
+        if cue.frame==0 { continue }
+        h.beats.push(cue.frame.to_f64())
+        h.force.push(if cue.kind=="hit" {1.0} else {0.8})
+    }
+    if !s.sounds.is_empty() || !s.music.is_empty() { return }
+    let seen=0u64
+    for e in s.events {
+        if e.frame==0 || e.frame==seen || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind)) { continue }
+        seen=e.frame
+        h.beats.push(e.frame.to_f64())
+        h.force.push(0.7)
+    }
+}
+
+/// A beat in the music is a sudden rise in its bass: one that clears a fifth of the biggest rise
+/// in the bed, with nothing landing in the five frames before it.
+priv fn music_beats(mut h: Heard, deep: Vec<f64>) {
+    let top=top_of(deep)
+    let rises=Vec.new<f64>()
+    rises.push(0.0)
+    for f in 1..deep.len() { rises.push(std.f64.max(0.0,deep[f]-deep[f-1])) }
+    let most=top_of(rises)
+    if most<=0.0 || top<=0.0 { return }
+    let last=0u64
+    for f in 1..deep.len() {
+        let risen=rises[f]>0.22*most && deep[f]>0.25*top && rises[f]>rises[f-1] && (f+1>=deep.len() || rises[f]>=rises[f+1])
+        if !risen || (last>0 && f<last+6) { continue }
+        last=f
+        h.beats.push(f.to_f64())
+        h.force.push(std.f64.clamp(0.4+0.3*rises[f]/most,0.0,0.7))
+    }
+}
+
+/// Puts the beats in the order they land, so the latest one is found from the end.
+priv fn in_order(mut h: Heard) {
+    for i in 1..h.beats.len() {
+        let j=i
+        while j>0 && h.beats[j-1]>h.beats[j] {
+            let b=h.beats[j]; h.beats[j]=h.beats[j-1]; h.beats[j-1]=b
+            let v=h.force[j]; h.force[j]=h.force[j-1]; h.force[j-1]=v
+            j-=1
+        }
+    }
+}
+
+/// Both channels of a 16-bit stereo WAV as one.
+priv fn mono_of(wav: str) -> Vec<f64> needs { std.sys.Fs } fails { Issue } {
+    let raw=std.sys.Fs.read(wav) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot read $wav for the shaders"} }
+    let (from,size)=pcm_span(raw)
+    let count=size/4
+    let mono=Vec.with_capacity<f64>(count)
+    for i in 0..count { mono.push((pcm(raw,from+i*4)+pcm(raw,from+i*4+2))*0.5) }
+    mono
+}
+
+priv fn integrate(mut h: Heard) {
+    let sum=0.0f64
+    for v in h.level { h.flow.push(sum); sum+=v/30.0 }
+}
+
+/// Listens to the mastered soundtrack: one loudness, one bass level and one spectrum for each frame.
+/// Beats come from the music alone, decoded into `folder`, so a voice cannot be mistaken for a drum.
+pub fn hear(wav: str, s: Story, folder: str) -> Heard needs { std.sys.Fs, std.sys.Process } fails { Issue } {
+    let mono=mono_of(wav)?
+    let count=mono.len()
+    if count==0 { fail Issue {line:0,code:"U2",detail:"The soundtrack $wav has no samples for the shaders"} }
+    let h=Heard {frames:s.frames,measured:true}
+    let hann=Vec.with_capacity<f64>(FFT_SIZE)
+    for i in 0..FFT_SIZE { hann.push(0.5-0.5*std.f64.cos(6.283185307179586*i.to_f64()/FFT_SIZE.to_f64())) }
+    let edges=Vec.new<u64>()
+    for b in 0..BANDS+1 {
+        let hz=LOW_HZ*std.f64.pow(HIGH_HZ/LOW_HZ,b.to_f64()/BANDS.to_f64())
+        edges.push((hz*FFT_SIZE.to_f64()/48000.0).to_u64())
+    }
+    let re=Vec.with_capacity<f64>(FFT_SIZE)
+    let im=Vec.with_capacity<f64>(FFT_SIZE)
+    for i in 0..FFT_SIZE { re.push(0.0); im.push(0.0) }
+    for f in 0..s.frames {
+        let energy=0.0f64
+        for i in f*FRAME_SAMPLES..(f+1)*FRAME_SAMPLES {
+            let v=if i<count {mono[i]} else {0.0}
+            energy+=v*v
+        }
+        h.level.push(std.f64.sqrt(energy/FRAME_SAMPLES.to_f64()))
+        let centre=f*FRAME_SAMPLES+FRAME_SAMPLES/2
+        for i in 0..FFT_SIZE {
+            let k=centre+i
+            re[i]=if k>=FFT_SIZE/2 && k-FFT_SIZE/2<count {mono[k-FFT_SIZE/2]*hann[i]} else {0.0}
+            im[i]=0.0
+        }
+        fourier(mut re,mut im)
+        for b in 0..BANDS {
+            let lo=edges[b]
+            let hi=std.num.max(lo+1,edges[b+1])
+            let power=0.0f64
+            for k in lo..hi { power+=re[k]*re[k]+im[k]*im[k] }
+            h.bands.push(std.f64.sqrt(power/(hi-lo).to_f64()))
+        }
+    }
+    let deep=rumble(mono,s.frames)
+    cue_beats(mut h,s)
+    if !s.music.is_empty() {
+        let bed="$folder/bed.wav"
+        let _=run("ffmpeg",["-v","error","-y","-i",s.music.clone(),"-ar","48000","-ac","2","-c:a","pcm_s16le",bed.clone()],0)?
+        music_beats(mut h,rumble(mono_of(bed)?,s.frames))
+    }
+    in_order(mut h)
+    let loudest=std.f64.max(top_of(h.level),0.000001)
+    for f in 0..h.level.len() { h.level[f]=std.f64.pow(std.f64.min(1.0,h.level[f]/loudest),0.7) }
+    hold(mut h.level,0.84)
+    let deepest=std.f64.max(top_of(deep),0.000001)
+    for v in deep { h.bass.push(std.f64.pow(std.f64.min(1.0,v/deepest),0.8)) }
+    hold(mut h.bass,0.8)
+    let whole=std.f64.max(top_of(h.bands),0.000001)
+    for b in 0..BANDS {
+        let top=0.0f64
+        for f in 0..s.frames { top=std.f64.max(top,h.bands[f*BANDS+b]) }
+        let scale=std.f64.max(top,0.05*whole)
+        for f in 0..s.frames {
+            let v=std.f64.pow(std.f64.min(1.0,h.bands[f*BANDS+b]/scale),0.6)
+            let before=if f>0 {h.bands[(f-1)*BANDS+b]*0.78} else {0.0}
+            h.bands[f*BANDS+b]=std.f64.max(v,before)
+        }
+    }
+    integrate(mut h)
+    move h
+}
+
+priv fn jitter(n: u64) -> f64 {
+    let x=(n*2654435761+1013904223)%4294967296
+    let y=(x*1664525+1013904223)%4294967296
+    (y/65536).to_f64()/65536.0
+}
+
+/// A stand-in for a film with no soundtrack to listen to yet, such as a check: speech rises and
+/// falls across each spoken line, and the cards stand in for the beats of music not yet heard.
+pub fn imagine(s: Story) -> Heard {
+    let h=Heard {frames:s.frames}
+    for f in 0..s.frames { h.level.push(0.0); h.bass.push(0.0) }
+    let lines=spoken(s)
+    for i in 0..lines.len() {
+        let from=lines[i].frame
+        let span=if i<s.spans.len() {s.spans[i]} else {60}
+        for f in from..std.num.min(from+span,s.frames) {
+            let syllable=0.5+0.5*std.f64.sin((f-from).to_f64()*1.9)
+            h.level[f]=0.45+0.4*syllable*(0.6+0.4*jitter(f/4))
+        }
+    }
+    cue_beats(mut h,s)
+    if s.sounds.is_empty() && !s.music.is_empty() {
+        let seen=0u64
+        for e in s.events {
+            if e.frame==0 || e.frame==seen || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind)) { continue }
+            seen=e.frame
+            h.beats.push(e.frame.to_f64())
+            h.force.push(0.7)
+        }
+    }
+    in_order(mut h)
+    hold(mut h.level,0.84)
+    for f in 0..s.frames {
+        h.bass[f]=h.struck(f.to_f64())
+        for b in 0..BANDS {
+            let shape=std.f64.exp(0.0-std.f64.pow((b.to_f64()-7.0-4.0*jitter(f/3))/5.0,2.0))
+            h.bands.push(h.level[f]*shape*(0.7+0.3*jitter(f*31+b)))
+        }
+    }
+    integrate(mut h)
+    move h
+}
+
+/// Writes the sound map a kernel samples into `folder` and returns its path: one column a frame,
+/// one row a band. Red is the band, green the loudness and blue the glow of the latest beat.
+pub fn Heard.chart(h: Heard, folder: str) -> str needs { std.sys.Fs } fails { Issue } {
+    std.sys.Fs.make_dir_all(folder) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot create $folder"} }
+    let path="$folder/heard.bmp"
+    let w=h.frames
+    if w==0 || w>16384 { fail Issue {line:0,code:"U2",detail:"Shaders follow sound for films of up to 16384 frames, and this one has $w"} }
+    let row=(w*3+3)/4*4
+    let size=54+row*BANDS
+    let out=Vec.with_capacity<u8>(size)
+    for v in [66u64,77,size%256,size/256%256,size/65536%256,size/16777216,0,0,0,0,54,0,0,0,40,0,0,0,
+        w%256,w/256,0,0,BANDS,0,0,0,1,0,24,0,0,0,0,0,0,0,0,0,19,11,0,0,19,11,0,0,0,0,0,0,0,0,0,0] { out.push(v.to_u8()) }
+    for line in 0..BANDS {
+        let b=BANDS-1-line
+        for f in 0..w {
+            out.push((std.f64.clamp(h.struck(f.to_f64()),0.0,1.0)*255.0+0.5).to_u8())
+            out.push((std.f64.clamp(h.level[f],0.0,1.0)*255.0+0.5).to_u8())
+            out.push((std.f64.clamp(h.bands[f*BANDS+b],0.0,1.0)*255.0+0.5).to_u8())
+        }
+        for _ in w*3..row { out.push(0u8) }
+    }
+    std.sys.Fs.write(path,out) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot write the sound map $path"} }
+    path
+}

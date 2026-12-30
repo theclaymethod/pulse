@@ -188,6 +188,29 @@ Text longer than its place reads best at is set smaller, with a note. Twice the 
 
 `--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 15 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`. A design supplies up to 16 tokens in one collection: colors `page`, `ink`, `accent`, `good`, `bad` and `warn`; optional colors `muted` (labels and credits), `panel` (boxes and cells) and `rule` (outlines, rails and rings), which the screens derive from ink and page when `muted` equals `ink` and `panel` equals `page`; `headline_font` and `body_font` (`sans`, `serif`, `rounded` or `mono`); `headline_weight`; `radius`; `stroke`; `bounce`; and `focus` (`bar` or `wash`). Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
 
+## Shaders that follow the sound
+
+`shader NAME...` runs Metal shaders from the next picture on. They read the finished soundtrack, so they move with this film's own voice, music and effects. Each `shader` line replaces the one before, and `shader none` stops them all. A change fades over a third of a second.
+
+```text
+explain Sound you can see
+music bed.m4a -16
+
+shader field ribbon
+hook Every shape here is *listening.*
+say The ribbon opens with each syllable, and the light behind it rings on every kick.
+shader ink
+versus Drawn once | Drawn *by hand*
+say This one prints the frame as ink on paper.
+```
+
+- `field` lights the page behind the card. Hairline orbits carry beads that run faster while the sound is loud, soft orbs swell with the bass, and every beat sends one ring out from the centre. On a dark page the light is added. On a light page it is a wash of the accent.
+- `ribbon` draws the spectrum of the soundtrack above the captions: low pitch in the middle, high pitch at the tips, three sheets that each listen a little later than the one in front.
+- `beat` draws a rule above the captions. Every beat runs a spark along it from left to right. A written `sfx hit` also sends one soft band of the accent across the frame.
+- `ink` prints the frame as ink on paper: every edge wobbles and is redrawn every fourth frame and on each beat, solid ink thins where the paper shows through, the page takes grain and fibre, and the accent is printed as its own plate, slightly out of register. A theme with more `bounce` wobbles more.
+
+Beats are the kicks in the music and every `sfx` cue. A film with neither takes each card as a beat. The second color in the field and the ribbon is the theme's `warn`. The shaders rest while a `rig` fills the frame. `--check` has no soundtrack to read, so it stands the cards in for the beats and reports the same picture checks as the render. [examples/shaders/shaders.pulse](examples/shaders/shaders.pulse) shows all four, after `examples/shaders/bed.sh` has written its music.
+
 ## Setting frames by hand
 
 Open every cue with its frame at 30 fps and close with `end FRAME`. A timed script cuts between pages with `FRAME layout NAME` and refuses a body cue on the wrong page. `--no-captions` leaves the captions off.

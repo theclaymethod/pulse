@@ -1,6 +1,43 @@
-# Pulse v1
+# Pulse
 
-Pulse is a language for directing educational films. Give a spoken phrase a name, then tell a diagram or a Bloodshot scene what to do when the viewer hears it.
+A storytelling DSL written in [Blood](https://github.com/anomalyco/blood) that compiles plain-text scripts into verified, voiced, Metal-rendered explainer videos in seconds. Zero Python, zero WebGL, 15 built-in Bleed themes, and built-in pre-render motion/contrast checks.
+
+## Agent / Grok Bot Prompt
+
+```text
+Set up Pulse from https://github.com/theclaymethod/pulse and read its skill at skills/pulse/SKILL.md.
+```
+
+Install the skill locally for your agent harness:
+
+```sh
+./scripts/install-skill.sh
+```
+
+## 3-Command Quickstart
+
+```sh
+# 1. Build the native Blood CLI, renderer, and verifier
+./cli/build.sh && ./update/build.sh && ./delivery/build.sh
+
+# 2. Check timing, contrast, and motion before rendering
+bin/pulse update update/explainers/intent-debt.pulse --check \
+  --theme update/themes/update.bleed#kurzgesagt
+
+# 3. Render with Gemini or Edge TTS and verify the delivered MP4
+bin/pulse update update/explainers/intent-debt.pulse \
+  --theme update/themes/update.bleed#kurzgesagt \
+  --voice edge:en-US-AvaMultilingualNeural --rate +60% \
+  -o out/intent-debt.mp4
+bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
+```
+
+## 15 Built-in Themes (`update/themes/update.bleed`)
+
+- **4 Base:** `Paper` (light serif), `Signal` (dark mono), `Blueprint` (deep blue/yellow), `Poster` (yellow/blue rounded).
+- **11 Creator:** `kurzgesagt` (vector stars + geometric bird mascot), `xkcd` (wobbly ink + stick-figure mascot), `mustard` (drafting grid + rotating compass mascot), `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
+
+See [skills/pulse/SKILL.md](skills/pulse/SKILL.md) for the complete agent reference and [LICENSE](LICENSE) (MIT).
 
 ## Explain an agent update
 

@@ -110,17 +110,17 @@
  "evidence": {
   "diag": {
    "kind": "image",
-   "path": "/Users/claytonkim/dev/pulse/examples/evidence/diagnostics.png",
+   "path": "examples/evidence/diagnostics.png",
    "sha256": "bb7c28542761d789cad96f7d158c319880fd49b0b39b328b943fb4fec4be09d3"
   },
   "compiled": {
    "kind": "image",
-   "path": "/Users/claytonkim/dev/pulse/examples/evidence/compiled.png",
+   "path": "examples/evidence/compiled.png",
    "sha256": "2b76a5daf097b007cbd765e3b7a192290864ccb6f9e66bf87506c49b6662122d"
   },
   "m": {
    "kind": "metrics",
-   "path": "/Users/claytonkim/dev/pulse/examples/evidence/metrics.json",
+   "path": "examples/evidence/metrics.json",
    "sha256": "c03e0df22777ea5963397fdf82d861fda7108b279b1d8f6cdda32b2ad41a9308"
   }
  },

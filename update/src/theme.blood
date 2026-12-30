@@ -6,6 +6,7 @@ pub struct Theme {
     page: ui.Color, ink: ui.Color, accent: ui.Color, good: ui.Color, bad: ui.Color, warn: ui.Color,
     head: u8, strong: u8, text: u8,
     radius: f64, stroke: f64, bounce: f64, wash: bool,
+    muted: ui.Color, panel: ui.Color, rule: ui.Color, tone: f64,
 }
 
 priv struct Fonts { head: str = "sans", body: str = "sans", weight: f64 = 700.0 }
@@ -17,6 +18,7 @@ pub fn Theme.ember() -> Theme {
         bad: ui.Color.srgb(255u8,98u8,108u8,1.0), warn: ui.Color.srgb(255u8,186u8,81u8,1.0),
         head: ui.FACE_BOLD, strong: ui.FACE_MEDIUM, text: ui.FACE_REGULAR,
         radius: 18.0, stroke: 3.0, bounce: 0.5, wash: true,
+        muted: ui.Color.srgb(255u8,246u8,228u8,1.0), panel: ui.Color.srgb(15u8,12u8,18u8,1.0), rule: ui.Color.srgb(255u8,246u8,228u8,1.0), tone: 0.0,
     }
 }
 
@@ -56,6 +58,11 @@ priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts)
         else if name=="good" {th.good=c} else if name=="bad" {th.bad=c} else {th.warn=c}
         return true
     }
+    if name=="muted" || name=="panel" || name=="rule" {
+        let .Some(c)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
+        if name=="muted" {th.muted=c} else if name=="panel" {th.panel=c} else {th.rule=c}
+        return true
+    }
     if name=="headline_font" || name=="body_font" {
         let font=v.as_str() ?? ""
         if !"sans serif rounded mono".split(" ").contains(font) { fail unthemed("Theme token $name must be sans, serif, rounded or mono, got \"$font\"") }
@@ -81,6 +88,10 @@ priv fn family(font: str, sans: u8) -> u8 {
     if font=="serif" { if sans==ui.FACE_BOLD || sans==ui.FACE_SEMIBOLD {SERIF} else {SERIF+1u8} } else if font=="rounded" {bloodshot.FACE_ROUNDED} else if font=="mono" {ui.FACE_MONO} else {sans}
 }
 
+priv fn same(a: ui.Color, b: ui.Color) -> bool {
+    let d=(a.r-b.r).to_f64()*(a.r-b.r).to_f64()+(a.g-b.g).to_f64()*(a.g-b.g).to_f64()+(a.b-b.b).to_f64()*(a.b-b.b).to_f64()
+    d<0.00001
+}
 priv fn luminance(c: ui.Color) -> f64 { 0.2126*c.r.to_f64()+0.7152*c.g.to_f64()+0.0722*c.b.to_f64() }
 priv fn contrast(a: ui.Color, b: ui.Color) -> f64 {
     let (x,y)=(luminance(a),luminance(b))
@@ -108,7 +119,8 @@ pub fn Theme.on(th: Theme, surface: str) -> Theme {
     let page=if surface=="ink" {th.ink} else {th.accent}
     let ink=if surface=="ink" || contrast(th.page,page)>=contrast(th.ink,page) {th.page} else {th.ink}
     Theme { page, ink, accent: if surface=="ink" {lifted(th.accent,page,ink)} else {ink},
-        good: lifted(th.good,page,ink), bad: lifted(th.bad,page,ink), warn: lifted(th.warn,page,ink), ..th }
+        good: lifted(th.good,page,ink), bad: lifted(th.bad,page,ink), warn: lifted(th.warn,page,ink),
+        muted: ink, panel: page, rule: ink, tone: 0.0, ..th }
 }
 
 /// The tokens file of a Bleed document, an unpacked Bleed project folder or a bare tokens.json.
@@ -179,7 +191,7 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
         fail unthemed("Theme mode $mode is not in $path. It has: ${std.text.join(modes,", ")}")
     }
     if used.is_empty() {
-        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, headline_font, headline_weight, body_font, radius, stroke, bounce, focus")
+        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, muted, panel, rule, headline_font, headline_weight, body_font, radius, stroke, bounce, focus")
     }
     let sans=if fonts.weight<350.0 {ui.FACE_LIGHT} else if fonts.weight<450.0 {ui.FACE_REGULAR} else if fonts.weight<550.0 {ui.FACE_MEDIUM}
         else if fonts.weight<650.0 {ui.FACE_SEMIBOLD} else {ui.FACE_BOLD}
@@ -188,13 +200,19 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
     th.strong=family(fonts.body,ui.FACE_MEDIUM)
     let read=contrast(th.ink,th.page)
     if read<7.0 { fail unthemed("Theme ink on page has contrast ${std.f64.round_ties_even(read*10.0)/10.0} to 1. Dimmed lines need 7 to 1 or more") }
+    if !used.contains("muted") { th.muted=th.ink }
+    if !used.contains("panel") { th.panel=th.page }
+    th.tone=if same(th.muted,th.ink) && same(th.panel,th.page) {0.0} else {1.0}
+    if !used.contains("rule") { th.rule=if th.tone>0.0 {ui.Color.mix_srgb(th.page,th.ink,0.3)} else {th.ink} }
+    let soft=contrast(th.muted,th.page)
+    if soft<4.5 { fail unthemed("Theme muted on page has contrast ${std.f64.round_ties_even(soft*10.0)/10.0} to 1. Labels and credits are set in it and need 4.5 to 1 or more") }
     let hues: Vec<str> = ["accent","good","bad","warn"]
     let inks: Vec<ui.Color> = [th.accent,th.good,th.bad,th.warn]
     for i in 0..4 {
         let seen=fading(inks[i],th.page)
         if seen<3.1 { fail unthemed("Theme ${hues[i]} is too close to page. Text in it holds $seen to 1 while it fades in, and needs 3.1 to 1. Move it further from the page color") }
     }
-    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 13 tokens")
+    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 16 tokens")
     th
 }
 
@@ -211,5 +229,7 @@ pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
         head: if late {b.head} else {a.head}, strong: if late {b.strong} else {a.strong}, text: if late {b.text} else {a.text},
         radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,
         wash: if late {b.wash} else {a.wash},
+        muted: ui.Color.mix_srgb(a.muted,b.muted,q), panel: ui.Color.mix_srgb(a.panel,b.panel,q), rule: ui.Color.mix_srgb(a.rule,b.rule,q),
+        tone: a.tone+(b.tone-a.tone)*t,
     }
 }

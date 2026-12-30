@@ -2,7 +2,9 @@ namespace bloodshot.pulse
 
 /// Everything an author needs, printed by --help, so a script can be written without opening the docs.
 pub const GUIDE: str = "A script is plain text, one cue per line. Write the picture, then the line spoken over it.
-  pulse update FILE --check       says how long the film runs, or the line to change
+  pulse update FILE --check       checks the pictures and estimates untimed speech
+  pulse update FILE --check --voice edge:en-US-AvaMultilingualNeural [-o FILM.mp4]
+                                  measures the take and checks the exact frame count without video
   pulse update FILE -o FILM.mp4 --voice edge:en-US-AvaMultilingualNeural --rate +60%
 
 OPEN WITH
@@ -28,9 +30,9 @@ CARDS    each fills the screen, centred, and clears the one before. Big lines ar
   fork QUESTION | PATH | PATH*    a road that splits in two. The starred path is taken (34, then 20 each)
   timeline WHEN WHAT | WHEN WHAT    2 to 5 moments on a line that a marker travels. WHEN is one word (8), WHAT up to 30.
   equation TERM: MEANING | TERM: MEANING    2 to 4 terms of a formula, each explained in turn (10 and 28)
-  bars LABEL VALUE | LABEL VALUE    2 to 5 bars that race out (30 each). The value is the last word and
-                       the bar is as long as its number. A star lights one: New way* 2 min
-  tally N of M | LABEL    a grid of M dots with N lit (M up to 300), over a label (40), such as tally 7 of 10 | bugs caught early
+  bars LABEL VALUE | LABEL VALUE    2 to 5 bars (30 each). Values can include commas and a unit.
+                       A star lights one row, as in bars Old way 1,500 min | New way* 2 min
+  tally N of M | LABEL    a grid of M dots with N lit (M up to 600), over a label (40), such as tally 122 of 340 | bugs caught early
   matrix HEAD, HEAD | ROW: CELL, CELL | ROW: CELL, CELL    a small grid, up to 4 by 4. Each row names itself,
                        then gives one cell per head (heads and row names 18, cells 7). A star lights a cell.
   passage TEXT | SOURCE   a quoted passage with its *starred words* highlighted (150). SOURCE says where
@@ -62,11 +64,17 @@ PAGES    a picture with structure. Writing the cue cuts to its page. Use one onl
 SOUND AND TIME
   say TEXT             narration. It is heard, not drawn. Its pictures are the cues written above it.
   A line with several cues spreads them across its length. The film ends after the last line.
-  A voiced film is captioned and gets a soft tick on each card. --no-captions and --no-sfx turn them off.
+  pause DURATION       add time after a say in an untimed script, such as pause 0.4s or pause 350ms
+  sfx KIND             put before a picture, or write FRAME sfx KIND. Choose tick, hit, rise, chime,
+                       buzz, pop, click or whoosh. Written effects replace automatic card sounds.
+  music PATH [DB]      before the first cue. Loops underneath speech and effects, at -22 dB by default.
+  Music and effects work without --voice. Voiced films get captions and automatic card sounds.
+  --no-captions hides captions. --no-sfx mutes all effects and leaves music alone.
   Length follows the words: about 4.7 spoken words a second at +60%, so a one minute film is
   about 280 words over 16 to 20 pictures. One picture holds for at most 5 seconds, about 20
   spoken words: a longer line needs a second cue above it, or splitting in two.
-  The check prints the length and the word count. It times lines at --rate +50% unless you pass another rate.
+  The rate defaults to +50%. With --voice the check reuses FILM.mp4.voice or FILE.voice.
+  Give the check and render the same -o path, voice and rate to share one take.
   With no say lines, the hooks, stamps and statements are spoken.
   To set every frame by hand, open each cue with its frame at 30 fps and close with end FRAME.
   theme MODE           switch to another mode of the --theme DESIGN.bleed design

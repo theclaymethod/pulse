@@ -1,0 +1,180 @@
+@@ -1,159 +1,466 @@
+ namespace bloodshot.pulse
+-priv fn fade(s:Story,frame:f64,track:str)->f32 {
+-    let alpha=1.0f64
++@derive(Copy)
++priv struct Type { pt: f64, face: u8, ink: ui.Color, lead: f64 }
++priv struct Shown { text: str = "", note: str = "", alpha: f64 = 0.0, rise: f64 = 0.0 }
++priv const LEFT: f64 = 96.0
++priv const RIGHT: f64 = 984.0
++priv const MEASURE: f64 = 888.0
++priv fn fg(a:f64)->ui.Color { ui.Color.srgb(255u8,246u8,228u8,a.to_f32()) }
++priv fn red(a:f64)->ui.Color { ui.Color.srgb(255u8,98u8,108u8,a.to_f32()) }
++priv fn green(a:f64)->ui.Color { ui.Color.srgb(111u8,232u8,191u8,a.to_f32()) }
++priv fn warm(a:f64)->ui.Color { ui.Color.srgb(255u8,186u8,81u8,a.to_f32()) }
++priv fn tone(state:str,a:f64)->ui.Color {
++    if state=="passed" {green(a)} else if state=="failed" {red(a)} else if state=="running"
++priv fn face(pt:f64,weight:u8,ink:ui.Color)->Type { Type {pt,face:weight,ink,lead:std.f64.r
++priv fn at(x:f64,y:f64) -> ui.canvas.Pt { ui.canvas.Pt.new(x.to_f32(),y.to_f32()) }
++priv fn ease(frame:f64,start:u64,length:f64)->f64 {
++    let u=std.num.min(1.0,std.num.max(0.0,(frame-start.to_f64())/length))
++    u*u*(3.0-2.0*u)
++priv fn appear(frame:f64,start:u64)->f64 { if start==0 {1.0} else {ease(frame+1.0,start,6.0
++priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f64,color:ui.Color) {
++    pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size.to_f32()})
++priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f64,color:ui.Color) {
++    pen.arc(bloodshot.ArcSpec {center:at(x,y), radius:(r*0.5).to_f32()},ui.canvas.StrokeSty
++priv fn slab(mut view:ui.View<bloodshot.PreviewMsg>,key:str,x:f64,y:f64,w:f64,h:f64,spec:bl
++    let _=bloodshot.draw_panel(mut view,key,ui.Rect.new(x.to_f32(),y.to_f32(),w.to_f32(),h.
++/// The result mark for a node or a step, centred on x and y.
++priv fn mark(mut pen:bloodshot.Sketch,state:str,x:f64,y:f64,a:f64) {
++    if state=="passed" {
++        stroke(mut pen,x-10.0,y+1.0,x-3.0,y+8.0,5.0,green(a))
++        stroke(mut pen,x-3.0,y+8.0,x+10.0,y-8.0,5.0,green(a))
++    } else if state=="failed" {
++        stroke(mut pen,x-8.0,y-8.0,x+8.0,y+8.0,5.0,red(a))
++        stroke(mut pen,x+8.0,y-8.0,x-8.0,y+8.0,5.0,red(a))
++    } else if state=="running" { disc(mut pen,x,y,9.0,warm(a)) }
++    else { pen.arc(bloodshot.ArcSpec {center:at(x,y),radius:8.0},ui.canvas.StrokeStyle {ink
++priv fn wide(text:str,t:Type)->f64 { bloodshot.measure_text_tracked(text,t.pt.to_f32(),t.fa
++/// One line with its top-left corner at x and y. A line wider than max_w is scaled down to
++priv fn put(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:s
++    if text.is_empty() || t.ink.a<0.004 { return }
++    let fit=std.f64.min(1.0,max_w/std.f64.max(1.0,wide(text,t)))
++    bloodshot.draw_text(mut view,mut stage,"$key.$text",text,bloodshot.TextSpec {
++        x:x.to_f32(),y:(y+t.pt*(1.0-fit)*0.5).to_f32(),size_pt:(t.pt*fit).to_f32(),face:t.f
++priv fn fill(words:Vec<str>,sizes:Vec<f64>,space:f64,limit:f64,max_rows:u64)->Vec<str> {
++    let rows=Vec.new<str>()
++    let row=""
++    let used=0.0f64
++    for i in 0..words.len() {
++        if !row.is_empty() && used+space+sizes[i]>limit && rows.len()+1<max_rows {
++            rows.push(row.clone())
++            row=words[i].clone()
++            used=sizes[i]
++        } else {
++            if !row.is_empty() { row.push(" "); used+=space }
++            row.push(words[i])
++            used+=sizes[i]
++        }
++    }
++    rows.push(row.clone())
++    rows
++/// The words of a text. A word too wide for a row, such as a path or a line of JSON, is cu
++priv fn pieces(text:str,t:Type,max_w:f64)->Vec<str> {
++    let out=Vec.new<str>()
++    for word in text.split(" ") {
++        let rest=word.clone()
++        while wide(rest,t)>max_w && rest.len()>1 {
++            let cut=std.num.max(1u64,rest.floor_char_boundary((rest.len().to_f64()*max_w/wi
++            out.push(rest[0..cut].clone())
++            rest=rest[cut..rest.len()].clone()
++        }
++        out.push(rest.clone())
++    }
++    out
++/// Breaks text into rows that fit, filling each row before starting the next, as source co
++priv fn ragged(text:str,t:Type,max_w:f64,max_rows:u64)->Vec<str> {
++    let words=pieces(text,t,max_w)
++    let sizes=Vec.new<f64>()
++    for w in words { sizes.push(wide(w,t)) }
++    fill(words,sizes,wide("n n",t)-wide("nn",t),max_w,max_rows)
++/// Breaks prose into the fewest rows that fit, then evens their lengths so no row ends on 
++priv fn wrap(text:str,t:Type,max_w:f64,max_rows:u64)->Vec<str> {
++    let words=pieces(text,t,max_w)
++    let sizes=Vec.new<f64>()
++    let space=wide("n n",t)-wide("nn",t)
++    let total=0.0f64
++    for w in words {
++        let size=wide(w,t)
++        sizes.push(size)
++        total+=size+space
++    }
++    let rows=fill(words,sizes,space,max_w,max_rows)
++    let limit=total/rows.len().to_f64()
++    while rows.len()>1 && limit<max_w {
++        let even=fill(words,sizes,space,limit,99)
++        if even.len()<=rows.len() { return even }
++        limit+=16.0
++    }
++    rows
++/// The type to set this text in: the given size, or a smaller one when the text needs more
++priv fn sized(text:str,t:Type,max_w:f64,max_rows:u64)->Type {
++    let fit=t
++    for step in 0..6 {
++        if wrap(text,fit,max_w,99).len()<=max_rows { break }
++        fit=Type {pt:fit.pt*0.92,lead:fit.lead*0.92,..fit}
++    }
++    fit
++/// The newest cue of the given kinds, fading in at its frame and out before the one that r
++priv fn shown(s:Story,frame:f64,kinds:str)->Shown {
++    let out=Shown {}
++    let set=kinds.split(" ")
+     for e in s.events {
+-        let kind=e.kind
+-        let match_track=if track=="title" { kind=="goal" || kind=="change" || kind=="mechan
+-            else if track=="footer" {kind=="proof" || kind=="limit"}
+-            else if track=="code" {kind=="code" || kind=="before"}
+-            else {kind==track || kind=="code" || (track=="after" && kind=="before")}
+-        if !match_track {continue}
+-        if frame>=e.frame.to_f64() {
+-            alpha=if e.frame==0 {1.0} else {ease(frame+1.0,e.frame,5.0)}
++        if !set.contains(e.kind) {continue}
++        if e.frame.to_f64()<=frame {
++            out.text=e.from.clone()
++            out.note=e.to.clone()
++            out.alpha=appear(frame,e.frame)
++            out.rise=if e.frame==0 {0.0} else {18.0*(1.0-ease(frame,e.frame,9.0))}
+         } else {
+-            alpha*=ease(e.frame.to_f64()-frame,0,5.0)
++            out.alpha*=ease(e.frame.to_f64()-frame,0,5.0)
+             break
+         }
+     }
+-    alpha.to_f32()
++    out
++/// Height of the tallest cue of these kinds, so a later cue never pushes the page around.
++priv fn depth(s:Story,kinds:str,t:Type,max_w:f64,max_rows:u64)->f64 {
++    let most=0.0f64
++    let set=kinds.split(" ")
++    for e in s.events {
++        if !set.contains(e.kind) {continue}
++        let fit=sized(e.from,t,max_w,max_rows)
++        most=std.f64.max(most,fit.lead*wrap(e.from,fit,max_w,max_rows).len().to_f64())
++    }
++    most
++/// Sets the newest cue of these kinds as a paragraph and returns the y below its tallest v
++/// Text that sits in a different place on the brief page and the body pages gets a differe
++priv fn para(s:Story,frame:f64,kinds:str,t:Type,x:f64,y:f64,max_w:f64,max_rows:u64,tag:str,
++             mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->f64 {
++    let now=shown(s,frame,kinds)
++    let fit=sized(now.text,t,max_w,max_rows)
++    let ink=t.ink.with_alpha(t.ink.a*now.alpha.to_f32())
++    let rows=wrap(now.text,fit,max_w,max_rows)
++    for i in 0..rows.len() { put(mut view,mut stage,"$tag.$kinds.$i",rows[i],x,y+now.rise+f
++    y+depth(s,kinds,t,max_w,max_rows)
+-priv fn at(x:f64,y:f64) -> ui.canvas.Pt { ui.canvas.Pt.new(x.to_f32(),y.to_f32()) }
+-priv fn stroke(mut pen:bloodshot.Sketch,x:f64,y:f64,a:f64,b:f64,size:f32,color:ui.Color) {
+-    pen.line(at(x,y),at(a,b),ui.canvas.StrokeStyle {ink:color,width:size})
++/// The criterion, the cited evidence line beside a green rule, and the file it was read fr
++priv fn evidence_rows(s:Story,frame:f64,y:f64,claim_rows:u64,gain:f64,tag:str,mut view:ui.V
++                      mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
++    let quote=Type {lead:46.0,..face(32.0,ui.FACE_MONO,fg(gain))}
++    let top=para(s,frame,"criterion",Type {lead:50.0,..face(38.0,ui.FACE_REGULAR,fg(0.64*ga
++    let proof=shown(s,frame,"proof")
++    if proof.alpha<=0.0 { return }
++    let fit=sized(proof.text,quote,MEASURE-30.0,3)
++    let below=top+proof.rise+fit.lead*wrap(proof.text,fit,MEASURE-30.0,3).len().to_f64()
++    let _=para(s,frame,"proof",quote,LEFT+30.0,top,MEASURE-30.0,3,tag,mut view,mut stage)
++    stroke(mut pen,LEFT+2.0,top+proof.rise+4.0,LEFT+2.0,below+32.0,4.0,green(proof.alpha*ga
++    put(mut view,mut stage,"$tag.source",proof.note,LEFT+30.0,below+4.0,MEASURE-30.0,face(2
+-priv fn disc(mut pen:bloodshot.Sketch,x:f64,y:f64,r:f32,color:ui.Color) {
+-    pen.arc(bloodshot.ArcSpec {center:at(x,y), radius:r*0.5},ui.canvas.StrokeStyle {ink:col
++/// False between a before cue and its after, so a stale after never sits under a new befor
++priv fn paired(s:Story,frame:f64)->bool {
++    let both=false
++    for e in s.events {
++        if e.frame.to_f64()>frame {break}
++        if e.kind=="before" {both=false}
++        if e.kind=="after" {both=true}
++    }

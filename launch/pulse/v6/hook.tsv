@@ -1,0 +1,8 @@
+# The hook's words, and three columns of real patches as pages. Page rows give leading and column limit.
+HOOK1|BodoniSvtyTwoITCTT-Book|88|0.9|0|0|0|Your agents shipped 10,000 lines.
+HOOK2|BodoniSvtyTwoITCTT-Book|132|0.9|0|0|0|You won’t read a single diff.
+S_HOOK|Menlo-Regular|22|1|0|0|0|real diffs, this repo
+D1|Menlo-Regular|17|1|26|58|0|@evidence/diff-1.txt
+D2|Menlo-Regular|17|1|26|58|0|@evidence/diff-2.txt
+D3|Menlo-Regular|17|1|26|58|0|@evidence/diff-3.txt
+CURSOR|Menlo-Regular|34|1|0|0|0|█

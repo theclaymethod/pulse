@@ -1,0 +1,111 @@
+namespace bleed
+
+@derive(Copy)
+struct Point { x: f64, y: f64 }
+priv fn coordinate(pair: std.json.Value, i: u64) -> f64 fails { Fault } {
+    let .Some(n) = item(pair,i)?.as_f64() else { fail bad("Invalid path coordinate") }
+    if !(n>=-10000000.0 && n<=10000000.0) { fail bad("Path coordinate out of range") }
+    n
+}
+
+// Every edge must support the whole contour. Local turn tests alone admit stars.
+priv fn convex(pts: Vec<Point>) fails { Fault } {
+    if pts.len()<3 || pts.len()>2048 { fail bad("Expected 3..2048 polygon vertices") }
+    let winding = 0.0
+    for i in 0..pts.len() {
+        let a = pts[i]
+        let b = pts[(i+1)%pts.len()]
+        if a.x==b.x && a.y==b.y { fail bad("Zero-length polygon edge") }
+        for c in pts {
+            let z = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+            if z*winding<0.0 { fail bad("Non-convex polygon") }
+            if z!=0.0 { winding=z }
+        }
+    }
+    if winding==0.0 { fail bad("Degenerate polygon") }
+}
+
+fn draw_path(n: Node, key: str, index: u64, fill: str, stroke: str) -> str fails { Fault } {
+    let verbs = array(n.vector,"verbs")?
+    let pts = array(n.vector,"pts")?
+    if verbs.len()<2 || pts.len()<2 { fail bad("Empty vector") }
+    let coords = Vec.new<Point>()
+    let points = Vec.new<str>()
+    for i in 0..pts.len() {
+        let p = item(pts,i)?
+        if p.len()!=2 { fail bad("Expected a point pair") }
+        let x = n.bounds.x+coordinate(p,0)?
+        let y = n.bounds.y+coordinate(p,1)?
+        coords.push(Point { x,y })
+        points.push("f.pt(${fixed(x)},${fixed(y)})")
+    }
+    let name = "path$index"
+    let st = "${name}_style"
+    let commands = ""
+    let cursor = 0u64
+    let start = 0u64
+    let closed = false
+    let polygon = !n.fill.hex.is_empty()
+    for j in 0..verbs.len() {
+        let .Some(op) = item(verbs,j)?.as_u64() else { fail bad("Invalid vector verb") }
+        if op>4 || (j==0 && op!=0) || (closed && op!=0) || (polygon && (op==2 || op==3 || (op==0 && j!=0))) {
+            fail bad("Unsupported path verb $op at $j")
+        }
+        let count = if op==4 { 0u64 } else if op==0 { 1u64 } else { op }
+        if cursor+count>points.len() { fail bad("Missing vector points") }
+        if op==0 {
+            start=cursor
+            closed=false
+        } else {
+            let from = points[cursor-1]
+            if op==4 {
+                closed=true
+                commands.push("    $name.line($from,${points[start]},$st)\n")
+            } else if op==1 { commands.push("    $name.line($from,${points[cursor]},$st)\n") }
+            else if op==2 { commands.push("    $name.bezier($from,${points[cursor]},${points[cursor+1]},$st)\n") }
+            else { commands.push("    $name.cubic([$from,${points[cursor]},${points[cursor+1]},${points[cursor+2]}],$st)\n") }
+        }
+        cursor+=count
+    }
+    if cursor!=points.len() || commands.is_empty() { fail bad("Invalid vector point count") }
+    if !closed && field(n.vector,"closed").as_bool()==.Some(true) {
+        commands.push("    $name.line(${points[cursor-1]},${points[start]},$st)\n")
+        closed=true
+    }
+    let out = ""
+    if polygon {
+        if !closed { fail bad("Filled path must be closed") }
+        convex(coords)?
+        out.push("    stage.fill_polygon([${std.text.join(points,",")}],$fill,1.0)\n")
+    }
+    if !n.stroke.hex.is_empty() {
+        out.push("    let $name = bloodshot.Sketch.new()\n")
+        out.push("    let $st = ui.canvas.StrokeStyle { ink: $stroke, width: (${fixed(n.weight)}*f.scale).to_f32() }\n")
+        out.push(commands)
+        out.push("    view.canvas(\"$${f.name}.$key\",ui.Size { w: stage.canvas.w,h: stage.canvas.h },{ mut c, _ => let _ = bloodshot.paint_sketch($name,mut c) })\n")
+    }
+    move out
+}
+
+fn resize_path(v: std.json.Value, old: Bounds, b: Bounds, scale: f64) -> std.json.Value fails { Fault } {
+    let .Object { keys, values } = v else { fail bad("Missing vector") }
+    let sx = if old.w==0.0 { scale } else { scale*b.w/old.w }
+    let sy = if old.h==0.0 { scale } else { scale*b.h/old.h }
+    let pts = array(v,"pts")?
+    let result = values.clone()
+    let .List { items } = pts else { fail bad("Missing vector points") }
+    let pairs = items.clone()
+    for i in 0..pts.len() {
+        let p = items[i]
+        let .List { items:coords } = p else { fail bad("Expected a point pair") }
+        if coords.len()!=2 { fail bad("Expected a point pair") }
+        let pair = coords.clone()
+        pair[0]=std.json.Value.from_f64(coordinate(p,0)?*sx)
+        pair[1]=std.json.Value.from_f64(coordinate(p,1)?*sy)
+        pairs[i]=.List { items:move pair }
+    }
+    for i in 0..keys.len() {
+        if keys[i]=="pts" { result[i]=.List { items:move pairs }; break }
+    }
+    .Object { keys:keys.clone(),values:move result }
+}

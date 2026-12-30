@@ -1,0 +1,111 @@
+namespace bleed
+
+@derive(std.Json)
+struct Ink { hex: str = "", alpha: f64 = 1.0 }
+
+fn unit(n: f64) -> f64 fails { Fault } {
+    if !(n>=0.0 && n<=1.0) { fail bad("Color or opacity outside 0..1") }
+    n
+}
+
+fn rgb(r: f64, g: f64, b: f64) -> str fails { Fault } {
+    let out = "#"
+    for x in [r,g,b] {
+        let n = (unit(x)?*255.0+0.5).to_u8()
+        std.enc.push_hex(mut out,[n],1)
+    }
+    move out
+}
+
+fn color(v: std.json.Value) -> Ink fails { Fault } {
+    let space = string(v,"colorSpace")
+    if !space.is_empty() && space!="srgb" { fail bad("Unsupported color space $space") }
+    let hex = v.as_str() ?? string(v,"hex")
+    let alpha = unit(number(v,"alpha",1.0)?)?
+    let c = array(v,"components")?
+    if !c.is_null() {
+        if c.len()!=3 { fail bad("Invalid RGB components") }
+        let values = Vec.new<f64>()
+        for i in 0..3 {
+            let .Some(x) = item(c,i)?.as_f64() else { fail bad("Invalid RGB component") }
+            values.push(x)
+        }
+        let derived = rgb(values[0],values[1],values[2])?
+        if hex.is_empty() { hex=derived.clone() }
+    }
+    if !hex.starts_with("#") || (hex.len()!=7 && hex.len()!=9) { fail bad("Expected #RRGGBB or #RRGGBBAA, got $hex") }
+    let bytes = std.enc.hex_decode_vec(hex[1..hex.len()]) catch { _ => fail bad("Invalid color $hex") }
+    if bytes.len()==4 { alpha*=bytes[3].to_f64()/255.0 }
+    Ink { hex: hex[0..7].clone(), alpha }
+}
+
+fn Ink.channels(c: Ink) -> Vec<u8> fails { Fault } {
+    if c.hex.is_empty() { fail bad("No solid color") }
+    std.enc.hex_decode_vec(c.hex[1..7]) catch { _ => fail bad("Invalid color") }
+}
+
+fn Ink.code(c: Ink, fade: str) -> str fails { Fault } {
+    if c.hex.is_empty() { return "ui.Color.clear()" }
+    let p = c.channels()?
+    let a = if c.alpha==1.0 { "1.0" } else { fixed(c.alpha) }
+    let result = "ui.Color.srgb(${p[0]}u8,${p[1]}u8,${p[2]}u8,$a)"
+    if !fade.is_empty() { result.push(".with_alpha(($a$fade).to_f32())") }
+    move result
+}
+
+fn fixed(x: f64) -> str { std.text.fmt_f64_fixed(x,6) }
+
+fn solid(p: std.json.Value, binding: std.json.Value, t: Theme) -> Ink fails { Fault } {
+    if p.is_null() && binding.is_null() { return Ink {} }
+    if p.get_view("shader_id").is_some() || p.get_view("shader_code").is_some() || p.get_view("wgsl").is_some() {
+        fail bad("Shader metadata on solid paint")
+    }
+    if !p.is_null() && string(p,"kind")!="solid" { fail bad("Unsupported paint ${string(p,"kind")}") }
+    let id = string(p,"var_id")
+    let value = if !binding.is_null() { binding.clone() } else if id.is_empty() { field(p,"color") } else { t.lookup(id)? }
+    let ink = color(value)?
+    ink.alpha*=unit(number(p,"opacity",1.0)?)?
+    move ink
+}
+
+@derive(std.Json)
+struct Mesh {
+    shader_id: str = "", colors: Vec<Ink> = [],
+    speed: f64 = 0.0, swirl: f64 = 0.0, distortion: f64 = 0.0, grain: f64 = 0.0
+}
+
+fn mesh(p: std.json.Value) -> Mesh fails { Fault } {
+    let id = string(p,"shader_id")
+    if id!="mesh_gradient" || p.get_view("wgsl").is_some() || p.get_view("shader_code").is_some() {
+        fail bad("Unsupported shader $id")
+    }
+    if p is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            if !"id kind color shader_id shader_params opacity".split(" ").contains(keys[i]) {
+                fail bad("Unsupported mesh field ${keys[i]}")
+            }
+        }
+    }
+    let params = array(p,"shader_params")?
+    let fields = Map.new<str,std.json.Value>()
+    let names = "color1 color2 color3 color4 speed swirl distortion grain".split(" ")
+    for i in 0..params.len() {
+        let v = item(params,i)?
+        let k = string(v,"name")
+        if fields.contains(k) || !names.contains(k) { fail bad("Invalid mesh parameter $k") }
+        fields.insert(k.clone(),move v)
+    }
+    let m = Mesh { shader_id: id }
+    for k in names {
+        let v = fields.get(k) catch { _ => fail bad("Missing mesh parameter $k") }
+        let x = number(v,"x",0.0)?
+        if k.starts_with("color") {
+            if string(v,"kind")!="color" { fail bad("Expected mesh color $k") }
+            m.colors.push(Ink { hex: rgb(x,number(v,"y",0.0)?,number(v,"z",0.0)?)? })
+        } else if k=="speed" { m.speed=x }
+        else if k=="swirl" { m.swirl=x }
+        else if k=="distortion" { m.distortion=x }
+        else { m.grain=x }
+    }
+    move m
+}

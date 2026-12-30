@@ -1,0 +1,159 @@
+namespace bleed
+
+priv fn unique(v: std.json.Value) fails { Fault } {
+    match v {
+        .Object { keys, values } => {
+            let seen = Set.new<str>()
+            for i in 0..keys.len() {
+                if !seen.insert(keys[i].clone()) { fail bad("Duplicate JSON key ${keys[i]}") }
+                unique(values[i])?
+            }
+        },
+        .List { items } => { for i in 0..items.len() { unique(items[i])? } },
+        _ => (),
+    }
+}
+
+fn parse(text: str, origin: str) -> std.json.Value fails { Fault } {
+    let v = std.json.Value.parse(text) catch { _ => fail bad("Invalid JSON in $origin") }
+    if !v.is_object() { fail bad("Expected object in $origin") }
+    unique(v)?
+    move v
+}
+fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+fn string(v: std.json.Value, key: str) -> str { field(v,key).as_str() ?? "" }
+fn array(v: std.json.Value, key: str) -> std.json.Value fails { Fault } {
+    let .Some(a) = v.get_view(key) else { return .Null }
+    if !a.is_array() { fail bad("Expected array for $key") }
+    a.to_owned()
+}
+fn item(v: std.json.Value, i: u64) -> std.json.Value fails { Fault } {
+    v.at(i) catch { _ => fail bad("Missing element $i") }
+}
+fn number(v: std.json.Value, key: str, fallback: f64) -> f64 fails { Fault } {
+    let .Some(x) = v.get_view(key) else { return fallback }
+    let .Some(n) = x.as_f64() else { fail bad("Expected number for $key") }
+    if !(n>=-10000000.0 && n<=10000000.0) { fail bad("Out of range $key") }
+    n
+}
+
+struct Token { id: str, key: str, path: str, kind: str, value: std.json.Value }
+struct Theme { rows: Vec<Token> = [], mode: str = "" }
+
+priv struct Group { prefix: str = "", path: str, mode: str, inherited: str }
+
+priv fn collect(mut t: Theme, group: std.json.Value, context: Group) fails { Fault } {
+    let Group { prefix, path, mode, inherited } = context
+    let .Object { keys, values } = group else { fail bad("Expected token group $path") }
+    for i in 0..keys.len() {
+        let k = keys[i]
+        if k.starts_with("$$") { continue }
+        let v = values[i]
+        let key = "$prefix$k"
+        let full = "$path.$k"
+        let kind = field(v,"$$type").as_str() ?? inherited.clone()
+        if v.get_view("$$value").is_none() {
+            collect(mut t,v,Group { prefix:"$key.", path:full, mode:mode.clone(), inherited:kind })?
+            continue
+        }
+        let ext = field(v,"$$extensions")
+        let id = string(field(ext,"dev.bleed.meta"),"id")
+        let modes = ext.get("dev.bleed.modes") ?? field(ext,"mode")
+        let value = modes.get(mode) ?? field(v,"$$value")
+        if value.is_null() { fail bad("Missing token $full") }
+        for row in t.rows {
+            if row.path==full || (!id.is_empty() && id==row.id) { fail bad("Duplicate token $full") }
+        }
+        t.rows.push(Token { id, key, path: full, kind, value })
+    }
+}
+
+priv fn Theme.index_of(t: Theme, key: str) -> u64 fails { Fault } {
+    let index = t.rows.len()
+    let ambiguous = false
+    for i in 0..t.rows.len() {
+        let row = t.rows[i]
+        if row.path==key || (!row.id.is_empty() && row.id==key) { return i }
+        if row.key==key {
+            if index!=t.rows.len() { ambiguous=true }
+            index=i
+        }
+    }
+    if ambiguous { fail bad("Ambiguous token $key") }
+    if index==t.rows.len() { fail bad("Unknown token $key") }
+    index
+}
+
+fn Theme.lookup(t: Theme, key: str) -> std.json.Value fails { Fault } {
+    t.rows[t.index_of(key)?].value.clone()
+}
+
+// Typography and spacing values can contain aliases below the token root.
+// Limit both depth and total expansion so a branching alias graph stays bounded.
+priv fn expand_value(t: Theme, v: std.json.Value, depth: u64, mut budget: u64) -> std.json.Value fails { Fault } {
+    if depth>64 || budget==0 { fail bad("Circular or oversized token expansion") }
+    budget-=1
+    match v {
+        .Str { value } if value.starts_with("{") && value.ends_with("}") && value.len()>2 => {
+            let i = t.index_of(value[1..value.len()-1])?
+            expand_value(t,t.rows[i].value,depth+1,mut budget)?
+        },
+        .Object { keys, values } => {
+            let result = values.clone()
+            for i in 0..values.len() { result[i]=expand_value(t,values[i],depth+1,mut budget)? }
+            .Object { keys:keys.clone(), values:move result }
+        },
+        .List { items } => {
+            let result = items.clone()
+            for i in 0..items.len() { result[i]=expand_value(t,items[i],depth+1,mut budget)? }
+            .List { items:move result }
+        },
+        _ => v.clone(),
+    }
+}
+
+fn theme(doc: std.json.Value, requested: str) -> Theme fails { Fault } {
+    let t = Theme {}
+    let found = requested.is_empty()
+    let .Object { keys, values } = doc else { fail bad("Expected tokens object") }
+    for i in 0..keys.len() {
+        if keys[i].starts_with("$$") { continue }
+        let group = values[i]
+        let meta = field(field(group,"$$extensions"),"dev.bleed.collection")
+        let modes = array(meta,"modes")?
+        let selected = ""
+        for j in 0..modes.len() {
+            let m = item(modes,j)?
+            let name = string(m,"name")
+            if name==requested { selected=name.clone(); found=true; break }
+            if j==0 || string(m,"id")==string(meta,"defaultMode") { selected=name.clone() }
+        }
+        if t.mode.is_empty() || (!requested.is_empty() && selected==requested) { t.mode=selected.clone() }
+        collect(mut t,group,Group { path:keys[i].clone(),mode:selected,inherited:string(group,"$$type") })?
+    }
+    if !found { fail bad("Unknown theme mode $requested") }
+    let budget = 1000000u64
+    let resolved = Vec.new<std.json.Value>()
+    for r in t.rows {
+        let v = expand_value(t,r.value,0,mut budget)?
+        if r.kind=="color" { let _ = color(v)? }
+        if (r.kind=="number" && !v.is_number()) || (r.kind=="string" && !v.is_str()) || (r.kind=="boolean" && !v.is_bool()) { fail bad("Invalid ${r.kind} token ${r.path}") }
+        resolved.push(move v)
+    }
+    for i in 0..t.rows.len() { t.rows[i].value=resolved[i].clone() }
+    move t
+}
+
+fn Theme.json(t: Theme) -> str fails { Fault } {
+    let pairs = Vec.new<str>()
+    let types = Vec.new<str>()
+    let seen = Set.new<str>()
+    for row in t.rows {
+        let name = if (try t.index_of(row.key)).is_err() { row.path.clone() } else { row.key.clone() }
+        if !seen.insert(name.clone()) { fail bad("Ambiguous exported token $name") }
+        let k = std.json.encode(name)
+        pairs.push("$k:${row.value.encode()}")
+        types.push("$k:${std.json.encode(row.kind)}")
+    }
+    "{\"mode\":${std.json.encode(t.mode)},\"tokens\":{${std.text.join(pairs,",")}},\"types\":{${std.text.join(types,",")}}}"
+}

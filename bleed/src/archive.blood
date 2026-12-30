@@ -1,0 +1,71 @@
+namespace bleed
+
+pub struct Fault { message: str }
+fn bad(message: str) -> Fault { Fault { message: message.clone() } }
+
+/// Classic ZIP only. Validate the directory before decoding any member. No
+/// member name ever becomes a filesystem path.
+@derive(Copy)
+struct Entry { start: u64, packed: u64, size: u64, crc: u32, method: u64 }
+struct Archive { bytes: Vec<u8>, entries: Map<str,Entry> }
+
+priv fn word(d: [u8], off: u64) -> u64 { std.bytes.load_u16_le(d,off).to_u64() }
+priv fn wide(d: [u8], off: u64) -> u64 { std.bytes.load_u32_le(d,off).to_u64() }
+priv fn label(d: [u8], at: u64, n: u64) -> str fails { Fault } {
+    std.text.from_utf8_slice(d[at..at+n]) catch { _ => fail bad("Invalid ZIP filename") }
+}
+
+fn archive(move bytes: Vec<u8>) -> Archive fails { Fault } {
+    let entries = Map.new<str,Entry>()
+    let d = bytes.view_of()
+    if d.len() < 22 { fail bad("Truncated ZIP") }
+    let end = d.len()-22
+    while wide(d,end)!=0x06054b50 || end+22+word(d,end+20)!=d.len() {
+        if end==0 || d.len()-end>=65557 { fail bad("Missing ZIP directory") }
+        end -= 1
+    }
+    let count = word(d,end+10)
+    let at = wide(d,end+16)
+    if wide(d,end+4)!=0 || count!=word(d,end+8) || count==65535 || at+wide(d,end+12)!=end {
+        fail bad("Invalid or multipart ZIP")
+    }
+    let total = 0u64
+    for _ in 0..count {
+        if at+46>end || wide(d,at)!=0x02014b50 { fail bad("Invalid directory entry") }
+        let n = word(d,at+28)
+        let next = at+46+n+word(d,at+30)+word(d,at+32)
+        let off = wide(d,at+42)
+        if next>end || off+30>wide(d,end+16) || wide(d,off)!=0x04034b50 { fail bad("Invalid ZIP offsets") }
+        let name = label(d,at+46,n)?
+        let method = word(d,at+10)
+        let flags = word(d,at+8)
+        let size = wide(d,at+24)
+        let packed = wide(d,at+20)
+        let crc = std.bytes.load_u32_le(d,at+16)
+        let start = off+30+word(d,off+26)+word(d,off+28)
+        total += size
+        if entries.contains(name) || (method!=0 && method!=8) || flags & 1 != 0 || total>67108864 ||
+            start+packed>wide(d,end+16) || word(d,off+6)!=flags || word(d,off+8)!=method ||
+            word(d,off+26)!=n || label(d,off+30,n)?!=name ||
+            (flags & 8 == 0 && (wide(d,off+18)!=packed || wide(d,off+22)!=size || std.bytes.load_u32_le(d,off+14)!=crc)) {
+            fail bad("Invalid, duplicate, oversized or unsupported ZIP member $name")
+        }
+        entries.insert(name.clone(),Entry { start,packed,size,crc,method })
+        at = next
+    }
+    if at!=end { fail bad("Wrong ZIP entry count") }
+    Archive { bytes: move bytes, entries: move entries }
+}
+
+fn Archive.read(a: Archive, name: str) -> str fails { Fault } {
+    let e = a.entries.get(name) catch { _ => fail bad("Missing $name") }
+    let end = e.start+e.packed
+    let data = if e.method==0 { a.bytes.slice(e.start,end) } else {
+        let opt = std.compress.deflate.Options { max_out: e.size+1, max_blocks: 100000, size_hint: e.size }
+        let stream = std.compress.deflate.inflate_consumed(a.bytes.view_of()[e.start..end],opt,32768) catch { _ => fail bad("Bad DEFLATE stream in $name") }
+        if stream.consumed!=e.packed { fail bad("Trailing data in $name") }
+        move stream.bytes
+    }
+    if data.len()!=e.size || std.hash.crc32(data)!=e.crc { fail bad("ZIP checksum or length mismatch in $name") }
+    std.text.from_utf8(data) catch { _ => fail bad("Invalid UTF-8 in $name") }
+}

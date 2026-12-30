@@ -1,0 +1,193 @@
+namespace bleed
+
+fn viewport(size: str) -> Bounds fails { Fault } {
+    if size.is_empty() { return Bounds {} }
+    let parts = size.split("x")
+    let err = "Expected --size WxH with integer dimensions in 1..10000000"
+    if parts.len()!=2 { fail bad(err) }
+    for s in parts {
+        for c in s.chars() { if c<48 || c>57 { fail bad(err) } }
+    }
+    let w = std.num.parse_u64(parts[0]) ?? 0
+    let h = std.num.parse_u64(parts[1]) ?? 0
+    if w==0 || h==0 || w>10000000 || h>10000000 { fail bad(err) }
+    Bounds { w:w.to_f64(),h:h.to_f64() }
+}
+
+// Layout is transient and indexed in the same preorder as the resolved nodes.
+struct Layout {
+    children: Vec<u64> = [], mode: str = "free", main: str = "start", cross: str = "start",
+    gap: f64 = 8.0, pad: Bounds = Bounds {}, absolute: bool = false,
+    width: str = "fixed", height: str = "fixed", horizontal: str = "center", vertical: str = "center"
+}
+
+fn has_layout(v: std.json.Value) -> bool { v.get_view("layout").is_some() || v.get_view("auto_layout").is_some() }
+
+priv fn choice(v: std.json.Value, key: str, options: str) -> str fails { Fault } {
+    let choices = options.split(" ")
+    if v.get_view(key).is_none() { return choices[0].clone() }
+    let s = string(v,key).replace("_","-")
+    if !choices.contains(s) { fail bad("Unsupported layout $key: $s") }
+    move s
+}
+
+priv fn flag(v: std.json.Value, key: str) -> bool fails { Fault } {
+    let .Some(value) = v.get_view(key) else { return false }
+    let .Some(b) = value.as_bool() else { fail bad("Expected boolean layout $key") }
+    b
+}
+
+priv fn inset(v: std.json.Value, i: u64, key: str) -> f64 fails { Fault } {
+    if v.is_null() { return 0.0 }
+    if v.is_object() { return number(v,key,0.0)? }
+    let value = if v.is_array() {
+        if v.len()!=4 { fail bad("Expected padding [top,right,bottom,left]") }
+        item(v,i)?
+    } else { v.clone() }
+    let .Some(n) = value.as_f64() else { fail bad("Invalid padding") }
+    if !(n>=0.0 && n<=10000000.0) { fail bad("Invalid padding") }
+    n
+}
+
+fn layout(v: std.json.Value) -> Layout fails { Fault } {
+    if !has_layout(v) { return Layout {} }
+    if v.get_view("layout").is_some() && v.get_view("auto_layout").is_some() { fail bad("Ambiguous layout") }
+    let l = v.get("layout") ?? field(v,"auto_layout")
+    if !l.is_object() { fail bad("Expected a layout object") }
+    if l is .Object { keys, .. } {
+        let supported = "mode align_main align_cross gap gap_auto cross_gap pad padding sizing_w sizing_h min_w min_h max_w max_h has_min_w has_max_w has_min_h has_max_h abs_in_flow first_on_top strokes_included constraint_h constraint_v".split(" ")
+        for i in 0..keys.len() { if !supported.contains(keys[i]) { fail bad("Unsupported layout field ${keys[i]}") } }
+    }
+    let mode = choice(l,"mode","free horizontal vertical row column")?
+    if mode=="row" { mode="horizontal" }
+    if mode=="column" { mode="vertical" }
+    if mode!="free" && !"frame group component instance".split(" ").contains(string(v,"kind")) { fail bad("Expected stack container") }
+    let main = choice(l,"align_main","start center end space-between space-around space-evenly")?
+    let cross = choice(l,"align_cross","start center end stretch")?
+    let gap = number(l,"gap",8.0)?
+    if flag(l,"gap_auto")? { gap=0.0; main="space-between" }
+    for k in "first_on_top strokes_included has_min_w has_min_h has_max_w has_max_h".split(" ") {
+        if flag(l,k)? { fail bad("Unsupported layout $k") }
+    }
+    let p = l.get("pad") ?? field(l,"padding")
+    let pad = Bounds { x:inset(p,3,"left")?, y:inset(p,0,"top")?, w:inset(p,1,"right")?, h:inset(p,2,"bottom")? }
+    if pad.x<0.0 || pad.y<0.0 || pad.w<0.0 || pad.h<0.0 { fail bad("Negative padding") }
+    Layout { mode,main,cross,gap,pad,absolute:flag(l,"abs_in_flow")?,
+        width:choice(l,"sizing_w","fixed fill hug")?,height:choice(l,"sizing_h","fixed fill hug")?,
+        horizontal:choice(l,"constraint_h","left right left-right center scale")?,
+        vertical:choice(l,"constraint_v","top bottom top-bottom center scale")? }
+}
+
+// Transpose a vertical stack so all flow calculations use x as the main axis.
+priv fn axes(b: Bounds, vertical: bool) -> Bounds {
+    if vertical { Bounds { x:b.y,y:b.x,w:b.h,h:b.w } } else { b }
+}
+
+priv fn constrain(pos: f64, length: f64, old: f64, now: f64, anchor: str) -> (f64,f64) fails { Fault } {
+    let delta = now-old
+    if anchor=="center" { return (pos+delta*0.5,length) }
+    if anchor=="right" || anchor=="bottom" { return (pos+delta,length) }
+    if anchor=="left-right" || anchor=="top-bottom" { return (pos,length+delta) }
+    if anchor=="scale" && delta!=0.0 {
+        if old==0.0 { fail bad("Cannot scale from a zero-sized parent") }
+        return (pos*now/old,length*now/old)
+    }
+    (pos,length)
+}
+
+priv fn align_offset(align: str, extra: f64) -> f64 {
+    if align=="center" { extra*0.5 } else if align=="end" { extra } else { 0.0 }
+}
+
+priv fn stack(l: Layout, rules: Vec<Layout>, mut boxes: Vec<Bounds>, index: u64, measure: bool) {
+    let vertical = l.mode=="vertical"
+    let b = axes(boxes[index],vertical)
+    let pad = axes(l.pad,vertical)
+    let used: f64 = 0.0
+    let tallest: f64 = 0.0
+    let count: f64 = 0.0
+    let fills: f64 = 0.0
+    for j in l.children {
+        let r = rules[j]
+        if r.absolute { continue }
+        let child = axes(boxes[j],vertical)
+        if count>0.0 { used+=l.gap }
+        if (if vertical { r.height } else { r.width })=="fill" && !measure { fills+=1.0 }
+        else { used+=child.w }
+        tallest=std.num.max(tallest,child.h)
+        count+=1.0
+    }
+    if measure {
+        let natural = axes(Bounds { w:used+pad.x+pad.w,h:tallest+pad.y+pad.h },vertical)
+        if l.width=="hug" { boxes[index].w=natural.w }
+        if l.height=="hug" { boxes[index].h=natural.h }
+        return
+    }
+    let space = b.w-pad.x-pad.w-used
+    let across = b.h-pad.y-pad.h
+    let fill: f64 = 0.0
+    if fills>0.0 { fill=space/fills; space=0.0 }
+    let cursor = pad.x+align_offset(l.main,space)
+    let gap = l.gap
+    if space>0.0 && count>0.0 {
+        if l.main=="space-between" && count>1.0 { gap+=space/(count-1.0) }
+        if l.main=="space-around" { gap+=space/count; cursor+=space/(2.0*count) }
+        if l.main=="space-evenly" { gap+=space/(count+1.0); cursor+=space/(count+1.0) }
+    }
+    for j in l.children {
+        let r = rules[j]
+        if r.absolute { continue }
+        let child = axes(boxes[j],vertical)
+        if (if vertical { r.height } else { r.width })=="fill" { child.w=fill }
+        if l.cross=="stretch" || (if vertical { r.width } else { r.height })=="fill" { child.h=across }
+        child.x=b.x+cursor
+        child.y=b.y+pad.y+align_offset(l.cross,across-child.h)
+        cursor+=child.w+gap
+        boxes[j]=axes(child,vertical)
+    }
+}
+
+fn solve(mut f: Frame, rules: Vec<Layout>, size: Bounds) fails { Fault } {
+    let boxes = Vec.new<Bounds>()
+    for n in f.nodes { boxes.push(n.bounds) }
+    // Measure nested hugging stacks before distributing extra space to children.
+    for k in 0..rules.len() {
+        let i = rules.len()-1-k
+        if rules[i].mode!="free" { stack(rules[i],rules,mut boxes,i,true) }
+    }
+    let root = boxes[0]
+    if root.w<=0.0 || root.h<=0.0 { fail bad("Empty artboard") }
+    let scale: f64 = 1.0
+    if size.w>0.0 {
+        scale=std.num.min(size.w/root.w,size.h/root.h)
+        boxes[0]=Bounds { w:size.w/scale,h:size.h/scale }
+    }
+    // Resolve in design units. Only the root absorbs unused viewport space.
+    for i in 0..rules.len() {
+        let l = rules[i]
+        let b = boxes[i]
+        let old = f.nodes[i].bounds
+        if l.mode!="free" { stack(l,rules,mut boxes,i,false) }
+        for j in l.children {
+            let r = rules[j]
+            if l.mode!="free" && !r.absolute { continue }
+            let c = boxes[j]
+            let (x,w) = constrain(c.x,c.w,old.w,b.w,r.horizontal)?
+            let (y,h) = constrain(c.y,c.h,old.h,b.h,r.vertical)?
+            boxes[j]=Bounds { x:b.x+x,y:b.y+y,w,h }
+        }
+        let n = f.nodes[i]
+        if b.w<0.0 || b.h<0.0 || ((b.w==0.0 || b.h==0.0) && n.kind!="vector" && n.kind!="group") {
+            fail bad("${n.id}: layout produced empty or negative bounds")
+        }
+        if n.kind=="ellipse" && b.w!=b.h { fail bad("${n.id}: layout distorted circle") }
+        let radius = if n.kind=="ellipse" { b.w*scale*0.5 } else { n.radius*scale }
+        if n.kind=="vector" && (scale!=1.0 || old.w!=b.w || old.h!=b.h) {
+            let path = resize_path(n.vector,old,b,scale)?; f.nodes[i].vector=move path
+        }
+        f.nodes[i].bounds=if i==0 && size.w>0.0 { size } else { Bounds { x:b.x*scale,y:b.y*scale,w:b.w*scale,h:b.h*scale } }
+        f.nodes[i].font_size*=scale
+        f.nodes[i].weight*=scale
+        f.nodes[i].radius=radius
+    }
+}

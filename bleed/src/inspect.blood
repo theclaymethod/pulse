@@ -1,0 +1,95 @@
+namespace bleed
+
+@derive(std.Json)
+struct Diagnostic { severity: str = "warning", code: str, node: str, message: str }
+
+@derive(std.Json)
+struct Contrast { text: str, surface: str, ratio: f64, minimum: f64, pass: bool }
+struct Audit { checks: Vec<Contrast> = [], notes: Vec<Diagnostic> = [] }
+
+priv fn linear(c: f64) -> f64 {
+    let x = c/255.0
+    if x<=0.04045 { x/12.92 } else { std.f64.pow((x+0.055)/1.055,2.4) }
+}
+
+priv fn luminance(fg: Vec<u8>, bg: Vec<u8>, opacity: f64) -> f64 {
+    let y: f64 = 0.0
+    let weights = [0.2126f64,0.7152f64,0.0722f64]
+    for i in 0..3 {
+        y+=weights[i]*linear(bg[i].to_f64()*(1.0-opacity)+fg[i].to_f64()*opacity)
+    }
+    y
+}
+
+fn contrast(mut audit: Audit, text: str, surface: str, ink: Ink, bg: Ink, opacity: f64, minimum: f64) fails { Fault } {
+    if bg.alpha!=1.0 { return }
+    let channels = bg.channels()?
+    let a = luminance(channels,channels,1.0)
+    let b = luminance(ink.channels()?,channels,ink.alpha*opacity)
+    let ratio = (std.num.max(a,b)+0.05)/(std.num.min(a,b)+0.05)
+    audit.checks.push(Contrast { text:text.clone(),surface:surface.clone(),ratio,minimum,pass:ratio>=minimum })
+    if ratio<minimum {
+        audit.notes.push(Diagnostic { code:"low_contrast",node:text.clone(),message:"Contrast ${std.text.fmt_f64_fixed(ratio,2)}:1 below $minimum:1 on $surface" })
+    }
+}
+
+priv fn overlap(a: Bounds, b: Bounds) -> bool {
+    a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y
+}
+
+priv fn covers(a: Bounds, b: Bounds) -> bool {
+    a.x<=b.x && a.y<=b.y && a.x+a.w>=b.x+b.w && a.y+a.h>=b.y+b.h
+}
+
+/// Resolve contrast against the last opaque panel covering the text box.
+/// A mesh has no single background luminance, so it cannot certify contrast.
+fn audit_frame(f: Frame, mut audit: Audit) fails { Fault } {
+    for i in 0..f.nodes.len() {
+        let n = f.nodes[i]
+        if n.kind!="text" || n.opacity==0.0 { continue }
+        let bg = Ink {}
+        let surface = ""
+        for j in 0..i {
+            let prior = f.nodes[j]
+            if prior.opacity==0.0 { continue }
+            if prior.kind=="text" {
+                if overlap(prior.bounds,n.bounds) {
+                    audit.notes.push(Diagnostic { code:"text_overlap",node:n.id.clone(),message:"Text bounds overlap ${prior.id}" })
+                }
+            } else if covers(prior.bounds,n.bounds) {
+                if !prior.shader.shader_id.is_empty() { bg=Ink {} }
+                else if !prior.fill.hex.is_empty() {
+                    if prior.opacity*prior.fill.alpha==1.0 && prior.kind!="ellipse" && prior.kind!="vector" { bg=prior.fill.clone(); surface=prior.id.clone() }
+                    else { bg=Ink {} }
+                }
+            }
+        }
+        if !bg.hex.is_empty() {
+            let large = n.font_size>=24.0 || (n.font_size>=56.0/3.0 && n.font_weight>=700.0)
+            contrast(mut audit,n.id,surface,n.fill,bg,n.opacity,if large { 3.0 } else { 4.5 })?
+        }
+    }
+}
+
+fn lint(f: Frame) -> Vec<Diagnostic> fails { Fault } {
+    let audit = Audit {}
+    audit_frame(f,mut audit)?
+    move audit.notes
+}
+
+@derive(std.Json)
+priv struct Summary { id: str, name: str, bounds: Bounds, channels: Vec<Channel> }
+
+fn inspect(scenes: Vec<Frame>, t: Theme) -> str fails { Fault } {
+    let summaries = Vec.new<Summary>()
+    let nodes = Vec.new<str>()
+    let notes = Vec.new<Diagnostic>()
+    for f in scenes {
+        let root = f.nodes[0]
+        let p = compile(f,t,"preview")?
+        summaries.push(Summary { id:root.id.clone(),name:root.name.clone(),bounds:root.bounds,channels:move p.channels })
+        for n in f.nodes { nodes.push(std.json.encode(n)) }
+        for note in lint(f)? { notes.push(note.clone()) }
+    }
+    "{\"mode\":${std.json.encode(t.mode)},\"frames\":${std.json.encode(summaries)},\"nodes\":[${std.text.join(nodes,",")}],\"diagnostics\":${std.json.encode(notes)}}"
+}

@@ -1,0 +1,43 @@
+namespace bleed
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } fails { Fault } {
+    let stat = std.sys.Fs.lstat(path) catch { e => {
+        if e.kind==.NotFound { return false }
+        fail bad("Cannot inspect $path")
+    } }
+    if stat.kind!=.File { fail bad("Expected regular file at $path") }
+    true
+}
+
+priv fn unchanged(path: str, pin: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let has_file = exists(path)?
+    let has_pin = exists(pin)?
+    if !has_file && !has_pin { return "" }
+    if !has_file || !has_pin { fail bad("Refusing to overwrite an incomplete painter/pin pair at $path") }
+    let old = std.sys.Fs.read(path) catch { _ => fail bad("Cannot read $path") }
+    let expected = std.sys.Fs.read_text(pin) catch { _ => fail bad("Cannot read $pin") }
+    let hash = digest(old)
+    if hash!=expected.trim() { fail bad("Refusing to overwrite edited painter $path") }
+    move hash
+}
+
+fn emit(opt: Options, f: Frame, t: Theme, zip: Archive) -> str needs { std.sys.Fs } fails { Fault } {
+    let path = opt.output
+    let stem = path[0..path.len()-6].clone()
+    let parts = stem.split("/")
+    let name = parts[parts.len()-1]
+    if !identifier(name) { fail bad("Use a lowercase Pulse subject name for the output filename") }
+    let pin = "$stem.pin"
+    let before = unchanged(path,pin)?
+    let p = compile(f,t,name)?
+    let notes = lint(f)?
+    let bytes = std.bytes.of_str(p.body)
+    let hash = digest(bytes)
+    let fresh = std.sys.Fs.read(opt.input) catch { _ => fail bad("Cannot recheck input") }
+    if fresh!=zip.bytes || unchanged(path,pin)?!=before { fail bad("Design or painter changed during compilation") }
+    if hash!=before {
+        std.sys.Fs.write_atomic(path,bytes) catch { _ => fail bad("Cannot write $path") }
+        std.sys.Fs.write_atomic(pin,"$hash\n") catch { _ => fail bad("Painter written but pin failed at $pin. Check the pair before retrying.") }
+    }
+    "{\"frame\":${std.json.encode(f.nodes[0].name)},\"painter\":${std.json.encode(path)},\"checksum\":\"$hash\",\"channels\":${std.json.encode(p.channels)},\"diagnostics\":${std.json.encode(notes)}}"
+}

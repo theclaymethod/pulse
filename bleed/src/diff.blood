@@ -1,0 +1,124 @@
+namespace bleed
+
+// Preserve exact numbers and array order. Object member order is not a design change.
+priv fn same_value(a: std.json.Value, b: std.json.Value) -> bool {
+    if a==b { return true }
+    if a.len()!=b.len() { return false }
+    if a is .Object { keys, values } {
+        if !b.is_object() { return false }
+        for i in 0..keys.len() {
+            let .Some(v) = b.get_view(keys[i]) else { return false }
+            if !same_value(values[i],v) { return false }
+        }
+        return true
+    }
+    if a is .List { items } {
+        let .List { items:other } = b else { return false }
+        for i in 0..items.len() { if !same_value(items[i],other[i]) { return false } }
+        return true
+    }
+    false
+}
+
+@derive(std.Json)
+priv struct TokenDelta {
+    path: str, change: str, before: std.json.Value = .Null, after: std.json.Value = .Null,
+    before_type: str = "", after_type: str = ""
+}
+
+priv fn token_delta(a: Theme, b: Theme) -> Vec<TokenDelta> {
+    let out = Vec.new<TokenDelta>()
+    let remaining = Map.new<str,u64>()
+    for i in 0..b.rows.len() { remaining.insert(b.rows[i].path.clone(),i) }
+    for old in a.rows {
+        if remaining.remove(old.path) is .Some(i) {
+            let new = b.rows[i]
+            if old.kind==new.kind && same_value(old.value,new.value) { continue }
+            out.push(TokenDelta { path:old.path.clone(),change:"changed",before:old.value.clone(),after:new.value.clone(),
+                before_type:old.kind.clone(),after_type:new.kind.clone() })
+        } else {
+            out.push(TokenDelta { path:old.path.clone(),change:"removed",before:old.value.clone(),before_type:old.kind.clone() })
+        }
+    }
+    for new in b.rows {
+        if remaining.contains(new.path) {
+            out.push(TokenDelta { path:new.path.clone(),change:"added",after:new.value.clone(),after_type:new.kind.clone() })
+        }
+    }
+    move out
+}
+
+@derive(Copy)
+priv struct Location { frame: u64, node: u64 }
+
+priv fn node_delta(a: Vec<Frame>, b: Vec<Frame>) -> str fails { Fault } {
+    let remaining = Map.new<str,Location>()
+    let out = Vec.new<str>()
+    for i in 0..b.len() {
+        for j in 0..b[i].nodes.len() {
+            let id = b[i].nodes[j].id
+            if remaining.contains(id) { fail bad("Ambiguous expanded node ID $id") }
+            remaining.insert(id.clone(),Location { frame:i,node:j })
+        }
+    }
+    let seen = Set.new<str>()
+    for f in a {
+        for n in f.nodes {
+            if !seen.insert(n.id.clone()) { fail bad("Ambiguous expanded node ID ${n.id}") }
+            let id = std.json.encode(n.id)
+            let before = std.json.encode(n)
+            if remaining.remove(n.id) is .Some(loc) {
+                let after = std.json.encode(b[loc.frame].nodes[loc.node])
+                if before==after { continue }
+                out.push("{\"id\":$id,\"change\":\"changed\",\"before\":$before,\"after\":$after}")
+            } else {
+                out.push("{\"id\":$id,\"change\":\"removed\",\"before\":$before,\"after\":null}")
+            }
+        }
+    }
+    for f in b {
+        for n in f.nodes {
+            if remaining.contains(n.id) {
+                out.push("{\"id\":${std.json.encode(n.id)},\"change\":\"added\",\"before\":null,\"after\":${std.json.encode(n)}}")
+            }
+        }
+    }
+    std.text.join(out,",")
+}
+
+// Theme-only documents have no text boxes. Match named role pairs within
+// the same collection and group, never arbitrary combinations of swatches.
+priv fn report(doc: Document) -> str fails { Fault } {
+    let audit = Audit {}
+    for f in doc.scenes {
+        let _ = compile(f,doc.tokens,"preview")?
+        audit_frame(f,mut audit)?
+    }
+    let colors = Map.new<str,u64>()
+    let rows = doc.tokens.rows
+    for i in 0..rows.len() {
+        if rows[i].kind=="color" { colors.insert(rows[i].path.clone(),i) }
+    }
+    for row in rows {
+        if row.kind!="color" { continue }
+        let names = row.path.split(".")
+        let key = names[names.len()-1]
+        if key!="ink" && key!="text" && key!="foreground" { continue }
+        let prefix = row.path[0..row.path.len()-key.len()]
+        for role in ["page","surface","background"] {
+            let path = "$prefix$role"
+            if colors.get_view(path) is .Some(j) {
+                contrast(mut audit,row.path,path,color(row.value)?,color(rows[j].value)?,1.0,4.5)?
+            }
+        }
+    }
+    "{\"mode\":${std.json.encode(doc.tokens.mode)},\"contrast\":${std.json.encode(audit.checks)},\"diagnostics\":${std.json.encode(audit.notes)}}"
+}
+
+fn diff(a: Document, b: Document) -> str fails { Fault } {
+    let left = report(a)?
+    let right = report(b)?
+    let tokens = token_delta(a.tokens,b.tokens)
+    let nodes = node_delta(a.scenes,b.scenes)?
+    "{\"before\":$left,\"after\":$right,\"tokens\":${std.json.encode(tokens)},\"nodes\":[$nodes]}"
+}

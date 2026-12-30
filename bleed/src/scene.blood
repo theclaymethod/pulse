@@ -1,0 +1,222 @@
+namespace bleed
+
+@derive(Copy,std.Json)
+struct Bounds { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0 }
+@derive(std.Json)
+struct Node {
+    id: str, parent: str, source: str, name: str, kind: str, prefix: str, bounds: Bounds,
+    opacity: f64, radius: f64, fill: Ink, stroke: Ink, weight: f64, shader: Mesh,
+    text: str = "", font_family: str = "", font_size: f64 = 0.0, font_weight: f64 = 0.0,
+    align: f64 = 0.0, vector: std.json.Value = .Null
+}
+struct Frame { nodes: Vec<Node> = [] }
+struct Graph { rows: Vec<std.json.Value> = [], ids: Map<str,u64>, children: Map<str,Vec<u64>> }
+
+priv fn bound(bindings: Map<str,std.json.Value>, prop: str, obj: std.json.Value, fallback: f64) -> f64 fails { Fault } {
+    if bindings.get_view(prop) is .Some(v) {
+        let x = if v.is_object() && string(v,"unit")=="px" {
+            let .Some(px) = field(v,"value").as_f64() else { fail bad("Expected pixel dimension for $prop") }
+            px
+        } else {
+            let .Some(scalar) = v.as_f64() else { fail bad("Expected numeric token for $prop") }
+            scalar
+        }
+        if !(x>=-10000000.0 && x<=10000000.0) { fail bad("Out of range $prop") }
+        return x
+    }
+    number(obj,prop,fallback)?
+}
+priv fn bound_text(bindings: Map<str,std.json.Value>, prop: str, obj: std.json.Value, fallback: str) -> str fails { Fault } {
+    let v = bindings.get(prop) ?? field(obj,prop)
+    if v.is_null() { return fallback.clone() }
+    let .Some(s) = v.as_str() else { fail bad("Expected string for $prop") }
+    move s
+}
+priv fn single(v: std.json.Value, key: str) -> std.json.Value fails { Fault } {
+    let a = array(v,key)?
+    if a.len()>1 { fail bad("Multiple $key are unsupported") }
+    if a.len()==0 { return .Null }
+    let first = item(a,0)?
+    if !first.is_object() { fail bad("Invalid $key") }
+    move first
+}
+
+struct Origin { opacity: f64 = 1.0, parent: str = "", prefix: str = "", scope: str = "" }
+
+priv fn resolve(v: std.json.Value, o: Origin, t: Theme, mut rule: Layout) -> Node fails { Fault } {
+    let kind = string(v,"kind")
+    let name = string(v,"name")
+    let blend = string(v,"blend")
+    if !"frame group instance component rect ellipse text vector".split(" ").contains(kind) { fail bad("Unsupported node $kind") }
+    if (!blend.is_empty() && blend!="normal") || number(v,"rotation",0.0)?!=0.0 ||
+        field(v,"effects").len()>0 || field(v,"mask").as_bool()==.Some(true) || field(v,"is_mask").as_bool()==.Some(true) ||
+        v.get_view("overrides").is_some() {
+        fail bad("Unsupported transform, effect, mask or unresolved override")
+    }
+    let bindings = Map.new<str,std.json.Value>()
+    let list = array(v,"bindings")?
+    for i in 0..list.len() {
+        let b = item(list,i)?
+        let prop = string(b,"prop")
+        if prop=="padding" { prop="pad" }
+        if !"x y w h gap pad padding radii opacity fill stroke font_size font_family font_weight content".split(" ").contains(prop) || bindings.contains(prop) {
+            fail bad("Unsupported or duplicate binding $prop")
+        }
+        bindings.insert(prop.clone(),t.lookup(string(b,"var_id"))?)
+    }
+    if bindings.contains("gap") || bindings.contains("pad") {
+        if rule.mode=="free" { fail bad("Spacing tokens require a stack") }
+        if bindings.contains("gap") { rule.gap=bound(bindings,"gap",v,0.0)? }
+        if bindings.contains("pad") {
+            let pad = bound(bindings,"pad",v,0.0)?
+            if pad<0.0 { fail bad("Negative padding") }
+            rule.pad=Bounds { x:pad,y:pad,w:pad,h:pad }
+        }
+    }
+    if !o.parent.is_empty() && (bindings.contains("w") || bindings.contains("h")) && kind=="vector" {
+        fail bad("Vector resizing is unsupported")
+    }
+    let x = if o.parent.is_empty() { 0.0 } else { bound(bindings,"x",v,0.0)? }
+    let y = if o.parent.is_empty() { 0.0 } else { bound(bindings,"y",v,0.0)? }
+    let w = bound(bindings,"w",v,0.0)?
+    let h = bound(bindings,"h",v,0.0)?
+    if w<0.0 || h<0.0 { fail bad("Invalid bounds") }
+    if kind=="ellipse" && w!=h { fail bad("Only circular ellipses supported") }
+    let radius = if kind=="ellipse" { w*0.5 } else { bound(bindings,"radii",v,0.0)? }
+    if radius<0.0 { fail bad("Negative radius") }
+    if !string(v,"style_id").is_empty() || v.get_view("transform").is_some() || v.get_view("filters").is_some() {
+        fail bad("Unresolved styles, transforms and filters are unsupported")
+    }
+    let paint = single(v,"fills")?
+    let edge = single(v,"strokes")?
+    let weight = number(edge,"weight",0.0)?
+    let stroke = solid(field(edge,"paint"),bindings.get("stroke") ?? .Null,t)?
+    if (!edge.is_null() || bindings.contains("stroke")) && (weight<=0.0 || stroke.hex.is_empty()) { fail bad("Invalid stroke") }
+    let shader = Mesh {}
+    let fill = Ink {}
+    let opacity = o.opacity*unit(bound(bindings,"opacity",v,1.0)?)?
+    if string(paint,"kind")=="shader" {
+        shader=mesh(paint)?
+        if (kind!="frame" && kind!="rect") || radius!=0.0 || !edge.is_null() || bindings.contains("fill") || number(paint,"opacity",1.0)?!=1.0 {
+            fail bad("Unsupported mesh clipping, tint or stroke")
+        }
+    } else { fill=solid(paint,bindings.get("fill") ?? .Null,t)? }
+    if (kind=="rect" || kind=="ellipse" || kind=="vector" || kind=="text") && shader.shader_id.is_empty() && fill.hex.is_empty() && stroke.hex.is_empty() {
+        fail bad("Missing paint")
+    }
+    let n = Node { id: "${o.scope}${string(v,"id")}", parent: o.parent.clone(), name, kind: kind.clone(),
+        source: string(v,"source_node_id"), prefix: o.prefix.clone(), bounds: Bounds { x,y,w,h },
+        opacity, radius, fill, stroke, weight, shader }
+    if kind=="vector" { n.vector=field(v,"vector") }
+    if kind=="text" {
+        let text = field(v,"text")
+        let style = field(text,"style")
+        n.text=bound_text(bindings,"content",text,"")?
+        n.font_family=bound_text(bindings,"font_family",style,"Inter")?
+        n.font_weight=bound(bindings,"font_weight",style,400.0)?
+        n.font_size=bound(bindings,"font_size",style,16.0)?
+        let align = string(text,"align")
+        if align=="center" { n.align=0.5 } else if align=="right" { n.align=1.0 }
+        else if !align.is_empty() && align!="left" { fail bad("Unsupported alignment $align") }
+        if n.text.is_empty() || n.text.contains("\n") || n.text.contains("\r") || n.font_size<=0.0 ||
+            field(text,"runs").len()>0 || !edge.is_null() { fail bad("Expected single-line solid text") }
+    }
+    move n
+}
+
+priv fn expand(g: Graph, index: u64, o: Origin, t: Theme, depth: u64, mut f: Frame, mut rules: Vec<Layout>) fails { Fault } {
+    if depth>64 || f.nodes.len()>=20000 { fail bad("Cyclic or oversized scene") }
+    let v = g.rows[index]
+    let id = string(v,"id")
+    if field(v,"visible").as_bool()==.Some(false) || field(v,"hidden").as_bool()==.Some(true) { return }
+    let rule = layout(v) catch { err => fail bad("$id: ${err.message}") }
+    let children = ordered(g,id)
+    let master = string(v,"component_id")
+    if string(v,"kind")=="instance" {
+        let j = g.ids.get(master) catch { _ => fail bad("$id: missing component $master") }
+        if string(g.rows[j],"kind")!="component" { fail bad("$id: invalid component $master") }
+        if !has_layout(v) { rule=layout(g.rows[j])? }
+    }
+    let n = resolve(v,o,t,mut rule) catch { err => fail bad("$id (${string(v,"name")}): ${err.message}") }
+    let pos = Origin { parent:n.id.clone(), prefix:o.prefix.clone(), scope:o.scope.clone(), opacity:n.opacity }
+    if n.kind=="instance" {
+        if !identifier(n.name) { fail bad("$id: use a lowercase instance name") }
+        pos.prefix.push("${n.name}_")
+        // Bleed serializes resolved children, including per-instance overrides.
+        // Only expand the master for an instance without materialized children.
+        if children.is_empty() { children=ordered(g,master); pos.scope="${n.id}:" }
+    }
+    if !children.is_empty() && !"frame instance component group".split(" ").contains(n.kind) { fail bad("$id cannot have children") }
+    let start = f.nodes.len()
+    f.nodes.push(move n)
+    rules.push(move rule)
+    for j in children {
+        let at = f.nodes.len()
+        expand(g,j,pos,t,depth+1,mut f,mut rules)?
+        if at<f.nodes.len() { rules[start].children.push(at) }
+    }
+}
+
+priv fn ordered(g: Graph, parent: str) -> Vec<u64> {
+    let children = g.children.get(parent) ?? []
+    children.sort_by { (a: u64, b: u64) -> std.Ordering =>
+        let x = string(g.rows[a],"order_key")
+        let y = string(g.rows[b],"order_key")
+        if x==y { a.cmp(b) } else { std.text.cmp(x,y) }
+    }
+    move children
+}
+
+fn frames(zip: Archive, project: std.json.Value, t: Theme, selected: str, size: Bounds) -> Vec<Frame> fails { Fault } {
+    let g = Graph { ids: Map.new<str,u64>(), children: Map.new<str,Vec<u64>>() }
+    let pages = array(project,"pages")?
+    if pages.len()==0 { fail bad("Missing project pages") }
+    let roots = Vec.new<str>()
+    for i in 0..pages.len() {
+        let page = item(pages,i)?
+        let path = string(page,"file")
+        let root = string(page,"id")
+        if roots.contains(root) || !path.starts_with("pages/") || !path.ends_with(".jsonl") { fail bad("Invalid page reference $path") }
+        for line in zip.read(path)?.lines() {
+            if line.trim().is_empty() { continue }
+            let v = parse(line,path)?
+            let id = string(v,"id")
+            if id.is_empty() || g.ids.contains(id) { fail bad("Missing or duplicate node ID $id") }
+            g.ids.insert(id.clone(),g.rows.len())
+            g.rows.push(move v)
+        }
+        let j = g.ids.get(root) catch { _ => fail bad("Missing page $root") }
+        if string(g.rows[j],"kind")!="page" { fail bad("Invalid page $root") }
+        roots.push(move root)
+    }
+    for i in 0..g.rows.len() {
+        let parent = string(g.rows[i],"parent")
+        if roots.contains(string(g.rows[i],"id")) { continue }
+        let ancestor = parent.clone()
+        for _ in 0..64 {
+            if roots.contains(ancestor) { break }
+            let j = g.ids.get(ancestor) catch { _ => fail bad("Missing parent $ancestor") }
+            ancestor=string(g.rows[j],"parent")
+        }
+        if !roots.contains(ancestor) { fail bad("Parent cycle or hierarchy too deep") }
+        let children = g.children.remove(parent) ?? []
+        children.push(i)
+        g.children.insert(parent.clone(),move children)
+    }
+    let out = Vec.new<Frame>()
+    for root in roots {
+        for k in ordered(g,root) {
+            let v = g.rows[k]
+            let kind = string(v,"kind")
+            if kind=="component" { continue }
+            if kind!="frame" { fail bad("Unsupported top-level node $kind") }
+            if !selected.is_empty() && string(v,"name")!=selected && string(v,"id")!=selected { continue }
+            let f = Frame {}
+            let rules = Vec.new<Layout>()
+            expand(g,k,Origin {},t,0,mut f,mut rules)?
+            if !f.nodes.is_empty() { solve(mut f,rules,size)?; out.push(move f) }
+        }
+    }
+    if !selected.is_empty() && out.len()!=1 { fail bad("Missing or ambiguous frame $selected") }
+    move out
+}

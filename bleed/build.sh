@@ -11,4 +11,4 @@ if [ -z "${BLOOD_BIN:-}" ]; then
   BLOOD_BIN="$BLOODSHOT_SDK/.toolchain/blood-$version/bin/blood"
 fi
 [ -f "$BLOOD_BIN" ] && [ -x "$BLOOD_BIN" ] || { echo "No executable at $BLOOD_BIN. Set BLOOD_BIN to the pinned Blood compiler." >&2; exit 1; }
-exec "$BLOOD_BIN" build --out "$PWD/bleed-blood"
+exec "$BLOOD_BIN" build -o "$PWD/bleed-blood"

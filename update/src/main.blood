@@ -48,8 +48,8 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str) needs { std.sys.Process }
         args.push("-i"); args.push(r.path.clone())
         let idx=i+1
         let out_lbl="v$i"
-        graph.push("[$idx:v]scale=960:960:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS+(${r.start}/30)/TB[r$i];")
-        graph.push("[$prev][r$i]overlay=(W-w)/2:(H-h)/2+40:enable='between(n,${r.start},${r.end_frame})':eof_action=pass[$out_lbl];")
+        graph.push("[$idx:v]scale=1032:1032:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS+(${r.start}/30)/TB[r$i];")
+        graph.push("[$prev][r$i]overlay=(W-w)/2:664-h/2:enable='between(n,${r.start},${r.end_frame})':eof_action=pass[$out_lbl];")
         prev=out_lbl
     }
     let trimmed=graph[0..graph.len()-1].clone()

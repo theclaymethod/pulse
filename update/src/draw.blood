@@ -648,7 +648,7 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
     let th=p.th
     let g=p.body
     let opened=shot.frame.to_f64()
-    put(mut view,mut stage,"rigcap",shot.to,LEFT,120.0,MEASURE,face(56.0,th.head,fg(th,g)))
+    put(mut view,mut stage,"rigcap",shot.to,48.0,72.0,984.0,face(48.0,th.head,fg(th,g)))
     let lens=Event {frame:0,kind:"",from:""}
     let strip=Event {frame:0,kind:"",from:""}
     let before=""
@@ -664,13 +664,17 @@ priv fn rig(s:Story,p:Page,shot:Event,mut view:ui.View<bloodshot.PreviewMsg>,mut
         if e.kind=="loupe" { lens=e.clone() }
         if e.kind=="hud" { before=strip.from.clone(); strip=e.clone() }
     }
-    let (bx,by,bw,bh)=(60.0f64,280.0f64,960.0f64,960.0f64)
+    let top_edge: f64 = if shot.to.is_empty() {64.0} else {148.0}
+    let bot_edge: f64 = if !strip.kind.is_empty() {1244.0} else if p.floor<1160.0 {1180.0} else {1356.0}
+    let max_w: f64 = 1032.0
+    let max_h: f64 = std.f64.max(600.0,bot_edge-top_edge)
+    let (bx,by,bw,bh)=(24.0f64,top_edge,max_w,max_h)
     if still_of(s,shot) is .Some(still) {
-        let scale=std.f64.min(960.0/still.w,960.0/still.h)
+        let scale=std.f64.min(max_w/still.w,max_h/still.h)
         bw=still.w*scale
         bh=still.h*scale
         bx=540.0-bw*0.5
-        by=760.0-bh*0.5
+        by=top_edge+(max_h-bh)*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
         if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),mut view,mut stage,mut pen) }
         if !lens.kind.is_empty() {

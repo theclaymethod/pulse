@@ -207,7 +207,7 @@ Text longer than its place reads best at is set smaller, with a note. Twice the 
 
 ## Themes
 
-`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 15 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`.
+`--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 16 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`. `knit` is black wool with bone and crimson yarn, made for the [`knit` shader](#knitting).
 
 A design supplies up to 18 tokens in one collection.
 
@@ -249,8 +249,33 @@ say This one prints the frame as ink on paper.
 - `ribbon` draws the spectrum of the soundtrack above the captions: low pitch in the middle, high pitch at the tips, three sheets that each listen a little later than the one in front.
 - `beat` draws a rule above the captions. Every beat runs a spark along it from left to right. A written `sfx hit` also sends one soft band of the accent across the frame.
 - `ink` prints the frame as ink on paper: every edge wobbles and is redrawn every fourth frame and on each beat, solid ink thins where the paper shows through, the page takes grain and fibre, and the accent is printed as its own plate, slightly out of register. A theme with more `bounce` wobbles more.
+- `knit` makes the frame a piece of knitting. [Knitting](#knitting) says how it treats a card.
 
-Beats are the kicks in the music and every `sfx` cue. A film with neither takes each card as a beat. The second color in the field and the ribbon is the theme's `warn`. The shaders rest while a `rig` fills the frame. `--check` has no soundtrack to read, so it stands the cards in for the beats and reports the same picture checks as the render. [examples/shaders/shaders.pulse](examples/shaders/shaders.pulse) shows all four, after `examples/shaders/bed.sh` has written its music.
+Beats are the kicks in the music and every `sfx` cue. A film with neither takes each card as a beat. The second color in the field and the ribbon is the theme's `warn`. The shaders rest while a `rig` fills the frame. `--check` has no soundtrack to read, so it stands the cards in for the beats and reports the same picture checks as the render. [examples/shaders/shaders.pulse](examples/shaders/shaders.pulse) shows the first four, after `examples/shaders/bed.sh` has written its music.
+
+### Knitting
+
+```sh
+bin/pulse update FILE -o FILM.mp4 --theme update/themes/update.bleed#knit --voice edge:en-US-AvaMultilingualNeural
+```
+
+```text
+shader knit
+hook Dyed *into the wool*
+say Every word is dyed into the wool, stitch by stitch.
+surface ink
+versus Printed on top | *Knitted in*
+say The next picture can use any color of wool.
+```
+
+Put `shader knit` before the first card. The picture becomes one piece of stockinette, 36 stitches wide, lying on the page with the end of its yarn pulled out of the corner. Captions and the credit stay on the plain page below it.
+
+- **Type and shapes are dye.** Large figures and bars end on whole stitches. Headlines keep their own outline, and labels are drawn flatter, so small type stays readable.
+- **A cut pulls the thread.** The piece comes undone from the top over twelve frames and the next card is knitted in from the bottom over fourteen. Give each card at least two seconds. Cards held with `keep` stay knitted.
+- **A beat ripples the wool.** Each kick or `sfx` sends a ripple through the cloth. The loose end of the yarn lies still until the next cut.
+- **The wool takes the page color.** `surface ink` knits a card in the ink color. A stamp is knitted in the accent. Any other theme works too.
+
+The camera push, tilt and blur of a card are left out while it is knitted, so the type stays in line with its stitches. `knit` and `ink` each remake the whole frame and cannot run together. `field`, `ribbon` and `beat` can join either. A render takes about five times as long as a plain one. [examples/shaders/knit.pulse](examples/shaders/knit.pulse) is a short film in this style.
 
 ## Setting frames by hand
 

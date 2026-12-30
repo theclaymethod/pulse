@@ -1,0 +1,35 @@
+# A short film in the knit style. Run bed.sh once for the music, then:
+#   pulse update knit.pulse -o knit.mp4 --theme ../../themes/update.bleed#knit --voice edge:en-US-AvaMultilingualNeural --rate +60%
+explain Knit for Pulse
+music bed.m4a -15
+layout trace
+
+shader knit
+headline Knit, a new look for Pulse
+step wool Words are knitted into the wool
+step thread Every cut pulls the thread
+step beat Every beat ripples the wool
+say A knitted look for Pulse. Watch for three things.
+pause 0.7s
+
+hook Dyed *into the wool*
+say One. Every word is dyed into the wool, stitch by stitch.
+
+bars Cotton 12 | Merino wool* 38 | Silk 21
+say Charts are knitted too, and the numbers stay sharp.
+
+sfx hit
+stat 1,764 | stitches in one piece
+say Two. Every cut pulls the thread, and the whole piece comes undone.
+
+surface ink
+versus Printed on top | *Knitted in*
+say Then the next picture is knitted in, in any color of wool.
+
+sfx hit
+hook Every beat *ripples the wool*
+say Three. Every beat sends a soft ripple through the wool.
+
+sfx hit
+stamp Pulse can *knit*
+say That is the look you asked for, and Pulse can now make it.

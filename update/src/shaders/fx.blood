@@ -1,38 +1,42 @@
 namespace bloodshot.pulse
 
-pub const SHADERS: str = "field ribbon beat ink"
+pub const SHADERS: str = "field ribbon beat ink knit"
 
 /// A shader cue: the shaders that run from this frame until the next such cue.
 @derive(Copy)
-pub struct Shade { active: [bool;4], frame: u64, anchor: u64 }
+pub struct Shade { active: [bool;5], frame: u64, anchor: u64 }
 
 /// The compiled kernels, in the order of SHADERS, and what the soundtrack does on every frame.
 pub struct Fx { ids: Vec<bloodshot.gpu.ShaderId> = [], heard: Heard = Heard {} }
 
 /// What a layer needs to print itself as ink. A layer is composited after the frame's own pass,
 /// so the ink kernel has to run inside it as well.
-pub struct Print { on: bool = false, id: u32 = 0u32, params: bloodshot.gpu.CustomParams = bloodshot.gpu.CustomParams { p: [0.0; 16] } }
+@derive(Copy)
+pub struct Print { on: bool = false, id: u32 = 0u32, params: bloodshot.gpu.CustomParams = bloodshot.gpu.CustomParams { p: [0.0; 16] }, knit: bool = false }
 
 pub fn shade_cue(w: Vec<str>, frame: u64, anchor: u64, line: u64) -> Shade fails { Issue } {
-    let active=[false;4]
+    let active=[false;5]
     if w.len()==3 && w[2]=="none" { return Shade {active,frame,anchor} }
     let names=SHADERS.split(" ")
     for i in 2..w.len() {
         let slot=for k in 0..names.len() { if names[k]==w[i] { break k } } else { names.len() }
         if slot==names.len() || active[slot] {
-            fail Issue {line,detail:"Choose shaders from field, ribbon, beat and ink, each once, or write shader none"}
+            fail Issue {line,detail:"Choose shaders from field, ribbon, beat, ink and knit, each once, or write shader none"}
         }
         active[slot]=true
+    }
+    if active[3] && active[4] {
+        fail Issue {line,detail:"Choose ink or knit. Each one remakes the whole frame"}
     }
     Shade {active,frame,anchor}
 }
 
-/// Crossfade all four channels in one pass. The first cue can open at full strength.
-priv fn levels(s:Story,frame:f64)->[f64;4] {
-    let gain:[f64;4]=[0.0;4]
+/// Crossfade all five channels in one pass. The first cue can open at full strength.
+priv fn levels(s:Story,frame:f64)->[f64;5] {
+    let gain:[f64;5]=[0.0;5]
     for cue in s.shades {
         let t=if cue.frame==0 {1.0} else {ease(frame,cue.frame.to_f64()-5.0,10.0)}
-        for k in 0..4 { gain[k]=std.f64.lerp(gain[k],if cue.active[k] {1.0} else {0.0},t) }
+        for k in 0..5 { gain[k]=std.f64.lerp(gain[k],if cue.active[k] {1.0} else {0.0},t) }
     }
     gain
 }
@@ -44,7 +48,7 @@ priv fn packed(c: ui.Color) -> f32 {
 
 /// Paints the backdrops on the page, in the frame's own pass: the field, then the ribbon and the
 /// beat divider over it, then the paper under them all if the film is printed as ink.
-pub fn Fx.backdrop(fx: Fx, gain: [f64;4], th: Theme, page: ui.Color, frame: f64, floor: f64, print: Print, mut stage: bloodshot.Stage) {
+pub fn Fx.backdrop(fx: Fx, gain: [f64;5], th: Theme, page: ui.Color, frame: f64, floor: f64, print: Print, mut stage: bloodshot.Stage) {
     let h=fx.heard
     let time=(frame/30.0).to_f32()
     let struck=h.struck(frame).to_f32()
@@ -59,6 +63,7 @@ pub fn Fx.backdrop(fx: Fx, gain: [f64;4], th: Theme, page: ui.Color, frame: f64,
         stage.shader(canvas,fx.ids[0].stamp(base.set(4,row_at(h.level,frame).to_f32()).set(5,struck).set(6,row_at(h.bass,frame).to_f32())
             .set(7,(age0/30.0).to_f32()).set(8,(age1/30.0).to_f32()).set(9,gain[0].to_f32()).set(10,drift).set(11,force0.to_f32()).set(12,force1.to_f32())),time,1.0)
     }
+    if print.knit { print.over(false,frame,mut stage) }
     if gain[1]>0.0 {
         let band=ui.Rect.new(60.0,(floor-150.0).to_f32(),960.0,170.0)
         stage.shader(band,fx.ids[1].stamp(base.set(5,struck).set(7,column).set(8,step).set(9,gain[1].to_f32()).set(10,drift)),time,1.0)
@@ -68,7 +73,7 @@ pub fn Fx.backdrop(fx: Fx, gain: [f64;4], th: Theme, page: ui.Color, frame: f64,
         stage.shader(canvas,fx.ids[2].stamp(base.set(1,packed(rule)).set(4,(age0/30.0).to_f32()).set(5,force0.to_f32()).set(6,(age1/30.0).to_f32()).set(7,force1.to_f32())
             .set(9,gain[2].to_f32()).set(11,column).set(12,step).set(13,(floor+28.0).to_f32()).set(14,96.0).set(15,984.0)),time,1.0)
     }
-    print.over(false,frame,mut stage)
+    if !print.knit { print.over(false,frame,mut stage) }
 }
 
 /// The ink kernel's settings for this frame. The line is redrawn every fourth frame, the way a
@@ -89,4 +94,22 @@ pub fn Print.over(p: Print, layer: bool, frame: f64, mut stage: bloodshot.Stage)
     if !p.on { return }
     let params=p.params.set(3,if layer {1.0f32} else {0.0f32})
     stage.shader(stage.canvas,bloodshot.gpu.ShaderKind.custom(p.id,params.raw()),(frame/30.0).to_f32(),1.0)
+}
+
+/// The knitting's settings for this frame. `dye` is the color of the wool behind the content and
+/// `table` the color of the page the piece lies on. `thread` is the color of the end being pulled.
+pub fn Fx.wool(fx: Fx, level: f64, dye: ui.Color, table: ui.Color, thread: ui.Color, frame: f64, floor: f64, undone: Undone) -> Print {
+    if fx.ids.is_empty() || level<=0.0 { return Print {} }
+    let h=fx.heard
+    let (age,force)=h.beat(frame,0)
+    let params=bloodshot.gpu.CustomParams.zero().set(0,packed(dye)).set(1,packed(thread)).set(2,packed(table))
+        .set(4,undone.rows.to_f32()).set(5,h.struck(frame).to_f32()).set(6,row_at(h.level,frame).to_f32()).set(7,undone.stitch.to_f32())
+        .set(8,(age/30.0).to_f32()).set(9,level.to_f32()).set(10,undone.reel.to_f32()).set(11,cloth_rows(floor).to_f32()).set(12,force.to_f32()).set(13,1.0)
+    Print {on:true,id:bloodshot.gpu.SCENE_SHADER_BASE+fx.ids[4].index().to_u32(),params,knit:true}
+}
+
+/// The same print for a layer that is drawn at another size and place, so its stitches stay in
+/// line with the piece under it. A negative `flip` is a layer drawn in the mirror.
+pub fn Print.placed(p: Print, scale: f64, flip: f64, x: f64, y: f64) -> Print {
+    Print {params:p.params.set(13,(scale*flip).to_f32()).set(14,x.to_f32()).set(15,y.to_f32()),..p}
 }

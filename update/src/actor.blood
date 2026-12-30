@@ -318,6 +318,7 @@ priv fn perform_cast(s:Story,card:Event,p:Page,end:f64,mark:Aim,mut view:ui.View
         stage.layer_begin(view,bloodshot.gpu.LayerTransform {anchor_x:MID.to_f32(),anchor_y:EYE.to_f32(),sx:k.to_f32(),sy:plan.size.to_f32(),
             tx:(a.x-MID).to_f32(),ty:(a.y-EYE).to_f32(),opacity:a.alpha.to_f32()})
         view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+        if p.print.knit { p.print.placed(plan.size,a.facing,a.x-MID,a.y-EYE).over(true,p.frame,mut stage) }
         stage.layer_end(view)
         if !cue.bubble.is_empty() {
             let delay=if i==1 && !cues[0].bubble.is_empty() {15.0} else {7.0}

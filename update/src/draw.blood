@@ -649,7 +649,6 @@ priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,fx:Fx,mut view
     let g=p.body
     let opened=shot.frame.to_f64()
     let cap_top=if ch<1200.0 {42.0} else if ch>1600.0 {96.0} else {72.0}
-    put(mut view,mut stage,"rigcap",shot.to,48.0,cap_top,cw-96.0,face(48.0,th.head,fg(th,g)))
     let lens=Event {frame:0,kind:"",from:""}
     let strip=Event {frame:0,kind:"",from:""}
     let before=""
@@ -674,6 +673,7 @@ priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,fx:Fx,mut view
     let max_w: f64 = cw-48.0
     let max_h: f64 = std.f64.max(480.0,bot_edge-top_edge)
     let (bx,by,bw,bh)=(24.0f64,top_edge,max_w,max_h)
+    let cap_hide=0.0f64
     if still_of(s,shot) is .Some(still) {
         let scale=std.f64.min(max_w/still.w,max_h/still.h)
         bw=still.w*scale
@@ -681,7 +681,7 @@ priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,fx:Fx,mut view
         bx=cw*0.5-bw*0.5
         by=top_edge+(max_h-bh)*0.5
         let zoom=if lens.kind.is_empty() {0.0} else {spring(p.frame,lens.frame.to_f64(),th)}
-        if p.frame>=still.since.to_f64() { walkthrough(s,p,shot,still,bx,by,bw,bh,g*(1.0-0.5*unit(zoom)),fx,mut view,mut stage,mut pen) }
+        if p.frame>=still.since.to_f64() { cap_hide=walkthrough(s,p,shot,still,bx,by,bw,bh,cw,cap_top,g*(1.0-0.5*unit(zoom)),fx,mut view,mut stage,mut pen) }
         if !lens.kind.is_empty() {
             let part=lens.from.split(" ")
             let sx=bx+bw*percent_of(part,0)
@@ -710,6 +710,10 @@ priv fn rig(s:Story,p:Page,shot:Event,cw:f64,ch:f64,captions:bool,fx:Fx,mut view
             stroke(mut pen,sx+sw,near,x+w,far,th.stroke,hot(th,0.7*seen))
             put(mut view,mut stage,"lens",lens.to,LEFT,196.0+climb(p.frame,lens.frame.to_f64()),MEASURE,face(36.0,th.strong,hot(th,g*appear(p.frame,lens.frame.to_f64()))))
         }
+    }
+    if !shot.to.is_empty() {
+        let cap_a=g*unit(1.0-cap_hide)
+        if cap_a>0.005 { put(mut view,mut stage,"rigcap",shot.to,48.0,cap_top,cw-96.0,face(48.0,th.head,fg(th,cap_a))) }
     }
     if strip.kind.is_empty() { return }
     let cells=strip.from.split(" | ")
@@ -1924,7 +1928,7 @@ priv fn surfaces(s:Story,frame:f64)->(str,str,f64) {
     let now=""
     let turn=0.0f64
     for e in s.events {
-        if CONTROLS.split(" ").contains(e.kind) || e.kind=="say" || e.kind=="theme" || e.kind=="after" {continue}
+        if CONTROLS.split(" ").contains(e.kind) || e.kind=="say" || e.kind=="theme" || e.kind=="after" || e.kind=="rig" {continue}
         let born=e.frame.to_f64()
         if born>frame+2.0 {break}
         if born<=frame-2.0 { was=e.surface.clone() }
@@ -2167,8 +2171,8 @@ priv fn terminal(s:Story,p:Page,card:Event,ck:str,g:f64,focus:Focus,mut view:ui.
 
 /// A camera maps the whole image, including its annotations, into the fixed rig viewport.
 /// Interpolating the two clamped origins prevents a push near an edge from exposing a gap.
-priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,bh:f64,opacity:f64,fx:Fx,
-    mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) {
+priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,bh:f64,cw:f64,cap_top:f64,opacity:f64,fx:Fx,
+    mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch) -> f64 {
     let th=p.th
     let camera=Placement {x:bx,y:by,scale:1.0}
     let active=0u64
@@ -2200,15 +2204,15 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
     let is_mono=shot.surface=="mono"
     if active==0 {
         if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
-        return
+        return 0.0
     }
     let e=s.events[active-1]
     let q=e.data[0].values
     let x=camera.x+w*q[0]
     let y=camera.y+h*q[1]
     let born=e.frame.to_f64()
-    let g=p.body*ease(p.frame+1.0,born,5.0)*ease(e.until.to_f64()-p.frame,0.0,5.0)
-    let label_y=by-72.0
+    let env=ease(p.frame+1.0,born,5.0)*ease(e.until.to_f64()-p.frame,0.0,5.0)
+    let g=p.body*env
     if e.kind=="highlight" {
         let l=std.f64.max(bx,x)
         let t=std.f64.max(by,y)
@@ -2216,7 +2220,7 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         let b=std.f64.min(by+bh,y+q[3]*h)
         if r<=l || b<=t {
             if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
-            return
+            return 0.0
         }
         let rect=box(l,t,r-l,b-t)
         let radius=std.f64.min(12.0,std.f64.min(r-l,b-t)*0.25)
@@ -2229,7 +2233,7 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         }
     } else {
         if is_mono { fx.mono_rig(box(bx,by,bw,bh),th.page,th.accent,opacity,mut stage) }
-        if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return }
+        if x<bx-0.1 || x>bx+bw+0.1 || y<by-0.1 || y>by+bh+0.1 { return 0.0 }
         if e.kind=="type" {
         let u=unit((p.frame+1.0-born)/((e.until-e.frame).to_f64()*0.80))
         let shown=prefix_chars(e.to,std.num.max(1u64,(chars(e.to).to_f64()*u).to_u64()))
@@ -2248,7 +2252,7 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         if u<1.0 || ((p.frame-born).to_u64()/14)%2==0 { stroke(mut cursor,caret,y-20.0,caret,y+20.0,3.0,hot(th,g)) }
         view.canvas("caret",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(cursor,mut c)})
         stage.layer_end(view)
-        return
+        return 0.0
     } else {
         let hit=press_at(e).to_f64()
         let glide=ease(p.frame+1.0,born,std.f64.max(1.0,hit-born))
@@ -2280,5 +2284,9 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
         stage.layer_end(view)
         }
     }
-    put(mut view,mut stage,"walklabel",e.to,LEFT,label_y,MEASURE,face(36.0,th.strong,hot(th,g)))
+    if !e.to.is_empty() {
+        put(mut view,mut stage,"walklabel",e.to,48.0,cap_top,cw-96.0,face(48.0,th.head,hot(th,g)))
+        return env
+    }
+    0.0
 }

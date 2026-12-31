@@ -151,7 +151,7 @@ fn evidence(mut suite: e2e.Suite, pulse: str)
         draft.write("trip.json", metrics)?
         draft.write("trip.pulse", source.replace(change.0, change.1))?
         draft.step(pulse, ["build", "trip.pulse", "--target", "essay", "-o", "result.html"], 1,
-            [.Err(change.2), .Err("trip.pulse:"), .Absent("result.html")])?
+            [.Err(change.2.clone()), .Err("trip.pulse:"), .Absent("result.html")])?
         suite.record(draft)?
     }
 }

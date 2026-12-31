@@ -221,8 +221,19 @@ priv fn cue_text(text: str) -> str {
     text.replace("\n", " ").replace("\r", " ").replace("*", "")
 }
 
-priv fn emit(mut run: Run, deck: Checked, target: str, out: str) -> u64
+priv fn protects_input(deck: Checked, source: str, path: str) -> bool needs { std.sys.Fs } {
+    if same_file(source, path) { return true }
+    for input in deck.evidence {
+        if !input.path.is_empty() && same_file(input.path, path) { return true }
+    }
+    false
+}
+
+priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str) -> u64
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    if protects_input(deck, run.path, out) || protects_input(deck, run.path, record) || same_file(out, record) {
+        return usage(mut run, "output and manifest need distinct paths away from the deck and its evidence")
+    }
     let dir = std.path.parent(out) ?? "."
     if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
     if target == "essay" || target == "sheet" {
@@ -233,11 +244,6 @@ priv fn emit(mut run: Run, deck: Checked, target: str, out: str) -> u64
     let aspect = match target {
         "portrait" => "3:4", "square" => "1:1", "landscape" => "16:9", "wide" => "16:9", "reel" => "9:16",
         _ => return unsupported(mut run, "rendering the $target video target"),
-    }
-    for source in deck.evidence {
-        if !source.path.is_empty() && same_file(source.path, out) {
-            return usage(mut run, "film output would overwrite deck evidence")
-        }
     }
     let script = "explain ${cue_text(deck.title)}\naspect $aspect\nlayout kinetic\n"
     let rig = false
@@ -297,9 +303,8 @@ priv fn build_file(mut run: Run, a: Args, wanted: str) -> u64
     if !in_words(TARGETS, target) { return usage(mut run, "unknown target") }
     let out = if a.out.is_empty() { default_out(a.file, target) } else { a.out.clone() }
     let record_at = "${stem(out)}.manifest.json"
-    if same_file(out, a.file) || same_file(record_at, a.file) { return usage(mut run, "output would overwrite the deck") }
     run.backend = target.clone()
-    let status = emit(mut run, deck, target, out)?
+    let status = emit(mut run, deck, target, out, record_at)?
     if status != 0 { return status }
     let files = "{${std.json.encode(target)}: ${std.json.encode(out)}}"
     std.sys.Fs.write_atomic(record_at, std.bytes.of_str(manifest(deck, target, "{}", files)).view_of())?
@@ -328,10 +333,12 @@ priv fn publish_file(mut run: Run, a: Args) -> u64
     let target = if a.target.is_empty() { default_target(deck) } else { a.target.clone() }
     if !in_words(TARGETS, target) { return usage(mut run, "unknown target") }
     let artifact = if a.artifact.is_empty() { default_out(a.file, target) } else { a.artifact.clone() }
+    let record = "${stem(a.file)}.publish.manifest.json"
     if a.artifact.is_empty() && a.build {
-        if same_file(artifact, a.file) { return usage(mut run, "output would overwrite the deck") }
-        let status = emit(mut run, deck, target, artifact)?
+        let status = emit(mut run, deck, target, artifact, record)?
         if status != 0 { return status }
+    } else if protects_input(deck, a.file, record) || same_file(record, artifact) {
+        return usage(mut run, "publish manifest would overwrite an input")
     }
     let cards = deck.publish.clone()
     if cards.is_empty() { cards.push(deck.title.clone()) }
@@ -358,7 +365,7 @@ priv fn publish_file(mut run: Run, a: Args) -> u64
     }
     let receipt = "{\"ok\":\"1\",\"mode\":\"dry-run\",\"drop_url\":${std.json.encode(a.drop_url)},\"drops\":[${std.text.join(drops, ",")}]}"
     let files = "{\"artifact\": ${std.json.encode(artifact)}}"
-    std.sys.Fs.write_atomic("${stem(a.file)}.publish.manifest.json", std.bytes.of_str(manifest(deck, "publish", receipt, files)).view_of())?
+    std.sys.Fs.write_atomic(record, std.bytes.of_str(manifest(deck, "publish", receipt, files)).view_of())?
     say("${summary(deck)}\n${std.text.join(lines, "\n")}")?
     0
 }

@@ -111,3 +111,21 @@ choice with a selected answer. It uses the update renderer's kinetic and rig
 layouts. HTML styles stay in the essay. Use paths without whitespace for film
 media. For custom camera moves, narration or additional scene types, use
 [update scripts](update/AUTHORING.md).
+
+### Check a moving clip against the film
+
+Give each clip `for 2s` for a 60-frame comparison at 30 fps. Seek the embedded
+video to `(n + 0.5) / 30` seconds and the film to `(start + n + 0.5) / 30`,
+where `start` is the first film frame of the clip, counted from zero. Wait for
+the presented frame with `requestVideoFrameCallback` and check its `mediaTime`.
+Try frames 59, 4, 31, 0 and 45 in that order to catch stale frames after a
+backward jump. Compare the visible media region after scaling and encoding.
+
+For source captures, compare the same poses against sequential playback before
+encoding. At time `t = n / 30` the Pillars sweep uses phase `-0.4 + 0.4 * t`
+and tilt `34 * sin(phase)` in degrees. Reset the frame clock and use the first
+moving exposure. Paper's fan opens from rest with `1 - exp(-3.2 * t)` with
+motion enabled and no drag. These shortcuts belong to those scenes. For a
+settled exposure or a gesture with history, capture sequentially and use the
+resulting clip. Pulse checks for missing and empty files, but cannot tell
+whether a still frame was intentional.

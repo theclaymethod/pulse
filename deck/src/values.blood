@@ -566,6 +566,11 @@ pub fn Ck.bind_use(mut c: Ck, name: str, source: Node, span: Span) needs { std.s
         }
     }
     let bytes = std.sys.Fs.read(path)?
+    if source.text == "file" && bytes.is_empty() {
+        c.err("E0302", "empty media file: ${target.text}", target.span,
+            "no image or video data", "finish rendering the media before building the deck")
+        return
+    }
     let digest = hex(std.crypto.sha256(bytes.view_of()))
     if source.kids.len() > 1 && source.kids[1].kind == "str" && !digest.starts_with(lower(source.kids[1].text)) {
         c.err("E0304", "evidence changed since it was pinned: ${target.text}", source.kids[1].span,

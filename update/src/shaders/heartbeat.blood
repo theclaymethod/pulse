@@ -4,29 +4,34 @@ pub fn heartbeat_kernel() -> bloodshot.gpu.CustomShaderSpec {
     bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_heartbeat",entry:"px_heartbeat",msl:"$SHARED_MSL$HEARTBEAT_MSL"}
 }
 
-/// The outro's pulse mark. A phosphor write head sweeps one heart period across the trace and
-/// passes the lub peak exactly on the beat, so the spike is drawn hot and then cools to a resting
-/// afterglow. Each lub and dub sends a pressure ring out from the peak. On a dark page the trace is
-/// light added to the page. On a light page it is ink, with the two outer plates slightly out of
-/// register at the peak. Grain lives in the light, never on the bare page, so no edge of the stamp
-/// shows.
+/// The outro's cardiac monitor trace. A phosphor write head runs left to right and draws the ECG
+/// live, P wave, QRS spike and T wave, several heartbeats to a sweep, crossing each R peak on the
+/// beat. The fresh trace behind the head is hot and cools along the sweep to a dim residue, and a
+/// short dark gap just ahead of the head wipes the last sweep before the new one is written. The
+/// sweep is not a whole number of heartbeats, so each new beat lands beside the old one it erases.
+/// Each R sends one faint ring out from its peak. On a dark page the trace is light added to the
+/// page. On a light page it is ink. Grain lives in the light, never on the bare page.
 ///
-/// params: 0 page, 1 ink, 2 accent, 3 sweeps since the head first entered (unwrapped, negative
-/// before), 4 heart period (s), 6 age of the latest lub (s, negative if none),
-/// 7 age of the one before, 8 gain, 9 peak height, 10 baseline y, 11 trace left, 12 trace width,
-/// 13 where the lub sits along the trace (0 to 1), 15 line weight. The card's layer holds
-/// the wordmark, so light only fills what the layer leaves clear and the words stay in front of it.
+/// params: 0 page, 1 ink, 2 accent, 3 sweeps (unwrapped, the fraction is where the head is),
+/// 4 heart period (s), 5 sweep (s), 6 age of the latest R (s, negative if none), 7 age of the one
+/// before, 8 gain, 9 R height, 10 baseline y, 11 trace left, 12 trace width, 13 seconds since an
+/// R on the beat grid (unwrapped), 15 line weight. The card's layer holds the wordmark, so light
+/// only fills what the layer leaves clear and the words stay in front of it.
 priv const HEARTBEAT_MSL: str = "
-constant float HB_DUB = 0.2f;
+constant float HB_GAP = 26.0f;
+constant float HB_FEATHER = 24.0f;
+constant float HB_REST = 0.12f;
+constant float HB_FADE = 0.85f;
 inline float hb_g(float x, float s) { return exp(-0.5f * x * x / (s * s)); }
-inline float hb_ecg(float t) {
-    return 0.085f * hb_g(t + 0.15f, 0.024f)
-         - 0.12f * hb_g(t + 0.021f, 0.0065f)
-         + 1.00f * hb_g(t, 0.0080f)
-         - 0.30f * hb_g(t - 0.021f, 0.0075f)
-         + 0.54f * hb_g(t - HB_DUB, 0.0080f)
-         - 0.15f * hb_g(t - HB_DUB - 0.02f, 0.0075f)
-         + 0.15f * hb_g(t - HB_DUB - 0.17f, 0.045f);
+inline float hb_ecg(float t, float period) {
+    return 0.11f * hb_g(t + 0.16f, 0.022f)
+         - 0.10f * hb_g(t + 0.028f, 0.007f)
+         + 1.00f * hb_g(t, 0.011f)
+         - 0.26f * hb_g(t - 0.03f, 0.009f)
+         + 0.24f * hb_g(t - min(0.30f, 0.38f * period), min(0.05f, 0.075f * period));
+}
+inline float hb_beat_time(float since_r, float period) {
+    return since_r - period * floor((since_r + 0.4f * period) / period);
 }
 inline float hb_seg(float2 p, float2 a, float2 b, thread float &h) {
     float2 pa = p - a;
@@ -36,11 +41,12 @@ inline float hb_seg(float2 p, float2 a, float2 b, thread float &h) {
 }
 inline float hb_ring(float dist, float age, float force) {
     if (age < 0.0f || age > 2.2f) return 0.0f;
-    float radius = 14.0f + 540.0f * (1.0f - exp(-age * 2.1f));
-    float width = 2.5f + 24.0f * age;
+    float radius = 10.0f + 230.0f * (1.0f - exp(-age * 2.1f));
+    float width = 2.0f + 14.0f * age;
     float e = (dist - radius) / width;
-    return force * exp(-age * 2.4f) * (exp(-e * e) - 0.22f * exp(-(e + 1.8f) * (e + 1.8f)));
+    return force * exp(-age * 2.6f) * (exp(-e * e) - 0.22f * exp(-(e + 1.8f) * (e + 1.8f)));
 }
+inline float hb_ends(float along) { return smoothstep(0.0f, 0.06f, along) * smoothstep(1.0f, 0.94f, along); }
 kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
                          uint2 gid [[thread_position_in_grid]]) {
     PxSample s;
@@ -52,28 +58,25 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float3 accent = bm_to_lin(px_rgb(u.params[2]));
     float sweeps = u.params[3];
     float period = max(u.params[4], 0.3f);
+    float sweep_s = max(u.params[5], 0.5f);
     float age0 = u.params[6];
     float age1 = u.params[7];
     float amp = u.params[9];
     float base = u.params[10];
     float x0 = u.params[11];
     float span = max(u.params[12], 1.0f);
-    float lub_at = u.params[13];
+    float since_r = u.params[13];
     float frame = floor(u.time_s * 30.0f + 0.001f);
     float weight = max(u.params[15], 0.5f);
     float night = 1.0f - smoothstep(0.08f, 0.32f, px_lum(page));
     float2 p = s.pt;
 
-    float flash = 0.0f;
-    if (age0 >= 0.0f) {
-        flash = exp(-age0 / 0.11f);
-        if (age0 >= HB_DUB) flash += 0.62f * exp(-(age0 - HB_DUB) / 0.09f);
-    }
-    float2 apex = float2(x0 + lub_at * span, base - amp);
-    float2 apex2 = float2(x0 + (lub_at + HB_DUB / period) * span, base - 0.54f * amp);
-    float near_peak = exp(-dot(p - apex, p - apex) / (2.0f * 95.0f * 95.0f))
-                    + 0.6f * exp(-dot(p - apex2, p - apex2) / (2.0f * 80.0f * 80.0f));
-    float split = (0.2f + 1.1f * flash) * near_peak * weight * mix(0.5f, 1.0f, night);
+    float flash = age0 >= 0.0f ? exp(-age0 / 0.11f) : 0.0f;
+    float2 apex0 = float2(x0 + fract(sweeps - age0 / sweep_s) * span, base - amp);
+    float2 apex1 = float2(x0 + fract(sweeps - age1 / sweep_s) * span, base - amp);
+    float near_peak = exp(-dot(p - apex0, p - apex0) / (2.0f * 95.0f * 95.0f));
+    float split = 1.1f * flash * near_peak * weight * mix(0.5f, 1.0f, night);
+    float lift = 1.0f + 0.5f * flash * near_peak;
 
     float core_r = 0.0f;
     float core_g = 0.0f;
@@ -82,12 +85,11 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float lit_core = 0.0f;
     float glow = 0.0f;
     float halo = 0.0f;
-    float head = 0.0f;
-    const float step = 2.0f;
+    const float step = 1.0f;
     const float reach = 40.0f;
     bool in_band = abs(p.y - (base - 0.4f * amp)) < amp * 0.75f + reach &&
                    p.x > x0 - reach && p.x < x0 + span + reach;
-    if (sweeps >= 0.0f && in_band) {
+    if (in_band) {
         float dr = 1e9f;
         float dg = 1e9f;
         float db = 1e9f;
@@ -96,25 +98,30 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
         float2 prev = float2(0.0f);
         float prev_lit = 0.0f;
         float prev_heat = 0.0f;
+        float prev_pass = -1e9f;
         float first = floor((p.x - reach) / step) * step;
         for (int k = 0; k <= int(2.0f * reach / step) + 1; k++) {
             float x = first + float(k) * step;
             float along = (x - x0) / span;
-            float ends = smoothstep(0.0f, 0.08f, along) * smoothstep(1.0f, 0.92f, along);
-            float2 q = float2(x, base - amp * hb_ecg((along - lub_at) * period));
-            float behind = sweeps - along;
+            float ends = hb_ends(along);
+            float since = sweeps - along;
+            float pass = floor(since);
+            float behind = since - pass;
+            float age = behind * sweep_s;
+            float2 q = float2(x, base - amp * hb_ecg(hb_beat_time(since_r - age, period), period));
             float lit = 0.0f;
             float hot = 0.0f;
-            if (behind >= 0.0f && ends > 0.0f) {
-                float age = (behind - floor(behind)) * period;
-                lit = ends * (0.17f + 0.83f * exp(-age / 0.42f));
-                hot = ends * exp(-age / 0.07f);
+            if (since >= 0.0f && ends > 0.0f) {
+                float erase = smoothstep(HB_GAP, HB_GAP + HB_FEATHER, (1.0f - behind) * span);
+                lit = ends * erase * (HB_REST + (1.0f - HB_REST) * exp(-age / HB_FADE));
+                hot = ends * exp(-age / 0.09f);
             }
             float2 gap = p - q;
             float d2 = dot(gap, gap);
-            glow += lit * exp(-d2 / (2.0f * 7.0f * 7.0f));
-            halo += lit * exp(-d2 / (2.0f * 17.0f * 17.0f));
-            if (k > 0 && (lit > 0.0f || prev_lit > 0.0f)) {
+            float fresh = lit + 0.9f * hot;
+            glow += fresh * exp(-d2 / (2.0f * 7.0f * 7.0f));
+            halo += fresh * exp(-d2 / (2.0f * 17.0f * 17.0f));
+            if (pass == prev_pass && (lit > 0.0f || prev_lit > 0.0f)) {
                 float h;
                 float d = hb_seg(p, prev, q, h);
                 if (d < dg) { dg = d; lit_at = mix(prev_lit, lit, h); heat_at = mix(prev_heat, hot, h); }
@@ -124,6 +131,7 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
             prev = q;
             prev_lit = lit;
             prev_heat = hot;
+            prev_pass = pass;
         }
         float aa = 0.75f / max(u.scale, 0.5f);
         float half_w = 0.85f * weight;
@@ -134,24 +142,22 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
         heat = heat_at;
         glow *= step / (7.0f * 2.5066f);
         halo *= step / (17.0f * 2.5066f);
-
-        float head_u = sweeps - floor(sweeps);
-        float head_ends = smoothstep(0.0f, 0.08f, head_u) * smoothstep(1.0f, 0.92f, head_u);
-        float2 at = float2(x0 + head_u * span, base - amp * hb_ecg((head_u - lub_at) * period));
-        float hd2 = dot(p - at, p - at);
-        head = head_ends * (exp(-hd2 / (2.0f * 2.6f * 2.6f * weight * weight)) + 0.22f * exp(-hd2 / (2.0f * 13.0f * 13.0f)));
     }
 
-    float dist = length(p - apex);
+    float head_u = fract(sweeps);
+    float2 at = float2(x0 + head_u * span, base - amp * hb_ecg(hb_beat_time(since_r, period), period));
+    float hd2 = dot(p - at, p - at);
+    float head = hb_ends(head_u) * (exp(-hd2 / (2.0f * 2.6f * 2.6f * weight * weight))
+                                   + 0.25f * exp(-hd2 / (2.0f * 12.0f * 12.0f))
+                                   + 0.08f * exp(-hd2 / (2.0f * 34.0f * 34.0f)));
+
+    float dist = length(p - apex0);
     float edge = min(min(p.x, s.size.x - p.x), min(p.y, s.size.y - p.y));
     float clear = smoothstep(0.0f, 180.0f, edge);
-    float rings = hb_ring(dist, age0, 0.095f) + hb_ring(dist, age1, 0.095f)
-                + hb_ring(dist, age0 - HB_DUB, 0.06f) + hb_ring(dist, age1 - HB_DUB, 0.06f);
-    rings *= clear;
-    float bloom = flash * clear * (0.30f * exp(-dist * dist / (2.0f * 55.0f * 55.0f)) + 0.08f * exp(-dist * dist / (2.0f * 120.0f * 120.0f)));
+    float rings = (hb_ring(dist, age0, 0.045f) + hb_ring(length(p - apex1), age1, 0.045f)) * clear;
+    float bloom = flash * clear * (0.30f * exp(-dist * dist / (2.0f * 50.0f * 50.0f)) + 0.07f * exp(-dist * dist / (2.0f * 110.0f * 110.0f)));
 
     float grain = px_hash(float2(s.pixel) + float2(frame * 37.0f, frame * 91.0f)) - 0.5f;
-    float lift = 1.0f + 0.35f * flash;
     float soft = (glow * 0.55f + halo * 0.30f) * lift * (1.0f + 0.6f * grain);
     float3 hot = mix(accent, mix(accent, float3(1.0f), 0.55f), 0.35f + 0.65f * heat);
     float3 trace = float3(core_r, core_g, core_b);

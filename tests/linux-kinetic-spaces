@@ -1,0 +1,190 @@
+#!/bin/sh
+# Linux regression: kinetic cards that place words from wide() must keep a visible gap.
+# slam() draws hook, stamp, versus, and the myth truth line one word at a time.
+# passage places each word the same way. equation draws each term whole, then leaves
+# a measured space before the next term. On Linux the built-in faces are the host sans,
+# so those widths have to match that face. macOS keeps the SF Pro tables.
+set -eu
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+if [ "$(uname -s)" != Linux ]; then
+    echo "linux-kinetic-spaces: skipped (Linux only)"
+    exit 0
+fi
+if [ ! -x "$root/update/program" ]; then
+    echo "linux-kinetic-spaces: build update/program first" >&2
+    exit 2
+fi
+sdk=${BLOODSHOT_SDK:-"$root/pulse/.build/stack/$(jq -r '.bloodshot.revision[:7]+"-"+.bleed.revision[:7]' "$root/pulse/stack.lock.json")/sdk"}
+export FONTCONFIG_FILE="${FONTCONFIG_FILE:-$sdk/scripts/fonts-linux.conf}"
+export PATH="/usr/local/bin:$PATH"
+export LD_LIBRARY_PATH="/usr/local/lib:${LD_LIBRARY_PATH:-}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/pulse-spaces.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+film="$root/tests/linux_kinetic_spaces.pulse"
+still() {
+    "$root/update/program" "$film" --still "$work/$1.png" --at "$2" --no-sfx --no-captions >/dev/null
+}
+still hook 0.8s
+still versus 2.2s
+still myth 3.6s
+still equation 4.4s
+still passage 6.0s
+still stamp 7.6s
+python3 - "$work/hook.png" "$work/versus.png" "$work/myth.png" "$work/equation.png" "$work/passage.png" "$work/stamp.png" << 'PY'
+import struct, sys, zlib
+from pathlib import Path
+
+def read_png(path):
+    data = Path(path).read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit(f"{path}: not a PNG")
+    pos = 8
+    width = height = color = None
+    idat = b""
+    while pos < len(data):
+        n = struct.unpack(">I", data[pos:pos+4])[0]
+        typ = data[pos+4:pos+8]
+        chunk = data[pos+8:pos+8+n]
+        pos += 12 + n
+        if typ == b"IHDR":
+            width, height, bit, color = struct.unpack(">IIBB", chunk[:10])
+            if bit != 8 or color not in (2, 6):
+                raise SystemExit(f"{path}: expected 8-bit RGB/RGBA")
+        elif typ == b"IDAT":
+            idat += chunk
+        elif typ == b"IEND":
+            break
+    raw = zlib.decompress(idat)
+    bpp = 4 if color == 6 else 3
+    stride = width * bpp
+    rows = []
+    i = 0
+    prev = bytearray(stride)
+    for _ in range(height):
+        filt = raw[i]
+        i += 1
+        row = bytearray(raw[i:i+stride])
+        i += stride
+        if filt == 1:
+            for x in range(stride):
+                row[x] = (row[x] + (row[x-bpp] if x >= bpp else 0)) & 255
+        elif filt == 2:
+            for x in range(stride):
+                row[x] = (row[x] + prev[x]) & 255
+        elif filt == 3:
+            for x in range(stride):
+                a = row[x-bpp] if x >= bpp else 0
+                row[x] = (row[x] + ((a + prev[x]) // 2)) & 255
+        elif filt == 4:
+            def paeth(a, b, c):
+                p = a + b - c
+                pa, pb, pc = abs(p-a), abs(p-b), abs(p-c)
+                return a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+            for x in range(stride):
+                a = row[x-bpp] if x >= bpp else 0
+                b = prev[x]
+                c = prev[x-bpp] if x >= bpp else 0
+                row[x] = (row[x] + paeth(a, b, c)) & 255
+        elif filt != 0:
+            raise SystemExit(f"{path}: unsupported PNG filter {filt}")
+        rows.append(row)
+        prev = row
+    return width, height, bpp, rows
+
+def luma(row, x, bpp):
+    o = x * bpp
+    return (row[o] * 3 + row[o+1] * 6 + row[o+2]) // 10
+
+def bands(path, ink_min, ink_max, min_h, min_run):
+    width, height, bpp, rows = read_png(path)
+    ink_rows = []
+    for y in range(height):
+        hits = 0
+        for x in range(width):
+            v = luma(rows[y], x, bpp)
+            if v >= ink_min and (ink_max is None or v <= ink_max):
+                hits += 1
+        if hits > 12:
+            ink_rows.append(y)
+    if not ink_rows:
+        raise SystemExit(f"{path}: no kinetic type found")
+    found = []
+    start = prev = ink_rows[0]
+    for y in ink_rows[1:]:
+        if y > prev + 3:
+            found.append((start, prev))
+            start = y
+        prev = y
+    found.append((start, prev))
+    out = []
+    for y0, y1 in found:
+        if y1 - y0 < min_h:
+            continue
+        ink = [False] * width
+        for y in range(y0, y1 + 1):
+            for x in range(width):
+                v = luma(rows[y], x, bpp)
+                if v >= ink_min and (ink_max is None or v <= ink_max):
+                    ink[x] = True
+        runs = []
+        x = 0
+        while x < width:
+            if not ink[x]:
+                x += 1
+                continue
+            x0 = x
+            while x < width and ink[x]:
+                x += 1
+            runs.append((x0, x - 1))
+        # Stamp frames and the passage highlight draw strokes thinner than a letter.
+        runs = [r for r in runs if r[1] - r[0] + 1 >= min_run]
+        if len(runs) < 2:
+            continue
+        gaps = [runs[i+1][0] - runs[i][1] - 1 for i in range(len(runs) - 1)]
+        out.append((y0, y1, gaps))
+    if not out:
+        raise SystemExit(f"{path}: no type row with separated letters")
+    return out
+
+def report(label, band):
+    y0, y1, gaps = band
+    widest = max(gaps)
+    print(f"{label}: band y={y0}-{y1} gaps={gaps} widest={widest}")
+    return widest, gaps
+
+def need_gap(label, band, minimum):
+    widest, _gaps = report(label, band)
+    if widest < minimum:
+        raise SystemExit(f"{label}: word space missing (widest gap {widest}px)")
+
+hook, versus, myth, equation, passage, stamp = sys.argv[1:]
+
+# Hook slam() sets the first line as separate words.
+need_gap("hook", bands(hook, 180, None, 80, 16)[0], 28)
+
+# Versus lands a second slam() line under the struck old line.
+need_gap("versus", bands(versus, 140, None, 80, 16)[-1], 28)
+
+# The myth line is drawn whole, so its spaces stay. The truth line is slam().
+need_gap("myth", bands(myth, 140, None, 80, 16)[-1], 28)
+
+# Equation keeps spaces inside a term, and the gap between terms is the measured space.
+# "It works" and "here now" keep their own spaces even when that term gap collapses.
+eq = bands(equation, 120, None, 55, 16)[0]
+_widest, eq_gaps = report("equation", eq)
+kept = [g for g in eq_gaps if g >= 26]
+if len(kept) < 3:
+    raise SystemExit(f"equation: term space missing (word gaps {kept})")
+
+# Passage places each word, in the regular face, so its word gaps are a little narrower.
+# Keep the dot of an i. Dropping it joins the letter gaps on either side.
+for i, band in enumerate(bands(passage, 140, None, 40, 4)):
+    if len(band[2]) < 4:
+        continue
+    need_gap(f"passage.{i}", band, 20)
+
+# Stamp floods the accent and sets dark type.
+need_gap("stamp", bands(stamp, 0, 80, 80, 16)[0], 28)
+
+print("linux-kinetic-spaces: word gaps present")
+PY

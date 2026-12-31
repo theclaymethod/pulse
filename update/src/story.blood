@@ -200,7 +200,8 @@ priv fn evidence(folder: str, key: str, needle: str, line: u64) needs { std.sys.
 
 /// A 1-line project-specific rig cutaway (.mp4/.mov/.webm/.png/.jpg/.jpeg), verified at check time.
 priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } fails { Issue } {
-    let ok=key.ends_with(".mp4") || key.ends_with(".mov") || key.ends_with(".webm")
+    let ext=std.text.lower(key)
+    let ok=ext.ends_with(".mp4") || ext.ends_with(".mov") || ext.ends_with(".webm")
         || is_still(key)
     if !ok { fail Issue { line, detail: "Rig must be a video or image (.mp4, .mov, .webm, .png, .jpg, .jpeg), got $key" } }
     let path=if key.starts_with("/") {key.clone()} else {std.path.join(folder,key)}

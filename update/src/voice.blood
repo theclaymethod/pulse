@@ -53,7 +53,7 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
             }
         } else if name=="--stills" {
             let value=if pair.len()>1 {arg[name.len()+1..arg.len()].clone()} else if i+1<args.len() {args[i+1].clone()} else {""}
-            if value.ends_with(".png") {
+            if std.text.lower(value).ends_with(".png") {
                 v.sheet=value.clone()
                 if pair.len()==1 && i+1<args.len() { i+=1 }
             } else {

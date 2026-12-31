@@ -551,6 +551,20 @@ pub fn Ck.bind_use(mut c: Ck, name: str, source: Node, span: Span) needs { std.s
             "render or capture the real artifact first; a proof cannot point at nothing")
         return
     }
+    // Replayed plates share the first checked digest for this compilation only.
+    // Keep each beat's own binding and always validate explicit pins.
+    if source.text == "file" && source.kids.len() == 1 {
+        for i in 0..at {
+            if c.env[i].kind == "file" && c.env[i].path == path {
+                c.env[at].path = path.clone()
+                c.env[at].sha = c.env[i].sha.clone()
+                c.env[at].kind = "file"
+                c.env[at].media = c.env[i].media.clone()
+                c.env[at].declared = true
+                return
+            }
+        }
+    }
     let bytes = std.sys.Fs.read(path)?
     let digest = hex(std.crypto.sha256(bytes.view_of()))
     if source.kids.len() > 1 && source.kids[1].kind == "str" && !digest.starts_with(lower(source.kids[1].text)) {

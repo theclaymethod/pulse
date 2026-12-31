@@ -260,7 +260,7 @@ window.seek = async t => {
     await gpu.device.queue.onSubmittedWorkDone();
     key = '';
   }
-  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  await new Promise(done => requestAnimationFrame(done));
   return key;
 };
 

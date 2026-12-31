@@ -101,6 +101,41 @@ priv fn link_shift(graph:Graph,link:Link,turns:Vec<Turn>,frame:f64,start:f64,pac
     standing(turns,a,b,graph.rest(a),graph.rest(b),frame,swap) ?? arriving(frame,start,pace*1.55,rest,swap)
 }
 
+/// Draws a link as far as `u` of its length, in the look of its shift. While it takes the light,
+/// the light runs down the line and lands on the head before the box takes it.
+pub fn Link.light(link:Link,mut stage:bloodshot.Stage,mut lines:bloodshot.Sketch,th:Theme,shift:Shift,g:f64,u:f64,fine:f64,scale:f64) {
+    let lighting=shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE && shift.u<1.0
+    let look=if lighting {th.looks[shift.was]} else {shift.look(th)}
+    let lit=th.looks[ACTIVE]
+    let weight=(if link.thick {th.stroke+4.0} else {th.stroke+1.0})*fine
+    let width=weight*(0.6+0.4*look.width)
+    let ink=tint(ui.Color.mix_srgb(th.page,look.edge,(if shift.was==ENTER {1.0} else {look.opacity}).to_f32()),g)
+    let size=std.f64.max(HEAD*scale,width*3.4)
+    let whole=link.span()
+    let reached=u*(whole-setback(link.head,size))
+    let dash=if link.dashed {(14.0*fine).to_f32()} else {0.0f32}
+    let style=ui.canvas.StrokeStyle {ink,width:width.to_f32(),dash_period:dash,dash_duty:if link.dashed {0.55f32} else {1.0f32}}
+    link.draw(mut lines,setback(link.tail,size),reached,style)
+    let (tip,before)=link.tip()
+    let head_ink=ink
+    // The head opens as the line closes the last of the distance.
+    let head_size=size*unit(1.0-(1.0-u)*whole/(size*1.5))
+    if lighting {
+        // The light runs down the line and lands on the head before the box takes it.
+        let run=shift.u*whole
+        let bright=tint(lit.edge,g)
+        let lit_width=weight*(0.6+0.4*lit.width)
+        link.draw(mut lines,setback(link.tail,size),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:bright,width:lit_width.to_f32(),dash_period:dash,dash_duty:style.dash_duty})
+        let spark=tint(ui.Color.mix_srgb(lit.edge,th.ink,0.35),g*(1.0-shift.u))
+        link.draw(mut lines,std.f64.max(0.0,run-46.0*scale),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:spark,width:(lit_width+2.0).to_f32(),caps:ui.CAP_ROUND})
+        let landed=ease(shift.u,0.82,0.18)
+        head_ink=tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,look.edge,look.opacity.to_f32()),lit.edge,landed.to_f32()),g)
+        head_size=std.f64.max(HEAD*scale,(weight*(0.6+0.4*(look.width+(lit.width-look.width)*landed)))*3.4)
+    }
+    finish(mut stage,mut lines,tip,before,link.head,head_size,width,head_ink)
+    finish(mut stage,mut lines,link.path[0],link.path[1],link.tail,head_size,width,head_ink)
+}
+
 /// A person in a sequence stays in view while a message to or from them has the light.
 priv fn spoken_to(graph:Graph,turns:Vec<Turn>,who:u64,frame:f64,swap:f64)->f64 {
     let most=0.0f64
@@ -125,6 +160,27 @@ priv fn clear_ink(ink:ui.Color,ground:ui.Color,pt:f64,a:f64)->ui.Color {
 
 /// How far a box stands off the page in each state, in points at full size. The light lifts a box.
 priv fn lift_of(state:u64)->f64 { if state==ACTIVE {8.0} else if state==DONE {4.0} else {0.0} }
+pub fn Shift.lift(shift:Shift,th:Theme)->f64 {
+    if th.idiom==.Wobbly {0.0} else {lift_of(shift.was)+(lift_of(shift.now)-lift_of(shift.was))*shift.u}
+}
+/// The ledge a lifted box stands on, in place of a blurred shadow.
+priv fn ledge_ink(th:Theme,a:f64)->ui.Color {
+    let dark=luminance(th.page)<0.2
+    tint(if dark {ui.Color.srgb(0u8,0u8,0u8,1.0)} else {th.ink},a*(if dark {0.34} else {0.13}))
+}
+/// The size of a box whose look has the scale `rest`. It grows in from the size it enters at. Taking
+/// the light, it swells a touch past its size and settles back in one motion.
+pub fn Shift.size(shift:Shift,th:Theme,rest:f64,grown:f64)->f64 {
+    if shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE {
+        let (from,to)=(th.looks[shift.was].scale,th.looks[ACTIVE].scale)
+        let back=1.0+1.6*th.bounce
+        let past=shift.u-1.0
+        return if std.f64.abs(to-from)<0.004 {to+(0.012+0.02*th.bounce)*2.2*std.f64.sin(std.f64.PI*shift.u)*(1.0-shift.u)}
+            else {from+(to-from)*(1.0+(back+1.0)*past*past*past+back*past*past)}
+    }
+    let small=th.looks[ENTER].scale
+    small+((if shift.was==ENTER {th.looks[shift.now].scale} else {rest})-small)*grown
+}
 
 /// Paints a sketch and starts a fresh one. A canvas holds 256 strokes, and a large diagram needs more.
 priv fn flush(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch,key:str) {
@@ -146,7 +202,6 @@ priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,bor
     let swap=th.state_frames
     let beam=legible(th.looks[ACTIVE].edge,th.page,th.ink)
     let noted=ui.Color.mix_srgb(th.page,th.looks[ACTIVE].stroke,0.14)
-    let dark=luminance(th.page)<0.2
     let hairline=std.f64.max(1.5,th.stroke*0.6)
     let rails=bloodshot.Sketch.new()
     for fence in graph.fences {
@@ -175,36 +230,8 @@ priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,bor
             if u<=0.0 { continue }
             let shift=link_shift(graph,link,turns,frame,start,pace,swap*1.6)
             if (shift.now==ACTIVE || shift.was==ACTIVE)!=(layer==1) { continue }
-            let lighting=shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE && shift.u<1.0
-            let look=if lighting {th.looks[shift.was]} else {shift.look(th)}
-            let lit=th.looks[ACTIVE]
-            let weight=(if link.thick {th.stroke+4.0} else {th.stroke+1.0})*fine
-            let width=weight*(0.6+0.4*look.width)
-            let ink=tint(ui.Color.mix_srgb(th.page,look.edge,(if shift.was==ENTER {1.0} else {look.opacity}).to_f32()),g)
-            let size=std.f64.max(HEAD*scale,width*3.4)
-            let whole=link.span()
-            let reached=u*(whole-setback(link.head,size))
-            let dash=if link.dashed {(14.0*fine).to_f32()} else {0.0f32}
-            let style=ui.canvas.StrokeStyle {ink,width:width.to_f32(),dash_period:dash,dash_duty:if link.dashed {0.55f32} else {1.0f32}}
-            link.draw(mut lines,setback(link.tail,size),reached,style)
-            let (tip,before)=link.tip()
-            let head_ink=ink
-            // The head opens as the line closes the last of the distance.
-            let head_size=size*unit(1.0-(1.0-u)*whole/(size*1.5))
-            if lighting {
-                // The light runs down the line and lands on the head before the box takes it.
-                let run=shift.u*whole
-                let bright=tint(lit.edge,g)
-                let lit_width=weight*(0.6+0.4*lit.width)
-                link.draw(mut lines,setback(link.tail,size),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:bright,width:lit_width.to_f32(),dash_period:dash,dash_duty:style.dash_duty})
-                let spark=tint(ui.Color.mix_srgb(lit.edge,th.ink,0.35),g*(1.0-shift.u))
-                link.draw(mut lines,std.f64.max(0.0,run-46.0*scale),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:spark,width:(lit_width+2.0).to_f32(),caps:ui.CAP_ROUND})
-                let landed=ease(shift.u,0.82,0.18)
-                head_ink=tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,look.edge,look.opacity.to_f32()),lit.edge,landed.to_f32()),g)
-                head_size=std.f64.max(HEAD*scale,(weight*(0.6+0.4*(look.width+(lit.width-look.width)*landed)))*3.4)
-            }
-            finish(mut stage,mut lines,tip,before,link.head,head_size,width,head_ink)
-            finish(mut stage,mut lines,link.path[0],link.path[1],link.tail,head_size,width,head_ink)
+            link.light(mut stage,mut lines,th,shift,g,u,fine,scale)
+            let (tip,_)=link.tip()
             if shift.heat()>0.5 { goal=Aim {x:tip.0,y:tip.1} }
         }
     }
@@ -228,16 +255,7 @@ priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,bor
             continue
         }
         let grown=spring(frame+1.0,start,th)
-        let small=th.looks[ENTER].scale
-        let size=small+((if shift.was==ENTER {th.looks[shift.now].scale} else {look.scale})-small)*grown
-        // Taking the light, a box swells a touch past its size and settles back in one motion.
-        if shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE {
-            let (from,to)=(th.looks[shift.was].scale,th.looks[ACTIVE].scale)
-            let back=1.0+1.6*th.bounce
-            let past=shift.u-1.0
-            size=if std.f64.abs(to-from)<0.004 {to+(0.012+0.02*th.bounce)*2.2*std.f64.sin(std.f64.PI*shift.u)*(1.0-shift.u)}
-                else {from+(to-from)*(1.0+(back+1.0)*past*past*past+back*past*past)}
-        }
+        let size=shift.size(th,look.scale,grown)
         let (w,h)=(f.w*size,f.h*size)
         let here=Figure {x:f.x+(f.w-w)*0.5,y:f.y+(f.h-h)*0.5,w,h,..f.clone()}
         if shift.heat()>0.5 && !turns.is_empty() && frame>=turns[0].frame { goal=Aim {x:f.x+f.w*0.5,y:f.y+f.h*0.5} }
@@ -245,8 +263,8 @@ priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,bor
         let edge=tint(look.stroke,a)
         let outline_w=(th.stroke*look.width*fine).to_f32()
         let note=f.form=="note"
-        let lift=if note || th.idiom==.Wobbly {0.0} else {(lift_of(shift.was)+(lift_of(shift.now)-lift_of(shift.was))*shift.u)*scale*grown}
-        let ledge=tint(if dark {ui.Color.srgb(0u8,0u8,0u8,1.0)} else {th.ink},a*(if dark {0.34} else {0.13}))
+        let lift=if note {0.0} else {shift.lift(th)*scale*grown}
+        let ledge=ledge_ink(th,a)
         let shape=corners(here)
         if !shape.is_empty() {
             let soft=if f.form=="flag" {0.0} else {softness(w,h)}

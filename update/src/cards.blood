@@ -1,0 +1,494 @@
+namespace bloodshot.pulse
+
+/// Steps, pipelines, tables, bars and charts are drawn in the states of a diagram. A part waits
+/// `idle`, is `active` while it has the light and `done` once the light has moved on, and every
+/// theme colors those states with the tokens it already gives its diagrams.
+/// These are the `focus` cues of such a card, as turns of the light. `focus ID all` settles every part.
+priv fn part_turns(s:Story,owner:u64,parts:u64)->Vec<Turn> {
+    let out=Vec.new<Turn>()
+    if owner==0 { return out }
+    for e in s.events {
+        if e.kind!="focus" || e.owner!=owner { continue }
+        let marks=Vec.new<u64>()
+        if e.target>0 { marks.push(e.target-1) } else { for i in 0..parts { marks.push(i) } }
+        out.push(Turn {frame:e.frame.to_f64(),marks:move marks,state:if e.target>0 {NOBODY} else {DONE}})
+    }
+    out
+}
+
+/// How much of the light a part holds, leaving out its own arrival.
+priv fn Shift.glow(m:Shift)->f64 { (if m.was==ACTIVE {1.0-m.u} else {0.0})+(if m.now==ACTIVE {m.u} else {0.0}) }
+/// Whether the light is on its way to a part that was already on the page.
+priv fn Shift.taking(m:Shift)->bool { m.now==ACTIVE && m.was!=ENTER && m.was!=ACTIVE && m.u<1.0 }
+
+/// The timing of a card that lights its parts one after another, `span` frames apart.
+priv struct Relay { turns:Vec<Turn>, parts:u64, frame:f64, born:f64, span:f64, swap:f64 }
+priv fn Relay.start(r:Relay,i:u64)->f64 { r.born+3.0*i.to_f64() }
+/// Part `i` left to itself. It waits idle, takes the light in its turn and settles when the next
+/// part takes it. `lead` starts it early, as the line into a part does.
+priv fn Relay.alone(r:Relay,i:u64,frame:f64,lead:f64,pace:f64)->Shift {
+    let lit=r.born+r.span*i.to_f64()-lead
+    if i+1<r.parts && frame>lit+r.span { return Shift {was:ACTIVE,now:DONE,u:ease(frame,lit+r.span,pace)} }
+    if i==0 { return Shift {was:ENTER,now:ACTIVE,u:ease(frame,r.start(i),pace)} }
+    if frame>lit { return Shift {was:IDLE,now:ACTIVE,u:ease(frame,lit,pace)} }
+    Shift {was:ENTER,now:IDLE,u:ease(frame,r.start(i),pace)}
+}
+/// The states the parts are in when the first `focus` takes over.
+priv fn Relay.rests(r:Relay)->Vec<u64> {
+    let out=Vec.new<u64>()
+    if r.turns.is_empty() { return out }
+    for i in 0..r.parts { out.push(r.alone(i,r.turns[0].frame,0.0,r.swap).now) }
+    out
+}
+/// Where part `i` stands. After the first `focus` the cues move the light, and a part takes it a
+/// moment after its line does.
+priv fn Relay.part(r:Relay,i:u64)->Shift {
+    lit_by(r.turns,r.rests(),true,i,NOBODY,r.frame-r.swap*1.1,r.swap) ?? r.alone(i,r.frame,0.0,r.swap)
+}
+/// Where the line into part `i` stands. It waits with the part it leads to.
+priv fn Relay.wire(r:Relay,i:u64)->Shift {
+    if lit_by(r.turns,r.rests(),true,i-1,i,r.frame,r.swap*1.6) is .Some(shift) { return shift }
+    let own=r.alone(i,r.frame,r.swap*1.1,r.swap*1.6)
+    if own.was==ENTER {Shift {was:IDLE,now:IDLE,u:1.0}} else {own}
+}
+
+/// The state of part `i` once the first `count` cues have been taken. With `trail`, a part the
+/// light has left stays done, as a step that is finished does. Without it every part but the lit
+/// one steps back.
+priv fn cued(turns:Vec<Turn>,rests:Vec<u64>,trail:bool,count:u64,i:u64)->u64 {
+    let rest=rests[i]
+    if count==0 { return rest }
+    if !trail {
+        let turn=turns[count-1]
+        return if turn.state==DONE {rest} else if turn.marks.contains(i) {ACTIVE} else {IDLE}
+    }
+    let state=stand(turns,count,i,rest)
+    if rest!=IDLE && state==IDLE {DONE} else {state}
+}
+priv fn cued_pair(turns:Vec<Turn>,rests:Vec<u64>,trail:bool,count:u64,a:u64,b:u64)->u64 {
+    let first=cued(turns,rests,trail,count,a)
+    if b==NOBODY {first} else {link_state(first,cued(turns,rests,trail,count,b))}
+}
+/// Where part `a` stands at `frame` after the cues so far, or nothing before the first one. `b`
+/// makes it the line from `a` to `b`.
+priv fn lit_by(turns:Vec<Turn>,rests:Vec<u64>,trail:bool,a:u64,b:u64,frame:f64,pace:f64)->Option<Shift> {
+    let count=0u64
+    while count<turns.len() && turns[count].frame<=frame { count+=1 }
+    if count==0 { return .None }
+    let now=cued_pair(turns,rests,trail,count,a,b)
+    let k=count
+    while k>0 {
+        let was=cued_pair(turns,rests,trail,k-1,a,b)
+        if was!=now { return .Some(Shift {was,now,u:ease(frame,turns[k-1].frame,pace)}) }
+        k-=1
+    }
+    .Some(Shift {was:now,now,u:1.0})
+}
+
+/// The corner of a box of this height, as a diagram rounds one.
+priv fn corner(th:Theme,h:f64)->f64 { std.f64.min(th.radius,h*0.3) }
+/// The ink of supporting words on the page.
+priv fn soft_ink(th:Theme)->ui.Color { legible(toned(th,ui.Color.mix_srgb(th.page,th.ink,0.8),th.muted),th.page,th.ink) }
+/// The color of a data mark in a state: the color of a diagram's lines, which every theme keeps
+/// clear of its page.
+priv fn mark_ink(th:Theme,look:Look,a:f64)->ui.Color { tint(ui.Color.mix_srgb(th.page,look.edge,look.opacity.to_f32()),a) }
+/// How strongly a part shows at `a`, fading in over its first frames.
+priv fn Shift.show(m:Shift,th:Theme,a:f64,frame:f64,start:f64)->f64 {
+    a*m.look(th).opacity*(if m.was==ENTER {unit((frame+1.0-start)/3.0)} else {1.0})
+}
+/// Words on the page beside a part. They take the full ink while the part has the light, soften
+/// once the light has moved on and step back with the part while it waits.
+priv fn said(th:Theme,m:Shift,pt:f64,a:f64)->ui.Color {
+    let soft=soft_ink(th)
+    let was=if m.was==ACTIVE || m.was==ENTER {th.ink} else {soft}
+    let now=if m.now==ACTIVE {th.ink} else {soft}
+    clear_ink(ui.Color.mix_srgb(was,now,m.u.to_f32()),th.page,pt,a)
+}
+
+/// The face figures are set in. Georgia's figures hang below the line and differ in width, so a
+/// serif theme sets the figures of a table or a chart in the sans of the same weight.
+priv fn figure_face(weight:u8)->u8 { if weight==SERIF {ui.FACE_BOLD} else if weight==SERIF+1u8 {ui.FACE_MEDIUM} else {weight} }
+priv fn slot(t:Type)->f64 {
+    let most=0.0f64
+    for d in "0 1 2 3 4 5 6 7 8 9".split(" ") { most=std.f64.max(most,wide(d,t)) }
+    most
+}
+/// The width of a value whose digits each take a slot of one width.
+priv fn figures_wide(text:str,t:Type)->f64 {
+    let (cell,total,from)=(slot(t),0.0f64,0u64)
+    for i in 0..text.len() {
+        if !digit(text.byte(i)) { continue }
+        total+=wide(text[from..i],t)+cell
+        from=i+1
+    }
+    total+wide(text[from..text.len()],t)
+}
+/// Sets a value with every digit in a slot of one width, so figures line up from row to row and
+/// hold still while they count. `edge` is 0 for a value that starts at x, 0.5 centered on it and 1
+/// ending at it. `full` is the value it counts up to, which fixes every slot from the first frame.
+priv fn figures(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,text:str,full:str,x:f64,y:f64,edge:f64,t:Type) {
+    if t.ink.a<0.004 { return }
+    let cell=slot(t)
+    let first=0u64
+    while first<full.len() && !digit(full.byte(first)) { first+=1 }
+    let shown=text[0..std.num.min(first,text.len())].clone()
+    if text.len()<full.len() { for i in text.len()..full.len() { shown.push(" ") } }
+    shown.push(text[std.num.min(first,text.len())..text.len()])
+    let at_x=x-figures_wide(full,t)*edge
+    let from=0u64
+    for i in 0..(full.len()+1) {
+        if i<full.len() && !digit(full.byte(i)) { continue }
+        let run=full[from..i]
+        let lead=run.len()-run.trim_start().len()
+        put(mut view,mut stage,"$key.r$from",run.trim(),at_x+wide(run[0..lead],t),y,2000.0,t)
+        at_x+=wide(run,t)
+        if i<full.len() {
+            // A digit sits where the one it counts up to will, so it never shifts as it changes.
+            bloodshot.draw_text(mut view,mut stage,"$key.d$i",shown[i..i+1],bloodshot.TextSpec {x:(at_x+(cell-wide(full[i..i+1],t))*0.5).to_f32(),y:y.to_f32(),size_pt:t.pt.to_f32(),face:t.face,loose:1.0,ink:t.ink})
+            at_x+=cell
+        }
+        from=i+1
+    }
+}
+
+/// The largest of these sizes at which every text fits on one line.
+priv fn shared_size(texts:Vec<str>,weight:u8,sizes:Vec<f64>,max_w:f64)->f64 {
+    for pt in sizes {
+        let fits=true
+        for text in texts { if wide(text,face(pt,weight,ui.Color.clear()))>max_w { fits=false; break } }
+        if fits { return pt }
+    }
+    sizes[sizes.len()-1]
+}
+
+/// A box drawn the way a diagram draws one, with the look and strength its label takes.
+priv struct Plaque { look:Look, a:f64 }
+/// A box in the look of its state. It grows in, swells as it takes the light and stands on a
+/// ledge while it holds it.
+priv fn plaque(mut view:ui.View<bloodshot.PreviewMsg>,mut edges:bloodshot.Sketch,th:Theme,key:str,x:f64,y:f64,w:f64,h:f64,
+               shift:Shift,g:f64,frame:f64,start:f64)->Plaque {
+    let look=shift.look(th)
+    let a=shift.show(th,g,frame,start)
+    if a<0.004 { return Plaque {look,a} }
+    let grown=spring(frame+1.0,start,th)
+    let size=shift.size(th,look.scale,grown)
+    let (bw,bh)=(w*size,h*size)
+    let (bx,by)=(x+(w-bw)*0.5,y+(h-bh)*0.5)
+    let radius=corner(th,bh).to_f32()
+    let lift=shift.lift(th)*grown
+    if th.idiom!=.Wobbly { slab(mut view,"$key.ledge",bx,by,bw,bh+lift,bloodshot.PanelSpec {radius,fill:tint(ledge_ink(th,a),unit(lift/2.0))}) }
+    bordered(mut view,mut edges,th,key,bx,by,bw,bh,bloodshot.PanelSpec {radius,fill:tint(look.fill,a),border:tint(look.stroke,a),border_w:(th.stroke*look.width).to_f32()})
+    Plaque {look,a}
+}
+
+/// Steps down the page. Each has a numbered box on a rail, and the light runs down the rail into
+/// the next box as its step is spoken.
+priv fn steps_card(card:Event,ck:str,th:Theme,g:f64,r:Relay,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
+    let parts=card.from.split(" | ")
+    let n=parts.len()
+    let roomy=n<=3
+    let side=if roomy {96.0} else {84.0}
+    let pitch=if roomy {200.0} else {166.0}
+    let text_x=LEFT+side+36.0
+    let room=RIGHT-text_x
+    let pt=shared_size(parts,th.head,if roomy {[76.0,68.0,60.0,54.0]} else {[64.0,58.0,52.0,48.0]},room)
+    let top=EYE-(pitch*(n-1).to_f64()+side)*0.5
+    let cx=LEFT+side*0.5
+    let goal=Aim {}
+    let wires=bloodshot.Sketch.new()
+    for i in 1..n {
+        let y=top+pitch*i.to_f64()
+        let drawn=ease(r.frame,r.start(i),8.0)
+        if drawn<=0.0 { continue }
+        let rail=Link {path:[(cx,y-pitch+side+12.0),(cx,y-8.0)],head:"arrow"}
+        rail.light(mut stage,mut wires,th,r.wire(i),g,drawn,1.0,1.0)
+    }
+    flush(mut view,mut stage,mut wires,"${ck}steps.rail")
+    let edges=bloodshot.Sketch.new()
+    for i in 0..n {
+        let shift=r.part(i)
+        let y=top+pitch*i.to_f64()
+        let start=r.start(i)
+        if shift.glow()>0.5 || shift.was==ENTER && shift.now==ACTIVE { goal.y=y+side*0.5 }
+        let box=plaque(mut view,mut edges,th,"${ck}steps.box$i",LEFT,y,side,side,shift,g,r.frame,start)
+        let no=face(side*0.5,figure_face(th.head),box.look.ink(th.page,box.a))
+        let digit="${i+1}"
+        put(mut view,mut stage,"${ck}steps.no$i",digit,cx-wide(digit,no)*0.5,y+side*0.5-no.pt*0.6,side,no)
+        let t=face(pt,th.head,said(th,shift,pt,shift.show(th,g,r.frame,start)))
+        put(mut view,mut stage,"${ck}steps.$i",parts[i],text_x,y+side*0.5-pt*0.6+22.0*(1.0-settle(r.frame,start,10.0)),room,t)
+    }
+    flush(mut view,mut stage,mut edges,"${ck}steps.edges")
+    goal
+}
+
+/// Stages in a row. Work passes along the line between them: the light runs down it, lands on its
+/// dart and the next stage takes it, while the stage it left settles.
+priv fn pipeline_card(card:Event,ck:str,th:Theme,g:f64,r:Relay,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
+    let parts=card.from.split(" | ")
+    let n=parts.len()
+    let count=n.to_f64()
+    let gap=if n==2 {104.0} else if n==3 {64.0} else {48.0}
+    let bw=std.f64.min(300.0,(MEASURE-gap*(count-1.0))/count)
+    let bh=172.0
+    let left=MID-(bw*count+gap*(count-1.0))*0.5
+    let y=EYE+70.0
+    let inner=bw-40.0
+    let small=face(28.0,th.strong,th.ink)
+    for pt in [40.0f64,36.0,32.0,28.0] {
+        small=Type {lead:std.f64.round_ties_even(pt*1.12),..face(pt,th.strong,th.ink)}
+        let fits=true
+        for part in parts { if !words_fit(part,small,inner) || wrap(part,small,inner,99).len()>3 { fits=false } }
+        if fits { break }
+    }
+    let goal=Aim {}
+    let wires=bloodshot.Sketch.new()
+    for i in 1..n {
+        let x=left+(bw+gap)*i.to_f64()
+        let drawn=ease(r.frame,r.start(i),8.0)
+        if drawn<=0.0 { continue }
+        let line=Link {path:[(x-gap+8.0,y+bh*0.5),(x-8.0,y+bh*0.5)],head:"arrow"}
+        line.light(mut stage,mut wires,th,r.wire(i),g,drawn,1.0,1.0)
+    }
+    flush(mut view,mut stage,mut wires,"${ck}pipe.line")
+    let edges=bloodshot.Sketch.new()
+    for i in 0..n {
+        let shift=r.part(i)
+        let x=left+(bw+gap)*i.to_f64()
+        let box=plaque(mut view,mut edges,th,"${ck}pipe.$i",x,y,bw,bh,shift,g,r.frame,r.start(i))
+        let t=Type {ink:box.look.ink(th.page,box.a),..small}
+        let rows=wrap(parts[i],t,inner,3)
+        for j in 0..rows.len() {
+            put(mut view,mut stage,"${ck}pipe.l$i.$j",rows[j],x+(bw-std.f64.min(inner,wide(rows[j],t)))*0.5,y+bh*0.5-t.lead*rows.len().to_f64()*0.5+t.lead*j.to_f64()+(t.lead-t.pt*1.2)*0.5,inner,t)
+        }
+        // The stage names share one place above the row. One is all but gone before the next
+        // arrives, and it thins out gently enough that a quick theme still shows its last frames.
+        let (rising,falling)=(unit((shift.u-0.55)/0.45),1.0-shift.u)
+        let named=if shift.now==ACTIVE {if shift.was==ENTER {shift.u} else {rising*rising*(3.0-2.0*rising)}} else if shift.was==ACTIVE {falling*falling*falling} else {0.0}
+        if shift.glow()>0.5 || shift.was==ENTER && shift.now==ACTIVE { goal=Aim {x:x+bw*0.5,y:y+bh*0.5} }
+        if named<=0.004 { continue }
+        let big=fitted(parts[i],th.head,hot(th,g*named),[140.0,120.0,100.0,84.0],880.0,2)
+        let lines=wrap(parts[i],big,880.0,2)
+        centred(mut view,mut stage,"${ck}pipe.b$i",lines,big,y-76.0-big.lead*lines.len().to_f64()+(if shift.now==ACTIVE {18.0} else {-10.0})*(1.0-named))
+    }
+    flush(mut view,mut stage,mut edges,"${ck}pipe.edges")
+    goal
+}
+
+/// A ruled table. A starred cell stands on a lit box. `focus` lights a row with the band and the
+/// bar a lit line of code has, and the other rows step back.
+priv fn table_card(card:Event,ck:str,th:Theme,g:f64,frame:f64,born:f64,turns:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
+    let heads=card.from.split(", ")
+    let lines=card.to.split(" | ")
+    let cols=heads.len().to_f64()
+    let side=if heads.len()>=4 {188.0} else {220.0}
+    let cw=(MEASURE-side)/cols
+    let rh=if lines.len()<=2 {196.0} else if lines.len()==3 {172.0} else {138.0}
+    let head_h=104.0
+    let top=EYE-(head_h+rh*lines.len().to_f64())*0.5
+    let swap=th.state_frames
+    let shown=g*ease(frame+1.0,born,6.0)
+    let soft=soft_ink(th)
+    let head=Type {lead:44.0,..face(NOTE,th.strong,clear_ink(soft,th.page,NOTE,shown))}
+    let hair=std.f64.max(1.5,th.stroke*0.6)
+    let line_ink=toned(th,fg(th,0.3),th.rule)
+    let goal=Aim {}
+    let cells=Vec.new<str>()
+    let rests=Vec.new<u64>()
+    for row in lines { rests.push(DONE) }
+    for row in lines { for cell in row.split(": ")[1].split(", ") { cells.push(cell.replace("*","")) } }
+    let face_no=figure_face(th.head)
+    let pt=shared_size(cells,face_no,[std.f64.min(96.0,rh*0.46),std.f64.min(80.0,rh*0.4),std.f64.min(66.0,rh*0.34),52.0,42.0],cw-56.0)
+    let bands=bloodshot.Sketch.new()
+    for r in 0..lines.len() {
+        let y=top+head_h+rh*r.to_f64()
+        let shift=lit_by(turns,rests,false,r,NOBODY,frame,swap) ?? Shift {was:DONE,now:DONE,u:1.0}
+        let lit=shift.glow()
+        if lit<=0.003 { continue }
+        slab(mut view,"${ck}mx.band$r",LEFT-20.0,y+6.0,MEASURE+40.0,rh-12.0,bloodshot.PanelSpec {radius:4.0,fill:tint(th.code_focus,lit*g)})
+        stroke(mut bands,LEFT-17.0,y+9.0,LEFT-17.0,y+9.0+(rh-18.0)*lit,6.0,tint(th.looks[ACTIVE].stroke,g*lit))
+        goal=Aim {x:MID,y:y+rh*0.5}
+    }
+    for c in 0..heads.len() {
+        let x=LEFT+side+cw*c.to_f64()
+        let rows=wrap(heads[c],head,cw-24.0,2)
+        for j in 0..rows.len() { put(mut view,mut stage,"${ck}mx.h$c.$j",rows[j],x+(cw-std.f64.min(cw-24.0,wide(rows[j],head)))*0.5,top+head_h-26.0-44.0*(rows.len()-j).to_f64(),cw-24.0,head) }
+    }
+    let drawn=settle(frame,born,14.0)
+    ruled(mut bands,th.idiom,LEFT,top+head_h,LEFT+MEASURE*drawn,top+head_h,th.stroke,tint(ui.Color.mix_srgb(line_ink,th.ink,0.5),shown))
+    let edges=bloodshot.Sketch.new()
+    for r in 0..lines.len() {
+        let pair=lines[r].split(": ")
+        let row=pair[1].split(", ")
+        let y=top+head_h+rh*r.to_f64()
+        let start=born+4.0+5.0*r.to_f64()
+        let shift=lit_by(turns,rests,false,r,NOBODY,frame,swap) ?? Shift {was:ENTER,now:DONE,u:ease(frame+1.0,start,6.0)}
+        let a=shift.show(th,g,frame,start)
+        let under=settle(frame,start,12.0)
+        if under>0.0 { ruled(mut bands,th.idiom,LEFT,y+rh,LEFT+MEASURE*under,y+rh,hair,tint(line_ink,shown*(if r+1==lines.len() {1.0} else {0.7}))) }
+        let name=Type {lead:44.0,..face(NOTE,th.strong,said(th,Shift {was:if shift.was==ENTER {DONE} else {shift.was},..shift},NOTE,a))}
+        let rows=wrap(pair[0],name,side-28.0,2)
+        for j in 0..rows.len() { put(mut view,mut stage,"${ck}mx.r$r.$j",rows[j],LEFT,y+rh*0.5-22.0*rows.len().to_f64()+44.0*j.to_f64()-1.0,side-28.0,name) }
+        for c in 0..row.len() {
+            let starred=row[c].ends_with("*")
+            let text=row[c].replace("*","")
+            let x=LEFT+side+cw*c.to_f64()
+            let landed=start+2.0*c.to_f64()
+            let num=face(pt,face_no,clear_ink(th.ink,th.page,pt,a*ease(frame+1.0,landed,6.0)))
+            if starred {
+                // A lit cell keeps its light in every row that is still in view.
+                let lift=Shift {was:if shift.was==ENTER || shift.was==IDLE {shift.was} else {ACTIVE},now:if shift.now==IDLE {IDLE} else {ACTIVE},u:if shift.was==ENTER {ease(frame,landed+4.0,swap)} else {shift.u}}
+                let box=plaque(mut view,mut edges,th,"${ck}mx.c$r.$c",x+12.0,y+16.0,cw-24.0,rh-32.0,lift,g,frame,landed+4.0)
+                num=Type {ink:box.look.ink(th.page,box.a),..num}
+                if turns.is_empty() || shift.glow()>0.5 { goal=Aim {x:x+cw*0.5,y:y+rh*0.5} }
+            }
+            figures(mut view,mut stage,"${ck}mx.v$r.$c",text,text,x+cw*0.5,y+rh*0.5-pt*0.6,0.5,num)
+        }
+    }
+    flush(mut view,mut stage,mut bands,"${ck}mx.rules")
+    flush(mut view,mut stage,mut edges,"${ck}mx.edges")
+    goal
+}
+
+/// Bars on a shared track, each under its label with its value set flush right. The lit bar takes
+/// the color of a lit line, and on `focus` that color runs along the bar.
+priv fn bars_card(card:Event,ck:str,th:Theme,g:f64,frame:f64,born:f64,turns:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
+    let parts=card.from.split(" | ")
+    let n=parts.len()
+    let size=if n<=3 {58.0} else if n==4 {50.0} else {44.0}
+    let face_no=figure_face(th.head)
+    let big=size*1.2
+    let thick=std.f64.round_ties_even(size*0.6)
+    let row=big*1.16+16.0+thick
+    let pitch=row+size*0.86
+    let top=EYE-(pitch*n.to_f64()-size*0.86)*0.5
+    let peak=0.0001f64
+    let broad=0.0f64
+    let starred=card.from.contains("*")
+    for part in parts {
+        let (_,value)=bar_parts(part)
+        peak=std.f64.max(peak,figure(value))
+        broad=std.f64.max(broad,figures_wide(value,face(big,face_no,th.ink)))
+    }
+    let swap=th.state_frames
+    let goal=Aim {}
+    let beam=th.looks[ACTIVE]
+    let rests=Vec.new<u64>()
+    for i in 0..n { rests.push(if (if starred {parts[i].contains("*")} else {i==0}) {ACTIVE} else {DONE}) }
+    for i in 0..n {
+        let (label,value)=bar_parts(parts[i])
+        let start=born+5.0*i.to_f64()
+        let shift=lit_by(turns,rests,false,i,NOBODY,frame,swap*1.6) ?? Shift {was:ENTER,now:rests[i],u:ease(frame+1.0,start,6.0)}
+        let a=shift.show(th,g,frame,start)
+        let heat=shift.heat().to_f32()
+        let y=top+pitch*i.to_f64()
+        let rise=22.0*(1.0-settle(frame,start,10.0))
+        let name=face(size,th.strong,said(th,shift,size,a))
+        put(mut view,mut stage,"${ck}bars.l$i",label,LEFT,y+(big-size)*0.9+rise,MEASURE-broad-36.0,name)
+        let num=face(big,face_no,clear_ink(ui.Color.mix_srgb(th.ink,beam.edge,heat),th.page,big,a))
+        figures(mut view,mut stage,"${ck}bars.v$i",counted(value,settle(frame,start+3.0,16.0)),value,RIGHT,y+rise,1.0,num)
+        let by=y+big*1.16+16.0
+        let radius=corner(th,thick).to_f32()
+        slab(mut view,"${ck}bars.t$i",LEFT,by,MEASURE,thick,bloodshot.PanelSpec {radius,fill:tint(ui.Color.mix_srgb(th.page,th.ink,0.09),a*ease(frame+1.0,start,8.0))})
+        let reach=std.f64.max(thick,MEASURE*figure(value)/peak)
+        let grown=std.f64.max(thick*0.5,reach*ease(frame,start+3.0,18.0))
+        // The lit color lies over the bar. Taking the light it runs along the bar, and leaving it fades.
+        let taking=shift.taking()
+        let look=if taking {th.looks[shift.was]} else {shift.look(th)}
+        slab(mut view,"${ck}bars.b$i",LEFT,by,grown,thick,bloodshot.PanelSpec {radius,fill:mark_ink(th,look,g*(if shift.was==ENTER {unit((frame+1.0-start)/3.0)} else {1.0}))})
+        let lit=if taking {unit(shift.u*6.0)} else {shift.glow()}
+        if lit>0.004 { slab(mut view,"${ck}bars.s$i",LEFT,by,if taking {std.f64.max(thick*0.5,grown*shift.u)} else {grown},thick,bloodshot.PanelSpec {radius,fill:mark_ink(th,beam,g*lit)}) }
+        if shift.heat()>0.5 { goal=Aim {x:LEFT+grown,y:by+thick*0.5} }
+    }
+    goal
+}
+
+/// Two lines on shared axes with the gap between them shaded. The first line is the lit one. On
+/// `focus` the light runs along the named line to its end, and the other line steps back.
+priv fn chart_card(e:Event,ck:str,th:Theme,g:f64,u:f64,frame:f64,turns:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage)->Aim {
+    let low=0.0f64
+    let high=0.0f64
+    for row in e.data { for v in row.values { low=std.f64.min(low,v); high=std.f64.max(high,v) } }
+    if high==low { high=1.0 }
+    let (x0,x1,y0,y1)=(176.0f64,752.0f64,494.0f64,958.0f64)
+    let scale=(y1-y0)/(high-low)
+    let axis=e.from.split("..")
+    let hair=std.f64.max(1.5,th.stroke*0.6)
+    let line_ink=toned(th,fg(th,0.3),th.rule)
+    let soft=soft_ink(th)
+    let face_no=figure_face(th.strong)
+    let tick=face(34.0,face_no,clear_ink(soft,th.page,34.0,g))
+    let rules=bloodshot.Sketch.new()
+    ruled(mut rules,th.idiom,x0,y0,x1,y0,hair,tint(line_ink,0.45*g))
+    if low<0.0 && high>0.0 { ruled(mut rules,th.idiom,x0,y0+high*scale,x1,y0+high*scale,hair,tint(line_ink,0.45*g)) }
+    ruled(mut rules,th.idiom,x0,y1,x1,y1,th.stroke,tint(ui.Color.mix_srgb(line_ink,th.ink,0.5),g))
+    flush(mut view,mut stage,mut rules,"${ck}rules")
+    figures(mut view,mut stage,"${ck}max",decimal(high),decimal(high),x0-20.0,y0-tick.pt*0.6,1.0,tick)
+    figures(mut view,mut stage,"${ck}min",decimal(low),decimal(low),x0-20.0,y1-tick.pt*0.6,1.0,tick)
+    let label=Type {face:th.strong,..tick}
+    put(mut view,mut stage,"${ck}first",axis[0],x0,y1+24.0,220.0,label)
+    put(mut view,mut stage,"${ck}last",axis[1],x1-std.f64.min(220.0,wide(axis[1],label)),y1+24.0,220.0,label)
+    let count=e.data[0].values.len()
+    let reach=unit(u)*(count-1).to_f64()
+    let swap=th.state_frames
+    let lines=bloodshot.Sketch.new()
+    let ends=Vec.new<(f64,f64)>()
+    let shifts=Vec.new<Shift>()
+    let routes=Vec.new<Vec<(f64,f64)>>()
+    for i in 0..2 {
+        let values=e.data[i].values
+        let route=Vec.new<(f64,f64)>()
+        for k in 0..count {
+            if k.to_f64()>reach {
+                route.push((x0+(x1-x0)*unit(u),y0+(high-sample_line(values,u))*scale))
+                break
+            }
+            route.push((x0+(x1-x0)*k.to_f64()/(count-1).to_f64(),y0+(high-values[k])*scale))
+        }
+        ends.push(route[route.len()-1])
+        routes.push(move route)
+        shifts.push(lit_by(turns,[DONE,DONE],false,i,NOBODY,frame,swap*1.6) ?? Shift {was:DONE,now:DONE,u:1.0})
+    }
+    let beam=th.looks[ACTIVE].edge
+    let inks:Vec<ui.Color> = [beam,ui.Color.mix_srgb(th.looks[DONE].edge,th.ink,0.5)]
+    let shade=tint(ui.Color.mix_srgb(th.page,beam,0.2),g*std.f64.min(shifts[0].look(th).opacity,shifts[1].look(th).opacity))
+    for k in 1..routes[0].len() {
+        let (a,b,c,d)=(routes[0][k-1],routes[0][k],routes[1][k-1],routes[1][k])
+        if b.0>a.0 { band(mut stage,a.0,a.1,c.1,b.0,b.1,d.1,shade) }
+    }
+    let goal=Aim {x:ends[0].0,y:ends[0].1}
+    for step in 0..2 {
+        let i=1-step
+        let shift=shifts[i]
+        let taking=shift.taking()
+        let look=if taking {th.looks[shift.was]} else {shift.look(th)}
+        let a=g*look.opacity
+        let width=(th.stroke+(if i==0 {4.0} else {2.5}))*(0.6+0.4*look.width)
+        let whole=span(routes[i])
+        stretch(mut lines,routes[i],5.0,0.0,whole,ui.canvas.StrokeStyle {ink:tint(inks[i],a),width:width.to_f32(),caps:ui.CAP_ROUND})
+        if taking {
+            // The light runs along the line and lands on its end before the label takes it.
+            let run=shift.u*whole
+            let lit=(th.stroke+(if i==0 {4.0} else {2.5}))*(0.6+0.4*th.looks[ACTIVE].width)
+            stretch(mut lines,routes[i],5.0,0.0,run,ui.canvas.StrokeStyle {ink:tint(inks[i],g),width:lit.to_f32(),caps:ui.CAP_ROUND})
+            stretch(mut lines,routes[i],5.0,std.f64.max(0.0,run-46.0),run,ui.canvas.StrokeStyle {ink:tint(ui.Color.mix_srgb(inks[i],th.ink,0.35),g*(1.0-shift.u)),width:(lit+2.0).to_f32(),caps:ui.CAP_ROUND})
+        }
+        let landed=if taking {ease(shift.u,0.82,0.18)} else {1.0}
+        let (x,y)=ends[i]
+        disc(mut lines,x,y,17.0+3.0*shift.glow()*landed,tint(th.page,g))
+        disc(mut lines,x,y,11.0+3.0*shift.glow()*landed,tint(inks[i],g*(th.looks[shift.was].opacity+(shift.look(th).opacity-th.looks[shift.was].opacity)*landed)))
+        if shift.glow()>0.5 { goal=Aim {x,y} }
+    }
+    flush(mut view,mut stage,mut lines,"${ck}lines")
+    // Anchor labels to the final endpoints, even when the curves cross during the reveal.
+    let ay=y0+(high-e.data[0].values[count-1])*scale
+    let bz=y0+(high-e.data[1].values[count-1])*scale
+    let apart=std.f64.max(0.0,116.0-std.f64.abs(ay-bz))*0.5
+    for i in 0..2 {
+        let center=(if i==0 {ay} else {bz})+(if (ay<=bz)==(i==0) {0.0-apart} else {apart})
+        let a=g*shifts[i].look(th).opacity*ease(u,0.78,0.22)
+        put(mut view,mut stage,"${ck}line$i",e.data[i].label,x1+34.0,center-50.0,RIGHT+34.0-x1-34.0,face(36.0,th.strong,clear_ink(if i==0 {beam} else {soft},th.page,36.0,a)))
+        figures(mut view,mut stage,"${ck}end$i",e.data[i].note,e.data[i].note,x1+34.0,center-10.0,0.0,face(54.0,figure_face(th.head),clear_ink(if i==0 {beam} else {th.ink},th.page,54.0,a)))
+    }
+    if !e.to.is_empty() { readout(mut view,mut stage,"${ck}gap",e.to,MID,300.0,880.0,face(72.0,th.head,fg(th,g))) }
+    goal
+}

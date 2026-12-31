@@ -183,7 +183,7 @@ end 285
 - Write `keep ID` after a kinetic card. It takes no extra beat in an untimed script. Pin up to two cards, with room for a new picture. A new card followed by the same ID replaces the old one. Other layouts have their own stage. Pins return when you cut back to cards.
 - To move a pin as a new card appears, put `move`, `focus` or `accumulate` above that card on the same `say` beat. They start together. A beat containing only pin commands still plays them in sequence.
 - `move ID top`, `bottom`, `left`, `right`, `center` or `corner` shifts the entire object. The next card takes the other side. A centered object moves up to make space. With two pins and a third picture, the pins share the top row. `move ID clear` releases one.
-- `focus ID TARGET` takes a one-based index or the printed name of a stack layer, bar, step, pipeline stage, loop stop, chart series, waterfall step or lane. Use `focus ID all` to restore the group.
+- `focus ID TARGET` takes a one-based index or the printed name of a stack layer, bar, step, pipeline stage, table row, loop stop, chart series, waterfall step or lane. Use `focus ID all` to restore the group.
 - On a pinned `mermaid` card, `focus ID TARGET` takes a box, person or message by its label, its Mermaid id or its number, and several with commas. On a pinned `code` or `diff` card it takes line numbers, such as `3,5..6`. The parts you name become `active`, the ones that had the light become `done`, and the rest go `idle`. A line that leads into the active box lights with it. Add `as idle`, `as active` or `as done` to change only the parts you name.
 - `accumulate ID 54 passes` sets the count. `accumulate ID +28` adds 28 and keeps the label. A minus sign subtracts. A numeric stat or tally changes in place. Other cards get a counter above the picture. Tally counts must stay within the grid.
 
@@ -267,6 +267,17 @@ say Testing and shipping start together.
 ```
 
 `:::idle`, `:::active` and `:::done` set the state a box rests in before the first `focus`. Other Mermaid classes and raw colors are left out with a note, so the theme stays in charge.
+
+### Card states
+
+`steps`, `pipeline`, `matrix`, `bars` and `chart` read the same state tokens, so they match the diagrams beside them in every mode.
+
+- **Steps and pipeline** light one part at a time. The light runs down the line into the next part, which takes it as the line lands. The part it left settles to `done`, and parts still to come wait `idle`. `focus` moves the light the same way.
+- **Matrix** is a ruled table. A starred cell stands on an `active` box. `focus ID ROW` lights a row with the `code_focus` band and sends the other rows `idle`.
+- **Bars** share one track and set their values in a column on the right. The starred bar is `active`, or the first when none is starred. `focus` lights another and the rest go `idle`.
+- **Chart** draws its first series in the `active` line color and its second in the `done` one. `focus` runs the light along the series you name.
+
+Numbers in these cards sit in equal-width columns and count up without shifting. Serif modes set them in the sans face, whose figures all stand on the line.
 
 The optional `idiom` token sets the line work and background. The legacy `mascot` token still parses for compatibility. Only an explicit `actor` cue draws a character.
 

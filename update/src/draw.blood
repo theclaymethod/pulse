@@ -942,6 +942,11 @@ priv fn card_at(s:Story,since:f64,frame:f64)->(Event,f64) {
     (card,next)
 }
 
+/// Whether a value has a figure that hangs below the line in Georgia, whose 3, 4, 5, 7 and 9 do.
+priv fn low_figures(value:str)->bool {
+    for mark in "3 4 5 7 9".split(" ") { if value.contains(mark) { return true } }
+    false
+}
 /// Whether a value has a letter that hangs below the line, which the label under it must clear.
 priv fn hangs(value:str)->bool {
     for mark in "g j p q y".split(" ") { if value.split(mark).len()>1 { return true } }
@@ -1009,55 +1014,6 @@ priv fn band(mut stage:bloodshot.Stage,x:f64,y:f64,z:f64,x2:f64,y2:f64,z2:f64,in
         stage.fill_polygon(pts.view_of(),ink,1.0)
     }
 }
-priv fn chart_card(e:Event,ck:str,th:Theme,g:f64,u:f64,f:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
-    let low=0.0f64
-    let high=0.0f64
-    for row in e.data { for v in row.values { low=std.f64.min(low,v); high=std.f64.max(high,v) } }
-    if high==low { high=1.0 }
-    let scale=464.0/(high-low)
-    let axis=e.from.split("..")
-    let rule=fg(th,0.28*g)
-    let tick=face(36.0,th.strong,quiet(th,0.72,g))
-    ruled(mut pen,th.idiom,192.0,470.0,192.0,958.0,3.0,rule)
-    ruled(mut pen,th.idiom,192.0,958.0,768.0,958.0,3.0,rule)
-    if low<0.0 && high>0.0 { ruled(mut pen,th.idiom,192.0,494.0+high*scale,768.0,494.0+high*scale,2.0,rule) }
-    readout(mut view,mut stage,"${ck}max",decimal(high),115.0,470.0,125.0,tick)
-    readout(mut view,mut stage,"${ck}min",decimal(low),115.0,934.0,125.0,tick)
-    readout(mut view,mut stage,"${ck}first",axis[0],192.0,990.0,220.0,tick)
-    readout(mut view,mut stage,"${ck}last",axis[1],744.0,990.0,220.0,tick)
-    let a=e.data[0].values
-    let b=e.data[1].values
-    let x=192.0f64
-    let y=494.0+(high-a[0])*scale
-    let z=494.0+(high-b[0])*scale
-    let colors:Vec<ui.Color> = [hot(th,g*f.light(0)),fg(th,g*f.light(1))]
-    for i in 1..a.len() {
-        let v=std.f64.min(u,i.to_f64()/(a.len()-1).to_f64())
-        let nx=192.0+552.0*v
-        if nx<=x { break }
-        let ny=494.0+(high-sample_line(a,v))*scale
-        let nz=494.0+(high-sample_line(b,v))*scale
-        band(mut stage,x,y,z,nx,ny,nz,hot(th,0.22*g))
-        stroke(mut pen,x,z,nx,nz,8.0,colors[1])
-        stroke(mut pen,x,y,nx,ny,9.0,colors[0])
-        x=nx; y=ny; z=nz
-    }
-    // Anchor labels to the final endpoints, even when the curves cross during the reveal.
-    let ay=494.0+(high-a[a.len()-1])*scale
-    let bz=494.0+(high-b[b.len()-1])*scale
-    let lift=std.f64.max(0.0,120.0-std.f64.abs(ay-bz))*0.5
-    for i in 0..2 {
-        let pos=if i==0 {y} else {z}
-        let center=(if i==0 {ay} else {bz})+(if (ay<=bz)==(i==0) {0.0-lift} else {lift})
-        disc(mut pen,x,pos,12.0+(if f.index==i+1 {6.0*f.pulse} else {0.0}),colors[i])
-        let ink=tint(colors[i],ease(u,0.78,0.22))
-        put(mut view,mut stage,"${ck}line$i",e.data[i].label,780.0,center-50.0,238.0,face(39.0,th.strong,ink))
-        put(mut view,mut stage,"${ck}end$i",e.data[i].note,780.0,center-8.0,238.0,face(53.0,th.head,ink))
-    }
-    if !e.to.is_empty() { readout(mut view,mut stage,"${ck}gap",e.to,MID,296.0,880.0,face(72.0,th.head,fg(th,g))) }
-    Aim {x,y:if f.index==2 {z} else {y}}
-}
-
 priv fn waterfall_card(e:Event,ck:str,th:Theme,g:f64,u:f64,f:Focus,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
     let low=0.0f64
     let high=0.0f64
@@ -1274,7 +1230,7 @@ priv fn stage_cards(s:Story,p:Page,current:Event,mut view:ui.View<bloodshot.Prev
         let pose=actor.pose
         let key=if held {"pin.${card.pin}.${card.line}"} else {"cue.${card.line}"}
         let ink=bloodshot.Sketch.new()
-        let solo=!"chart lanes stack loop waterfall pipeline steps bars $DRAWN".split(" ").contains(card.kind)
+        let solo=!"chart lanes stack loop waterfall pipeline steps bars matrix $DRAWN".split(" ").contains(card.kind)
         let pulse=if solo && actor.focus.index!=0 {actor.focus.pulse*actor.focus.strength} else {0.0}
         let scale=(pose.scale*(1.0+0.04*pulse)*p.stage_s).to_f32()
         let mid=if DRAWN.split(" ").contains(card.kind) {heart(stage.canvas.w.to_f64(),stage.canvas.h.to_f64())} else {Aim {}}
@@ -1319,7 +1275,12 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     let u=unit((p.frame-born)/std.f64.max(1.0,(until-born)*0.76))
     if kind=="plane" { goal=plane_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,mut view,mut stage,mut pen) }
     else if kind=="replay" || kind=="term" { terminal(s,p,card,ck,if kind=="term" {g*ease(p.frame+1.0,born,6.0)} else {g},f,mut view,mut stage,mut pen) }
-    else if kind=="chart" { goal=chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
+    else if kind=="chart" {
+        let cues=part_turns(s,actor.source,2)
+        // The lines are complete before the first focus runs the light along one.
+        let drawn=if cues.is_empty() {u} else {unit((p.frame-born)/std.f64.max(1.0,(std.f64.min(until,cues[0].frame-2.0)-born)*0.76))}
+        goal=chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),drawn,p.frame,cues,mut view,mut stage)
+    }
     else if kind=="waterfall" { goal=waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="lanes" { goal=lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="tex" { goal=tex_card(s.formulas[card.art-1],card.to,ck,th,g,p.frame,born,until,mid,mut view,mut stage,mut pen) }
@@ -1331,7 +1292,7 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
         let pt=std.f64.min(380.0,380.0*860.0/std.f64.max(1.0,wide(value,face(380.0,th.head,th.ink))))
         let label=fitted(caption,th.strong,quiet(th,0.8,g*actor.label_gain*(1.0-0.56*f.strength)*ease(p.frame,born+8.0,6.0)),[56.0,48.0],860.0,2)
         let rows=if caption.is_empty() {Vec.new<str>()} else {wrap(caption,label,860.0,2)}
-        let drop=if hangs(card.from) {pt*0.15} else {0.0}
+        let drop=if hangs(card.from) || th.head>=SERIF && low_figures(card.from) {pt*0.15} else {0.0}
         let tall=pt*1.02+(if rows.is_empty() {0.0} else {drop+36.0+label.lead*rows.len().to_f64()})
         let top=EYE-tall*0.5
         let y=top+24.0*(1.0-settle(p.frame,born,9.0))
@@ -1346,34 +1307,7 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
         }
         centred(mut view,mut stage,"${ck}stat.label",rows,label,top+pt*1.02+drop+36.0+22.0*(1.0-settle(p.frame,born+8.0,10.0)))
     } else if kind=="bars" {
-        let parts=card.from.split(" | ")
-        let size=if parts.len()<=3 {64.0} else if parts.len()==4 {52.0} else {44.0}
-        let pitch=size*3.9
-        let top=EYE-(pitch*parts.len().to_f64()-(pitch-size*2.5))*0.5
-        let peak=0.0001f64
-        let value_width=0.0f64
-        let starred=false
-        for part in parts {
-            let (_,value)=bar_parts(part)
-            peak=std.f64.max(peak,figure(value))
-            value_width=std.f64.max(value_width,wide(value,face(size*1.3,th.head,th.ink)))
-            if part.contains("*") { starred=true }
-        }
-        for i in 0..parts.len() {
-            let (label,value)=bar_parts(parts[i])
-            let lit=if f.index>0 {f.index==i+1} else if starred {parts[i].contains("*")} else {i==0}
-            let start=born+5.0*i.to_f64()
-            let a=g*f.light(i)*ease(p.frame+1.0,start,6.0)
-            let y=top+pitch*i.to_f64()
-            put(mut view,mut stage,"${ck}bars.l$i",label,LEFT,y+22.0*(1.0-settle(p.frame,start,10.0)),MEASURE,face(size,th.strong,if lit {fg(th,a)} else {quiet(th,0.78,a)}))
-            let num=face(size*1.3,th.head,if lit {hot(th,a)} else {fg(th,a)})
-            let reach=(MEASURE-value_width-28.0)*figure(value)/peak
-            let grown=std.f64.max(10.0,reach*ease(p.frame,start+3.0,18.0))
-            if lit { goal=Aim {x:LEFT+grown,y:y+size*1.82} }
-            slab(mut view,"${ck}bars.b$i",LEFT,y+size*1.36,grown,size*(0.92+(if f.index==i+1 {0.12*f.pulse} else {0.0})),bloodshot.PanelSpec {radius:std.f64.min(th.radius,size*0.46).to_f32(),fill:if lit {hot(th,a)} else {toned(th,fg(th,0.34*a),tint(th.muted,0.5*a))}})
-            bloodshot.draw_text(mut view,mut stage,"${ck}bars.v$i",counted(value,settle(p.frame,start+3.0,16.0)),bloodshot.TextSpec {
-                x:(LEFT+grown+20.0).to_f32(),y:(y+size*1.36-size*0.3).to_f32(),size_pt:num.pt.to_f32(),face:num.face,loose:1.0,ink:num.ink })
-        }
+        goal=bars_card(card,ck,th,g,p.frame,born,part_turns(s,actor.source,card.from.split(" | ").len()),mut view,mut stage)
     } else if kind=="tally" {
         let pair=card.from.split(" ")
         if actor.count { pair[0]=written(actor.value,0) }
@@ -1411,38 +1345,7 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
         }
         centred(mut view,mut stage,"${ck}tally.label",rows,label,top+under+grid+36.0)
     } else if kind=="matrix" {
-        let heads=card.from.split(", ")
-        let lines=card.to.split(" | ")
-        let cols=heads.len().to_f64()
-        let side=200.0
-        let cw=(MEASURE-side-14.0*(cols-1.0))/cols
-        let ch=std.f64.min(260.0,cw*0.8)
-        let top=EYE-(96.0+(ch+14.0)*lines.len().to_f64())*0.5
-        let head=Type {lead:44.0,..face(NOTE,th.strong,quiet(th,0.72,g*ease(p.frame+1.0,born,6.0)))}
-        for c in 0..heads.len() {
-            let x=LEFT+side+(cw+14.0)*c.to_f64()
-            let rows=wrap(heads[c],head,cw,2)
-            for j in 0..rows.len() { put(mut view,mut stage,"${ck}mx.h$c.$j",rows[j],x+(cw-std.f64.min(cw,wide(rows[j],head)))*0.5,top+44.0*(2-rows.len()).to_f64()+44.0*j.to_f64()-8.0,cw,head) }
-        }
-        for r in 0..lines.len() {
-            let pair=lines[r].split(": ")
-            let cells=pair[pair.len()-1].split(", ")
-            let y=top+96.0+(ch+14.0)*r.to_f64()
-            let rows=wrap(pair[0],head,side-24.0,2)
-            for j in 0..rows.len() { put(mut view,mut stage,"${ck}mx.r$r.$j",rows[j],LEFT,y+ch*0.5-22.0*rows.len().to_f64()+44.0*j.to_f64(),side-24.0,head) }
-            for c in 0..cells.len() {
-                let lit=cells[c].ends_with("*")
-                let text=if lit {cells[c][0..cells[c].len()-1].clone()} else {cells[c].clone()}
-                let start=born+4.0+2.5*(r*heads.len()+c).to_f64()
-                let a=g*ease(p.frame+1.0,start,6.0)
-                let x=LEFT+side+(cw+14.0)*c.to_f64()
-                if lit { goal=Aim {x:x+cw*0.5,y:y+ch*0.5} }
-                bordered(mut view,mut pen,th,"${ck}mx.c$r.$c",x,y,cw,ch,bloodshot.PanelSpec {radius:std.f64.min(th.radius,18.0).to_f32(),
-                    fill:plate(th,if lit {fg(th,0.2*a)} else {fg(th,0.07*a)},if lit {1.0f32} else {0.0f32},a),border:if lit {hot(th,a)} else {toned(th,fg(th,0.16*a),tint(th.rule,a))},border_w:(if lit {th.stroke+2.0} else {th.stroke-1.0}).to_f32() })
-                let num=face(std.f64.min(100.0,ch*0.42),th.head,fg(th,a))
-                put(mut view,mut stage,"${ck}mx.v$r.$c",text,x+(cw-std.f64.min(cw-24.0,wide(text,num)))*0.5,y+ch*0.5-num.pt*0.6,cw-24.0,num)
-            }
-        }
+        goal=table_card(card,ck,th,g,p.frame,born,part_turns(s,actor.source,card.to.split(" | ").len()),mut view,mut stage)
     } else if kind=="passage" || kind=="redact" {
         let words=words_of(card.extra)
         let marks=kind=="passage"
@@ -1592,50 +1495,10 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
             let room=right-MID+320.0
             put(mut view,mut stage,"stack.l$i",label,(MID-380.0+right)*0.5-std.f64.min(room,wide(label,t))*0.5,y+h*0.5-LABEL*0.62,room,t)
         }
-    } else if kind=="pipeline" {
-        let parts=card.from.split(" | ")
-        let n=parts.len().to_f64()
-        let gap=40.0
-        let bw=(MEASURE-gap*(n-1.0))/n
-        let bh=170.0
-        let y=EYE+70.0
-        let span=(until-born)/n
-        // The large labels occupy the same space. Fade one out before the focus
-        // boundary and the next in after it, including a return to automatic play.
-        let change=1.0f64
-        if !card.pin.is_empty() {
-            for cue in s.events {
-                if cue.kind!="focus" || cue.owner!=actor.source { continue }
-                change*=ease(std.f64.abs(p.frame-cue.frame.to_f64()),0.0,5.0)
-            }
-        }
-        for i in 0..parts.len() {
-            let lit=born+span*i.to_f64()
-            let x=LEFT+(bw+gap)*i.to_f64()
-            let arrived=if i==0 {1.0} else {ease(p.frame,lit,6.0)}
-            let leaving=if i+1<parts.len() {ease(p.frame,lit+span-5.0,5.0)} else {0.0}
-            let on=change*(if f.index==0 {std.f64.max(0.0,arrived-leaving)} else if f.index==i+1 {1.0} else {0.0})
-            let a=g*(1.0-0.42*(1.0-f.light(i))*change)*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)
-            let edge=if f.index==0 {arrived} else {arrived+(on-arrived)*change}
-            bordered(mut view,mut pen,th,"${ck}pipe.$i",x,y,bw,bh,bloodshot.PanelSpec {radius:th.radius.to_f32(),
-                fill:plate(th,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.07),th.ink.with_alpha(0.2),on.to_f32()),a),on.to_f32(),a),
-                border:rim(th,tint(ui.Color.mix_srgb(th.ink.with_alpha(0.25),th.accent,edge.to_f32()),a),edge.to_f32(),a),border_w:th.stroke.to_f32() })
-            let small=Type {lead:38.0,..face(NOTE,th.strong,toned(th,fg(th,a*(0.6+0.4*arrived)),tint(ui.Color.mix_srgb(th.muted,th.ink,arrived.to_f32()),a)))}
-            let rows=wrap(parts[i],small,bw-24.0,3)
-            for j in 0..rows.len() {
-                put(mut view,mut stage,"${ck}pipe.l$i.$j",rows[j],x+(bw-std.f64.min(bw-24.0,wide(rows[j],small)))*0.5,y+bh*0.5-19.0*rows.len().to_f64()+38.0*j.to_f64(),bw-24.0,small)
-            }
-            if i>0 {
-                let run=settle(p.frame,lit-8.0,8.0)
-                if run>0.0 { ruled(mut pen,th.idiom,x-gap+6.0,y+bh*0.5,x-gap+6.0+(gap-12.0)*run,y+bh*0.5,th.stroke+2.0,hot(th,g)) }
-            }
-            let shown=on*ease(p.frame+1.0,born,5.0)
-            if on>0.0 { goal=Aim {x:x+bw*0.5,y:y+bh*0.5} }
-            if shown<=0.004 { continue }
-            let big=fitted(parts[i],th.head,hot(th,g*shown),[140.0,120.0,100.0,84.0],880.0,2)
-            let lines=wrap(parts[i],big,880.0,2)
-            centred(mut view,mut stage,"${ck}pipe.b$i",lines,big,y-72.0-big.lead*lines.len().to_f64()+22.0*(1.0-settle(p.frame,lit,10.0)))
-        }
+    } else if kind=="pipeline" || kind=="steps" {
+        let n=card.from.split(" | ").len()
+        let relay=Relay {turns:part_turns(s,actor.source,n),parts:n,frame:p.frame,born,span:(until-born)/n.to_f64(),swap:th.state_frames}
+        goal=if kind=="steps" {steps_card(card,ck,th,g,relay,mut view,mut stage)} else {pipeline_card(card,ck,th,g,relay,mut view,mut stage)}
     } else if kind=="myth" {
         let turn=born+std.f64.max(14.0,std.f64.min(44.0,(until-born)*0.42))
         let dim=1.0-0.5*ease(p.frame,turn,8.0)
@@ -1840,26 +1703,6 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
         }
         let start=born+7.0+3.0*rows.len().to_f64()
         put(mut view,mut stage,"quote.who",card.to,LEFT,top+tall+30.0,MEASURE,face(48.0,th.strong,quiet(th,0.62,g*ease(p.frame+1.0,start,6.0))))
-    } else if kind=="steps" {
-        let parts=card.from.split(" | ")
-        let n=parts.len().to_f64()
-        let size=if parts.len()<=3 {78.0} else {66.0}
-        let pitch=if parts.len()<=3 {190.0} else {160.0}
-        let top=EYE-(pitch*(n-1.0)+size*1.14)*0.5
-        let span=(until-born)/n
-        for i in 0..parts.len() {
-            let lit=born+span*i.to_f64()
-            let w=0.42+0.58*ease(p.frame,lit,6.0)-(if i+1<parts.len() {0.44*ease(p.frame,lit+span,8.0)} else {0.0})
-            let a=g*f.light(i)*ease(p.frame+1.0,born+3.0*i.to_f64(),6.0)*(if f.index>0 {1.0} else {w+(1.0-w)*p.rest})
-            let y=top+pitch*i.to_f64()
-            if f.index==i+1 || (f.index==0 && p.frame>=lit) { goal.y=y+size*0.57 }
-            put(mut view,mut stage,"steps.no$i","${i+1}",LEFT+10.0,y,70.0,face(size,th.head,hot(th,a)))
-            put(mut view,mut stage,"steps.$i",parts[i],LEFT+120.0,y,MEASURE-120.0,face(size,th.head,fg(th,a)))
-            if i>0 {
-                let run=settle(p.frame,lit-5.0,10.0)
-                if run>0.0 { ruled(mut pen,th.idiom,LEFT+34.0,y-pitch+size*1.2,LEFT+34.0,y-pitch+size*1.2+(pitch-size*1.36)*run,th.stroke+1.0,hot(th,0.6*g)) }
-            }
-        }
     } else if kind=="proof" {
         let t=fitted(card.from,ui.FACE_MONO,fg(th,g*ease(p.frame+1.0,born+6.0,6.0)),[44.0,38.0,32.0,28.0],860.0,4)
         let rows=wrap(card.from,t,860.0,4)

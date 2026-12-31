@@ -1,0 +1,75 @@
+explain Core cards, diagram craft
+headline Your request: polish the older cards
+step look Four cards share one look
+step light The light travels down the line
+step figures Numbers hold still in columns
+step theme Sixteen themes, one script
+say The older cards get the diagram craft you asked for. Four things to check.
+pause 0.6s
+theme Paper
+steps Read the diagram code | Share its states | Redraw four cards | Check every theme
+say One. Steps are numbered boxes on a rail, in the same states a diagram uses. This is how the change was made.
+keep plan
+focus plan Share its states
+say Two. Watch the light.
+focus plan Redraw four cards
+say It runs down the rail, and only then does the box take it.
+theme Signal
+focus plan Check every theme
+say Change the theme and the state holds. Steps it has left stay settled.
+move plan clear
+theme Blueprint
+pipeline Build | Smoke test | Check | Render
+say A pipeline passes the light along its line, and the stage that has it is named above the row.
+keep pipe
+focus pipe Check
+say The light lands on the arrow first, and then the stage takes it.
+theme Poster
+focus pipe Render
+say One name leaves before the next arrives.
+theme xkcd
+focus pipe Smoke test
+say Hand drawn, it reads the same.
+move pipe clear
+theme welch
+matrix Tall, Wide, Square | Core cards: 16, 16, 16 | Older scripts: 320, 320, 320 | Findings: 0*, 0*, 0*
+say Three. A table is ruled like a printed one. These are the checks for this change, themes passing at each shape.
+keep grid
+theme kurzgesagt
+focus grid Older scripts
+say Naming a row lights it, and the digits stay in their columns.
+theme mustard
+focus grid Findings
+say A starred cell stands on a lit box.
+theme wendover
+focus grid all
+say Ask for all, and every row comes back.
+move grid clear
+theme vox
+bars Paper 10 frames | Blueprint 8 frames | xkcd 6 frames | Signal 5 frames
+say Bars share one track, and the values count up in a column without shifting.
+keep pace
+theme 3b1b
+focus pace Signal
+say This is how long each theme gives the light. Point at one and the others step back.
+theme fireship
+focus pace Blueprint
+say Point at another and the light moves.
+move pace clear
+theme riso
+chart Week 1..Week 6 | With a plan: 10,25,45,80 | Without: 10,18,22,26 | Sample numbers
+say A chart draws its two lines in the active and settled colors. These numbers are only a sample.
+keep trend
+theme blood
+focus trend Without
+say The light runs along the line you name.
+theme codingtrain
+focus trend With a plan
+say Four. Every theme has run this one script.
+move trend clear
+theme knit
+stat 16 | themes, one script
+say Sixteen themes, including one made of wool.
+theme Paper
+stamp Older cards, *diagram craft*
+say That is what you asked for. Steps, pipeline, table and chart now move and read like the diagrams.

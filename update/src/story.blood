@@ -454,6 +454,10 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
                 let (label,_)=bar_parts(part)
                 names.push(if card.kind=="bars" {label.clone()} else {plain(part)})
             }
+        } else if card.kind=="matrix" {
+            // `value` once named the whole grid, which a row now does better.
+            if e.to=="value" { return }
+            for row in card.to.split(" | ") { names.push(row.split(": ")[0].clone()) }
         } else { names.push("value") }
         for i in 0..names.len() {
             if e.to=="${i+1}" || e.to==names[i] || names[i].starts_with("${e.to} x") { e.target=i+1; return }

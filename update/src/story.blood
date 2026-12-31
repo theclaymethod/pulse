@@ -9,6 +9,7 @@ pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// `art` is the one-based place of a card's formula, graph or listing in the story.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
     data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
+    fullbleed:bool = false, drift:bool = false, position:str = "",
     until:u64 = 0, acting:Vec<Acting> = [], art:u64 = 0, marks:Vec<u64> = [] }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
@@ -204,6 +205,49 @@ priv fn rig_file(folder: str, key: str, line: u64) -> str needs { std.sys.Fs } f
     let path=if key.starts_with("/") {key.clone()} else {std.path.join(folder,key)}
     if !(std.sys.Fs.exists(path) ?? false) { fail Issue { line, detail: "Rig file not found: $path" } }
     path
+}
+
+/// A scene is a rig cut with its own camera and a single replaceable text layer.
+priv fn read_overlay(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
+    let line=e.line
+    let bad=Issue {line,detail:"Write overlay stat \"120 FPS\" \"Label\", overlay title|step|tag [top|center|bottom] \"Text\", overlay diagram A | B or overlay clear"}
+    if e.from=="clear" && w.len()==3 { return }
+    if !"stat title step tag diagram".split(" ").contains(e.from) || w.len()<4 { fail bad }
+    let placed="top center bottom".split(" ").contains(w[3])
+    e.position=if placed {w[3].clone()} else if e.from=="tag" {"top"} else {"bottom"}
+    if placed && w.len()==4 { fail bad }
+    let text=rest(w,if placed {4} else {3})
+    let fields=Vec.new<str>()
+    if text.starts_with("\"") {
+        let parts=text.split("\"")
+        if parts.len()<3 || parts.len()>9 || parts.len()%2==0 { fail bad }
+        for i in 1..parts.len() {
+            if i%2==1 { fields.push(parts[i].trim().clone()) }
+            else if !parts[i].trim().is_empty() { fail bad }
+        }
+    } else { fields=split_bar(text) }
+    if e.from=="diagram" {
+        if fields.len()<2 || fields.len()>4 || fields.contains("") { fail Issue {line,detail:"Write overlay diagram A | B | C with two to four labels"} }
+        for field in fields {
+            fits(mut s,field,10,"diagram label",line)?
+            plain_words(field,line)?
+            e.data.push(Series {label:field.clone()})
+        }
+        return
+    }
+    if fields.len()>2 || fields.contains("") || (fields.len()==2 && e.from=="tag") { fail bad }
+    e.to=fields[0].clone()
+    fits(mut s,e.to,if e.from=="stat" {14} else {48},"overlay",line)?
+    plain_words(e.to,line)?
+    if fields.len()==2 {
+        e.extra=fields[1].clone()
+        let lines=e.extra.split("\\n")
+        if lines.len()>8 { fail Issue {line,detail:"Use at most eight lines in an overlay caption"} }
+        for row in lines {
+            fits(mut s,row,42,"overlay caption",line)?
+            plain_words(row,line)?
+        }
+    }
 }
 
 /// Validate once, before voice synthesis. Preserve the printed number alongside its magnitude.
@@ -620,6 +664,7 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         }
         let e=Event { frame, kind:kind.clone(), from:key.clone(), line }
         let card=CARDS.split(" ").contains(kind)
+        if current=="backdrop" && (STATEMENTS.split(" ").contains(kind) || kind=="headline" || kind=="proof") { current=on_screen(mut s,current,"kinetic",kind,line)? }
         if card { current=on_screen(mut s,current,"kinetic",kind,line)? }
         let parts=if card || kind=="actor" {split_bar(rest(w,2))} else {[]}
         if kind=="actor" {
@@ -787,6 +832,17 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         } else if kind=="layout" {
             if key==current { continue }
             current=key.clone()
+        } else if kind=="backdrop" || kind=="fullbleed" {
+            if w.len()>4 || (w.len()==4 && w[3]!="drift") { fail Issue {line,detail:"Write backdrop PATH [drift]"} }
+            e.kind="rig"
+            e.fullbleed=true
+            e.drift=w.len()==4
+            e.from=rig_file(folder,key,line)?
+            cells=""
+            current="backdrop"
+        } else if kind=="overlay" {
+            if current!="backdrop" { fail Issue {line,detail:"Put overlay after backdrop PATH"} }
+            read_overlay(mut s,mut e,w)?
         } else if kind=="rig" && w.len()>=3 {
             let mono=false
             let path_idx=2u64
@@ -1096,6 +1152,8 @@ pub fn lint(s: Story) fails { Issue } {
             holds.push("\n  line $line: nothing changes for ${tenths/10}.${tenths%10} s")
         }
         if e.frame>=at { at=e.frame; line=e.line }
+        if e.fullbleed && (e.drift || !is_still(e.from)) { at=std.num.max(at,e.until) }
+        if e.kind=="overlay" && !e.marks.is_empty() { at=std.num.max(at,e.marks[e.marks.len()-1]) }
         if e.kind=="steps" || e.kind=="replay" || e.kind=="term" {
             let next=s.frames
             for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
@@ -1147,6 +1205,7 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
     if !s.untimed { return }
     let n=s.events.len()
     let clock=0u64
+    let grid=scene_grid(s)
     let said=0u64
     let i=0u64
     let lead=n>0 && !voiced(s,s.events[0])
@@ -1163,10 +1222,21 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         // A pin command accompanying a picture directs that reveal. Only standalone
         // commands need time slots of their own.
         let with_card=for k in i..j { if picture(s.events[k].kind) { break true } } else { false }
+        let durations=Vec.new<u64>()
         let minimum=0u64
         let last=0u64
         for k in i..j {
-            let duration=dwell(s,s.events[k],with_card)
+            let e=s.events[k]
+            let duration=if e.fullbleed && k+1<j && s.events[k+1].kind=="overlay" {0u64}
+            else if e.fullbleed || e.kind=="overlay" {
+                let beats=std.num.max(1u64,e.data.len())
+                if grid {
+                    // Measure a sequence in absolute beats, never a sum of rounded frame durations.
+                    let start=nearest_beat(clock+minimum,tempo(s))
+                    beat_frame(start+beats,tempo(s))-beat_frame(start,tempo(s))
+                } else { BEAT*beats }
+            } else { dwell(s,e,with_card) }
+            durations.push(duration)
             if duration>0 { last=minimum; minimum+=duration }
         }
         let length=if heard && said<lengths.len() {lengths[said]} else {0}
@@ -1179,10 +1249,14 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
             pause+=s.events[k].pause
             let offset=if kind=="move" && s.events[k].to=="clear" {slot} else {std.num.min(slot,last)}
             s.events[k].frame=clock+(if minimum==0 || kind=="say" {0} else {offset*span/minimum})
-            slot+=dwell(s,s.events[k],with_card)
+            slot+=durations[k-i]
         }
         clock+=if heard {std.num.max(length+BREATH,span)} else {span}
         clock+=pause
+        if grid {
+            let beat=nearest_beat(clock,tempo(s))
+            clock=beat_frame(beat+if beat_frame(beat,tempo(s))<clock {1} else {0},tempo(s))
+        }
         i=j
     }
     for cue in mut s.sounds { cue.frame=anchor_frame(s.events,cue.anchor) }

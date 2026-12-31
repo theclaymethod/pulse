@@ -4,6 +4,7 @@ out/
 captures/
 bleed/bleed-blood
 *.mp4
+*.mp4.cues
 *.mp4.voice/
 *.pulse.voice/
 *.update.voice/

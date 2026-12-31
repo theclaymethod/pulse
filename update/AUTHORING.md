@@ -137,6 +137,30 @@ Write one or two `actor RIG POSE [at TARGET] [| BUBBLE]` lines directly after a 
 
 See the [three-character script](../launch/pulse/character-acting/proof.pulse) and the [two-character dialogue script](../launch/pulse/dialogue/proof.pulse).
 
+## Keep the scene behind the text
+
+```text
+explain Follow the light
+aspect 9:16
+bpm 120
+score pulse
+0 backdrop orbit.mp4
+0 overlay stat "120 FPS" "Sunspire Citadel · 1080p"
+15 overlay title top "25 KB that follows the sun"
+30 overlay diagram center Sun | Water | Reflection
+90 overlay clear
+105 fullbleed pool.jpg drift
+105 overlay step "Follow the ripples"
+150 overlay tag "Underwater"
+end 195
+```
+
+`backdrop PATH [drift]` (also `fullbleed`) center-crops a PNG, JPEG or looping MP4 to fill the canvas. Add `drift` for a gentle push over the shot. The clip plays silently from the cut. Replacing or clearing the overlay never resets playback. Another backdrop, rig or layout ends the shot.
+
+Use `top`, `center` or `bottom` after the overlay kind. Tags default to the top and everything else to the bottom. The shade follows the text. Stat, title and step accept a second quoted caption or ` | LABEL` with optional `\n` breaks. A diagram connects two to four labels, one per beat.
+
+For automatic timing, omit the frame numbers and `end`, then put `say TEXT` after each picture. With `score pulse`, a backdrop and its first overlay can share a beat. Scene cues snap to the closest beat (rounded to a 30 fps frame), along with narration and effects at the same frame. Allow a separate beat for each change. Keep the generated `FILM.mp4.cues` beside the video for `bin/pulse verify FILM.mp4 --width 1080 --height 1920 --audio --cues SCRIPT`. This checks the recorded schedule against the script, master and audio hits. Without a score, explicit frames stay exact.
+
 ## Replay evidence and walk through a capture
 
 ```text

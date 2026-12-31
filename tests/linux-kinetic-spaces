@@ -1,7 +1,9 @@
 #!/bin/sh
-# Linux regression: kinetic hook/stamp cards must keep a visible gap between words.
-# Pulse slam() places each word on its own. On Linux the built-in faces are the host sans,
-# so the gap has to be measured with that face. macOS keeps the SF Pro tables.
+# Linux regression: kinetic cards that place words from wide() must keep a visible gap.
+# slam() draws hook, stamp, versus, and the myth truth line one word at a time.
+# passage places each word the same way. equation draws each term whole, then leaves
+# a measured space before the next term. On Linux the built-in faces are the host sans,
+# so those widths have to match that face. macOS keeps the SF Pro tables.
 set -eu
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 if [ "$(uname -s)" != Linux ]; then
@@ -19,9 +21,16 @@ export LD_LIBRARY_PATH="/usr/local/lib:${LD_LIBRARY_PATH:-}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/pulse-spaces.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 film="$root/tests/linux_kinetic_spaces.pulse"
-"$root/update/program" "$film" --still "$work/hook.png" --at 0.8s --no-sfx --no-captions >/dev/null
-"$root/update/program" "$film" --still "$work/stamp.png" --at 2.2s --no-sfx --no-captions >/dev/null
-python3 - "$work/hook.png" "$work/stamp.png" << 'PY'
+still() {
+    "$root/update/program" "$film" --still "$work/$1.png" --at "$2" --no-sfx --no-captions >/dev/null
+}
+still hook 0.8s
+still versus 2.2s
+still myth 3.6s
+still equation 4.4s
+still passage 6.0s
+still stamp 7.6s
+python3 - "$work/hook.png" "$work/versus.png" "$work/myth.png" "$work/equation.png" "$work/passage.png" "$work/stamp.png" << 'PY'
 import struct, sys, zlib
 from pathlib import Path
 
@@ -86,7 +95,7 @@ def luma(row, x, bpp):
     o = x * bpp
     return (row[o] * 3 + row[o+1] * 6 + row[o+2]) // 10
 
-def word_gaps(path, ink_min, ink_max=None):
+def bands(path, ink_min, ink_max, min_h, min_run):
     width, height, bpp, rows = read_png(path)
     ink_rows = []
     for y in range(height):
@@ -99,53 +108,83 @@ def word_gaps(path, ink_min, ink_max=None):
             ink_rows.append(y)
     if not ink_rows:
         raise SystemExit(f"{path}: no kinetic type found")
-    bands = []
+    found = []
     start = prev = ink_rows[0]
     for y in ink_rows[1:]:
         if y > prev + 3:
-            bands.append((start, prev))
+            found.append((start, prev))
             start = y
         prev = y
-    bands.append((start, prev))
-    # Stamp frames and underlines are short bands. The type itself is taller.
-    bands = [b for b in bands if b[1] - b[0] >= 80]
-    if not bands:
-        raise SystemExit(f"{path}: no tall type band found")
-    y0, y1 = bands[0]
-    ink = [False] * width
-    for y in range(y0, y1 + 1):
-        for x in range(width):
-            v = luma(rows[y], x, bpp)
-            if v >= ink_min and (ink_max is None or v <= ink_max):
-                ink[x] = True
-    runs = []
-    x = 0
-    while x < width:
-        if not ink[x]:
-            x += 1
+    found.append((start, prev))
+    out = []
+    for y0, y1 in found:
+        if y1 - y0 < min_h:
             continue
-        x0 = x
-        while x < width and ink[x]:
-            x += 1
-        runs.append((x0, x - 1))
-    # Stamp frames draw thin strokes. Keep the letter runs.
-    runs = [r for r in runs if r[1] - r[0] + 1 >= 16]
-    if len(runs) < 2:
-        raise SystemExit(f"{path}: first type row has fewer than two letter runs")
-    gaps = [runs[i+1][0] - runs[i][1] - 1 for i in range(len(runs) - 1)]
-    # Letter gaps on these cards stay near 22 px. A kept word space is wider.
-    widest = max(gaps)
-    return widest, gaps, (y0, y1)
+        ink = [False] * width
+        for y in range(y0, y1 + 1):
+            for x in range(width):
+                v = luma(rows[y], x, bpp)
+                if v >= ink_min and (ink_max is None or v <= ink_max):
+                    ink[x] = True
+        runs = []
+        x = 0
+        while x < width:
+            if not ink[x]:
+                x += 1
+                continue
+            x0 = x
+            while x < width and ink[x]:
+                x += 1
+            runs.append((x0, x - 1))
+        # Stamp frames and the passage highlight draw strokes thinner than a letter.
+        runs = [r for r in runs if r[1] - r[0] + 1 >= min_run]
+        if len(runs) < 2:
+            continue
+        gaps = [runs[i+1][0] - runs[i][1] - 1 for i in range(len(runs) - 1)]
+        out.append((y0, y1, gaps))
+    if not out:
+        raise SystemExit(f"{path}: no type row with separated letters")
+    return out
 
-def check(path, ink_min, ink_max, label):
-    widest, gaps, band = word_gaps(path, ink_min, ink_max)
-    print(f"{label}: band y={band[0]}-{band[1]} gaps={gaps} widest={widest}")
-    if widest < 28:
+def report(label, band):
+    y0, y1, gaps = band
+    widest = max(gaps)
+    print(f"{label}: band y={y0}-{y1} gaps={gaps} widest={widest}")
+    return widest, gaps
+
+def need_gap(label, band, minimum):
+    widest, _gaps = report(label, band)
+    if widest < minimum:
         raise SystemExit(f"{label}: word space missing (widest gap {widest}px)")
 
-hook, stamp = sys.argv[1], sys.argv[2]
-check(hook, 180, None, "hook")
+hook, versus, myth, equation, passage, stamp = sys.argv[1:]
+
+# Hook slam() sets the first line as separate words.
+need_gap("hook", bands(hook, 180, None, 80, 16)[0], 28)
+
+# Versus lands a second slam() line under the struck old line.
+need_gap("versus", bands(versus, 140, None, 80, 16)[-1], 28)
+
+# The myth line is drawn whole, so its spaces stay. The truth line is slam().
+need_gap("myth", bands(myth, 140, None, 80, 16)[-1], 28)
+
+# Equation keeps spaces inside a term, and the gap between terms is the measured space.
+# "It works" and "here now" keep their own spaces even when that term gap collapses.
+eq = bands(equation, 120, None, 55, 16)[0]
+_widest, eq_gaps = report("equation", eq)
+kept = [g for g in eq_gaps if g >= 26]
+if len(kept) < 3:
+    raise SystemExit(f"equation: term space missing (word gaps {kept})")
+
+# Passage places each word, in the regular face, so its word gaps are a little narrower.
+# Keep the dot of an i. Dropping it joins the letter gaps on either side.
+for i, band in enumerate(bands(passage, 140, None, 40, 4)):
+    if len(band[2]) < 4:
+        continue
+    need_gap(f"passage.{i}", band, 20)
+
 # Stamp floods the accent and sets dark type.
-check(stamp, 0, 80, "stamp")
+need_gap("stamp", bands(stamp, 0, 80, 80, 16)[0], 28)
+
 print("linux-kinetic-spaces: word gaps present")
 PY

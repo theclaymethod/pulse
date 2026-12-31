@@ -28,6 +28,7 @@ if "$BLOOD_BIN" --version | grep -q '^blood 0\.0\.27 '; then
   file="$tmp/src/verify/visual_text.blood"
   sed 's/let h = hits\[hi\]$/let h = hits[hi].clone()/' "$file" > "$file.new"
   mv "$file.new" "$file"
+  (cd "$tmp/src" && "$BLOOD_BIN" pkg add blas >/dev/null)
 fi
 ln -s "$(cd "$sdk" && pwd)/.toolchain" "$tmp/.toolchain"
 mkdir -p "$tmp/src/examples/studies"

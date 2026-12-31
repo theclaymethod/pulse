@@ -1,7 +1,35 @@
 namespace bloodshot.pulse
 
-priv const USAGE: str = "usage: pulse update FILE [--check] [-o FILM.mp4] [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions] [--no-sfx]
+priv const USAGE: str = "usage: pulse update FILE [--check] [--critic] [-o FILM.mp4] [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +50%] [--theme DESIGN.bleed[#MODE]] [--no-captions] [--no-sfx]
        pulse update --help      the whole format on one screen"
+
+priv fn flag_takes_value(name: str) -> bool {
+    "-o --render --voice --rate --theme --aspect --focus-mode --rescore --stills --at --from --to --beat --chunk --params --set --pick --scout --audio-out --dump-layout --export-glb --session --view-worker".split(" ").contains(name)
+}
+
+/// Separates the script file path from flags so both `FILE --check --critic` and `--check --critic FILE` work.
+priv fn split_path_and_flags(args: Vec<str>) -> (str, Vec<str>) {
+    let path=""
+    let flags=Vec.new<str>()
+    let skip_next=false
+    for i in 0..args.len() {
+        let a=args[i]
+        if skip_next {
+            flags.push(a.clone())
+            skip_next=false
+            continue
+        }
+        if path.is_empty() && !a.starts_with("-") {
+            path=a.clone()
+            continue
+        }
+        flags.push(a.clone())
+        if a.starts_with("-") && !a.contains("=") && flag_takes_value(a) {
+            skip_next=true
+        }
+    }
+    (path, flags)
+}
 
 priv struct RigSpan { path: str, start: u64, end_frame: u64 }
 
@@ -370,11 +398,12 @@ pub fn main() -> u8 {
         let args=std.os.args()
         if args.contains("--help") || args.contains("-h") { std.sys.Stdio.write_out("$USAGE\n\n$GUIDE") ?? (); return 0 }
         if args.len()<1 { std.sys.Stdio.eprintln(USAGE); return 2 }
-        let path=args[0]
+        let (path, flag_args)=split_path_and_flags(args.clone())
+        if path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }
         let text=std.sys.Fs.read_text(path) catch {
             _ => {std.sys.Stdio.eprintln("$path: U1 File not found\n$USAGE"); return 2}
         }
-        let voice=try { take_voice(args.slice(1,args.len()))? } catch {
+        let voice=try { take_voice(flag_args)? } catch {
             e => {std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}\n$USAGE"); return 2}
         }
         let live=!args.contains("--check") && voice.rescore.is_empty() && (std.sys.Env.var("PULSE_OFFLINE") ?? "")!="1"
@@ -424,6 +453,7 @@ pub fn main() -> u8 {
             cue_spans(mut story)
             lint(story)?
             check_sound_discipline(story)
+            if voice.critic { report_critic(story) }
             if rescoring {
                 let wav=mix(story,voice)?
                 rescore_video(voice.rescore,wav,film_out)?

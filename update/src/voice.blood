@@ -1,6 +1,6 @@
 namespace bloodshot.pulse
 
-pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", aspect: str = "", sheet: str = "", focus: str = "dof8", rescore: str = "", captions: bool = true, sfx: bool = true, rest: Vec<str> = [] }
+pub struct Voice { name: str = "", model: str = "", rate: str = "+50%", film: str = "", theme: str = "", aspect: str = "", sheet: str = "", focus: str = "dof8", rescore: str = "", captions: bool = true, sfx: bool = true, critic: bool = false, rest: Vec<str> = [] }
 
 priv const RATE: u64 = 48000
 priv const GAP_FRAMES: u64 = 3
@@ -61,6 +61,8 @@ pub fn take_voice(args: Vec<str>) -> Voice fails { Issue } {
             }
         } else if arg=="--check" {
             v.rest.push("--lint")
+        } else if arg=="--critic" {
+            v.critic=true
         } else if arg=="--no-captions" {
             v.captions=false
         } else if arg=="--no-sfx" {

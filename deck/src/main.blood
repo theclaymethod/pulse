@@ -234,6 +234,9 @@ priv fn protects_input(deck: Checked, source: str, path: str) -> bool needs { st
 
 priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str, receipt: str) -> u64
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let parent = std.path.parent(out) ?? "."
+    let dir = if parent.is_empty() { "." } else { parent.clone() }
+    std.sys.Fs.make_dir_all(dir)?
     if protects_input(deck, run.path, out) || protects_input(deck, run.path, record) || same_file(out, record) {
         return usage(mut run, "output and manifest need distinct paths away from the deck and its evidence")
     }
@@ -244,8 +247,6 @@ priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str, re
         } }
         if stat.kind != .File { return usage(mut run, "expected regular output file at $path") }
     }
-    let parent = std.path.parent(out) ?? "."
-    let dir = if parent.is_empty() { "." } else { parent.clone() }
     let (pid, nonce) = std.sys.Fs.temp_seed("pulse-deck")
     let work = "$dir/.pulse-deck-$pid-$nonce"
     std.sys.Fs.make_dir_all(work)?

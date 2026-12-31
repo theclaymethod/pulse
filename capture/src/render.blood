@@ -144,17 +144,18 @@ pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
             }
         }
         let file = if out_name.is_empty() { "${stem_path(path)}.stage.html" } else { out_name.clone() }
-        if !file.ends_with(".html") || exists(file) { fail fault("error: choose a new .html path for the stage") }
-        check_outputs(deck, [file.clone()])?
+        if !file.ends_with(".html") { fail fault("error: choose a new .html path for the stage") }
         make_dirs(dir_of(file))?
+        if exists(file) { fail fault("error: choose a new .html path for the stage") }
+        check_outputs(deck, [file.clone()])?
         say(render_in("", path, deck, "stage", w, h, file, lens)?)
         return
     }
     let out = if out_name.is_empty() { "${stem_path(path)}.mp4" } else { out_name.clone() }
     if !out.ends_with(".mp4") { fail fault("error: render needs an .mp4 output") }
     let stem = stem_path(out)
-    check_outputs(deck, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
     make_dirs(dir_of(out))?
+    check_outputs(deck, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
     let parent=dir_of(out).clone()
     let folder=absolute(parent)?
     let work = temp_dir(folder, "pulse-render")?
@@ -252,6 +253,7 @@ priv fn aspect_for(target: str) -> str {
 pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let deck = compile(path)?
     let record = "${stem_path(out)}.manifest.json"
+    make_dirs(dir_of(out))?
     check_outputs(deck, [out.clone(), record.clone()])?
     let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>${html_escape(deck.title)}</title><style>body{font:18px/1.5 system-ui;max-width:42rem;margin:auto;padding:24px}img{max-width:100%;border-radius:12px;border:1px solid #ddd}section{margin:48px 0}</style><h1>${html_escape(deck.title)}</h1>"
     for card in deck.cards {
@@ -266,7 +268,6 @@ pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fa
         }
         body.push("</section>")
     }
-    make_dirs(dir_of(out))?
     let beats: Vec<str> = []
     let start: f64 = 0.0
     for card in deck.cards {

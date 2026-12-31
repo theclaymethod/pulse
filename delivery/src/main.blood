@@ -98,7 +98,7 @@ priv fn execute(a: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Pro
     let o=options(a)?
     if a[0]!="deliver" {
         let m=verify(o.path,o.frames,o.fps,o.width,o.height,o.audio)?
-        if !o.cues.is_empty() { verify_cues(o.path,o.cues,m.fps)? }
+        if !o.cues.is_empty() { verify_cues(o.path,o.cues,m)? }
         let inputs=Inputs { assets:Map.new<str,str>() }
         inputs.assets.insert("cast.master","sha256:${m.sha256}")
         if o.inventory { return std.json.encode(inputs) }

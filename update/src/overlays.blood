@@ -1,0 +1,127 @@
+namespace bloodshot.pulse
+
+pub struct Movie { path:str, plate:bloodshot.VideoPlate, info:bloodshot.VideoMetadata }
+
+/// Cover the canvas at the source aspect. Both camera and playback measure from the
+/// shot's first frame, independently of how many captions have come and gone.
+priv fn cover(w:f64,h:f64,cw:f64,ch:f64,zoom:f64)->ui.Rect {
+    let k=std.f64.max(cw/w,ch/h)*zoom
+    box((cw-w*k)*0.5,(ch-h*k)*0.5,w*k,h*k)
+}
+
+priv fn shade_band(mut stage:bloodshot.Stage,w:f64,y:f64,end:f64,a:f64,b:f64) {
+    if end<=y { return }
+    let near=ui.Color.from_rgb(0u32,a.to_f32())
+    let far=ui.Color.from_rgb(0u32,b.to_f32())
+    stage.fill_quad_gradient([at(0.0,y),at(w,y),at(w,end),at(0.0,end)],[near,near,far,far])
+}
+
+/// Hold contrast across the actual type bounds, feathering toward the open picture.
+priv fn scrim(mut stage:bloodshot.Stage,w:f64,h:f64,top:f64,bottom:f64,where:str,gain:f64) {
+    let a=if where=="top" {0.0} else {std.f64.max(0.0,top-12.0)}
+    let b=if where=="bottom" {h} else {std.f64.min(h,bottom+12.0)}
+    let depth=0.76*gain
+    shade_band(mut stage,w,std.f64.max(0.0,a-h*0.23),a,0.0,depth)
+    shade_band(mut stage,w,a,b,depth,depth)
+    shade_band(mut stage,w,b,std.f64.min(h,b+h*0.23),depth,0.0)
+}
+
+priv fn overlay_rows(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,rows:Vec<str>,t:Type,cx:f64,y:f64,width:f64,center:bool) {
+    for i in 0..rows.len() {
+        let span=if center {std.f64.min(width,wide(rows[i],t))} else {width}
+        put(mut view,mut stage,"$key.$i",rows[i],cx-span*0.5,y+i.to_f64()*t.lead,width,t)
+    }
+}
+
+/// Each stop and its incoming connector share a beat with the score.
+priv fn overlay_diagram(e:Event,p:Page,cw:f64,ch:f64,floor:f64,gain:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let y=if e.position=="top" {ch*0.1} else if e.position=="center" {ch*0.5-50.0} else {floor-104.0}
+    scrim(mut stage,cw,ch,y,y+104.0,e.position,std.f64.min(1.0,gain*1.6))
+    let pen=bloodshot.Sketch.new()
+    let pitch=cw*0.86/e.data.len().to_f64()
+    for i in 0..e.data.len() {
+        let start=e.marks[i].to_f64()
+        if p.frame<start { break }
+        let x=cw*0.07+pitch*(i.to_f64()+0.5)
+        let u=if start==0.0 {1.0} else {ease(p.frame+1.0,start,std.f64.min(6.0,(e.until.to_f64()-start)*0.45))}
+        let color=ui.Color.from_rgb(0xffffffu32,(u*gain).to_f32())
+        if i>0 { stroke(mut pen,x-pitch,y+16.0,x-pitch+pitch*u,y+16.0,5.0,color) }
+        disc(mut pen,x,y+16.0,13.0*u,color)
+        overlay_rows(mut view,mut stage,"node${e.line}.$i",[e.data[i].label.clone()],face(48.0,p.th.strong,color),x,y+42.0,pitch-22.0,true)
+    }
+    view.canvas("diagram",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})
+}
+
+priv fn overlay_text(e:Event,p:Page,until:f64,cw:f64,ch:f64,floor:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let born=e.frame.to_f64()
+    let ramp=std.f64.min(6.0,(e.until.to_f64()-born)*0.4)
+    let enter=if born==0.0 {1.0} else {ease(p.frame+1.0,born,ramp)}
+    // Leave the last visible sample at the same low opacity even on six-frame beats.
+    let fade=std.f64.min(5.0,ramp)
+    let gain=enter*(if until>0.0 {ease(until-1.0-p.frame,0.0-fade*0.2,fade)} else {1.0})
+    if e.from=="diagram" {
+        overlay_diagram(e,p,cw,ch,floor,gain,mut view,mut stage)
+        return
+    }
+    let white=ui.Color.from_rgb(0xffffffu32,gain.to_f32())
+    let width=cw*0.84
+    let stat=e.from=="stat"
+    let size=if stat {232.0} else if e.from=="title" {108.0} else if e.from=="step" {76.0} else {54.0}
+    let main=face(size,p.th.head,white)
+    if stat { main=face(size*std.f64.min(1.0,width/std.f64.max(1.0,wide(e.to,main))),p.th.head,white) }
+    else { main=sized(e.to,main,width,3) }
+    let rows:Vec<str> = if stat {[e.to.clone()]} else {wrap(e.to,main,width,3)}
+    let label=face(48.0,p.th.strong,white)
+    let lines=Vec.new<str>()
+    if !e.extra.is_empty() {
+        for row in e.extra.split("\\n") {
+            for part in wrap(row,label,width,2) { lines.push(part.clone()) }
+        }
+    }
+    let gap=if lines.is_empty() {0.0} else {20.0}
+    let height=main.lead*rows.len().to_f64()+gap+label.lead*lines.len().to_f64()
+    let scale=std.f64.min(1.0,(floor-ch*0.1)/height)
+    main=Type {pt:main.pt*scale,lead:main.lead*scale,..main}
+    label=Type {pt:label.pt*scale,lead:label.lead*scale,..label}
+    let center=e.position=="center"
+    let y=if center {(floor+ch*0.1-height*scale)*0.5} else if e.position=="top" {ch*0.1} else {floor-height*scale}
+    let rise=climb(p.frame,born)
+    scrim(mut stage,cw,ch,y,y+height*scale+rise,e.position,std.f64.min(1.0,gain*1.6))
+    let key="overlay${e.line}"
+    overlay_rows(mut view,mut stage,key,rows,main,cw*0.5,y+rise,width,center)
+    overlay_rows(mut view,mut stage,"$key.label",lines,label,cw*0.5,y+rise+main.lead*rows.len().to_f64()+gap*scale,width,center)
+}
+
+priv fn draw_backdrop(sc:Screen,p:Page,shot:Event,ns:u64,cw:f64,ch:f64,cap_y:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let viewport=box(0.0,0.0,cw,ch)
+    let zoom=if shot.drift {1.0+0.055*ease(p.frame,p.since,p.until-p.since)} else {1.0}
+    if still_of(sc.story,shot) is .Some(still) {
+        stage.image_clipped(still.slot,cover(still.w,still.h,cw,ch,zoom),viewport,1.0,false)
+    } else {
+        for movie in sc.movies {
+            if movie.path!=shot.from { continue }
+            let info=movie.info
+            let start=shot.frame*1000000000u64/30u64
+            let time=(std.num.max(ns,start)-start)%std.num.max(1u64,info.duration_ns)
+            let rect=cover(info.display_width.to_f64(),info.display_height.to_f64(),cw,ch,zoom)
+            stage.video_clipped(movie.plate,time,rect,viewport,1.0,false)
+            break
+        }
+    }
+    let current=Event {frame:0,kind:"",from:"clear"}
+    let until=0.0f64
+    for e in sc.story.events {
+        if e.line<=shot.line { continue }
+        if e.kind=="rig" || e.kind=="layout" { break }
+        if e.kind!="overlay" { continue }
+        if e.frame.to_f64()>p.frame { until=e.frame.to_f64(); break }
+        current=e.clone()
+    }
+    stage.layer_begin(view,bloodshot.gpu.LayerTransform {})
+    if sc.captions { scrim(mut stage,cw,ch,cap_y,ch,"bottom",1.0) }
+    if current.from!="clear" {
+        let floor=if sc.captions {cap_y-64.0} else {ch*0.88}
+        overlay_text(current,p,until,cw,ch,floor,mut view,mut stage)
+    }
+    stage.layer_end(view)
+}

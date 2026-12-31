@@ -95,6 +95,15 @@ KEEP A CARD    on the kinetic stage
                        as active or as done to change only the parts you name.
   accumulate ID VALUE [LABEL]    set a counter, or add +N or subtract -N. A stat or tally updates in place.
 
+FULL-BLEED SCENES
+  backdrop PATH [drift]   fill the canvas with a still or looping clip. fullbleed is an alias.
+  overlay stat VALUE | LABEL   big number over the scene. Two quoted fields also work.
+  overlay title TEXT      headline. Use step or tag for a smaller callout.
+  overlay diagram A | B | C   link 2 to 4 stops, one per beat.
+  overlay clear           remove the overlay and leave the camera running.
+  Put top, center or bottom after the overlay kind to place it. With score pulse, scene changes,
+  overlays and diagram stops land on the bpm grid. Keep FILM.mp4.cues for verify --cues.
+
 PAGES    a picture with structure. Writing the cue cuts to its page. Use one only when the story has that shape.
   flow A B             a map of parts that hand work to each other. Declare node KEY LABEL lines
                        first. Also flow A B +4 for a weighted link, unflow A B, state KEY passed.

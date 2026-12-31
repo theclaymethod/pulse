@@ -150,24 +150,100 @@ priv fn pcm_peak(bytes: Vec<u8>, lo: u64, hi: u64) -> (u64, u64) {
     (best,best_i)
 }
 
+priv struct SceneCue { line:u64, frame:u64, stops:u64 }
+
+/// The scene renderer writes the measured schedule after encoding. Bind it to
+/// both inputs so a stale take or a different script cannot verify by accident.
+priv fn scene_hits(video:str,master:Master,text:str,cues:Vec<SceneCue>,bpm:u64)->Vec<u64> needs { std.sys.Fs } fails { Issue } {
+    let receipt=std.sys.Fs.read_text("$video.cues") catch { _ => fail Issue {detail:"Missing $video.cues. Keep the rendered timing file beside the film"} }
+    let rows=receipt.trim().lines()
+    if rows.len()!=cues.len()+2 || rows[0]!=master.sha256 || rows[1]!=std.enc.hex_32(std.crypto.sha256(text)) {
+        fail Issue {detail:"Scene timings do not match the film and script. Render this script again"}
+    }
+    let beats=Vec.new<u64>()
+    let previous=0u64
+    for i in 0..cues.len() {
+        let fields=rows[i+2].split(" ")
+        let line=cues[i].line
+        if fields.len()!=1+cues[i].stops || number(fields[0])?!=line { fail Issue {detail:"Missing scene timing at line $line"} }
+        let period=master.fps*60
+        let first=0u64
+        for j in 1..fields.len() {
+            let frame=number(fields[j])?
+            if frame>=master.frames { fail Issue {detail:"Scene cue at line $line is outside the film"} }
+            let beat=(frame*bpm+period/2)/period
+            if j==1 {
+                first=beat
+                if cues[i].frame<=108000 && beat!=(cues[i].frame*bpm+period/2)/period {
+                    fail Issue {detail:"Scene cue at line $line is on the wrong beat"}
+                }
+            }
+            if frame<previous { fail Issue {detail:"Scene cues out of order at line $line"} }
+            previous=frame
+            if (beat*period+bpm/2)/bpm!=frame || beat!=first+j-1 {
+                fail Issue {detail:"Scene cue at line $line, frame $frame misses the $bpm BPM grid"}
+            }
+            beats.push(beat)
+        }
+    }
+    beats
+}
+
 /// Decodes the audio track to 48 kHz stereo s16le PCM and verifies that every explicit `FRAME sfx`
 /// cue in `script_path` peaks within +-33 ms (1 frame at 30 fps) and that silent cuts stay quiet.
-pub fn verify_cues(video: str, script_path: str, fps: u64) needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+pub fn verify_cues(video: str, script_path: str, master: Master) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Issue } {
     let text=std.sys.Fs.read_text(script_path) catch { _ => fail Issue { detail:"Cannot read cues script $script_path" } }
+    let fps=master.fps
+    let scenes=Vec.new<SceneCue>()
+    let bpm=120u64
+    let scored=false
+    let line_no=0u64
     let sfx_frames=Vec.new<u64>()
     let cut_frames=Vec.new<u64>()
     let has_speech=false
     for raw_line in text.lines() {
+        line_no+=1
         let line=raw_line.trim()
         if line.is_empty() || line.starts_with("#") { continue }
-        let parts=line.split(" ")
+        let parts=Vec.new<str>()
+        for part in line.split(" ") { if !part.is_empty() { parts.push(part.clone()) } }
         if parts.len()<2 { continue }
+        if parts[0]=="score" && parts[1]=="pulse" { scored=true }
+        if parts[0]=="bpm" {
+            bpm=number(parts[1])?
+            if bpm<30 || bpm>300 { fail Issue {detail:"Expected 30 to 300 BPM"} }
+        }
+        let timed=std.num.parse_u64(parts[0]) ?? 108001u64
+        let k=if timed<=108000 {1u64} else {0u64}
+        let kind=parts[k]
+        if kind=="backdrop" || kind=="fullbleed" || kind=="overlay" {
+            let stops=1u64
+            if kind=="overlay" && parts.len()>k+2 && parts[k+1]=="diagram" {
+                let labels=std.text.join(parts.slice(k+2,parts.len())," ")
+                stops=if labels.contains("\"") {labels.split("\"").len()/2} else {labels.split("|").len()}
+            }
+            scenes.push(SceneCue {line:line_no,frame:timed,stops})
+        }
         if parts[0]=="say" || (parts.len()>=3 && parts[1]=="say") { has_speech=true; continue }
         let frame=std.num.parse_u64(parts[0]) catch { _ => continue }
         if parts.len()>=3 && parts[1]=="sfx" { sfx_frames.push(frame) }
         else if parts.len()>=3 && (parts[1]=="layout" || parts[1]=="rig") && frame>0 { cut_frames.push(frame) }
     }
-    if sfx_frames.is_empty() && cut_frames.is_empty() { return }
+    let beats=Vec.new<u64>()
+    if scored && !scenes.is_empty() {
+        beats=scene_hits(video,master,text,scenes,bpm)?
+        for i in 0..sfx_frames.len() {
+            let at=sfx_frames[i]
+            for scene in scenes {
+                if scene.frame!=at { continue }
+                let period=fps*60
+                let beat=(at*bpm+period/2)/period
+                sfx_frames[i]=(beat*period+bpm/2)/bpm
+                break
+            }
+        }
+    }
+    if sfx_frames.is_empty() && cut_frames.is_empty() && beats.is_empty() { return }
     let pcm_path="$video.cues.pcm"
     let _=run("ffmpeg",["-v","error","-y","-i",video.clone(),"-vn","-ac","2","-ar","48000","-f","s16le",pcm_path.clone()])?
     let bytes=std.sys.Fs.read(pcm_path) catch { _ => {
@@ -176,6 +252,12 @@ pub fn verify_cues(video: str, script_path: str, fps: u64) needs { std.sys.Proce
     } }
     let _=std.sys.Fs.remove(pcm_path) catch { _ => () }
     let rate=48000u64
+    for beat in beats {
+        let at=(beat*rate*60+bpm/2)/bpm
+        let (peak,_)=pcm_peak(bytes,at,at+rate/30)
+        if peak<580 { fail Issue {detail:"Cue lock failed: no score hit at beat ${beat+1} ($bpm BPM)"} }
+    }
+    if !beats.is_empty() { std.sys.Stdio.eprintln("Verified ${beats.len()} scene timings at $bpm BPM") }
     for f in sfx_frames {
         let at=f*rate/fps
         let lo=if at>rate*33u64/1000u64 {at-rate*33u64/1000u64} else {0u64}
@@ -186,7 +268,7 @@ pub fn verify_cues(video: str, script_path: str, fps: u64) needs { std.sys.Proce
             fail Issue { detail:"Cue lock failed: sfx at frame $f had no audio peak within +-33 ms (peak $p/32768)" }
         }
     }
-    if !has_speech {
+    if !has_speech && beats.is_empty() {
         for c in cut_frames {
             let near_sfx=false
             for f in sfx_frames {

@@ -3,7 +3,7 @@ namespace bloodshot.pulse
 /// Each hit is rounded independently. A fractional beat cannot accumulate timing error.
 pub fn score_track(s:Story,path:str) needs { std.sys.Fs } fails { Issue } {
     let duration=timeline.frame_to_ns(s.frames,timeline.Fps(30u32))
-    let bpm=if s.bpm==0 {120u64} else {s.bpm}
+    let bpm=tempo(s)
     if s.frames*1600>audio.sfx.SFX_MAX_FRAMES { fail Issue {line:0,detail:"Score exceeds the native audio buffer (1250 seconds)"} }
     let track=audio.sfx.Track.new(duration,48000u32)
     let i=0u64
@@ -18,4 +18,83 @@ pub fn score_track(s:Story,path:str) needs { std.sys.Fs } fails { Issue } {
     let pcm=audio.sfx.Track.to_buffer(move track)
     let data=audio.encode_wav_f32(pcm) catch { _ => fail Issue {line:0,detail:"Cannot encode score"} }
     std.sys.Fs.write(path,data) catch { _ => fail Issue {line:0,detail:"Cannot write $path"} }
+}
+
+priv fn tempo(s:Story)->u64 { if s.bpm==0 {120u64} else {s.bpm} }
+priv fn nearest_beat(frame:u64,bpm:u64)->u64 { (frame*bpm+900)/1800 }
+priv fn beat_frame(beat:u64,bpm:u64)->u64 { (beat*1800+bpm/2)/bpm }
+
+priv fn scene_grid(s:Story)->bool {
+    if s.score.is_empty() { return false }
+    for e in s.events { if e.fullbleed { return true } }
+    false
+}
+
+/// Resolve the same absolute beats as score_track. A cue sharing a scene transition
+/// follows it onto the grid, including speech, effects and shader changes.
+priv fn sync_scenes(mut s:Story) fails { Issue } {
+    let grid=scene_grid(s)
+    let bpm=tempo(s)
+    let frames=Vec.new<u64>()
+    if grid {
+        for e in s.events { if e.fullbleed || e.kind=="overlay" { frames.push(e.frame) } }
+        for e in mut s.events {
+            if frames.contains(e.frame) { e.frame=beat_frame(nearest_beat(e.frame,bpm),bpm) }
+        }
+        for hit in mut s.sounds {
+            if frames.contains(hit.frame) { hit.frame=beat_frame(nearest_beat(hit.frame,bpm),bpm) }
+        }
+        for sh in mut s.shades {
+            if frames.contains(sh.frame) { sh.frame=beat_frame(nearest_beat(sh.frame,bpm),bpm) }
+        }
+    }
+    let previous=0u64
+    for i in 0..s.events.len() {
+        let e=s.events[i]
+        if grid && !s.untimed && e.frame<previous { fail Issue {line:e.line,detail:"Snapping this scene to the score reorders cues. Move the neighboring cues onto the same beat or farther apart"} }
+        previous=e.frame
+        if !e.fullbleed && e.kind!="overlay" { continue }
+        let end=s.frames
+        for j in (i+1)..s.events.len() {
+            let other=s.events[j]
+            if other.kind=="rig" || other.kind=="layout" || (!e.fullbleed && other.kind=="overlay") {
+                end=other.frame
+                break
+            }
+        }
+        if e.frame>=end { fail Issue {line:e.line,detail:"Give each scene and overlay its own beat before the next change or end"} }
+        let marks=Vec.new<u64>()
+        for j in 0..e.data.len() {
+            let at=if grid {beat_frame(nearest_beat(e.frame,bpm)+j,bpm)} else {e.frame+j*BEAT}
+            if at>=end { fail Issue {line:e.line,detail:"Allow a beat for each diagram label before the next change"} }
+            marks.push(at)
+        }
+        s.events[i].marks=move marks
+        s.events[i].until=end
+    }
+}
+
+/// Keep the actual speech-timed frame decisions with the master for verify --cues.
+priv fn scene_sheet(s:Story,text:str)->str {
+    if !scene_grid(s) { return "" }
+    let out="${std.enc.hex_32(std.crypto.sha256(text))}\n"
+    for e in s.events {
+        if !e.fullbleed && e.kind!="overlay" { continue }
+        out.push("${e.line} ${e.frame}")
+        for mark in e.marks { if mark!=e.frame { out.push(" $mark") } }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn write_scene_sheet(path:str,sheet:str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd=std.sys.Fs.open(path,.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let hash=std.crypto.Sha256.new()
+    let chunk=std.bytes.Bytes.with_capacity(1048576)
+    while std.sys.Fs.read_some(fd,mut chunk)? > 0 {
+        hash.update(chunk.view_of())
+        chunk.clear()
+    }
+    std.sys.write_text("$path.cues","${std.enc.hex_32(hash.finish())}\n$sheet")?
 }

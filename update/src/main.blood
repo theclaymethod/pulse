@@ -50,7 +50,7 @@ priv fn rig_spans(s: Story) -> Vec<RigSpan> {
     let out=Vec.new<RigSpan>()
     for i in 0..s.events.len() {
         let e=s.events[i]
-        if e.kind!="rig" || is_still(e.from) { continue }
+        if e.kind!="rig" || e.fullbleed || is_still(e.from) { continue }
         let until=s.frames
         for j in (i+1)..s.events.len() {
             let nxt=s.events[j]
@@ -192,6 +192,7 @@ priv fn load_stills(mut s: Story, film: str, cw: u32, ch: u32, captions: bool, c
         let e=s.events[i]
         if e.kind!="rig" { continue }
         if !is_still(e.from) {
+            if e.fullbleed { continue }
             let frozen=freeze_of(s,i)
             if frozen==s.frames { continue }
             let probe=std.sys.command("ffprobe")
@@ -238,6 +239,7 @@ priv fn load_stills(mut s: Story, film: str, cw: u32, ch: u32, captions: bool, c
         let keep_full=false
         for j in 0..s.events.len() {
             if s.events[j].kind!="rig" || s.events[j].from!=e.from { continue }
+            if s.events[j].fullbleed { keep_full=true; break }
             let (bw,bh,mz)=rig_needed_size(s,j,w,h,cw,ch,captions)
             if bw==0u64 || bh==0u64 { keep_full=true; break }
             if bw>base_w { base_w=bw }
@@ -345,14 +347,14 @@ priv fn beat_keyframes(s: Story) -> Vec<u64> {
     let has_any=false
     for e in s.events {
         let visual=CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind)
-            || (e.kind=="focus" && s.events[e.owner-1].art>0) || e.kind=="layout" || e.kind=="rig" || walk(e.kind) || e.kind=="loupe"
+            || (e.kind=="focus" && s.events[e.owner-1].art>0) || e.kind=="layout" || e.kind=="rig" || e.kind=="overlay" || walk(e.kind) || e.kind=="loupe"
         if !visual { continue }
-        if !has_any || e.frame>=prev+10u64 {
+        if !has_any || e.frame>=prev+10u64 || ((e.kind=="overlay" || e.fullbleed) && e.frame!=prev) {
             starts.push(e.frame)
-            builds.push(e.art>0 || e.kind=="focus")
+            builds.push(e.art>0 || e.kind=="focus" || (e.kind=="overlay" && !e.marks.is_empty()))
             prev=e.frame
             has_any=true
-        } else if e.art>0 { builds[builds.len()-1]=true }
+        } else if e.art>0 || (e.kind=="overlay" && !e.marks.is_empty()) { builds[builds.len()-1]=true }
     }
     if starts.is_empty() { starts.push(0u64); builds.push(false) }
     let picks=Vec.new<u64>()
@@ -391,6 +393,26 @@ priv fn tile_stills(dir: str, picks: Vec<u64>, out_png: str) needs { std.sys.Pro
     let rm=std.sys.command("rm")
     rm.args=["-rf",dir.clone()]
     let _=std.sys.Process.run(rm) catch { _ => return }
+}
+
+/// Borrow one oriented plate per distinct movie, including during lint and stills.
+priv fn open_backdrops(s:Story,mut sources:Vec<bloodshot.VideoSource>)->Vec<Movie> needs { bloodshot.Host } fails { bloodshot.Error } {
+    let paths=Vec.new<str>()
+    for e in s.events {
+        if !e.fullbleed || is_still(e.from) || paths.contains(e.from) { continue }
+        let source=bloodshot.VideoSource.open(e.from)?
+        sources.push_linear(move source)
+        paths.push(e.from.clone())
+    }
+    let movies=Vec.new<Movie>()
+    for source in sources.view_linear() {
+        movies.push(Movie {path:paths[movies.len()].clone(),plate:source.oriented_plate()?,info:source.info})
+    }
+    movies
+}
+
+priv fn close_backdrops(move sources:Vec<bloodshot.VideoSource>) needs { bloodshot.Host } {
+    for source in move sources { source.close() }
 }
 
 pub fn main() -> u8 {
@@ -448,8 +470,9 @@ pub fn main() -> u8 {
             if narrated {
                 story.spans=in_frames(take(story,voice)?)
                 schedule(mut story,story.spans.clone())
-                check_spans(story,voice.rate)?
             } else { schedule(mut story,guess(story,voice.rate)) }
+            sync_scenes(mut story)?
+            if narrated { check_spans(story,voice.rate)? }
             cue_spans(mut story)
             lint(story)?
             check_sound_discipline(story)
@@ -510,11 +533,15 @@ pub fn main() -> u8 {
         }
         let cuts=Vec.new<u64>()
         let turn=0u64
+        let scene_active=false
         for e in story.events {
-            if e.kind!="theme" { continue }
-            flips[turn].frame=e.frame
-            cuts.push(e.frame*1000000000u64/30u64)
-            turn+=1
+            let cut=e.kind=="rig" || e.kind=="layout"
+            if e.kind=="theme" || (cut && (scene_active || e.fullbleed)) {
+                let ns=e.frame*1000000000u64/30u64
+                if ns>0 && (cuts.is_empty() || cuts[cuts.len()-1]!=ns) { cuts.push(ns) }
+            }
+            if cut { scene_active=e.fullbleed }
+            if e.kind=="theme" { flips[turn].frame=e.frame; turn+=1 }
         }
         let has_knit=false
         for sh in story.shades { if sh.active[4] { has_knit=true } }
@@ -546,9 +573,13 @@ pub fn main() -> u8 {
                 width_px:bloodshot.EvenPx(w_px),height_px:bloodshot.EvenPx(h_px)
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
             }
+            let sheet=scene_sheet(story,text)
             let lut=std.mem.take(mut story.lut)
+            let sources=Vec.new_linear<bloodshot.VideoSource>()
+            defer close_backdrops(move sources)
+            let movies=open_backdrops(story,mut sources)?
             let scene=bloodshot.Scene<Screen> {title:story.title.clone(),duration_ns:duration,spec,
-                tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:has_captions,fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
+                tl:seq.compile_timeline()?,rig:Screen {story:move story,movies:move movies,theme,flips:move flips,captions:has_captions,fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
                 .Some(opts)=>{
                     // --check selects Bloodshot's --lint dispatch. It shares verify_with_blur
@@ -575,6 +606,11 @@ pub fn main() -> u8 {
                     if !checking && !lut.is_empty() && (making_sheet || !film_out.is_empty()) {
                         try { apply_grade(if making_sheet {voice.sheet.clone()} else {film_out.clone()},lut,making_sheet)? } catch {
                             e => { std.sys.Stdio.eprintln(e.detail); return 1u8 }
+                        }
+                    }
+                    if !checking && !making_sheet && !film_out.is_empty() && !sheet.is_empty() {
+                        write_scene_sheet(film_out,sheet) catch {
+                            _ => { std.sys.Stdio.eprintln("Cannot save the beat timings to $film_out.cues"); return 1u8 }
                         }
                     }
                     rc

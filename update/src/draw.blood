@@ -2,7 +2,7 @@ namespace bloodshot.pulse
 
 /// A theme change part-way through the film. The page keeps its content while the colors cross over.
 pub struct Flip { frame: u64, theme: Theme }
-pub struct Screen { story: Story, theme: Theme, flips: Vec<Flip> = [], captions: bool = false, fx: Fx = Fx {} }
+pub struct Screen { story: Story, movies: Vec<Movie> = [], theme: Theme, flips: Vec<Flip> = [], captions: bool = false, fx: Fx = Fx {} }
 
 @derive(Copy)
 priv struct Type { pt: f64, face: u8, ink: ui.Color, lead: f64 }
@@ -1896,7 +1896,8 @@ impl bloodshot.Painter for Screen {
             let pose=std.f64.floor(frame+0.5)
             sc.fx.wool(knit,dye,plain.page,ui.Color.mix_srgb(plain.accent,plain.ink,flood.to_f32()),pose,foot,sc.fx.heard.undone(pose,born,cut,foot,!sc.story.staged))
         }
-        let ground=ui.Color.mix_srgb(dye,plain.page,knit.to_f32())
+        let scene=layout=="rig" && shot.fullbleed
+        let ground=if scene {ui.Color.from_rgb(0u32,1.0)} else {ui.Color.mix_srgb(dye,plain.page,knit.to_f32())}
         if lifted { sc.fx.backdrop(channels,th,ground,frame,foot,print,mut stage) }
         p.print=print
         let style=view.style(ui.Style { bg:.Some(ground) })
@@ -1943,6 +1944,7 @@ impl bloodshot.Painter for Screen {
                 else { p.print.over(true,frame,mut stage) }
                 stage.layer_end(view)
             }
+            else if scene { draw_backdrop(sc,p,shot,sample.t_ns,cw,ch,cap_y,mut view,mut stage) }
             else if layout=="rig" { rig(sc.story,p,shot,cw,ch,sc.captions,sc.fx,mut view,mut stage,mut pen) }
             else {
                 let _=para(sc.story,p,HEADS,Type {lead:84.0,..face(76.0,th.head,fg(th,gain))},LEFT,120.0,MEASURE,2,"page",false,mut cur,mut view,mut stage)
@@ -1981,7 +1983,7 @@ impl bloodshot.Painter for Screen {
             let bubble_dialogue=layout=="kinetic" && card.acting.len()>=2 && (!card.acting[0].bubble.is_empty() || !card.acting[1].bubble.is_empty())
             if sc.captions && !bubble_dialogue {
                 let clear=if knit>0.5 {1.0} else {(1.0-4.0*flood*(1.0-flood))*(1.0-4.0*flip*(1.0-flip))}
-                caption(sc.story,frame,tint(if knit>0.5 {plain.ink} else if flood<0.5 {th.ink} else {th.page},clear*clear*theme_gain),th.strong,cw*0.5,cap_y,cap_w,mut view,mut stage)
+                caption(sc.story,frame,tint(if scene {ui.Color.from_rgb(0xffffffu32,1.0)} else if knit>0.5 {plain.ink} else if flood<0.5 {th.ink} else {th.page},clear*clear*theme_gain),th.strong,cw*0.5,cap_y,cap_w,mut view,mut stage)
             }
             cur.draw(p,mut pen)
             view.canvas("flow",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(pen,mut c)})

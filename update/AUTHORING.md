@@ -114,7 +114,7 @@ diff before.py after.py
 ```
 
 - **tex** takes LaTeX between double quotes. Color a part with `\textcolor{accent}{x}`, or `good`, `bad`, `warn` or `muted`, so every theme paints it in its own ink. Raw colors are refused. Break a long formula with `\\` inside `\begin{aligned}`. The check names an unknown command or an open brace. It needs macOS's STIX Two Math font.
-- **mermaid** takes a diagram between double quotes, with `;` or `\n` between statements, or a `.mmd` file beside the script. Flowcharts hold 2 to 14 boxes and 18 links. Sequences hold 2 to 6 participants and 12 messages or notes, with loops, alternatives and activation. Other kinds are refused. A flowchart turns on its side when that makes it clearly larger.
+- **mermaid** takes a diagram between double quotes, with `;` or `\n` between statements, or a `.mmd` file beside the script. Flowcharts hold 2 to 14 boxes and 18 links. Sequences hold 2 to 6 participants and 12 messages or notes, with loops, alternatives and activation. Other kinds are refused. A flowchart turns on its side when that makes it clearly larger. Its lines run square and turn on rounded corners, a fork leaves its box as one stem, and a link that loops back or skips ahead goes around the outside. A link label sits on its own line, which parts around it, so keep labels to a word or two. A flowchart with a `subgraph` keeps the looser layout that draws its groups.
 - **code** shows up to 24 lines. `highlight` counts by the file's own line numbers. For a snippet, quote it and name its language. `code FILE N` with one line number is still the [diff page](#pages).
 - **diff** compares two files or reads one unified `.patch` of one file. Its highlights count lines of the new file.
 
@@ -240,7 +240,7 @@ Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 w
 
 ### Diagram and code states
 
-Four states run every `mermaid`, `code`, `diff` and `tex` card: `enter` as a part arrives, `active` while it has the light, `done` once it has settled, and `idle` when the light is elsewhere. The reveal, `focus` and `theme` all read the same tokens, so a diagram keeps its state when the theme changes. Name a token by its state and part, such as `active_fill`.
+Four states run every `mermaid`, `code`, `diff` and `tex` card: `enter` as a part arrives, `active` while it has the light, `done` once it has settled, and `idle` when the light is elsewhere. The reveal, `focus` and `theme` all read the same tokens, so a diagram keeps its state when the theme changes. When `focus` moves the light to a box, the light first runs down the line into it, and the box takes it as the line lands. Name a token by its state and part, such as `active_fill`.
 
 | Token | Sets | Range | If left out |
 | --- | --- | --- | --- |

@@ -1,0 +1,857 @@
+namespace bloodshot.pulse
+
+/// Measures of a flowchart before it is scaled to its card, in points at GRAPH_PT.
+priv const BOX_GAP: f64 = 56.0
+priv const LANE_GAP: f64 = 30.0
+priv const LANE_HALF: f64 = 12.0
+priv const BEND: f64 = 18.0
+priv const HEAD: f64 = 20.0
+priv const TRACK: f64 = 24.0
+priv const CLEAR: f64 = 10.0
+priv const LEAD: f64 = 1.18
+
+/// Which way a flowchart reads. Layout runs on two abstract axes: `c` across the flow and `m` along it.
+@derive(Copy)
+priv struct Axes { upright:bool, sign:f64 }
+priv fn Axes.of(dir:mermaid.Dir)->Axes {
+    match dir { .Down => Axes {upright:true,sign:1.0}, .Up => Axes {upright:true,sign:-1.0}, .Right => Axes {upright:false,sign:1.0}, .Left => Axes {upright:false,sign:-1.0} }
+}
+priv fn Axes.place(ax:Axes,c:f64,m:f64)->(f64,f64) { if ax.upright {(c,m*ax.sign)} else {(m*ax.sign,c)} }
+priv fn Axes.across(ax:Axes,w:f64,h:f64)->f64 { if ax.upright {w} else {h} }
+priv fn Axes.along(ax:Axes,w:f64,h:f64)->f64 { if ax.upright {h} else {w} }
+
+/// A box, or a link passing through, in one rank of a flowchart.
+priv struct Cell { node:u64 = NOBODY, rank:u64 = 0, half:f64 = LANE_HALF, c:f64 = 0.0, seen:f64 = 0.0, room:f64 = 0.0 }
+
+/// The way one link travels. 0 goes rank to rank, 1 goes around the outside, 2 returns to its own
+/// box and 3 joins two boxes of one rank.
+priv struct Run {
+    from:u64, to:u64, lo:u64 = 0, hi:u64 = 0, back:bool = false, way:u64 = 0, side:f64 = 1.0, lane:f64 = 0.0,
+    cells:Vec<u64> = [], chip_w:f64 = 0.0, chip_h:f64 = 0.0, shown:bool = true, slot_from:f64 = 0.0, slot_to:f64 = 0.0,
+}
+/// One step of a link from a rank to the next one down. `top` and `bottom` are cells, `a` and `b`
+/// where the step leaves and lands across the flow, and `zone` where its label sits: 1 above the
+/// turn, 2 below it and 3 on it, at `seat` across the flow. Out of a fork, `stem` marks the branch
+/// that runs straight on and `lean` how far to the side another branch lands.
+priv struct Hop { run:u64, top:u64, bottom:u64, gap:u64, last:bool = false, a:f64 = 0.0, b:f64 = 0.0, net:u64 = 0, level:u64 = 0, m:f64 = 0.0, zone:u64 = 0, seat:f64 = 0.0, fits:bool = false, lean:f64 = 0.0, stem:bool = false }
+
+/// The corner softening of a box drawn as a polygon.
+priv fn softness(w:f64,h:f64)->f64 { std.f64.min(w,h)*0.11 }
+
+priv fn label_rows(label:str,t:Type,max_w:f64)->Vec<str> {
+    let rows=Vec.new<str>()
+    for part in label.split("\n") {
+        if part.trim().is_empty() { continue }
+        for row in wrap(part.trim(),t,max_w,6) { rows.push(row.clone()) }
+    }
+    if rows.is_empty() { rows.push("") }
+    rows
+}
+
+/// The size of a box around its label. Every shape keeps its words clear of its outline.
+priv fn figure_size(form:str,rows:Vec<str>,t:Type)->(f64,f64) {
+    let words=0.0f64
+    for row in rows { words=std.f64.max(words,wide(row,t)) }
+    let deep=t.pt*LEAD*rows.len().to_f64()
+    let (pad_x,pad_y)=(t.pt*1.12,t.pt*0.76)
+    let h=deep+pad_y*2.0
+    if form=="diamond" {
+        let tall=deep+t.pt*2.6
+        return (std.f64.max(tall*1.9,words/std.f64.max(0.3,1.0-deep/tall-0.16)),tall)
+    }
+    if form=="circle" {
+        let d=std.f64.hypot(words,deep)+t.pt*1.3
+        return (d,d)
+    }
+    if form=="pill" { return (std.f64.max(h*1.9,words+t.pt*2.9),h) }
+    if form=="box" || form=="round" || form=="store" { return (std.f64.max(150.0,words+pad_x*2.0),if form=="store" {h+t.pt*0.5} else {h}) }
+    let w=words+pad_x*2.0
+    (std.f64.max(150.0,w+std.f64.min(w*0.3,h*0.9)),h)
+}
+
+/// How far a box reaches from its middle in the direction (dx,dy), `off` to the side of its middle.
+priv fn reach(f:Figure,dx:f64,dy:f64,off:f64)->f64 {
+    let flat=std.f64.abs(dx)>0.5
+    let (far,side)=if flat {(f.w*0.5,f.h*0.5)} else {(f.h*0.5,f.w*0.5)}
+    let shape=corners(Figure {x:0.0-f.w*0.5,y:0.0-f.h*0.5,..f.clone()})
+    if shape.is_empty() {
+        let r=if f.form=="pill" || f.form=="circle" {std.f64.min(f.w,f.h)*0.5} else {0.0}
+        let past=std.f64.abs(off)-(side-r)
+        if past<=0.0 { return far }
+        return far-r+std.f64.sqrt(std.f64.max(0.0,r*r-past*past))
+    }
+    let best=0.0f64
+    for i in 0..shape.len() {
+        let p=shape[i]
+        let q=shape[(i+1)%shape.len()]
+        let (px,py,qx,qy)=(p.x.to_f64(),p.y.to_f64(),q.x.to_f64(),q.y.to_f64())
+        let (p_off,q_off,p_far,q_far)=if flat {(py,qy,px*dx,qx*dx)} else {(px,qx,py*dy,qy*dy)}
+        if std.f64.abs(q_off-p_off)<0.001 {
+            if std.f64.abs(off-p_off)<0.5 { best=std.f64.max(best,std.f64.max(p_far,q_far)) }
+            continue
+        }
+        let s=(off-p_off)/(q_off-p_off)
+        if s<0.0 || s>1.0 { continue }
+        best=std.f64.max(best,p_far+(q_far-p_far)*s)
+    }
+    if f.form=="diamond" && std.f64.abs(off)<1.0 {
+        let trim=std.f64.min(softness(f.w,f.h),std.f64.hypot(far,side)*0.48)
+        best-=0.5*trim*far/std.f64.hypot(far,side)
+    }
+    best
+}
+
+priv fn spacing(a:Cell,b:Cell)->f64 { std.f64.max(b.room,a.half+b.half+(if a.node!=NOBODY && b.node!=NOBODY {BOX_GAP} else {LANE_GAP})) }
+/// The length of line a label needs to sit on, with a bend at each end.
+priv fn seat_need(extent:f64)->f64 { if extent>0.0 {extent+BEND*2.0+24.0} else {BEND*2.0} }
+
+/// Moves the cells of one rank as close to where their links pull them as their order and spacing
+/// allow. `want` and `pull` are indexed like `row`.
+priv fn settle_rank(mut cells:Vec<Cell>,row:Vec<u64>,want:Vec<f64>,pull:Vec<f64>) {
+    let k=row.len()
+    if k==0 { return }
+    let base=Vec.new<f64>()
+    let sums=Vec.new<f64>()
+    let weights=Vec.new<f64>()
+    let counts=Vec.new<u64>()
+    let reach_=0.0f64
+    for i in 0..k {
+        if i>0 { reach_+=spacing(cells[row[i-1]],cells[row[i]]) }
+        base.push(reach_)
+        sums.push((want[i]-reach_)*pull[i])
+        weights.push(pull[i])
+        counts.push(1)
+        while sums.len()>1 {
+            let last=sums.len()-1
+            if sums[last-1]/weights[last-1]<=sums[last]/weights[last] { break }
+            sums[last-1]+=sums[last]
+            weights[last-1]+=weights[last]
+            counts[last-1]+=counts[last]
+            let _=sums.pop() ?? 0.0
+            let _=weights.pop() ?? 0.0
+            let _=counts.pop() ?? 0
+        }
+    }
+    let i=0u64
+    for block in 0..sums.len() {
+        for member in 0..counts[block] {
+            cells[row[i]].c=sums[block]/weights[block]+base[i]
+            i+=1
+        }
+    }
+}
+
+priv fn outermost(row:Vec<u64>,node:u64,right:bool)->bool { row.len()>0 && row[if right {row.len()-1} else {0}]==node }
+
+/// Where a routed line crosses the height `m`, on the axis across the flow.
+priv fn crossing(points:Vec<mermaid.Pt>,upright:bool,m:f64,otherwise:f64)->f64 {
+    if points.len()<2 { return otherwise }
+    for i in 0..points.len()-1 {
+        let (p,q)=(points[i],points[i+1])
+        let (pm,qm,pc,qc)=if upright {(p.y.to_f64(),q.y.to_f64(),p.x.to_f64(),q.x.to_f64())} else {(p.x.to_f64(),q.x.to_f64(),p.y.to_f64(),q.y.to_f64())}
+        if (pm-m)*(qm-m)>0.0 || std.f64.abs(qm-pm)<0.001 { continue }
+        return pc+(qc-pc)*(m-pm)/(qm-pm)
+    }
+    otherwise
+}
+
+/// The slot of a port in the sides table: four per box. `down` faces the next rank, and `second`
+/// is the port of the links that run against the flow.
+priv fn port_slot(node:u64,down:bool,second:bool)->u64 { node*4+(if down {2} else {0})+(if second {1} else {0}) }
+
+priv fn straight(hop:Hop)->bool { std.f64.abs(hop.a-hop.b)<1.0 }
+
+/// Counts where the lines of one gap cross, with the nets on the levels `levels` gives them.
+priv fn crossings(hops:Vec<Hop>,picked:Vec<u64>,levels:Vec<u64>)->u64 {
+    let count=0u64
+    for i in picked {
+        for j in picked {
+            let (h,o)=(hops[i],hops[j])
+            if h.net==o.net || straight(o) { continue }
+            let (from,to)=(std.f64.min(o.a,o.b),std.f64.max(o.a,o.b))
+            if straight(h) {
+                if h.a>from+1.0 && h.a<to-1.0 { count+=1 }
+                continue
+            }
+            if h.a>from+1.0 && h.a<to-1.0 && levels[o.net]<levels[h.net] { count+=1 }
+            if h.b>from+1.0 && h.b<to-1.0 && levels[o.net]>levels[h.net] { count+=1 }
+        }
+    }
+    count
+}
+
+/// Every order of `n` things, for n up to 4.
+priv fn orders(n:u64)->Vec<Vec<u64>> {
+    let out=Vec.new<Vec<u64>>()
+    if n>4 || n==0 {
+        let plain=Vec.new<u64>()
+        for i in 0..n { plain.push(i) }
+        out.push(plain)
+        return out
+    }
+    let total=1u64
+    for i in 1..n+1 { total*=i }
+    for code in 0..total {
+        let left=Vec.new<u64>()
+        for i in 0..n { left.push(i) }
+        let order=Vec.new<u64>()
+        let rest=code
+        let base=total
+        for i in 0..n {
+            base=base/(n-i)
+            let at_=rest/base
+            rest=rest%base
+            order.push(left[at_])
+            let _=left.remove(at_) ?? 0
+        }
+        out.push(order)
+    }
+    out
+}
+
+priv fn unbend(points:Vec<(f64,f64)>)->Vec<(f64,f64)> {
+    let out=Vec.new<(f64,f64)>()
+    for p in points {
+        let n=out.len()
+        if n>0 && std.f64.hypot(p.0-out[n-1].0,p.1-out[n-1].1)<0.5 { continue }
+        if n>1 {
+            let (a,b)=(out[n-2],out[n-1])
+            let turn=(b.0-a.0)*(p.1-b.1)-(b.1-a.1)*(p.0-b.0)
+            let ahead=(b.0-a.0)*(p.0-b.0)+(b.1-a.1)*(p.1-b.1)
+            if std.f64.abs(turn)<0.5 && ahead>0.0 { out[n-1]=p; continue }
+        }
+        out.push(p)
+    }
+    out
+}
+
+/// Lays a flowchart out on its own terms: the chain of boxes runs straight, a fork spreads evenly
+/// under its decision, and a link that loops back or skips ahead travels around the outside. Every
+/// line runs square to the page and turns on a rounded bend. Returns the size of the drawing.
+priv fn lay_flow(mut graph:Graph,chart:mermaid.Flowchart,scene:mermaid.Scene,th:Theme)->(f64,f64) {
+    let ax=Axes.of(chart.dir)
+    let name=face(GRAPH_PT,th.strong,ui.Color.clear())
+    let note=face(GRAPH_NOTE,th.text,ui.Color.clear())
+    let n=scene.nodes.len()
+    let labels=Vec.new<str>()
+    for node in chart.nodes.values() { labels.push(node.label.clone()) }
+    let figs=Vec.new<Figure>()
+    let cells=Vec.new<Cell>()
+    for i in 0..n {
+        figs.push(Figure {form:"box",x:0.0,y:0.0,w:0.0,h:0.0})
+        cells.push(Cell {node:i})
+    }
+    let seen_m=Vec.filled<f64>(n,0.0)
+    let first_rank=std.u64.MAX
+    for node in scene.nodes { first_rank=std.num.min(first_rank,node.rank.to_u64()) }
+    let depth=0u64
+    for node in scene.nodes {
+        let id=node.id.index()
+        let form=shape_name(node.shape)
+        let rows=label_rows(labels[id],name,if form=="diamond" {if ax.upright {280.0} else {230.0}} else if ax.upright {350.0} else {260.0})
+        let (w,h)=figure_size(form,rows,name)
+        figs[id]=Figure {form,x:0.0,y:0.0,w,h,lines:rows,id}
+        let (cx,cy)=((node.rect.x+node.rect.w*0.5).to_f64(),(node.rect.y+node.rect.h*0.5).to_f64())
+        cells[id].rank=node.rank.to_u64()-first_rank
+        cells[id].half=ax.across(w,h)*0.5
+        cells[id].seen=if ax.upright {cx} else {cy}
+        seen_m[id]=if ax.upright {cy} else {cx}
+        depth=std.num.max(depth,cells[id].rank+1)
+    }
+    let boxes=Vec.new<Vec<u64>>()
+    let level_m=Vec.filled<f64>(depth,0.0)
+    let level_n=Vec.filled<u64>(depth,0)
+    for r in 0..depth { boxes.push(Vec.new<u64>()) }
+    for i in 0..n {
+        let r=cells[i].rank
+        let at_=boxes[r].len()
+        while at_>0 && cells[boxes[r][at_-1]].seen>cells[i].seen { at_-=1 }
+        boxes[r].insert(at_,i) catch { _ => boxes[r].push(i) }
+        level_m[r]+=seen_m[i]
+        level_n[r]+=1
+    }
+    for r in 0..depth { if level_n[r]>0 { level_m[r]=level_m[r]/level_n[r].to_f64() } }
+    for r in 0..depth {
+        if level_n[r]>0 { continue }
+        let before=r
+        let after=r
+        while before>0 && level_n[before]==0 { before-=1 }
+        while after+1<depth && level_n[after]==0 { after+=1 }
+        level_m[r]=level_m[before]+(level_m[after]-level_m[before])*(r-before).to_f64()/std.num.max(1,after-before).to_f64()
+    }
+
+    let outs=Vec.filled<u64>(n,0)
+    let ins=Vec.filled<u64>(n,0)
+    for edge in scene.edges {
+        let (a,b)=(edge.from.index(),edge.to.index())
+        if cells[a].rank<cells[b].rank { outs[a]+=1; ins[b]+=1 }
+    }
+    let runs=Vec.new<Run>()
+    let hops=Vec.new<Hop>()
+    for edge in scene.edges {
+        let (a,b)=(edge.from.index(),edge.to.index())
+        let (ra,rb)=(cells[a].rank,cells[b].rank)
+        let run=Run {from:a,to:b,lo:std.num.min(ra,rb),hi:std.num.max(ra,rb),back:rb<ra,shown:!(edge.line is .Invisible)}
+        if run.shown && !edge.label_lines.is_empty() {
+            for row in edge.label_lines { run.chip_w=std.f64.max(run.chip_w,wide(row,note)) }
+            run.chip_w+=28.0
+            run.chip_h=note.pt*LEAD*edge.label_lines.len().to_f64()+8.0
+        }
+        if a==b { run.way=2 }
+        else if ra==rb { run.way=3 }
+        // A link back up the chart loops around the outside. So does one that skips ahead past
+        // a path the chart already draws. A link that is the only way on runs through the middle.
+        else if run.back || (run.hi-run.lo>1 && outs[a]>1 && ins[b]>1) {
+            let right=outermost(boxes[ra],a,true) && outermost(boxes[rb],b,true)
+            let left=outermost(boxes[ra],a,false) && outermost(boxes[rb],b,false)
+            if right || left {
+                run.way=1
+                run.side=if right && left {if run.back {1.0} else {-1.0}} else if right {1.0} else {-1.0}
+            }
+        }
+        if run.way==0 {
+            let (top,bottom)=if run.back {(b,a)} else {(a,b)}
+            run.cells.push(top)
+            let between=(cells[a].seen+cells[b].seen)*0.5
+            for r in run.lo+1..run.hi {
+                run.cells.push(cells.len())
+                cells.push(Cell {rank:r,seen:crossing(edge.waypoints,ax.upright,level_m[r],between)})
+            }
+            run.cells.push(bottom)
+            for k in 0..run.cells.len()-1 {
+                let forward_last=k+2==run.cells.len()
+                hops.push(Hop {run:runs.len(),top:run.cells[k],bottom:run.cells[k+1],gap:run.lo+k,last:if run.back {k==0} else {forward_last}})
+            }
+        }
+        runs.push(move run)
+    }
+    let rows=Vec.new<Vec<u64>>()
+    for r in 0..depth { rows.push(Vec.new<u64>()) }
+    for i in 0..cells.len() {
+        let r=cells[i].rank
+        let at_=rows[r].len()
+        while at_>0 && cells[rows[r][at_-1]].seen>cells[i].seen { at_-=1 }
+        rows[r].insert(at_,i) catch { _ => rows[r].push(i) }
+    }
+
+    // A fork with labels spreads far enough for each label to sit on its own arm. The middle branch
+    // of three runs straight on.
+    for i in 0..n {
+        let kids=Vec.new<u64>()
+        for h in 0..hops.len() {
+            if hops[h].top!=i || runs[hops[h].run].back { continue }
+            let at_=kids.len()
+            while at_>0 && cells[hops[kids[at_-1]].bottom].seen>cells[hops[h].bottom].seen { at_-=1 }
+            kids.insert(at_,h) catch { _ => kids.push(h) }
+        }
+        let labeled=false
+        for h in kids { if hops[h].last && runs[hops[h].run].chip_w>0.0 { labeled=true } }
+        if kids.len()<2 || !labeled { continue }
+        let stem=if kids.len()%2==1 {kids.len()/2} else {NOBODY}
+        for k in 0..kids.len() {
+            let h=kids[k]
+            if k==stem { hops[h].stem=true; continue }
+            let chip=if hops[h].last {ax.across(runs[hops[h].run].chip_w,runs[hops[h].run].chip_h)} else {0.0}
+            let leftward=if stem==NOBODY {k*2<kids.len()} else {k<stem}
+            hops[h].lean=seat_need(chip)*(if leftward {-1.0} else {1.0})
+        }
+        for k in 1..kids.len() {
+            let (left,right)=(hops[kids[k-1]],hops[kids[k]])
+            cells[right.bottom].room=std.f64.max(cells[right.bottom].room,right.lean-left.lean)
+        }
+    }
+    for r in 0..depth {
+        let x=0.0f64
+        for i in 0..rows[r].len() {
+            if i>0 { x+=spacing(cells[rows[r][i-1]],cells[rows[r][i]]) }
+            cells[rows[r][i]].c=x
+        }
+        for i in rows[r] { cells[i].c-=x*0.5 }
+    }
+    let sole=Vec.new<bool>()
+    for hop in hops {
+        let ups=0u64
+        let downs=0u64
+        for other in hops {
+            if other.top==hop.top { downs+=1 }
+            if other.bottom==hop.bottom { ups+=1 }
+        }
+        sole.push(ups==1 && downs==1)
+    }
+    for pass in 0..60 {
+        for step in 0..depth {
+            let r=if pass%2==0 {step} else {depth-1-step}
+            let want=Vec.new<f64>()
+            let pull=Vec.new<f64>()
+            for i in rows[r] {
+                let sum=0.0f64
+                let weight=0.0f64
+                for h in 0..hops.len() {
+                    let hop=hops[h]
+                    if hop.top!=i && hop.bottom!=i { continue }
+                    let other=if hop.top==i {hop.bottom} else {hop.top}
+                    let lanes=(if cells[i].node==NOBODY {1u64} else {0u64})+(if cells[other].node==NOBODY {1u64} else {0u64})
+                    let lean=if hop.top==i {0.0-hop.lean} else {hop.lean}
+                    // A branch already clear of its fork is free to line up with its other links.
+                    let clear=lean!=0.0 && (cells[i].c-cells[other].c)*lean>=lean*lean
+                    let w=if sole[h] {6.0} else if lanes==2 {4.0} else if lanes==1 || hop.stem {2.0} else if clear {0.25} else {1.0}
+                    sum+=(cells[other].c+lean)*w
+                    weight+=w
+                }
+                if weight>0.0 { want.push(sum/weight); pull.push(weight) } else { want.push(cells[i].c); pull.push(0.02) }
+            }
+            settle_rank(mut cells,rows[r],want,pull)
+        }
+    }
+    // A link that is the only one between its two ends runs dead straight where the rank has room.
+    for pass in 0..3 {
+        for hop in hops {
+            let ups=0u64
+            let downs=0u64
+            for other in hops {
+                if other.top==hop.top { downs+=1 }
+                if other.bottom==hop.bottom { ups+=1 }
+            }
+            if ups!=1 || (downs!=1 && !hop.stem) || std.f64.abs(cells[hop.top].c-cells[hop.bottom].c)<0.25 { continue }
+            for mover in [hop.bottom,hop.top] {
+                if hop.stem && mover==hop.top { continue }
+                let target=cells[if mover==hop.bottom {hop.top} else {hop.bottom}].c
+                let row=rows[cells[mover].rank]
+                let free=true
+                for i in 0..row.len() {
+                    if row[i]!=mover { continue }
+                    if i>0 && target-cells[row[i-1]].c<spacing(cells[row[i-1]],cells[mover]) { free=false }
+                    if i+1<row.len() && cells[row[i+1]].c-target<spacing(cells[mover],cells[row[i+1]]) { free=false }
+                }
+                if free { cells[mover].c=target; break }
+            }
+        }
+    }
+
+    // Straightening can pull a fork toward one branch. A branch that leads only to its own box
+    // moves back out to its distance.
+    for hop in hops {
+        if hop.lean==0.0 || cells[hop.bottom].node==NOBODY { continue }
+        let others=0u64
+        for other in hops { if other.bottom==hop.bottom || other.top==hop.bottom { others+=1 } }
+        if others!=1 || (cells[hop.bottom].c-cells[hop.top].c)*hop.lean>=hop.lean*hop.lean { continue }
+        let target=cells[hop.top].c+hop.lean
+        let row=rows[cells[hop.bottom].rank]
+        let free=true
+        for i in 0..row.len() {
+            if row[i]!=hop.bottom { continue }
+            if i>0 && target-cells[row[i-1]].c<spacing(cells[row[i-1]],cells[hop.bottom]) { free=false }
+            if i+1<row.len() && cells[row[i+1]].c-target<spacing(cells[hop.bottom],cells[row[i+1]]) { free=false }
+        }
+        if free { cells[hop.bottom].c=target }
+    }
+
+    // Ports. The links of one direction share a port on a side, so a fork leaves as one stem.
+    let ports=Vec.filled<f64>(n*4,0.0)
+    let used=Vec.filled<u64>(n*4,0)
+    let far_sum=Vec.filled<f64>(n*4,0.0)
+    for i in 0..n { for k in 0..4 { ports[i*4+k]=cells[i].c } }
+    for hop in hops {
+        let back=runs[hop.run].back
+        if cells[hop.top].node!=NOBODY {
+            let slot=port_slot(hop.top,true,back)
+            used[slot]+=1
+            far_sum[slot]+=cells[hop.bottom].c
+        }
+        if cells[hop.bottom].node!=NOBODY {
+            let slot=port_slot(hop.bottom,false,back)
+            used[slot]+=1
+            far_sum[slot]+=cells[hop.top].c
+        }
+    }
+    for i in 0..n {
+        for down in [false,true] {
+            let (first,second)=(port_slot(i,down,false),port_slot(i,down,true))
+            if used[first]==0 || used[second]==0 { continue }
+            let apart=std.f64.min(26.0,cells[i].half*0.44)
+            let lean=if far_sum[first]/used[first].to_f64()<=far_sum[second]/used[second].to_f64() {-1.0} else {1.0}
+            ports[first]=cells[i].c+lean*apart
+            ports[second]=cells[i].c-lean*apart
+        }
+    }
+    // A port slides along a flat side to meet a nearly straight link, so the link has no kink.
+    for turn in 0..2 {
+        for i in 0..n {
+            if figs[i].form!="box" && figs[i].form!="round" { continue }
+            for k in 0..4 {
+                let slot=i*4+k
+                if used[slot]==0 || (k<2)!=(turn==1) { continue }
+                let down=k>=2
+                let near=1.0e9f64
+                for hop in hops {
+                    let mine=if down {hop.top==i} else {hop.bottom==i}
+                    if !mine || runs[hop.run].back!=(k%2==1) { continue }
+                    let other=if down {hop.bottom} else {hop.top}
+                    let there=if cells[other].node==NOBODY {cells[other].c} else {ports[port_slot(other,!down,k%2==1)]}
+                    if std.f64.abs(there-ports[slot])<std.f64.abs(near) { near=there-ports[slot] }
+                }
+                let both=used[port_slot(i,down,false)]>0 && used[port_slot(i,down,true)]>0
+                let play=if both {0.0} else {std.f64.min(40.0,cells[i].half-34.0)}
+                if std.f64.abs(near)<=play && std.f64.abs(ports[slot]+near-cells[i].c)<=play { ports[slot]+=near }
+            }
+        }
+    }
+    for hop in mut hops {
+        let back=runs[hop.run].back
+        hop.a=if cells[hop.top].node==NOBODY {cells[hop.top].c} else {ports[port_slot(hop.top,true,back)]}
+        hop.b=if cells[hop.bottom].node==NOBODY {cells[hop.bottom].c} else {ports[port_slot(hop.bottom,false,back)]}
+    }
+
+    // Lanes around the outside. A shorter loop sits inside a longer one.
+    let pending=Vec.new<u64>()
+    for i in 0..runs.len() {
+        if runs[i].way!=1 { continue }
+        let at_=pending.len()
+        while at_>0 && runs[pending[at_-1]].hi-runs[pending[at_-1]].lo>runs[i].hi-runs[i].lo { at_-=1 }
+        pending.insert(at_,i) catch { _ => pending.push(i) }
+    }
+    let laid=Vec.new<u64>()
+    for i in pending {
+        let side=runs[i].side
+        let edge=0.0-1.0e9f64
+        for r in runs[i].lo..runs[i].hi+1 {
+            for b in boxes[r] { edge=std.f64.max(edge,cells[b].c*side+cells[b].half) }
+        }
+        let lane=edge+std.f64.max(52.0,runs[i].chip_w*0.5+16.0)
+        for j in laid {
+            if runs[j].side!=side || runs[j].lo>runs[i].hi || runs[i].lo>runs[j].hi { continue }
+            lane=std.f64.max(lane,runs[j].lane*side+TRACK+std.f64.max(runs[i].chip_w,runs[j].chip_w)*0.5)
+        }
+        runs[i].lane=lane*side
+        laid.push(i)
+    }
+    // Several loops on one side of a box leave it in the order that keeps them from crossing.
+    for i in 0..n {
+        for side in [-1.0f64,1.0] {
+            let here=Vec.new<u64>()
+            for j in 0..runs.len() {
+                if runs[j].way!=1 || runs[j].side!=side || (runs[j].from!=i && runs[j].to!=i) { continue }
+                let other=if runs[j].from==i {runs[j].to} else {runs[j].from}
+                let up=cells[other].rank<cells[i].rank
+                let key=if up {0.0-1.0e6+std.f64.abs(runs[j].lane)} else {1.0e6-std.f64.abs(runs[j].lane)}
+                let at_=here.len()
+                while at_>0 {
+                    let o=here[at_-1]
+                    let far=if runs[o].from==i {runs[o].to} else {runs[o].from}
+                    let o_up=cells[far].rank<cells[i].rank
+                    let o_key=if o_up {0.0-1.0e6+std.f64.abs(runs[o].lane)} else {1.0e6-std.f64.abs(runs[o].lane)}
+                    if o_key<=key { break }
+                    at_-=1
+                }
+                here.insert(at_,j) catch { _ => here.push(j) }
+            }
+            let flat_side=figs[i].form=="box" || figs[i].form=="round"
+            let room=ax.along(figs[i].w,figs[i].h)-52.0
+            let pitch=if here.len()<2 || !flat_side {0.0} else {std.f64.min(22.0,std.f64.max(0.0,room)/(here.len()-1).to_f64())}
+            for k in 0..here.len() {
+                let slot=(k.to_f64()-(here.len()-1).to_f64()*0.5)*pitch
+                if runs[here[k]].from==i { runs[here[k]].slot_from=slot } else { runs[here[k]].slot_to=slot }
+            }
+        }
+    }
+
+    // Each gap between ranks gives every turn its own level, and room for the labels seated in it.
+    let gap_before=Vec.filled<f64>(depth,0.0)
+    let gap_after=Vec.filled<f64>(depth,0.0)
+    let gap_plain=Vec.filled<f64>(depth,64.0)
+    let gap_levels=Vec.filled<u64>(depth,0)
+    for g in 0..depth {
+        let picked=Vec.new<u64>()
+        for i in 0..hops.len() { if hops[i].gap==g { picked.push(i) } }
+        if picked.is_empty() { continue }
+        let nets=0u64
+        for i in picked {
+            hops[i].net=NOBODY
+            if straight(hops[i]) { continue }
+            for j in picked {
+                if j>=i || straight(hops[j]) { continue }
+                let same_run_side=runs[hops[i].run].back==runs[hops[j].run].back
+                let joined=same_run_side && ((hops[i].top==hops[j].top && cells[hops[i].top].node!=NOBODY) || (hops[i].bottom==hops[j].bottom && cells[hops[i].bottom].node!=NOBODY))
+                if joined { hops[i].net=hops[j].net; break }
+            }
+            if hops[i].net==NOBODY { hops[i].net=nets; nets+=1 }
+        }
+        // Nets joined through a later hop fold into one.
+        for i in picked {
+            for j in picked {
+                if straight(hops[i]) || straight(hops[j]) || hops[i].net==hops[j].net { continue }
+                let same_run_side=runs[hops[i].run].back==runs[hops[j].run].back
+                let joined=same_run_side && ((hops[i].top==hops[j].top && cells[hops[i].top].node!=NOBODY) || (hops[i].bottom==hops[j].bottom && cells[hops[i].bottom].node!=NOBODY))
+                if !joined { continue }
+                let (keep,drop)=(std.num.min(hops[i].net,hops[j].net),std.num.max(hops[i].net,hops[j].net))
+                for k in picked { if hops[k].net==drop { hops[k].net=keep } }
+            }
+        }
+        let from=Vec.filled<f64>(nets,1.0e9)
+        let to=Vec.filled<f64>(nets,0.0-1.0e9)
+        for i in picked {
+            if straight(hops[i]) { continue }
+            let net=hops[i].net
+            from[net]=std.f64.min(from[net],std.f64.min(hops[i].a,hops[i].b))
+            to[net]=std.f64.max(to[net],std.f64.max(hops[i].a,hops[i].b))
+        }
+        let colour=Vec.filled<u64>(nets,NOBODY)
+        let count=0u64
+        for round in 0..nets {
+            let next=NOBODY
+            for net in 0..nets {
+                if colour[net]!=NOBODY || from[net]>to[net] { continue }
+                if next==NOBODY || from[net]<from[next] { next=net }
+            }
+            if next==NOBODY { break }
+            let level=0u64
+            let clash=true
+            while clash {
+                clash=false
+                for net in 0..nets {
+                    if colour[net]==level && from[net]<to[next]-1.0 && from[next]<to[net]-1.0 { clash=true }
+                }
+                if clash { level+=1 }
+            }
+            colour[next]=level
+            count=std.num.max(count,level+1)
+        }
+        let best=Vec.new<u64>()
+        let least=std.u64.MAX
+        for order in orders(count) {
+            let levels=Vec.filled<u64>(nets,0)
+            for net in 0..nets { if colour[net]!=NOBODY { levels[net]=order[colour[net]] } }
+            let found=crossings(hops,picked,levels)
+            if found<least { least=found; best=move levels }
+        }
+        gap_levels[g]=count
+        for i in picked {
+            if straight(hops[i]) { continue }
+            hops[i].level=best[hops[i].net]
+            let run=runs[hops[i].run]
+            if !hops[i].last || run.chip_w<=0.0 { continue }
+            // The stretch of the turn that belongs to this link alone.
+            let from_=std.f64.min(hops[i].a,hops[i].b)
+            let to_=std.f64.max(hops[i].a,hops[i].b)
+            for j in picked {
+                if j==i || straight(hops[j]) || hops[j].net!=hops[i].net { continue }
+                let (lo,hi)=(std.f64.min(hops[j].a,hops[j].b),std.f64.max(hops[j].a,hops[j].b))
+                if hi<=from_+1.0 || lo>=to_-1.0 { continue }
+                if lo<=from_+1.0 { from_=std.f64.min(to_,hi) } else { to_=std.f64.max(from_,lo) }
+            }
+            // The label sits by the fork, where the choice is made.
+            let chip=ax.across(run.chip_w,run.chip_h)
+            let fork=if run.back {hops[i].b} else {hops[i].a}
+            let away=if (hops[i].a+hops[i].b)*0.5>fork {1.0} else {-1.0}
+            let edge=std.f64.min(BEND+8.0+chip*0.5,(to_-from_)*0.5)
+            hops[i].seat=std.f64.max(from_+edge,std.f64.min(to_-edge,fork+away*(BEND+16.0+chip*0.5)))
+            hops[i].fits=to_-from_>=seat_need(chip)-6.0
+        }
+    }
+    // The labels of one fork sit alike: on its arms when each fits there, and otherwise on the
+    // last straight run into each box. A run that two links share never carries a label.
+    for g in 0..depth {
+        let picked=Vec.new<u64>()
+        for i in 0..hops.len() { if hops[i].gap==g { picked.push(i) } }
+        for i in picked {
+            let run=runs[hops[i].run]
+            let extent=ax.along(run.chip_w,run.chip_h)
+            let heads_down=!run.back
+            if straight(hops[i]) {
+                if !hops[i].last || extent<=0.0 { continue }
+                // A straight run that other links branch from carries its label clear of the branch.
+                let parts=false
+                let meets=false
+                for j in picked {
+                    if straight(hops[j]) || runs[hops[j].run].back!=run.back { continue }
+                    if hops[j].top==hops[i].top { parts=true }
+                    if hops[j].bottom==hops[i].bottom { meets=true }
+                }
+                let need=BEND+extent+CLEAR*2.0
+                if parts {
+                    hops[i].zone=4
+                    gap_after[g]=std.f64.max(gap_after[g],need+(if heads_down {HEAD+4.0} else {6.0}))
+                } else if meets {
+                    hops[i].zone=5
+                    gap_before[g]=std.f64.max(gap_before[g],need+(if heads_down {6.0} else {HEAD+4.0}))
+                } else {
+                    hops[i].zone=3
+                    gap_plain[g]=std.f64.max(gap_plain[g],extent+CLEAR*2.0+HEAD+22.0)
+                }
+                continue
+            }
+            gap_before[g]=std.f64.max(gap_before[g],if heads_down {30.0} else {BEND+HEAD+14.0})
+            gap_after[g]=std.f64.max(gap_after[g],if heads_down {BEND+HEAD+14.0} else {30.0})
+            if !hops[i].last || extent<=0.0 { continue }
+            let arms=hops[i].fits
+            let joined_end=false
+            let joined_start=false
+            for j in picked {
+                if j==i || runs[hops[j].run].back!=run.back { continue }
+                let (same_top,same_bottom)=(hops[j].top==hops[i].top && cells[hops[i].top].node!=NOBODY,hops[j].bottom==hops[i].bottom && cells[hops[i].bottom].node!=NOBODY)
+                if same_bottom { if heads_down {joined_end=true} else {joined_start=true} }
+                if same_top { if heads_down {joined_start=true} else {joined_end=true} }
+                let fork=if heads_down {same_top} else {same_bottom}
+                if fork && hops[j].last && runs[hops[j].run].chip_w>0.0 && !hops[j].fits { arms=false }
+            }
+            if (arms && hops[i].fits) || (joined_end && (joined_start || hops[i].fits)) {
+                hops[i].zone=3
+                gap_before[g]=std.f64.max(gap_before[g],extent*0.5+16.0)
+                gap_after[g]=std.f64.max(gap_after[g],extent*0.5+16.0)
+                continue
+            }
+            let below=if joined_end {!heads_down} else {heads_down}
+            hops[i].zone=if below {2} else {1}
+            let need=BEND+extent+CLEAR*2.0+(if below==heads_down {HEAD+4.0} else {6.0})
+            if below { gap_after[g]=std.f64.max(gap_after[g],need) } else { gap_before[g]=std.f64.max(gap_before[g],need) }
+        }
+    }
+    for run in runs {
+        if run.way!=3 { continue }
+        gap_plain[run.lo]=std.f64.max(gap_plain[run.lo],96.0)
+    }
+
+    let thick=Vec.filled<f64>(depth,0.0)
+    for i in 0..n { thick[cells[i].rank]=std.f64.max(thick[cells[i].rank],ax.along(figs[i].w,figs[i].h)) }
+    let top=Vec.filled<f64>(depth,0.0)
+    let turn_m=Vec.filled<f64>(depth,0.0)
+    for r in 0..depth {
+        let turned=if gap_levels[r]>0 {gap_before[r]+(gap_levels[r]-1).to_f64()*TRACK+gap_after[r]} else {0.0}
+        let gap=std.f64.max(gap_plain[r],turned)
+        turn_m[r]=top[r]+thick[r]+gap_before[r]+(gap-turned)*0.4
+        if r+1<depth { top[r+1]=top[r]+thick[r]+gap }
+    }
+    let mid_m=Vec.filled<f64>(n,0.0)
+    for i in 0..n { mid_m[i]=top[cells[i].rank]+thick[cells[i].rank]*0.5 }
+    for hop in mut hops { hop.m=turn_m[hop.gap]+hop.level.to_f64()*TRACK }
+
+    // Unit vectors of the abstract axes on the page: toward the next rank, and across the flow.
+    let (down_x,down_y)=ax.place(0.0,1.0)
+    let (side_x,side_y)=ax.place(1.0,0.0)
+    let arrival=Vec.filled<u64>(n,std.u64.MAX)
+    let step=0u64
+    if n>0 && !scene.edges.is_empty() { arrival[scene.edges[0].from.index()]=0 }
+    let low_x=1.0e9f64
+    let low_y=1.0e9f64
+    let high_x=0.0-1.0e9f64
+    let high_y=0.0-1.0e9f64
+    for e in 0..scene.edges.len() {
+        let edge=scene.edges[e]
+        let run=runs[e]
+        if arrival[run.from]==std.u64.MAX { arrival[run.from]=step }
+        step+=1
+        if arrival[run.to]==std.u64.MAX { arrival[run.to]=step }
+        if !run.shown { continue }
+        let (a,b)=(run.from,run.to)
+        let trail=Vec.new<(f64,f64)>()
+        let seat=(0.0f64,0.0f64)
+        let seated=false
+        if run.way==0 {
+            let (first,last)=(run.cells[0],run.cells[run.cells.len()-1])
+            let (start,end)=(ports[port_slot(first,true,run.back)],ports[port_slot(last,false,run.back)])
+            trail.push((start,mid_m[first]+reach(figs[first],down_x,down_y,start-cells[first].c)))
+            for hop in hops {
+                if hop.run!=e { continue }
+                let (above,below)=(top[hop.gap]+thick[hop.gap],top[hop.gap+1])
+                let heads_down=!run.back
+                if straight(hop) {
+                    let (first_turn,last_turn)=(turn_m[hop.gap],turn_m[hop.gap]+(std.num.max(1u64,gap_levels[hop.gap])-1).to_f64()*TRACK)
+                    if hop.zone==3 { seat=(hop.a,(above+below+(if heads_down {0.0-HEAD} else {HEAD}))*0.5); seated=true }
+                    else if hop.zone==4 { seat=(hop.a,(last_turn+BEND+below-(if heads_down {HEAD+4.0} else {6.0}))*0.5); seated=true }
+                    else if hop.zone==5 { seat=(hop.a,(above+(if heads_down {6.0} else {HEAD+4.0})+first_turn-BEND)*0.5); seated=true }
+                    continue
+                }
+                trail.push((hop.a,hop.m))
+                trail.push((hop.b,hop.m))
+                if hop.zone==1 {
+                    let from=above+(if heads_down {6.0} else {HEAD+4.0})
+                    seat=(hop.a,(from+hop.m-BEND)*0.5)
+                    seated=true
+                } else if hop.zone==2 {
+                    let to=below-(if heads_down {HEAD+4.0} else {6.0})
+                    seat=(hop.b,(hop.m+BEND+to)*0.5)
+                    seated=true
+                } else if hop.zone==3 { seat=(hop.seat,hop.m); seated=true }
+            }
+            trail.push((end,mid_m[last]-reach(figs[last],0.0-down_x,0.0-down_y,end-cells[last].c)))
+            if run.back {
+                let turned=Vec.new<(f64,f64)>()
+                let i=trail.len()
+                while i>0 { i-=1; turned.push(trail[i]) }
+                trail=move turned
+            }
+        } else if run.way==1 {
+            let side=run.side
+            let (ma,mb)=(mid_m[a]+run.slot_from,mid_m[b]+run.slot_to)
+            trail.push((cells[a].c+side*reach(figs[a],side_x*side,side_y*side,run.slot_from),ma))
+            trail.push((run.lane,ma))
+            trail.push((run.lane,mb))
+            trail.push((cells[b].c+side*reach(figs[b],side_x*side,side_y*side,run.slot_to),mb))
+            seat=(run.lane,(ma+mb)*0.5)
+            seated=run.chip_w>0.0
+        } else if run.way==2 {
+            let edge_c=cells[a].c+reach(figs[a],side_x,side_y,0.0)
+            let out=edge_c+40.0
+            let lift=std.f64.min(20.0,ax.along(figs[a].w,figs[a].h)*0.5-14.0)
+            trail.push((cells[a].c+reach(figs[a],side_x,side_y,0.0-lift),mid_m[a]-lift))
+            trail.push((out,mid_m[a]-lift))
+            trail.push((out,mid_m[a]+lift))
+            trail.push((cells[a].c+reach(figs[a],side_x,side_y,lift),mid_m[a]+lift))
+            seat=(out+CLEAR+4.0+ax.across(run.chip_w,run.chip_h)*0.5,mid_m[a])
+            seated=run.chip_w>0.0
+        } else {
+            let heading=if cells[b].c>cells[a].c {1.0} else {-1.0}
+            let (left,right)=(std.f64.min(cells[a].c,cells[b].c),std.f64.max(cells[a].c,cells[b].c))
+            let blocked=false
+            for other in boxes[run.lo] { if cells[other].c>left+1.0 && cells[other].c<right-1.0 { blocked=true } }
+            if blocked {
+                let under=top[run.lo]+thick[run.lo]+48.0
+                trail.push((cells[a].c,mid_m[a]+reach(figs[a],down_x,down_y,0.0)))
+                trail.push((cells[a].c,under))
+                trail.push((cells[b].c,under))
+                trail.push((cells[b].c,mid_m[b]+reach(figs[b],down_x,down_y,0.0)))
+                seat=((cells[a].c+cells[b].c)*0.5,under)
+            } else {
+                trail.push((cells[a].c+heading*reach(figs[a],side_x*heading,side_y*heading,0.0),mid_m[a]))
+                trail.push((cells[b].c-heading*reach(figs[b],0.0-side_x*heading,0.0-side_y*heading,0.0),mid_m[b]))
+                seat=((trail[0].0+trail[1].0)*0.5,mid_m[a])
+            }
+            seated=run.chip_w>0.0
+        }
+        let link=Link {path:[],tail:head_name(edge.head_from),head:head_name(edge.head_to),dashed:edge.line is .Dotted,thick:edge.line is .Thick,step,from:a,to:b,bend:BEND}
+        for p in unbend(trail) {
+            let (x,y)=ax.place(p.0,p.1)
+            link.path.push((x,y))
+            low_x=std.f64.min(low_x,x); high_x=std.f64.max(high_x,x)
+            low_y=std.f64.min(low_y,y); high_y=std.f64.max(high_y,y)
+        }
+        if seated && run.chip_w>0.0 {
+            let (x,y)=ax.place(seat.0,seat.1)
+            link.x=x
+            link.y=y
+            link.lines=edge.label_lines.clone()
+            link.seat_w=run.chip_w
+            link.seat_h=run.chip_h
+            low_x=std.f64.min(low_x,x-run.chip_w*0.5); high_x=std.f64.max(high_x,x+run.chip_w*0.5)
+            low_y=std.f64.min(low_y,y-run.chip_h*0.5); high_y=std.f64.max(high_y,y+run.chip_h*0.5)
+        }
+        graph.links.push(move link)
+    }
+    for i in 0..n {
+        let (x,y)=ax.place(cells[i].c,mid_m[i])
+        figs[i].x=x-figs[i].w*0.5
+        figs[i].y=y-figs[i].h*0.5
+        figs[i].step=if arrival[i]==std.u64.MAX {0} else {arrival[i]}
+        low_x=std.f64.min(low_x,figs[i].x); high_x=std.f64.max(high_x,figs[i].x+figs[i].w)
+        low_y=std.f64.min(low_y,figs[i].y-4.0); high_y=std.f64.max(high_y,figs[i].y+figs[i].h+12.0)
+    }
+    let (shift_x,shift_y)=((low_x+high_x)*0.5,low_y)
+    for figure in mut figs { figure.x-=shift_x; figure.y-=shift_y }
+    for link in mut graph.links {
+        link.x-=shift_x
+        link.y-=shift_y
+        for p in mut link.path { p.0-=shift_x; p.1-=shift_y }
+    }
+    graph.figures=move figs
+    (high_x-low_x,high_y-low_y)
+}

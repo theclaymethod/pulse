@@ -1,0 +1,324 @@
+namespace bloodshot.pulse
+
+/// The outline of a box that is not a rectangle. A flag starts at its notch, the one point that
+/// sees every other, so it fills as a fan.
+priv fn corners(f:Figure)->Vec<ui.canvas.Pt> {
+    let (x,y,r,b)=(f.x,f.y,f.x+f.w,f.y+f.h)
+    let cut=std.f64.min(f.w*0.22,f.h*0.5)
+    if f.form=="diamond" { return [at(f.x+f.w*0.5,y),at(r,y+f.h*0.5),at(f.x+f.w*0.5,b),at(x,y+f.h*0.5)] }
+    if f.form=="hexagon" { return [at(x+cut,y),at(r-cut,y),at(r,y+f.h*0.5),at(r-cut,b),at(x+cut,b),at(x,y+f.h*0.5)] }
+    if f.form=="lean" { return [at(x+cut,y),at(r,y),at(r-cut,b),at(x,b)] }
+    if f.form=="leanback" { return [at(x,y),at(r-cut,y),at(r,b),at(x+cut,b)] }
+    if f.form=="trapezoid" { return [at(x+cut,y),at(r-cut,y),at(r,b),at(x,b)] }
+    if f.form=="funnel" { return [at(x,y),at(r,y),at(r-cut,b),at(x+cut,b)] }
+    if f.form=="flag" { return [at(x+cut*0.7,y+f.h*0.5),at(x,y),at(r,y),at(r,b),at(x,b)] }
+    []
+}
+
+/// A polygon with eased corners, as a shape to fill. Its outline is stroked with the same bend,
+/// so the fill and the line agree.
+priv fn softened(shape:Vec<ui.canvas.Pt>,soft:f64)->Vec<ui.canvas.Pt> {
+    let out=Vec.new<ui.canvas.Pt>()
+    let n=shape.len()
+    for i in 0..n {
+        let (p,v,q)=(shape[(i+n-1)%n],shape[i],shape[(i+1)%n])
+        let (vx,vy)=(v.x.to_f64(),v.y.to_f64())
+        let (ax,ay,bx,by)=(p.x.to_f64()-vx,p.y.to_f64()-vy,q.x.to_f64()-vx,q.y.to_f64()-vy)
+        let (la,lb)=(std.f64.hypot(ax,ay),std.f64.hypot(bx,by))
+        let trim=std.f64.min(soft,std.f64.min(la,lb)*0.48)
+        if trim<0.5 { out.push(v); continue }
+        let (sx,sy,ex,ey)=(vx+ax/la*trim,vy+ay/la*trim,vx+bx/lb*trim,vy+by/lb*trim)
+        for k in 0..4 {
+            let u=k.to_f64()/3.0
+            let (s,m,e)=((1.0-u)*(1.0-u),2.0*u*(1.0-u),u*u)
+            out.push(at(s*sx+m*vx+e*ex,s*sy+m*vy+e*ey))
+        }
+    }
+    out
+}
+
+priv fn span(points:Vec<(f64,f64)>)->f64 {
+    let total=0.0f64
+    for i in 1..points.len() { total+=std.f64.hypot(points[i].0-points[i-1].0,points[i].1-points[i-1].1) }
+    total
+}
+/// The whole length of a link, across the gap its label leaves.
+priv fn Link.span(link:Link)->f64 {
+    if link.rest.is_empty() { return span(link.path) }
+    let (a,b)=(link.path[link.path.len()-1],link.rest[0])
+    span(link.path)+std.f64.hypot(b.0-a.0,b.1-a.1)+span(link.rest)
+}
+priv fn Link.tip(link:Link)->((f64,f64),(f64,f64)) {
+    let last=if link.rest.len()>1 {link.rest} else {link.path}
+    (last[last.len()-1],last[last.len()-2])
+}
+
+priv fn stretch(mut pen:bloodshot.Sketch,points:Vec<(f64,f64)>,bend:f64,from:f64,to:f64,style:ui.canvas.StrokeStyle) {
+    let whole=span(points)
+    if points.len()<2 || whole<0.5 || to<=0.5 || from>=whole-0.5 || to-from<0.5 { return }
+    let route=Vec.new<ui.canvas.Pt>()
+    for p in points { route.push(at(p.0,p.1)) }
+    pen.path(route.view_of(),bloodshot.PathTrimOptions {fillet_radius:bend.to_f32(),start:(std.f64.max(0.0,from)/whole).to_f32(),end:(std.f64.min(to,whole)/whole).to_f32()},style)
+}
+/// Draws a link between two distances along it. The line skips the gap its label sits in.
+priv fn Link.draw(link:Link,mut pen:bloodshot.Sketch,from:f64,to:f64,style:ui.canvas.StrokeStyle) {
+    stretch(mut pen,link.path,link.bend,from,to,style)
+    if link.rest.len()<2 { return }
+    let lead=link.span()-span(link.rest)
+    stretch(mut pen,link.rest,link.bend,from-lead,to-lead,style)
+}
+
+/// The mark that ends a line. An arrow is a filled dart, and the line stops inside its notch.
+priv fn finish(mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch,tip:(f64,f64),from:(f64,f64),form:str,size:f64,width:f64,ink:ui.Color) {
+    if form.is_empty() || size<1.0 { return }
+    let (dx,dy)=(tip.0-from.0,tip.1-from.1)
+    let length=std.f64.max(0.01,std.f64.hypot(dx,dy))
+    let (ux,uy)=(dx/length,dy/length)
+    if form=="circle" { disc(mut pen,tip.0-ux*size*0.36,tip.1-uy*size*0.36,size*0.44,ink); return }
+    if form=="arrow" {
+        let half=size*0.4
+        let dart:Vec<ui.canvas.Pt> = [at(tip.0,tip.1),at(tip.0-ux*size-uy*half,tip.1-uy*size+ux*half),at(tip.0-ux*size*0.76,tip.1-uy*size*0.76),at(tip.0-ux*size+uy*half,tip.1-uy*size-ux*half)]
+        stage.fill_polygon(dart.view_of(),ink,1.0)
+        return
+    }
+    let back=if form=="cross" {size*0.45} else {size*0.9}
+    for side in [-1.0f64,1.0] {
+        let x=tip.0-ux*back+uy*side*back*0.55
+        let y=tip.1-uy*back-ux*side*back*0.55
+        let style=ui.canvas.StrokeStyle {ink,width:width.to_f32(),caps:ui.CAP_ROUND}
+        if form=="cross" { pen.line(at(x,y),at(2.0*tip.0-x,2.0*tip.1-y),style) }
+        else { pen.line(at(tip.0,tip.1),at(x,y),style) }
+    }
+}
+/// How much shorter a line is drawn than its path, so it ends inside its mark.
+priv fn setback(form:str,size:f64)->f64 { if form=="arrow" {size*0.8} else if form=="circle" {size*0.7} else {0.0} }
+
+priv fn link_shift(graph:Graph,link:Link,turns:Vec<Turn>,frame:f64,start:f64,pace:f64,swap:f64)->Shift {
+    let own=link.id!=NOBODY
+    let a=if own {link.id} else {link.from}
+    let b=if own {NOBODY} else {link.to}
+    let rest=if own {graph.rest(a)} else {link_state(graph.rest(a),graph.rest(b))}
+    standing(turns,a,b,graph.rest(a),graph.rest(b),frame,swap) ?? arriving(frame,start,pace*1.55,rest,swap)
+}
+
+/// A person in a sequence stays in view while a message to or from them has the light.
+priv fn spoken_to(graph:Graph,turns:Vec<Turn>,who:u64,frame:f64,swap:f64)->f64 {
+    let most=0.0f64
+    for link in graph.links {
+        if link.id==NOBODY || (link.from!=who && link.to!=who) { continue }
+        if standing(turns,link.id,NOBODY,graph.rest(link.id),DONE,frame,swap) is .Some(shift) { most=std.f64.max(most,shift.heat()) }
+    }
+    most
+}
+
+/// Text at `a` of its strength over `ground`. The check reads text from 0.85 up, so text holds just
+/// below that until it stands clear of what is behind it.
+priv fn clear_ink(ink:ui.Color,ground:ui.Color,pt:f64,a:f64)->ui.Color {
+    let shown=tint(ink,a)
+    let show=shown.a.to_f64()
+    if show<0.85 { return shown }
+    let behind=luminance(ground)
+    let seen=behind*(1.0-show)+luminance(ink)*show
+    let ratio=(std.f64.max(seen,behind)+0.05)/(std.f64.min(seen,behind)+0.05)
+    if ratio>=(if pt>=24.0 {3.3} else {4.9}) {shown} else {shown.with_alpha(0.84)}
+}
+
+/// How far a box stands off the page in each state, in points at full size. The light lifts a box.
+priv fn lift_of(state:u64)->f64 { if state==ACTIVE {8.0} else if state==DONE {4.0} else {0.0} }
+
+/// Paints a sketch and starts a fresh one. A canvas holds 256 strokes, and a large diagram needs more.
+priv fn flush(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch,key:str) {
+    if pen.n==0 { return }
+    let done=pen
+    view.canvas(key,ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(done,mut c)})
+    pen=bloodshot.Sketch.new()
+}
+
+/// Draws a diagram in the order its links are written. Each link runs from its source and the box it
+/// feeds arrives as the line reaches it. The theme's state looks color both the reveal and `focus`.
+priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,turns:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
+    let pace=unfold(graph.steps,until-born)/graph.steps.to_f64()
+    let goal=Aim {}
+    let scale=graph.pt/GRAPH_PT
+    let fine=std.f64.max(0.8,std.f64.min(1.15,scale))
+    let quiet_ink=legible(toned(th,ui.Color.mix_srgb(th.page,th.ink,0.8),th.muted),th.page,th.ink)
+    let label=face(graph.note,th.text,quiet_ink)
+    let swap=th.state_frames
+    let beam=legible(th.looks[ACTIVE].edge,th.page,th.ink)
+    let noted=ui.Color.mix_srgb(th.page,th.looks[ACTIVE].stroke,0.14)
+    let dark=luminance(th.page)<0.2
+    let hairline=std.f64.max(1.5,th.stroke*0.6)
+    let rails=bloodshot.Sketch.new()
+    for fence in graph.fences {
+        let u=ease(frame+1.0,born+pace*fence.step.to_f64(),10.0)
+        if u<=0.0 { continue }
+        let rule=ui.canvas.StrokeStyle {ink:fg(th,0.28*g),width:hairline.to_f32()}
+        rails.round_rect(box(fence.x,fence.y,fence.w,fence.h),std.f64.min(16.0,th.radius+6.0).to_f32(),(0.0,u.to_f32()),rule)
+        for cut in fence.cuts { rails.line(at(fence.x,cut.0),at(fence.x+fence.w*u,cut.0),ui.canvas.StrokeStyle {dash_period:14.0,dash_duty:0.5,..rule}) }
+    }
+    for link in graph.links {
+        if !link.faint || link.path.len()<2 { continue }
+        let u=ease(frame+1.0,born+pace*link.step.to_f64()-pace*0.7,std.f64.max(8.0,pace*0.9))
+        if u<=0.0 { continue }
+        let (a,b)=(link.path[0],link.path[1])
+        rails.line(at(a.0,a.1),at(a.0+(b.0-a.0)*u,a.1+(b.1-a.1)*u),ui.canvas.StrokeStyle {ink:fg(th,0.24*g),width:hairline.to_f32()})
+    }
+    flush(mut view,mut stage,mut rails,"${ck}rails")
+
+    let lines=bloodshot.Sketch.new()
+    // The lit line is drawn over the lines it shares a stem with.
+    for layer in 0..2 {
+        for link in graph.links {
+            if link.faint || link.path.len()<2 { continue }
+            let start=born+pace*link.step.to_f64()-(if link.step>0 {pace*0.55} else {0.0})
+            let u=ease(frame,start,std.f64.min(18.0,std.f64.max(8.0,pace*0.8)))
+            if u<=0.0 { continue }
+            let shift=link_shift(graph,link,turns,frame,start,pace,swap*1.6)
+            if (shift.now==ACTIVE || shift.was==ACTIVE)!=(layer==1) { continue }
+            let lighting=shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE && shift.u<1.0
+            let look=if lighting {th.looks[shift.was]} else {shift.look(th)}
+            let lit=th.looks[ACTIVE]
+            let weight=(if link.thick {th.stroke+4.0} else {th.stroke+1.0})*fine
+            let width=weight*(0.6+0.4*look.width)
+            let ink=tint(ui.Color.mix_srgb(th.page,look.edge,(if shift.was==ENTER {1.0} else {look.opacity}).to_f32()),g)
+            let size=std.f64.max(HEAD*scale,width*3.4)
+            let whole=link.span()
+            let reached=u*(whole-setback(link.head,size))
+            let dash=if link.dashed {(14.0*fine).to_f32()} else {0.0f32}
+            let style=ui.canvas.StrokeStyle {ink,width:width.to_f32(),dash_period:dash,dash_duty:if link.dashed {0.55f32} else {1.0f32}}
+            link.draw(mut lines,setback(link.tail,size),reached,style)
+            let (tip,before)=link.tip()
+            let head_ink=ink
+            // The head opens as the line closes the last of the distance.
+            let head_size=size*unit(1.0-(1.0-u)*whole/(size*1.5))
+            if lighting {
+                // The light runs down the line and lands on the head before the box takes it.
+                let run=shift.u*whole
+                let bright=tint(lit.edge,g)
+                let lit_width=weight*(0.6+0.4*lit.width)
+                link.draw(mut lines,setback(link.tail,size),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:bright,width:lit_width.to_f32(),dash_period:dash,dash_duty:style.dash_duty})
+                let spark=tint(ui.Color.mix_srgb(lit.edge,th.ink,0.35),g*(1.0-shift.u))
+                link.draw(mut lines,std.f64.max(0.0,run-46.0*scale),std.f64.min(run,whole-setback(link.head,size)),ui.canvas.StrokeStyle {ink:spark,width:(lit_width+2.0).to_f32(),caps:ui.CAP_ROUND})
+                let landed=ease(shift.u,0.82,0.18)
+                head_ink=tint(ui.Color.mix_srgb(ui.Color.mix_srgb(th.page,look.edge,look.opacity.to_f32()),lit.edge,landed.to_f32()),g)
+                head_size=std.f64.max(HEAD*scale,(weight*(0.6+0.4*(look.width+(lit.width-look.width)*landed)))*3.4)
+            }
+            finish(mut stage,mut lines,tip,before,link.head,head_size,width,head_ink)
+            finish(mut stage,mut lines,link.path[0],link.path[1],link.tail,head_size,width,head_ink)
+            if shift.heat()>0.5 { goal=Aim {x:tip.0,y:tip.1} }
+        }
+    }
+    flush(mut view,mut stage,mut lines,"${ck}links")
+
+    let edges=bloodshot.Sketch.new()
+    let spilled=0u64
+    for i in 0..graph.figures.len() {
+        let f=graph.figures[i]
+        let start=born+pace*f.step.to_f64()+(if f.step==0 {2.0*i.to_f64()} else {3.0})
+        let held=if f.step==0 {0.0} else {pace}
+        // A box takes the light a moment after its line does, so the light is seen to arrive.
+        let shift=standing(turns,f.id,NOBODY,graph.rest(f.id),DONE,frame-swap*1.1,swap) ?? arriving(frame+1.0,start,held,graph.rest(f.id),swap)
+        let look=shift.look(th)
+        let heard=if f.id<graph.people && f.form!="work" {spoken_to(graph,turns,f.id,frame,swap)} else {0.0}
+        if heard>0.0 { look=Look.mix(look,th.looks[DONE],heard) }
+        let a=g*look.opacity*(if shift.was==ENTER {unit((frame+1.0-start)/3.0)} else {1.0})
+        if a<0.004 { continue }
+        if f.form=="work" {
+            slab(mut view,"${ck}work$i",f.x,f.y,f.w,f.h*ease(frame,start,12.0),bloodshot.PanelSpec {radius:5.0,fill:tint(ui.Color.mix_srgb(th.page,th.looks[ACTIVE].edge,0.7),g*unit((frame+1.0-start)/5.0))})
+            continue
+        }
+        let grown=spring(frame+1.0,start,th)
+        let small=th.looks[ENTER].scale
+        let size=small+((if shift.was==ENTER {th.looks[shift.now].scale} else {look.scale})-small)*grown
+        // Taking the light, a box swells a touch past its size and settles back in one motion.
+        if shift.now==ACTIVE && shift.was!=ENTER && shift.was!=ACTIVE {
+            let (from,to)=(th.looks[shift.was].scale,th.looks[ACTIVE].scale)
+            let back=1.0+1.6*th.bounce
+            let past=shift.u-1.0
+            size=if std.f64.abs(to-from)<0.004 {to+(0.012+0.02*th.bounce)*2.2*std.f64.sin(std.f64.PI*shift.u)*(1.0-shift.u)}
+                else {from+(to-from)*(1.0+(back+1.0)*past*past*past+back*past*past)}
+        }
+        let (w,h)=(f.w*size,f.h*size)
+        let here=Figure {x:f.x+(f.w-w)*0.5,y:f.y+(f.h-h)*0.5,w,h,..f.clone()}
+        if shift.heat()>0.5 && !turns.is_empty() && frame>=turns[0].frame { goal=Aim {x:f.x+f.w*0.5,y:f.y+f.h*0.5} }
+        let fill=tint(look.fill,a)
+        let edge=tint(look.stroke,a)
+        let outline_w=(th.stroke*look.width*fine).to_f32()
+        let note=f.form=="note"
+        let lift=if note || th.idiom==.Wobbly {0.0} else {(lift_of(shift.was)+(lift_of(shift.now)-lift_of(shift.was))*shift.u)*scale*grown}
+        let ledge=tint(if dark {ui.Color.srgb(0u8,0u8,0u8,1.0)} else {th.ink},a*(if dark {0.34} else {0.13}))
+        let shape=corners(here)
+        if !shape.is_empty() {
+            let soft=if f.form=="flag" {0.0} else {softness(w,h)}
+            if lift>0.5 {
+                let under=softened(corners(Figure {y:here.y+lift,..here.clone()}),soft)
+                stage.fill_polygon(under.view_of(),ledge,1.0)
+            }
+            let body=softened(shape,soft)
+            stage.fill_polygon(body.view_of(),fill,1.0)
+            if th.idiom==.Wobbly {
+                for k in 0..shape.len() {
+                    let (p,q)=(shape[k],shape[(k+1)%shape.len()])
+                    hand_line(mut edges,p.x.to_f64(),p.y.to_f64(),q.x.to_f64(),q.y.to_f64(),outline_w.to_f64(),edge)
+                }
+            } else { edges.path(shape.view_of(),bloodshot.PathTrimOptions {closed:true,fillet_radius:soft.to_f32()},ui.canvas.StrokeStyle {ink:edge,width:outline_w}) }
+        } else {
+            let radius=if f.form=="pill" || f.form=="circle" {h*0.5} else if f.form=="round" {std.f64.min(h*0.5,std.f64.max(th.radius+6.0,h*0.24))} else if f.form=="store" {std.f64.min(20.0,h*0.2)} else if note {std.f64.min(10.0,th.radius)} else {std.f64.min(th.radius,h*0.3)}
+            if !note && th.idiom!=.Wobbly { slab(mut view,"${ck}ledge$i",here.x,here.y,w,h+lift,bloodshot.PanelSpec {radius:radius.to_f32(),fill:tint(ledge,unit(lift/(2.0*scale)))}) }
+            let spec=bloodshot.PanelSpec {radius:radius.to_f32(),fill:if note {tint(noted,a)} else {fill},border:edge,border_w:if note {0.0f32} else {outline_w}}
+            // A hand-drawn outline is square, so a pill or a circle keeps its own.
+            if f.form=="pill" || f.form=="circle" { slab(mut view,"${ck}box$i",here.x,here.y,w,h,spec) }
+            else { bordered(mut view,mut edges,th,"${ck}box$i",here.x,here.y,w,h,spec) }
+            if f.form=="store" { edges.bezier(at(here.x+3.0,here.y+h*0.12),at(here.x+w*0.5,here.y+h*0.34),at(here.x+w-3.0,here.y+h*0.12),ui.canvas.StrokeStyle {ink:edge,width:outline_w}) }
+        }
+        let t=if note {Type {ink:clear_ink(legible(label.ink,noted,readable(th,noted)),ui.Color.mix_srgb(th.page,noted,a.to_f32()),label.pt,a),..label}} else {face(graph.pt,th.strong,look.ink(th.page,a))}
+        block_text(mut view,mut stage,"${ck}name$i",f.lines,t,f.x+f.w*0.5,f.y+f.h*0.5,f.w)
+        if edges.n>180 { flush(mut view,mut stage,mut edges,"${ck}edges$spilled"); spilled+=1 }
+    }
+    flush(mut view,mut stage,mut edges,"${ck}edges$spilled")
+
+    for i in 0..graph.links.len() {
+        let link=graph.links[i]
+        if link.lines.is_empty() { continue }
+        let start=born+pace*link.step.to_f64()-pace*0.3
+        let shift=link_shift(graph,link,turns,frame,start-pace*0.25,pace,swap*1.6)
+        let look=shift.look(th)
+        let shown=ease(frame+1.0,start,7.0)
+        let a=g*shown*(if shift.was==ENTER {1.0} else {look.opacity})
+        if a<0.004 { continue }
+        let heat=shift.heat().to_f32()
+        let tall=label.pt*LEAD*link.lines.len().to_f64()
+        if link.seat_w>0.0 {
+            // A flowchart label sits on a chip in the gap its line leaves for it.
+            let chip=ui.Color.mix_srgb(th.page,ui.Color.mix_srgb(th.ink,th.looks[ACTIVE].edge,heat),0.1+0.06*heat)
+            let rise=(1.0-shown)*6.0
+            slab(mut view,"${ck}chip$i",link.x-link.seat_w*0.5,link.y-link.seat_h*0.5+rise,link.seat_w,link.seat_h,bloodshot.PanelSpec {radius:(link.seat_h*0.5).to_f32(),fill:tint(chip,a)})
+            let t=Type {ink:clear_ink(legible(ui.Color.mix_srgb(label.ink,beam,heat),chip,th.ink),ui.Color.mix_srgb(th.page,chip,unit(a).to_f32()),label.pt,a),..label}
+            block_text(mut view,mut stage,"${ck}say$i",link.lines,t,link.x,link.y+rise,link.seat_w-12.0)
+            continue
+        }
+        let t=Type {ink:clear_ink(ui.Color.mix_srgb(label.ink,beam,heat),th.page,label.pt,a),..label}
+        let most=0.0f64
+        for row in link.lines { most=std.f64.max(most,wide(row,t)) }
+        block_text(mut view,mut stage,"${ck}say$i",link.lines,t,link.x,link.y,most+8.0)
+    }
+    for i in 0..graph.fences.len() {
+        let fence=graph.fences[i]
+        let a=g*ease(frame+1.0,born+pace*fence.step.to_f64(),8.0)
+        let t=face(graph.note,th.strong,clear_ink(label.ink,th.page,graph.note,a))
+        put(mut view,mut stage,"${ck}group$i",fence.title,fence.x+18.0,fence.y+8.0,fence.w-36.0,t)
+        for j in 0..fence.cuts.len() { put(mut view,mut stage,"${ck}else$i.$j",fence.cuts[j].1,fence.x+18.0,fence.cuts[j].0+8.0,fence.w-36.0,t) }
+    }
+    if !caption.is_empty() {
+        let t=fitted(caption,th.strong,quiet(th,0.8,g*ease(frame,born+6.0,8.0)),[52.0,46.0,40.0],880.0,1)
+        centred_at(mut view,mut stage,"${ck}caption",mid.x,[caption.clone()],t,graph.bottom+48.0)
+    }
+    goal
+}
+/// Rows of text centered on a point.
+priv fn block_text(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,rows:Vec<str>,t:Type,x:f64,y:f64,max_w:f64) {
+    let lead=t.pt*LEAD
+    for i in 0..rows.len() {
+        put(mut view,mut stage,"$key.$i",rows[i],x-std.f64.min(max_w,wide(rows[i],t))*0.5,y-lead*rows.len().to_f64()*0.5+lead*i.to_f64()-t.pt*0.03,max_w,t)
+    }
+}

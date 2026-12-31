@@ -12,19 +12,75 @@ pub struct Theme {
     radius: f64, stroke: f64, bounce: f64, wash: bool,
     muted: ui.Color, panel: ui.Color, rule: ui.Color, tone: f64,
     idiom: Idiom = .Clean, mascot: Mascot = .None,
+    /// Diagram and code parts by state, in the order of STATES, and the frames one takes to change.
+    looks: [Look; 4], state_frames: f64 = 8.0,
+    code_add: ui.Color, code_remove: ui.Color, code_focus: ui.Color,
 }
+
+/// What a design says about one part of one state.
+priv struct Dye { state: u64, part: str, color: ui.Color, amount: f64 = 0.0 }
+priv const LOOK_COLORS: str = "fill stroke edge label"
+priv const CODE_BANDS: str = "code_add code_remove code_focus"
+/// Every token a design can name.
+priv const TOKENS: u64 = 50
+
 
 priv struct Fonts { head: str = "sans", body: str = "sans", weight: f64 = 700.0 }
 
 pub fn Theme.ember() -> Theme {
+    let blank=ui.Color.clear()
+    let look=Look {fill:blank,stroke:blank,edge:blank,label:blank}
     Theme {
+        looks: [look,look,look,look], code_add: blank, code_remove: blank, code_focus: blank,
         page: ui.Color.srgb(15u8,12u8,18u8,1.0), ink: ui.Color.srgb(255u8,246u8,228u8,1.0),
         accent: ui.Color.srgb(146u8,164u8,255u8,1.0), good: ui.Color.srgb(111u8,232u8,191u8,1.0),
         bad: ui.Color.srgb(255u8,98u8,108u8,1.0), warn: ui.Color.srgb(255u8,186u8,81u8,1.0),
         head: ui.FACE_BOLD, strong: ui.FACE_MEDIUM, text: ui.FACE_REGULAR,
         radius: 18.0, stroke: 3.0, bounce: 0.5, wash: true,
         muted: ui.Color.srgb(255u8,246u8,228u8,1.0), panel: ui.Color.srgb(15u8,12u8,18u8,1.0), rule: ui.Color.srgb(255u8,246u8,228u8,1.0), tone: 0.0,
+    }.dressed([])
+}
+
+priv fn dyed(dyes: Vec<Dye>, state: u64, part: str, plain: ui.Color) -> ui.Color {
+    for d in dyes { if d.state==state && d.part==part { return d.color } }
+    plain
+}
+priv fn dosed(dyes: Vec<Dye>, state: u64, part: str, plain: f64) -> f64 {
+    for d in dyes { if d.state==state && d.part==part { return d.amount } }
+    plain
+}
+/// One state: what the design says, and for the rest what it inherits.
+priv fn Theme.look(th: Theme, dyes: Vec<Dye>, state: u64, from: Look) -> Look {
+    let fill=dyed(dyes,state,"fill",from.fill)
+    Look { fill, stroke: dyed(dyes,state,"stroke",from.stroke), edge: dyed(dyes,state,"edge",from.edge), label: dyed(dyes,state,"label",legible(from.label,fill,readable(th,fill))),
+        width: dosed(dyes,state,"width",from.width), scale: dosed(dyes,state,"scale",from.scale), opacity: dosed(dyes,state,"opacity",from.opacity) }
+}
+priv fn readable(th: Theme, ground: ui.Color) -> ui.Color { if contrast(th.ink,ground)>=contrast(th.page,ground) {th.ink} else {th.page} }
+/// Fills in the state looks and the code bands. `idle` starts from `done` and `enter` from `active`,
+/// so a design can name one color and have the rest follow.
+priv fn Theme.dressed(th: Theme, dyes: Vec<Dye>) -> Theme {
+    let own=th.tone>0.5
+    let fill=if own {th.panel} else {ui.Color.mix_srgb(th.page,th.ink,0.07)}
+    let done=th.look(dyes,DONE,Look { fill, stroke: if own {th.rule} else {ui.Color.mix_srgb(th.page,th.ink,0.5)}, edge: lifted(ui.Color.mix_srgb(th.page,th.ink,0.72),th.page,th.ink), label: th.ink })
+    let idle=th.look(dyes,IDLE,Look { opacity: 0.45, ..done })
+    let active=th.look(dyes,ACTIVE,Look { fill: ui.Color.mix_srgb(done.fill,th.accent,0.2), stroke: th.accent, edge: th.accent, label: done.label, width: 1.5, scale: 1.03 })
+    let enter=th.look(dyes,ENTER,Look { scale: 0.88, opacity: 0.0, ..active })
+    let ground=th.code_ground(done)
+    Theme { looks: [idle,enter,active,done],
+        code_add: dyed(dyes,NOBODY,"code_add",code_band(ground,th.good,th.ink)), code_remove: dyed(dyes,NOBODY,"code_remove",code_band(ground,th.bad,th.ink)),
+        code_focus: dyed(dyes,NOBODY,"code_focus",code_band(ground,active.stroke,th.ink)), ..th.clone() }
+}
+/// Code sits on the same surface as a box at rest, as long as the page's ink reads on it.
+pub fn Theme.code_ground(th: Theme, rest: Look) -> ui.Color {
+    if th.tone<=0.5 {ui.Color.mix_srgb(th.page,th.ink,0.04)} else if contrast(th.ink,rest.fill)>=4.6 {rest.fill} else {th.panel}
+}
+/// A band as strong as the code on it allows.
+priv fn code_band(ground: ui.Color, hue: ui.Color, ink: ui.Color) -> ui.Color {
+    for k in [0.18f32,0.12f32,0.06f32] {
+        let m=ui.Color.mix_srgb(ground,hue,k)
+        if contrast(ink,m)>=4.6 { return m }
     }
+    ground
 }
 
 priv fn unthemed(detail: str) -> Issue { Issue { line: 0, detail: detail.clone(), code: "U3" } }
@@ -46,7 +102,32 @@ priv fn number_of(name: str, v: std.json.Value, low: f64, high: f64, range: str)
 }
 
 /// Applies one token. Returns false for a name the screens do not use, so a design can keep other tokens.
-priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts) -> bool fails { Issue } {
+priv fn set_dye(name: str, v: std.json.Value, mut dyes: Vec<Dye>) -> bool fails { Issue } {
+    let blank=ui.Color.clear()
+    if CODE_BANDS.split(" ").contains(name) {
+        let .Some(color)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
+        dyes.push(Dye { state: NOBODY, part: name.clone(), color })
+        return true
+    }
+    let cut=name.split("_")
+    if cut.len()!=2 { return false }
+    let state=state_named(cut[0])
+    if state==NOBODY { return false }
+    let part=cut[1]
+    if LOOK_COLORS.split(" ").contains(part) {
+        let .Some(color)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
+        dyes.push(Dye { state, part: part.clone(), color })
+        return true
+    }
+    let amount=0.0f64
+    if part=="width" { amount=number_of(name,v,0.5,3.0,"0.5 to 3")? }
+    else if part=="scale" { amount=if state==ENTER {number_of(name,v,0.5,1.2,"0.5 to 1.2")?} else {number_of(name,v,0.9,1.1,"0.9 to 1.1")?} }
+    else if part=="opacity" { amount=if state==ENTER {number_of(name,v,0.0,1.0,"0 to 1")?} else if state==IDLE {number_of(name,v,0.3,0.8,"0.3 to 0.8")?} else {number_of(name,v,1.0,1.0,"1 to 1, since this state has to stay readable")?} }
+    else { return false }
+    dyes.push(Dye { state, part: part.clone(), color: blank, amount })
+    true
+}
+priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts, mut dyes: Vec<Dye>) -> bool fails { Issue } {
     if "page ink accent good bad warn muted panel rule".split(" ").contains(name) {
         let .Some(c)=color_of(v) else { fail unthemed("Theme token $name must be a color") }
         if name=="page" {th.page=c} else if name=="ink" {th.ink=c} else if name=="accent" {th.accent=c}
@@ -92,7 +173,8 @@ priv fn set_token(name: str, v: std.json.Value, mut th: Theme, mut fonts: Fonts)
     if name=="radius" { th.radius=number_of(name,v,0.0,40.0,"0 to 40")?; return true }
     if name=="stroke" { th.stroke=number_of(name,v,1.0,8.0,"1 to 8")?; return true }
     if name=="bounce" { th.bounce=number_of(name,v,0.0,1.0,"0 to 1")?; return true }
-    false
+    if name=="state_frames" { th.state_frames=number_of(name,v,4.0,14.0,"4 to 14")?; return true }
+    set_dye(name,v,mut dyes)?
 }
 
 /// The first face slot a film may load a font file into. Serif type is Georgia, bold in SERIF and regular in SERIF+1.
@@ -133,7 +215,7 @@ pub fn Theme.on(th: Theme, surface: str) -> Theme {
     let ink=if surface=="ink" || contrast(th.page,page)>=contrast(th.ink,page) {th.page} else {th.ink}
     Theme { page, ink, accent: if surface=="ink" {lifted(th.accent,page,ink)} else {ink},
         good: lifted(th.good,page,ink), bad: lifted(th.bad,page,ink), warn: lifted(th.warn,page,ink),
-        muted: ink, panel: page, rule: ink, tone: 0.0, ..th.clone() }
+        muted: ink, panel: page, rule: ink, tone: 0.0, ..th.clone() }.dressed([])
 }
 
 /// The tokens file of a Bleed document, an unpacked Bleed project folder or a bare tokens.json.
@@ -157,6 +239,7 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
     let doc=std.json.Value.parse(tokens_text(path)?) catch { _ => fail unthemed("The tokens in $path are not valid JSON") }
     let th=Theme.ember()
     let fonts=Fonts {}
+    let dyes=Vec.new<Dye>()
     let used=Vec.new<str>()
     let modes=Vec.new<str>()
     let .Object { keys, values }=doc else { fail unthemed("The tokens in $path are not a design-token file") }
@@ -184,14 +267,14 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
                 }
             }
             let .Some(v)=value else { continue }
-            if set_token(names[j],v,mut th,mut fonts)? && !used.contains(names[j]) { used.push(names[j].clone()) }
+            if set_token(names[j],v,mut th,mut fonts,mut dyes)? && !used.contains(names[j]) { used.push(names[j].clone()) }
         }
     }
     if !mode.is_empty() && !modes.contains(mode) {
         fail unthemed("Theme mode $mode is not in $path. It has: ${std.text.join(modes,", ")}")
     }
     if used.is_empty() {
-        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, muted, panel, rule, headline_font, headline_weight, body_font, radius, stroke, bounce, focus, idiom, mascot")
+        fail unthemed("$path names none of the theme tokens: page, ink, accent, good, bad, warn, muted, panel, rule, headline_font, headline_weight, body_font, radius, stroke, bounce, focus, idiom, mascot, state_frames, code_add, code_remove, code_focus, or a state token such as active_fill")
     }
     let sans=if fonts.weight<350.0 {ui.FACE_LIGHT} else if fonts.weight<450.0 {ui.FACE_REGULAR} else if fonts.weight<550.0 {ui.FACE_MEDIUM}
         else if fonts.weight<650.0 {ui.FACE_SEMIBOLD} else {ui.FACE_BOLD}
@@ -212,8 +295,29 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
         let seen=fading(inks[i],th.page)
         if seen<3.1 { fail unthemed("Theme ${hues[i]} is too close to page. Text in it holds $seen to 1 while it fades in, and needs 3.1 to 1. Move it further from the page color") }
     }
-    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of 18 tokens")
-    th
+    std.sys.Stdio.eprintln("Theme · $spec · ${used.len()} of $TOKENS tokens")
+    let dressed=th.dressed(dyes)
+    dressed.proved()?
+    dressed
+}
+
+priv fn ratio(x: f64) -> f64 { std.f64.floor(x*10.0)/10.0 }
+/// Refuses a state whose label or link would not read, before a frame is drawn.
+priv fn Theme.proved(th: Theme) fails { Issue } {
+    let names=STATES.split(" ")
+    for i in [DONE,ACTIVE,IDLE,ENTER] {
+        let look=th.looks[i]
+        let label=contrast(look.label,look.fill)
+        if label<4.5 { fail unthemed("Theme ${names[i]}_label on ${names[i]}_fill has contrast ${ratio(label)} to 1 and needs 4.5 to 1") }
+        let edge=fading(look.edge,th.page)
+        if edge<3.1 { fail unthemed("Theme ${names[i]}_edge is too close to page. It holds ${ratio(edge)} to 1 and needs 3.1 to 1") }
+    }
+    let bands=[th.code_add,th.code_remove,th.code_focus]
+    let keys=CODE_BANDS.split(" ")
+    for i in 0..3 {
+        let seen=contrast(th.ink,bands[i])
+        if seen<4.5 { fail unthemed("Theme ink on ${keys[i]} has contrast ${ratio(seen)} to 1. Code sits on it and needs 4.5 to 1") }
+    }
 }
 
 /// The theme part-way from one to another. Colors and sizes cross over; fonts and the focus style
@@ -228,6 +332,9 @@ pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
         good: ui.Color.mix_srgb(a.good,b.good,q), bad: ui.Color.mix_srgb(a.bad,b.bad,q), warn: ui.Color.mix_srgb(a.warn,b.warn,q),
         radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,
         muted: ui.Color.mix_srgb(a.muted,b.muted,q), panel: ui.Color.mix_srgb(a.panel,b.panel,q), rule: ui.Color.mix_srgb(a.rule,b.rule,q),
-        tone: a.tone+(b.tone-a.tone)*t, ..(if late {b.clone()} else {a.clone()})
+        tone: a.tone+(b.tone-a.tone)*t,
+        looks: [Look.mix(a.looks[0],b.looks[0],t),Look.mix(a.looks[1],b.looks[1],t),Look.mix(a.looks[2],b.looks[2],t),Look.mix(a.looks[3],b.looks[3],t)],
+        state_frames: a.state_frames+(b.state_frames-a.state_frames)*t, code_add: ui.Color.mix_srgb(a.code_add,b.code_add,q),
+        code_remove: ui.Color.mix_srgb(a.code_remove,b.code_remove,q), code_focus: ui.Color.mix_srgb(a.code_focus,b.code_focus,q), ..(if late {b.clone()} else {a.clone()})
     }
 }

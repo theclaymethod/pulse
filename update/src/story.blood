@@ -9,7 +9,7 @@ pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// `art` is the one-based place of a card's formula, graph or listing in the story.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
     data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
-    until:u64 = 0, acting:Vec<Acting> = [], art:u64 = 0 }
+    until:u64 = 0, acting:Vec<Acting> = [], art:u64 = 0, marks:Vec<u64> = [] }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
@@ -443,6 +443,8 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
         if w.len()<4 { fail Issue {line,detail:"Write focus ID LABEL, focus ID 1 or focus ID all"} }
         e.to=rest(w,3)
         if e.to=="all" { return }
+        if card.kind=="mermaid" { mark_parts(mut e,s.graphs[card.art-1].names,id)?; return }
+        if card.kind=="listing" || card.kind=="patch" { mark_lines(mut e,s.listings[card.art-1])?; return }
         let names=Vec.new<str>()
         if "lanes chart waterfall replay".split(" ").contains(card.kind) {
             for row in card.data { names.push(row.label.clone()) }

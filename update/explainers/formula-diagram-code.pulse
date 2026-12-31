@@ -1,24 +1,35 @@
-explain Three new cards: formulas, diagrams, code
-headline Your request: formula, diagram and code cards in every theme
-step formula Formulas write themselves
-step diagram Diagrams draw themselves
-step code Code shows what changed
-say Three new cards: formulas, diagrams and code.
+explain Diagrams that follow the theme
+headline Your request: diagrams that match every theme, with shared animation states
+step theme Each theme styles its diagrams
+step state One set of states moves them
+step code Code and formulas follow too
+say Diagrams that match every theme.
 pause 0.3s
-tex "x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}" Every quadratic, solved
-say One. A formula writes itself, sign by sign, the way a teacher would at the board.
-tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
-say Any part can take the film's own color, so your eye lands on the answer.
+theme 3b1b
 mermaid "flowchart TD; A[Write the code]-->B{Tests pass?}; B-->|yes|C([Ship it]); B-->|no|D[Read the failure]; D-->A" The loop every change goes through
-say Two. Describe a diagram in one line of text, and the boxes and arrows place themselves.
-mermaid "sequenceDiagram; participant U as You; participant A as App; participant D as Database; U->>A: Sign in; A->>D: Find this person; D-->>A: Found; Note over A: Check the password; A-->>U: Welcome back"
-say Conversations work too. You sign in, the app looks you up, and it lets you through.
-code cards/before.py highlight 3,5
-say Three. Real code, with a light that moves to the line being talked about.
-diff cards/before.py cards/after.py
-say And when code changes, the old line turns red while the new ones open up in green.
+say One. The theme file now styles the diagram: its boxes, its arrows, and how each one arrives.
+keep flow
+focus flow Tests pass?
+say Two. The script says where to look. This box turns active, and the rest go quiet.
+theme vox
+focus flow Ship it
+say Change the theme, and the state stays. The last box is done, and this one has the light.
+theme kurzgesagt
+focus flow Read the failure
+say Same script, third theme. The arrow lights up on its way in.
 theme Paper
-tex "\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}" The same card on a light page
-say Switch the theme, and every card changes its colors with it.
-stamp Formulas, diagrams and code, *as asked*
-say Formulas, diagrams and code, as you asked, in every theme.
+focus flow Write the code
+say And on a light page, back to the top of the loop.
+move flow clear
+theme fireship
+diff cards/before.py cards/after.py
+say Three. Code runs on the same states. The old line turns red, and the new ones open in green.
+keep src
+focus src 5..6
+say Point at two lines, and the rest step back.
+move src clear
+theme codingtrain
+tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
+say Formulas land in the active color, then settle.
+stamp One theme file, *one set of states*
+say So every screen stays cohesive, and the theme and the script drive the same states.

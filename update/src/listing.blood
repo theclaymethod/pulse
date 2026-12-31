@@ -86,6 +86,20 @@ priv fn ranges(text:str,line:u64)->Vec<(u64,u64)> fails { Issue } {
     out
 }
 
+/// Reads the lines a `focus` cue names, as in focus ID 3,5..6 or focus ID 3 as done.
+pub fn mark_lines(mut e:Event,code:Listing) fails { Issue } {
+    let words=e.to.split(" ")
+    if words.len()==3 && words[1]=="as" {
+        e.extra=words[2].clone()
+        if e.extra=="enter" || state_named(e.extra)==NOBODY { fail Issue {line:e.line,detail:"Write as idle, as active or as done after the lines, got ${e.extra}"} }
+    } else if words.len()!=1 { fail Issue {line:e.line,detail:"Write focus ID 3,5..6 with the line numbers of this card, or focus ID all"} }
+    for (first,last) in ranges(words[0],e.line)? {
+        let found=false
+        for row in code.lines { if row.number>=first && row.number<=last && row.mark!='-' && row.mark!='~' { e.marks.push(row.number); found=true } }
+        if !found { fail Issue {line:e.line,detail:"focus $first is outside the lines this card shows"} }
+    }
+}
+
 pub fn read_listing(mut s:Story,mut e:Event,raw:str,folder:str,w:Vec<str>) needs { std.sys.Fs } fails { Issue } {
     let line=e.line
     let help=Issue {line,detail:if e.kind=="patch" {DIFF_HELP.clone()} else {CODE_HELP.clone()}}
@@ -272,6 +286,8 @@ priv fn folded(tokens:Vec<Token>,cols:u64)->Vec<Vec<Token>> {
 }
 
 priv const CODE_LEAD: f64 = 1.5
+/// Stands for a removed line or a gap, which `focus` cannot name.
+priv const UNNAMED: u64 = 18_446_744_073_709_551_614u64
 priv const CODE_PAD: f64 = 34.0
 
 pub fn arrange_listings(mut s:Story,roomy:bool) fails { Issue } {
@@ -336,7 +352,7 @@ priv fn code_ink(th:Theme,tone:syntax.Tone)->ui.Color {
 /// Code lands line by line. With highlights, the lines land at once and the light then moves from one
 /// highlight to the next. A diff shows the file as it was, then each change turns the old lines red and
 /// opens room for the new ones in green.
-priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
+priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,marks:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
     let lead=code.pt*CODE_LEAD
     let turns=code.turns
     let parts=if turns>0 {turns} else {code.lines.len()}
@@ -348,7 +364,7 @@ priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until
     let head=if code.name.is_empty() {0.0} else {code.pt*0.5+56.0}
     let left=mid.x-code.width*0.5
     let top=mid.y-(total+CODE_PAD*2.0+head)*0.5+head
-    let ground=if th.tone>0.5 {th.panel} else {ui.Color.mix_srgb(th.page,th.ink,0.04)}
+    let ground=th.code_ground(th.looks[DONE])
     let goal=Aim {}
     let grown=0.0f64
     let opens=Vec.new<f64>()
@@ -375,17 +391,25 @@ priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until
         let start=if turns==0 {born+pace*i.to_f64()} else {born+quick*i.to_f64()}
         let arrived=if row.mark=='+' && row.turn>0 {opens[i]} else {ease(frame+1.0,start,6.0)}
         let changed=row.mark=='+' || row.mark=='-'
-        let lit=if row.turn>0 && row.turn==now {ease(frame,since,7.0)} else if row.turn>0 && row.turn+1==now && !changed {1.0-ease(frame,since,7.0)} else {0.0}
+        let swap=th.state_frames
+        let lit=if row.turn>0 && row.turn==now {ease(frame,since,swap)} else if row.turn>0 && row.turn+1==now && !changed {1.0-ease(frame,since,swap)} else {0.0}
         if changed && row.turn>0 && row.turn<now { lit=1.0 }
-        let weight=if changed && row.turn>0 {1.0} else {1.0-0.5*dim*(1.0-lit)}
+        let spoken=!changed && row.turn>0 && row.turn<now
+        let hush=1.0-th.looks[IDLE].opacity
+        let weight=if changed && row.turn>0 || spoken {1.0} else {1.0-hush*dim*(1.0-lit)}
+        let part=if row.mark=='-' || row.mark=='~' {UNNAMED} else {row.number}
+        if standing(marks,part,NOBODY,DONE,DONE,frame,swap) is .Some(shift) && !marks.is_empty() {
+            weight=shift.look(th).opacity
+            lit=shift.heat()
+        }
         let a=g*arrived*weight*(if row.mark=='+' {ease(opens[i],0.35,0.6)} else {1.0})
         let turned=if changed {if row.turn==0 {arrived} else {ease(frame,first+pace*(row.turn.to_f64()-1.0),8.0)}} else {0.0}
-        let stain=if row.mark=='-' {th.bad} else if row.mark=='+' {th.good} else {th.accent}
-        let wash=if changed {turned*arrived} else {lit}
-        let washed=ui.Color.mix_srgb(ground,stain,if changed {0.2f32} else {0.17f32})
+        let stain=if row.mark=='-' {th.bad} else if row.mark=='+' {th.good} else {th.looks[ACTIVE].stroke}
+        let wash=if changed {turned*arrived*weight} else {lit}
+        let washed=if row.mark=='-' {th.code_remove} else if row.mark=='+' {th.code_add} else {th.code_focus}
         if wash>0.003 && opens[i]>0.05 {
             slab(mut view,"${ck}band$i",left+8.0,y,code.width-16.0,tall*opens[i],bloodshot.PanelSpec {radius:4.0,fill:tint(washed,wash*g)})
-            stroke(mut pen,left+11.0,y+3.0,left+11.0,y+3.0+(tall*opens[i]-6.0)*(if changed {turned} else {lit}),6.0,tint(stain,g*(if changed {turned} else {lit})))
+            stroke(mut pen,left+11.0,y+3.0,left+11.0,y+3.0+(tall*opens[i]-6.0)*(if changed {turned} else {lit}),6.0,tint(stain,g*(if changed {turned*weight} else {lit})))
         }
         if lit>0.5 { goal=Aim {x:left+code.width*0.5,y:y+tall*0.5} }
         if row.mark=='~' {
@@ -409,7 +433,7 @@ priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until
                     let text=token.text
                     let skip=text.len()-text.trim_start().len()
                     if skip==text.len() { continue }
-                    let ink=legible(code_ink(th,token.tone),ground,th.ink)
+                    let ink=legible(code_ink(th,token.tone),ui.Color.mix_srgb(ground,washed,(if changed {0.0} else {lit}).to_f32()),th.ink)
                     if changed { ink=legible(ui.Color.mix_srgb(ink,stain,(0.55*turned).to_f32()),ui.Color.mix_srgb(ground,washed,turned.to_f32()),th.ink) }
                     let t=Type {ink:tint(ink,a),..base}
                     let word=text[skip..text.len()].trim_end()

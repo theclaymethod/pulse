@@ -25,6 +25,7 @@
 ## Persistent Stage
 
 - `keep ID` (up to 2 pins) · `move ID top|bottom|left|right|center|corner|clear`
+- On a kept `mermaid`: `focus ID Ship it, Test` · on `code`/`diff`: `focus ID 3,5..6`. Named → `active`, previous → `done`, rest → `idle`; add `as idle|active|done` to change only those. `B[Build]:::active` sets a box's resting state
 - `focus ID TARGET` (`all` resets) · `accumulate ID VALUE [LABEL]` (`+N`/`-N`)
 
 ## Structured Pages

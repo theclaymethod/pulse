@@ -1267,7 +1267,7 @@ priv fn stage_cards(s:Story,p:Page,current:Event,mut view:ui.View<bloodshot.Prev
         let pose=actor.pose
         let key=if held {"pin.${card.pin}.${card.line}"} else {"cue.${card.line}"}
         let ink=bloodshot.Sketch.new()
-        let solo=!"chart lanes stack loop waterfall pipeline steps bars".split(" ").contains(card.kind)
+        let solo=!"chart lanes stack loop waterfall pipeline steps bars $DRAWN".split(" ").contains(card.kind)
         let pulse=if solo && actor.focus.index!=0 {actor.focus.pulse*actor.focus.strength} else {0.0}
         let scale=(pose.scale*(1.0+0.04*pulse)*p.stage_s).to_f32()
         let mid=if DRAWN.split(" ").contains(card.kind) {heart(stage.canvas.w.to_f64(),stage.canvas.h.to_f64())} else {Aim {}}
@@ -1302,6 +1302,9 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     let mid=heart(stage.canvas.w.to_f64(),stage.canvas.h.to_f64())
     let born=card.frame.to_f64()
     let until=if next>0.0 {next} else {p.until}
+    let turns=if DRAWN.split(" ").contains(card.kind) {turns_of(s,actor.source)} else {[]}
+    // The drawing is complete before the first focus moves the light.
+    if !turns.is_empty() { until=std.f64.max(born+1.0,std.f64.min(until,turns[0].frame-2.0)) }
     let g=p.body*(if next>0.0 {ease(next-p.frame,0.0,5.0)} else {1.0})
     let kind=card.kind
     let ck=if card.pin.is_empty() {"c${card.frame}."} else {"pin.${card.pin}.${card.line}."}
@@ -1313,8 +1316,8 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     else if kind=="waterfall" { goal=waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="lanes" { goal=lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="tex" { goal=tex_card(s.formulas[card.art-1],card.to,ck,th,g,p.frame,born,until,mid,mut view,mut stage,mut pen) }
-    else if kind=="mermaid" { goal=diagram_card(s.graphs[card.art-1],card.to,ck,th,g,p.frame,born,until,mid,mut view,mut stage,mut pen) }
-    else if kind=="listing" || kind=="patch" { goal=listing_card(s.listings[card.art-1],ck,th,g,p.frame,born,until,mid,mut view,mut stage,mut pen) }
+    else if kind=="mermaid" { goal=diagram_card(s.graphs[card.art-1],card.to,ck,th,g,p.frame,born,until,mid,turns,mut view,mut stage,mut pen) }
+    else if kind=="listing" || kind=="patch" { goal=listing_card(s.listings[card.art-1],ck,th,g,p.frame,born,until,mid,turns,mut view,mut stage,mut pen) }
     else if kind=="stat" {
         let value=if actor.numeric {written(actor.extent,actor.places)} else {card.from.clone()}
         let caption=if actor.label.is_empty() {card.to.clone()} else {actor.label.clone()}

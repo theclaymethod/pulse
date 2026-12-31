@@ -1,0 +1,121 @@
+namespace bloodshot.pulse
+
+/// What a bare `outro` signs.
+pub const SIGNATURE: str = "Made with Pulse."
+/// The dub follows the lub by this much, in seconds. The kernel and the thump use the same gap.
+priv const DUB_S: f64 = 0.2
+/// Time for the trace to enter and the wordmark to settle before the first lub.
+priv const LUB_LEAD_S: f64 = 0.4
+/// Room a thump needs before the picture changes or the film ends.
+priv const LUB_ROOM_S: f64 = 0.5
+
+/// A sub-bass lub and a softer, higher dub 200 ms later. Each falls in pitch as it lands, the way a
+/// kick drum does, and carries its second harmonic so a phone speaker can still feel it.
+priv const THUMP: str = "aevalsrc='(1-exp(-t*320))*exp(-t*13)*(0.62*sin(2*PI*(47*t+1.45*(1-exp(-34*t))))+0.17*sin(4*PI*(47*t+1.45*(1-exp(-34*t)))))+gte(t,0.2)*(1-exp(-(t-0.2)*320))*exp(-(t-0.2)*17)*(0.42*sin(2*PI*(56*(t-0.2)+1.6*(1-exp(-34*(t-0.2)))))+0.12*sin(4*PI*(56*(t-0.2)+1.6*(1-exp(-34*(t-0.2))))))':d=0.9:s=48000,lowpass=f=240,afade=t=out:st=0.7:d=0.2"
+
+/// Beats per heartbeat: the whole number of beats nearest a resting heart of 72 a minute.
+priv fn heart_beats(bpm:u64)->u64 { std.num.max(1u64,(bpm+36)/72) }
+/// One heart period in seconds.
+priv fn heart_period(s:Story)->f64 { 60.0*heart_beats(tempo(s)).to_f64()/tempo(s).to_f64() }
+
+/// The frame the outro at `index` gives way: the next picture, cut or the end of the film.
+pub fn outro_until(s:Story,index:u64)->u64 {
+    for j in (index+1)..s.events.len() {
+        let e=s.events[j]
+        if picture(e.kind) || e.kind=="layout" || e.kind=="rig" { return e.frame }
+    }
+    s.frames
+}
+
+/// The lubs of an outro, in seconds from the start of the film. Each one is a beat of the absolute
+/// grid: the first beat the trace can reach, then every heart period until the last one with room
+/// to ring.
+pub fn lubs(s:Story,e:Event,until:f64)->Vec<f64> {
+    let beat=60.0/tempo(s).to_f64()
+    let per=heart_beats(tempo(s)).to_f64()
+    let out=Vec.new<f64>()
+    let k=std.f64.ceil((e.frame.to_f64()/30.0+LUB_LEAD_S)/beat-0.0001)
+    while k*beat+LUB_ROOM_S<=until/30.0+0.0001 {
+        out.push(k*beat)
+        k+=per
+    }
+    out
+}
+
+/// Frames an untimed outro holds before the film's tail: about three heartbeats.
+pub fn outro_frames(s:Story)->u64 { std.f64.round_ties_even(30.0*(heart_period(s)*3.0+0.6)).to_u64() }
+
+/// Adds one thump per lub of every outro to the mix graph. Returns how many it added.
+pub fn outro_thumps(s:Story,mut graph:str,mut mixed:str,first:u64)->u64 {
+    let n=0u64
+    for i in 0..s.events.len() {
+        let e=s.events[i]
+        if e.kind!="outro" { continue }
+        for t in lubs(s,e,outro_until(s,i).to_f64()) {
+            let at=std.f64.round_ties_even(t*48000.0).to_u64()
+            graph.push("$THUMP,adelay=${at}S:all=1[h${first+n}];")
+            mixed.push("[h${first+n}]")
+            n+=1
+        }
+    }
+    n
+}
+
+/// The bumper: a wordmark in the negative space above a luminous pulse mark. The words settle as the
+/// head reaches the first lub, and the lead words brighten a little on every lub and dub.
+priv fn outro_card(s:Story,p:Page,e:Event,key:str,g:f64,next:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let th=p.th
+    let until=if next>0.0 {next} else {p.until}
+    let beats=lubs(s,e,until)
+    let step=heart_period(s)
+    let born=e.frame.to_f64()
+    let now=p.frame/30.0
+    let first=if beats.is_empty() {born/30.0+LUB_LEAD_S} else {beats[0]}
+    let lub_at=std.f64.clamp(0.5-0.5*DUB_S/step,0.3,0.5)
+    // Two sweeps in hand, so the mark rests at its afterglow before the head comes round.
+    let sweeps=(now-first)/step+lub_at+2.0
+    let age0=-1.0f64
+    let age1=-1.0f64
+    for t in beats { if t<=now { age1=age0; age0=now-t } }
+    let flash=if age0<0.0 {0.0} else {std.f64.exp(-age0/0.11)+(if age0>=DUB_S {0.62*std.f64.exp(-(age0-DUB_S)/0.09)} else {0.0})}
+    let enter=appear(p.frame,born)
+
+    let rect_y=250.0f64
+    let word_y=448.0f64
+    let pt=72.0f64
+    let words=e.from.split(" ")
+    let brand=words[words.len()-1].clone()
+    let lead=""
+    for i in 0..(words.len()-1) { lead.push("${words[i]} ") }
+    let stop=brand.ends_with(".")
+    let name=if stop {brand[0..brand.len()-1].clone()} else {brand.clone()}
+    let settle_frames=std.f64.max(6.0,first*30.0-born)
+    let rise=18.0*(1.0-settle(p.frame,born,settle_frames))
+    // The words wait at half strength and light fully as the first lub lands.
+    let waiting=0.5*appear(p.frame,born)
+    let shown=g*(waiting+(1.0-waiting)*ease(p.frame,first*30.0-2.0,4.0))
+    let soft_ink=ui.Color.mix_srgb(th.page,th.ink,0.78)
+    let quiet_ink=if th.tone<=0.0 {soft_ink} else {ui.Color.mix_srgb(soft_ink,th.muted,th.tone.to_f32())}
+    let lead_ink=ui.Color.mix_srgb(quiet_ink,th.ink,(0.45*std.f64.min(flash,1.0)).to_f32())
+    let lead_type=face(pt,th.text,tint(lead_ink,shown))
+    let name_type=face(pt,th.head,fg(th,shown))
+    let stop_type=face(pt,th.head,hot(th,shown))
+    let lead_w=if lead.is_empty() {0.0} else {wide(lead.trim(),lead_type)+wide(" ",name_type)*0.9}
+    let name_w=wide(name,name_type)
+    let stop_w=if stop {wide(".",stop_type)} else {0.0}
+    let fit=std.f64.min(1.0,MEASURE/std.f64.max(1.0,lead_w+name_w+stop_w))
+    let left=MID-(lead_w+name_w+stop_w)*fit*0.5
+    let y=word_y+rise
+    put(mut view,mut stage,"${key}outro.lead",lead.trim(),left,y,lead_w*fit,Type {pt:pt*fit,..lead_type})
+    put(mut view,mut stage,"${key}outro.name",name,left+lead_w*fit,y,name_w*fit+2.0,Type {pt:pt*fit,..name_type})
+    if stop { put(mut view,mut stage,"${key}outro.stop",".",left+(lead_w+name_w)*fit,y,stop_w*fit+2.0,Type {pt:pt*fit,..stop_type}) }
+
+    if p.heart_id==0u32 { return }
+    let rect=box(0.0,rect_y,1080.0,830.0)
+    let params=bloodshot.gpu.CustomParams.zero().set(0,packed(th.page)).set(1,packed(th.ink)).set(2,packed(th.accent))
+        .set(3,sweeps.to_f32()).set(4,step.to_f32())
+        .set(6,age0.to_f32()).set(7,age1.to_f32()).set(8,(g*enter).to_f32())
+        .set(9,170.0f32).set(10,(790.0-rect_y).to_f32()).set(11,140.0f32).set(12,800.0f32).set(13,lub_at.to_f32())
+        .set(15,(1.0/std.f64.max(0.5,p.stage_s)).to_f32())
+    stage.shader(rect,bloodshot.gpu.ShaderKind.custom(p.heart_id,params.raw()),now.to_f32(),1.0)
+}

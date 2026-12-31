@@ -483,7 +483,9 @@ pub fn main() -> u8 {
                 rescore_video(voice.rescore,wav,film_out)?
                 return 0u8
             }
-            if !checking && !making_sheet && (narrated || !story.score.is_empty() || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
+            let signed=false
+            for e in story.events { if e.kind=="outro" { signed=true } }
+            if !checking && !making_sheet && (narrated || !story.score.is_empty() || !story.music.is_empty() || (voice.sfx && (signed || !story.sounds.is_empty()))) {
                 let wav=mix(story,voice)?
                 if !story.shades.is_empty() { fx.heard=hear(wav,story,"${voice.film}.voice")? }
                 audio.push(bloodshot.AudioClip.single(wav))
@@ -502,6 +504,10 @@ pub fn main() -> u8 {
             if !story.charts.is_empty() {
                 let id=shaders.add(particle_kernel()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register particle charts"} }
                 fx.particle_id=bloodshot.gpu.SCENE_SHADER_BASE+id.index().to_u32()
+            }
+            if signed {
+                let id=shaders.add(heartbeat_kernel()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register the outro heartbeat"} }
+                fx.heart_id=bloodshot.gpu.SCENE_SHADER_BASE+id.index().to_u32()
             }
             let has_rig=false
             for e in story.events { if e.kind=="rig" { has_rig=true; break } }

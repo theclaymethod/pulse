@@ -56,7 +56,7 @@ cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
 # A linked film can lock Blood's own packages. The SDK already carries its own `color`, so the
 # rest join its workspace as members instead of as dependencies that would claim that name twice.
 if [ "${1:-}" = --link ] && [ -f "$2/packages/package.lock" ]; then
-  "$BLOOD_BIN" --version | grep -q '^blood 0\.0\.27 ' || { echo "The locked packages need Blood 0.0.27. Set BLOOD_BIN to it." >&2; exit 1; }
+  "$BLOOD_BIN" --version | grep -qE '^blood 0\.0\.2[78] ' || { echo "The locked packages need Blood 0.0.27 or 0.0.28. Set BLOOD_BIN to it." >&2; exit 1; }
   (cd "$2/packages" && env -u BLOOD_CACHE_DIR "$BLOOD_BIN" pkg fetch)
   store="${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}"
   members=

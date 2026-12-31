@@ -92,6 +92,7 @@ fn renders_video(args: Vec<str>, backend: str) -> bool needs { std.sys.Fs } fail
     if backend == "fframes" || backend == "webgpu" || flag(args, "--help") || flag(args, "-h") { return false }
     let file = input_file(args) ?? ""
     if file.ends_with(".json") { return true }
+    if args[0] == "build" { return false }
     let target = option(args, "--target", "--target") ?? (first_emit(read_source(file)?) ?? "")
     target != "essay" && target != "sheet"
 }

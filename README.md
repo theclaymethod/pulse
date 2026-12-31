@@ -79,3 +79,35 @@ Pass `--theme update/themes/update.bleed#MODE` (`>= 7:1` ink contrast, `>= 3.1:1
 | [skills/pulse/SKILL.md](skills/pulse/SKILL.md) | Agent skill reference |
 
 MIT License — see [LICENSE](LICENSE).
+
+## Build a presentation and a silent film from one deck
+
+Build the CLI and update renderer as above, then run `./deck/build.sh`.
+Keep a chart image and clip next to the deck. For example, save this as
+`slides.pulse` alongside `chart.png` and `motion.mp4`.
+
+```pulse
+deck "A week of sample orders" {
+  use chart = file("chart.png")
+  hook "Where did orders come from?" { say "Compare the shop with the website." }
+  proof chart "Weekly orders" { say "The website took more orders than the shop." }
+  callout "Follow the web orders" { clip "motion.mp4"; say "Watch the same orders move from the ring into bars." }
+  flag "Which channel led?" { choices "Store" "Web"; chosen "Web"; say "Most orders came from the website." }
+}
+```
+
+```sh
+bin/pulse build slides.pulse --target essay -o slides.html
+bin/pulse build slides.pulse --target portrait -o film.mp4
+```
+
+The HTML embeds both assets. The film uses the checked beat durations at 30 fps.
+The example gives the clip 2.6 seconds on screen. A longer clip cuts to the
+answer at that point. The `say` lines set timing without calling a voice service.
+Use distinct output stems to keep both manifests.
+
+The film path supports an opening hook, media cards with headings and a closing
+choice with a selected answer. It uses the update renderer's kinetic and rig
+layouts. HTML styles stay in the essay. Use paths without whitespace for film
+media. For custom camera moves, narration or additional scene types, use
+[update scripts](update/AUTHORING.md).

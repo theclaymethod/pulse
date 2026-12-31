@@ -133,11 +133,6 @@ priv fn recordings(index: str) -> Vec<J> needs { std.sys.Fs } fails { Fault } {
     takes.items()
 }
 
-priv fn row_for(rows: Vec<J>, id: str) -> Option<u64> {
-    for i in 0..rows.len() { if rows[i].str_at("id") == id { return .Some(i) } }
-    .None
-}
-
 /// Publish one aligned line under a folder lock so a failure never discards earlier takes.
 priv fn publish(folder: str, tmp: str, line: J, mut take: J, prior: J, stamp: str, stem: str, staged: str) -> str
     needs { std.sys.Fs } fails { Fault } {

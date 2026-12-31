@@ -219,6 +219,7 @@ priv fn Ck.frame_plate(mut c: Ck, mut card: Card, props: Props) {
             let at_x = lens[0]
             let at_y = lens[1]
             let zoom = lens[2]
+            card.set("loupe", "${at_x},${at_y},${zoom}")
             if !(x <= at_x && at_x <= x + w && y <= at_y && at_y <= y + h) {
                 c.err("E0105", "loupe [x, y, zoom] must point inside the visible media", p.span,
                     "visible x ${fmt(x)} to ${fmt(x + w)}, y ${fmt(y)} to ${fmt(y + h)}", "")

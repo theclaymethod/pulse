@@ -43,13 +43,20 @@ priv fn image(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     "<img alt=\"\" src=\"data:${mime(path)};base64,$data\">"
 }
 
+pub fn Card.heading(card: Card) -> str {
+    for key in words_of("title text headline sub") {
+        let text = card.get(key)
+        if !text.is_empty() { return text }
+    }
+    ""
+}
+
 priv fn section(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let card = beat.card.clone()
     let kind = beat.kind.clone()
     let surf = if card.has("surface") { " data-surface=\"${esc(card.get("surface"))}\"" } else { "" }
     let out = "<section class=\"$kind\"$surf>\n"
-    let heading = ""
-    for key in words_of("title text headline sub") { if heading.is_empty() { heading = card.get(key) } }
+    let heading = card.heading()
     if card.has("kicker") { out.push("<p class=\"kicker\">${esc(card.get("kicker"))}</p>\n") }
     if kind == "hook" { out.push("<h1>${rich(heading)}</h1>\n") } else if !heading.is_empty() { out.push("<h2>${rich(heading)}</h2>\n") }
     if card.has("description") { out.push("<p>${esc(card.get("description"))}</p>\n") }
@@ -167,8 +174,7 @@ pub fn sheet(deck: Checked) -> Vec<u8> {
     wrap(mut lines, 20, deck.title)
     for beat in deck.beats {
         lines.push(Line { size: 10, text: "" })
-        let heading = ""
-        for key in words_of("title text headline sub") { if heading.is_empty() { heading = beat.card.get(key) } }
+        let heading = beat.card.heading()
         if beat.kind == "stamp" { heading = std.text.upper(heading) }
         wrap(mut lines, 15, heading)
         if beat.card.has("request") { wrap(mut lines, 11, beat.card.get("request")) }

@@ -93,11 +93,30 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `passage TEXT \| SOURCE` | A quoted passage with its starred words highlighted. |
 | `redact TEXT \| SOURCE` | A quoted passage with everything but its starred words blacked out. |
 | `quote TEXT \| WHO` | Someone's exact words. |
+| `tex "LATEX" [CAPTION]` | A formula, written sign by sign. |
+| `mermaid "DIAGRAM" [CAPTION]` | A flowchart or a conversation between parts, drawn link by link. |
+| `code FILE [A..B] [highlight 3,5..6]` | Real code, with the light moving from one highlight to the next. |
+| `diff OLD NEW [highlight N]` | What changed in a file. Old lines turn red and new ones open in green. |
 | `stamp TEXT` | The takeaway. End on one. |
 
 `surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
 
 Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
+
+### Formulas, diagrams and code
+
+```text
+tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
+mermaid "flowchart TD; A[Write]-->B{Works?}; B-->|yes|C([Ship]); B-->|no|A" The loop
+code totals.py 10..18 highlight 12,14..15
+code "const greet = (name) => {\n  return name;\n};" js
+diff before.py after.py
+```
+
+- **tex** takes LaTeX between double quotes. Color a part with `\textcolor{accent}{x}`, or `good`, `bad`, `warn` or `muted`, so every theme paints it in its own ink. Raw colors are refused. Break a long formula with `\\` inside `\begin{aligned}`. The check names an unknown command or an open brace. It needs macOS's STIX Two Math font.
+- **mermaid** takes a diagram between double quotes, with `;` or `\n` between statements, or a `.mmd` file beside the script. Flowcharts hold 2 to 14 boxes and 18 links. Sequences hold 2 to 6 participants and 12 messages or notes, with loops, alternatives and activation. Other kinds are refused. A flowchart turns on its side when that makes it clearly larger.
+- **code** shows up to 24 lines. `highlight` counts by the file's own line numbers. For a snippet, quote it and name its language. `code FILE N` with one line number is still the [diff page](#pages).
+- **diff** compares two files or reads one unified `.patch` of one file. Its highlights count lines of the new file.
 
 ## Acting, dialogue, and geometry
 
@@ -165,6 +184,7 @@ end 285
 - To move a pin as a new card appears, put `move`, `focus` or `accumulate` above that card on the same `say` beat. They start together. A beat containing only pin commands still plays them in sequence.
 - `move ID top`, `bottom`, `left`, `right`, `center` or `corner` shifts the entire object. The next card takes the other side. A centered object moves up to make space. With two pins and a third picture, the pins share the top row. `move ID clear` releases one.
 - `focus ID TARGET` takes a one-based index or the printed name of a stack layer, bar, step, pipeline stage, loop stop, chart series, waterfall step or lane. Use `focus ID all` to restore the group.
+- On a pinned `mermaid` card, `focus ID TARGET` takes a box, person or message by its label, its Mermaid id or its number, and several with commas. On a pinned `code` or `diff` card it takes line numbers, such as `3,5..6`. The parts you name become `active`, the ones that had the light become `done`, and the rest go `idle`. A line that leads into the active box lights with it. Add `as idle`, `as active` or `as done` to change only the parts you name.
 - `accumulate ID 54 passes` sets the count. `accumulate ID +28` adds 28 and keeps the label. A minus sign subtracts. A numeric stat or tally changes in place. Other cards get a counter above the picture. Tally counts must stay within the grid.
 
 ## Show a changing quantity
@@ -209,7 +229,7 @@ Text longer than its place reads best at is set smaller, with a note. Twice the 
 
 `--theme DESIGN.bleed#MODE` restyles every screen from a [Bleed](../pulse/BLEED.md) design without touching the script or its timing. [themes/update.bleed](themes/update.bleed) holds 16 modes. Four are Pulse's own: Paper (light, serif), Signal (dark, monospaced headlines), Blueprint (deep blue with yellow) and Poster (yellow with blue, rounded). Eleven follow the Pulse styles: `xkcd`, `welch`, `kurzgesagt`, `mustard`, `wendover`, `vox`, `3b1b`, `fireship`, `riso`, `blood` and `codingtrain`. `knit` is black wool with bone and crimson yarn, made for the [`knit` shader](#knitting).
 
-A design supplies up to 18 tokens in one collection.
+A design supplies up to 50 tokens in one collection. Set only the ones you care about, and Pulse derives the rest.
 
 - Set `page`, `ink`, `accent`, `good`, `bad` and `warn` as colors.
 - Use `muted` for labels and credits, `panel` for boxes and cells, and `rule` for outlines, rails and rings. When `muted` equals `ink` and `panel` equals `page`, Pulse derives those colors from ink and page.
@@ -217,6 +237,36 @@ A design supplies up to 18 tokens in one collection.
 - Use `radius`, `stroke` and `bounce` for shape and motion. Set `focus` to `bar` or `wash`.
 
 Ink must hold 7 to 1 against the page, `muted` 4.5 to 1, and each hue 3.1 to 1 while it fades in. `theme MODE` switches mode part-way through a film.
+
+### Diagram and code states
+
+Four states run every `mermaid`, `code`, `diff` and `tex` card: `enter` as a part arrives, `active` while it has the light, `done` once it has settled, and `idle` when the light is elsewhere. The reveal, `focus` and `theme` all read the same tokens, so a diagram keeps its state when the theme changes. Name a token by its state and part, such as `active_fill`.
+
+| Token | Sets | Range | If left out |
+| --- | --- | --- | --- |
+| `*_fill` | inside of a box | color | `done`: `panel`. `active`: `done_fill` with a fifth of `accent` |
+| `*_stroke` | outline of a box, and the bar beside a lit code line | color | `done`: `rule`. `active`: `accent` |
+| `*_edge` | lines, arrows and their labels, and formula signs as they land | color | `done`: softened `ink`. `active`: `accent` |
+| `*_label` | words in a box | color | `ink`, or `page` where that reads better on the fill |
+| `*_width` | line weight, times `stroke` | 0.5 to 3 | `done` 1, `active` 1.5 |
+| `*_scale` | size of a box | 0.9 to 1.1, `enter` 0.5 to 1.2 | `done` 1, `active` 1.03, `enter` 0.88 |
+| `*_opacity` | strength | `idle` 0.3 to 0.8, `enter` 0 to 1, the others 1 | `idle` 0.45, `enter` 0 |
+| `state_frames` | frames from one state to the next | 4 to 14 | 8 |
+| `code_add`, `code_remove`, `code_focus` | band behind a new, old or lit line | color | `done_fill` tinted with `good`, `bad` or `active_stroke` |
+
+`idle` starts from `done`, and `enter` starts from `active`. Setting `active_fill` alone is enough to restyle every diagram. Labels must hold 4.5 to 1 on their fill, lines 3.1 to 1 against the page, and ink 4.5 to 1 on each code band. The check names the token that falls short.
+
+```text
+mermaid "flowchart TD; A[Plan]:::done-->B[Build]:::active; B-->C[Test]:::idle; C-->D[Ship]:::idle"
+say Planning is done and the build is under way.
+keep plan
+focus plan Build as done
+say The build is finished.
+focus plan Test, Ship
+say Testing and shipping start together.
+```
+
+`:::idle`, `:::active` and `:::done` set the state a box rests in before the first `focus`. Other Mermaid classes and raw colors are left out with a note, so the theme stays in charge.
 
 The optional `idiom` token sets the line work and background. The legacy `mascot` token still parses for compatibility. Only an explicit `actor` cue draws a character.
 

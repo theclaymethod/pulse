@@ -1,0 +1,537 @@
+namespace bloodshot.pulse
+
+/// A box of a diagram in stage coordinates. It arrives on `step`.
+pub struct Figure { form:str, x:f64, y:f64, w:f64, h:f64, lines:Vec<str> = [], step:u64 = 0, id:u64 = NOBODY }
+/// A line of a diagram. It joins the parts `from` and `to`, or is itself the part `id`. `tail` and `head` name what ends it: arrow, open, circle or cross.
+pub struct Link {
+    path:Vec<(f64,f64)>, tail:str = "", head:str = "", dashed:bool = false, thick:bool = false, faint:bool = false,
+    lines:Vec<str> = [], x:f64 = 0.0, y:f64 = 0.0, step:u64 = 0, id:u64 = NOBODY, from:u64 = NOBODY, to:u64 = NOBODY,
+}
+/// A group drawn around part of a diagram, with the heights of its dividers.
+pub struct Fence { x:f64, y:f64, w:f64, h:f64, title:str, step:u64 = 0, cuts:Vec<(f64,str)> = [] }
+pub struct Graph {
+    source:str, line:u64, steps:u64, figures:Vec<Figure> = [], links:Vec<Link> = [], fences:Vec<Fence> = [],
+    pt:f64 = 0.0, note:f64 = 0.0, bottom:f64 = 0.0,
+    names:Vec<(str,str)> = [], rests:Vec<u64> = [],
+}
+priv fn Graph.rest(graph:Graph,part:u64)->u64 { if part<graph.rests.len() {graph.rests[part]} else {DONE} }
+
+/// Reads the parts a `focus` cue names: labels, Mermaid ids or numbers, with commas between them,
+/// and an optional state after `as`.
+pub fn mark_parts(mut e:Event,names:Vec<(str,str)>,card:str) fails { Issue } {
+    let wanted=e.to.clone()
+    let words=wanted.split(" ")
+    if words.len()>2 && words[words.len()-2]=="as" {
+        e.extra=words[words.len()-1].clone()
+        if e.extra=="enter" || state_named(e.extra)==NOBODY { fail Issue {line:e.line,detail:"Write as idle, as active or as done after the part, got ${e.extra}"} }
+        wanted=std.text.join(words.slice(0,words.len()-2)," ")
+    }
+    let asked=wanted.split(",")
+    if part_named(names,wanted)!=NOBODY { asked=wanted.split("\n") }
+    for each in asked {
+        let part=part_named(names,each.trim())
+        if part==NOBODY {
+            let known=Vec.new<str>()
+            for (_,label) in names { known.push(label.clone()) }
+            fail Issue {line:e.line,detail:"$card has no part called ${each.trim()}. Choose from: ${std.text.join(known,", ")}"}
+        }
+        e.marks.push(part)
+    }
+}
+priv fn part_named(names:Vec<(str,str)>,wanted:str)->u64 {
+    for i in 0..names.len() { if names[i].1==wanted || names[i].0==wanted { return i } }
+    let n=std.num.parse_u64(wanted) ?? 0
+    if n>0 && n<=names.len() {n-1} else {NOBODY}
+}
+
+priv const GRAPH_HELP: str = "Write mermaid \"DIAGRAM\" [CAPTION] or mermaid FILE.mmd [CAPTION], such as mermaid \"flowchart TD; A[Write]-->B{Tests pass?}; B-->|yes|C[Ship]\""
+
+priv fn graph_trouble(error:mermaid.Error,line:u64)->Issue {
+    let detail=match error {
+        .Empty => "This diagram is empty. $GRAPH_HELP"
+        .UnsupportedDiagram { header, .. } => "Pulse draws flowchart and sequenceDiagram, not \"$header\""
+        .Syntax { line:row, message, .. } => "Mermaid statement $row: $message"
+        .LimitExceeded { .. } => "This diagram is too large for one card"
+    }
+    Issue {line,detail}
+}
+priv fn chart_of(source:str,line:u64)->mermaid.Diagram fails { Issue } {
+    let diagram=mermaid.parse(source) catch { error => fail graph_trouble(error,line) }
+    match diagram.kind() {
+        .Flowchart | .Sequence => ()
+        _ => fail Issue {line,detail:"Pulse draws flowchart and sequenceDiagram. Rewrite this diagram as one of them"}
+    }
+    diagram
+}
+
+pub fn read_mermaid(mut s:Story,mut e:Event,raw:str,folder:str,w:Vec<str>) needs { std.sys.Fs } fails { Issue } {
+    let line=e.line
+    let source=""
+    if quoted(raw) is .Some((_,inside,after)) {
+        source=inside.replace("\\n","\n")
+        e.to=after
+    } else {
+        if !(w[2].ends_with(".mmd") || w[2].ends_with(".mermaid")) { fail Issue {line,detail:GRAPH_HELP.clone()} }
+        let path=if w[2].starts_with("/") {w[2].clone()} else {std.path.join(folder,w[2])}
+        source=std.sys.Fs.read_text(path) catch { _ => fail Issue {line,detail:"Mermaid file not found: $path"} }
+        e.to=if w.len()>3 {rest(w,3)} else {""}
+    }
+    fits(mut s,e.to,40,"caption",line)?
+    let steps=1u64
+    let names=Vec.new<(str,str)>()
+    let rests=Vec.new<u64>()
+    match chart_of(source,line)? {
+        .Flowchart(chart) => {
+            if chart.nodes.len()<2 || chart.nodes.len()>14 || chart.edges.len()>18 {
+                fail Issue {line,detail:"A flowchart card holds 2 to 14 nodes and up to 18 links, found ${chart.nodes.len()} and ${chart.edges.len()}. Show one part of the system"}
+            }
+            steps+=chart.edges.len()
+            for node in chart.nodes.values() {
+                names.push((node.key.clone(),node.label.replace("\n"," ")))
+                let rest=DONE
+                for class in node.classes {
+                    let state=state_named(class)
+                    if state==NOBODY || state==ENTER { s.notes.push("$line note Pulse colors a box by its state, so :::$class is left out. Use :::idle, :::active or :::done") }
+                    else { rest=state }
+                }
+                rests.push(rest)
+            }
+        }
+        .Sequence(seq) => {
+            for who in seq.participants { names.push((who.key.clone(),who.label.clone())) }
+            let beats=0u64
+            for event in seq.events {
+                if event is .Message { label, .. } { beats+=1; names.push(("",label.clone())) }
+                if event is .Note { text, .. } { beats+=1; names.push(("",text.clone())) }
+            }
+            if seq.participants.len()<2 || seq.participants.len()>6 || beats<1 || beats>12 {
+                fail Issue {line,detail:"A sequence card holds 2 to 6 participants and 1 to 12 messages and notes, found ${seq.participants.len()} and $beats"}
+            }
+            steps+=beats
+        }
+        _ => ()
+    }
+    e.from=source.clone()
+    s.graphs.push(Graph {source,line,steps,names,rests})
+    e.art=s.graphs.len()
+}
+
+/// Measures diagram labels in the type the card is set in.
+@derive(Copy) priv struct Ruler { face:u8 }
+impl mermaid.TextMeasure for Ruler {
+    fn measure_line(m:Ruler,text:str,font:mermaid.FontSpec)->mermaid.TextBox {
+        let t=face(font.size_pt.to_f64(),m.face,ui.Color.clear())
+        mermaid.TextBox {w:wide(text,t).to_f32(),h:(t.pt*1.18).to_f32()}
+    }
+    fn measure_wrap(m:Ruler,text:str,font:mermaid.FontSpec,max_w:f32)->mermaid.TextBox {
+        let t=face(font.size_pt.to_f64(),m.face,ui.Color.clear())
+        let rows=wrap(text,t,max_w.to_f64(),99)
+        let most=0.0f64
+        for row in rows { most=std.f64.max(most,wide(row,t)) }
+        mermaid.TextBox {w:most.to_f32(),h:(t.pt*1.18*rows.len().to_f64()).to_f32(),wrapped:rows.len()>1}
+    }
+}
+
+priv const GRAPH_PT: f64 = 36.0
+priv const GRAPH_NOTE: f64 = 32.0
+
+priv fn flow_scene(chart:mermaid.Flowchart,th:Theme,line:u64)->mermaid.Scene fails { Issue } {
+    let style=mermaid.Style {
+        font_pt:GRAPH_PT.to_f32(),edge_font_pt:GRAPH_NOTE.to_f32(),title_font_pt:GRAPH_NOTE.to_f32(),max_width:100000.0,min_scale:1.0,auto_turn:false,padding:0.0,
+        node_spacing:48.0,rank_spacing:80.0,node_pad_x:30.0,node_pad_y:22.0,min_node_w:130.0,min_node_h:88.0,wrap_width:300.0,..mermaid.Style.dark()
+    }
+    mermaid.layout_flowchart(chart,style,Ruler {face:th.strong}) catch { error => fail graph_trouble(error,line) }
+}
+priv fn shape_name(shape:mermaid.NodeShape)->str {
+    match shape {
+        .Rect | .Subroutine => "box"
+        .Rounded => "round"
+        .Stadium => "pill"
+        .Circle | .DoubleCircle => "circle"
+        .Cylinder => "store"
+        .Diamond => "diamond"
+        .Hexagon => "hexagon"
+        .Parallelogram => "lean"
+        .ParallelogramAlt => "leanback"
+        .Trapezoid => "trapezoid"
+        .TrapezoidAlt => "funnel"
+        .Asymmetric => "flag"
+    }
+}
+priv fn head_name(head:mermaid.ArrowHead)->str {
+    match head { .None => "", .Normal => "arrow", .Circle => "circle", .Cross => "cross" }
+}
+priv fn flow_fit(scene:mermaid.Scene,room:f64,tall:f64)->f64 {
+    std.f64.min(1.4,std.f64.min(room/std.f64.max(1.0,scene.width.to_f64()),tall/std.f64.max(1.0,scene.height.to_f64())))
+}
+
+/// The authored direction wins while its labels stay readable. Otherwise the diagram turns.
+priv fn arrange_flow(mut graph:Graph,authored:mermaid.Flowchart,th:Theme,room:f64,tall:f64) fails { Issue } {
+    let chart=authored.clone()
+    let scene=flow_scene(chart,th,graph.line)?
+    let k=flow_fit(scene,room,tall)
+    if k<1.2 {
+        chart.dir=match chart.dir { .Down | .Up => .Right, .Left | .Right => .Down }
+        let turned=flow_scene(chart,th,graph.line)?
+        if flow_fit(turned,room,tall)>k*(if k<0.8 {1.0} else {1.25}) {
+            k=flow_fit(turned,room,tall)
+            scene=turned
+        }
+    }
+    if k<0.62 { fail Issue {line:graph.line,detail:"This diagram is too large to read on one card. Shorten its labels or split it over two cards"} }
+    let left=0.0-scene.width.to_f64()*k*0.5
+    let top=0.0f64
+    graph.pt=GRAPH_PT*k
+    graph.note=GRAPH_NOTE*k
+    graph.bottom=scene.height.to_f64()*k
+    let arrival=Vec.filled<u64>(scene.nodes.len(),std.u64.MAX)
+    let step=0u64
+    if scene.nodes.len()>0 && !scene.edges.is_empty() { arrival[scene.edges[0].from.index()]=0 }
+    for edge in scene.edges {
+        let from=edge.from.index()
+        let to=edge.to.index()
+        if arrival[from]==std.u64.MAX { arrival[from]=step }
+        step+=1
+        if arrival[to]==std.u64.MAX { arrival[to]=step }
+        let link=Link {path:[],tail:head_name(edge.head_from),head:head_name(edge.head_to),dashed:edge.line is .Dotted,thick:edge.line is .Thick,step,from,to}
+        if edge.line is .Invisible { continue }
+        for p in edge.waypoints { link.path.push((left+p.x.to_f64()*k,top+p.y.to_f64()*k)) }
+        if edge.label_rect is .Some(r) {
+            link.x=left+(r.x+r.w*0.5).to_f64()*k
+            link.y=top+(r.y+r.h*0.5).to_f64()*k
+            link.lines=edge.label_lines.clone()
+        }
+        graph.links.push(move link)
+    }
+    for i in 0..scene.nodes.len() {
+        let node=scene.nodes[i]
+        let at_step=arrival[node.id.index()]
+        graph.figures.push(Figure {form:shape_name(node.shape),x:left+node.rect.x.to_f64()*k,y:top+node.rect.y.to_f64()*k,w:node.rect.w.to_f64()*k,h:node.rect.h.to_f64()*k,
+            lines:node.lines.clone(),step:if at_step==std.u64.MAX {0} else {at_step},id:node.id.index()})
+    }
+    for group in scene.subgraphs {
+        let first=std.u64.MAX
+        let r=group.rect
+        for figure in graph.figures {
+            let (cx,cy)=(figure.x+figure.w*0.5,figure.y+figure.h*0.5)
+            if cx>left+r.x.to_f64()*k && cx<left+r.right().to_f64()*k && cy>r.y.to_f64()*k && cy<r.bottom().to_f64()*k { first=std.num.min(first,figure.step) }
+        }
+        graph.fences.push(Fence {x:left+r.x.to_f64()*k,y:top+r.y.to_f64()*k,w:r.w.to_f64()*k,h:r.h.to_f64()*k,title:group.title.clone(),step:if first==std.u64.MAX {0} else {first}})
+    }
+}
+
+priv fn seq_head(head:mermaid.SeqArrow)->str {
+    match head { .None => "", .Filled => "arrow", .Open => "open", .Cross => "cross" }
+}
+priv fn block_name(kind:mermaid.SeqBlockKind,label:str)->str {
+    let word=match kind { .Loop => "loop", .Alt => "if", .Opt => "optional", .Par => "at once", .Critical => "must finish", .Break => "stop", .Rect => "" }
+    if label.is_empty() {word.clone()} else if word.is_empty() {label.clone()} else {"$word $label"}
+}
+
+/// Lays a sequence out at one type size. Returns false when it does not fit the room.
+priv fn lay_sequence(mut graph:Graph,seq:mermaid.Sequence,th:Theme,pt:f64,last:bool,room:f64,tall:f64)->bool {
+    graph.figures=[]
+    graph.links=[]
+    graph.fences=[]
+    let n=seq.participants.len()
+    let pitch=room/n.to_f64()
+    let left=0.0-room*0.5
+    let name=face(pt,th.strong,ui.Color.clear())
+    let small=std.f64.max(24.0,pt-4.0)
+    let words=face(small,th.text,ui.Color.clear())
+    let row=small*1.18
+    let deep=1u64
+    let heads=Vec.new<Vec<str>>()
+    for who in seq.participants {
+        if !last && !words_fit(who.label,name,pitch-52.0) { return false }
+        let rows=wrap(who.label,name,pitch-52.0,3)
+        deep=std.num.max(deep,rows.len())
+        heads.push(rows)
+    }
+    let head=deep.to_f64()*pt*1.18+36.0
+    for i in 0..n { graph.figures.push(Figure {form:"box",x:left+pitch*i.to_f64()+10.0,y:0.0,w:pitch-20.0,h:head,lines:heads[i].clone(),id:i}) }
+    let y=head+30.0
+    let step=0u64
+    let shown=0u64
+    let open=Vec.new<u64>()
+    let busy=Vec.new<(u64,f64,u64)>()
+    for event in seq.events {
+        match event {
+            .Message { from, to, dotted, head_from, head_to, label, activate_to, deactivate_from } => {
+                step+=1
+                shown+=1
+                let a=from.to_u64()
+                let b=to.to_u64()
+                let text=if seq.autonumber {"$shown. $label"} else {label.clone()}
+                let xa=left+pitch*(a.to_f64()+0.5)
+                let xb=left+pitch*(b.to_f64()+0.5)
+                let selfish=a==b
+                let side=if a+1==n {-1.0} else {1.0}
+                let space=if selfish {pitch-24.0} else {std.f64.abs(xb-xa)-40.0}
+                if !last && !words_fit(text,words,space) { return false }
+                let rows=if text.is_empty() {Vec.new<str>()} else {wrap(text,words,space,4)}
+                y+=row*rows.len().to_f64()+16.0
+                let link=Link {path:[],tail:seq_head(head_from),head:seq_head(head_to),dashed:dotted,lines:rows,step,id:n+step-1}
+                link.y=y-10.0-row*link.lines.len().to_f64()*0.5
+                if selfish {
+                    link.x=xa+side*pitch*0.5
+                    link.path=[(xa,y),(xa+side*pitch*0.34,y),(xa+side*pitch*0.34,y+40.0),(xa+side*8.0,y+40.0)]
+                    y+=40.0
+                } else {
+                    let turn=if xb>xa {1.0} else {-1.0}
+                    link.x=(xa+xb)*0.5
+                    link.path=[(xa+turn*2.0,y),(xb-turn*5.0,y)]
+                }
+                if activate_to { busy.push((b,y,step)) }
+                if deactivate_from { end_work(mut graph,mut busy,a,left+pitch*(a.to_f64()+0.5),y) }
+                graph.links.push(move link)
+                y+=30.0
+            }
+            .Note { pos, from, to, text } => {
+                step+=1
+                let a=left+pitch*(std.num.min(from,to).to_f64()+0.5)
+                let b=left+pitch*(std.num.max(from,to).to_f64()+0.5)
+                let w=if from==to {pitch-28.0} else {b-a+pitch*0.6}
+                let x=match pos { .Over => (a+b)*0.5-w*0.5, .LeftOf => a-w-8.0, .RightOf => a+8.0 }
+                x=std.f64.max(left,std.f64.min(left+room-w,x))
+                if !last && !words_fit(text,words,w-32.0) { return false }
+                let rows=wrap(text,words,w-32.0,4)
+                let h=row*rows.len().to_f64()+24.0
+                graph.figures.push(Figure {form:"note",x,y:y+4.0,w,h,lines:rows,step,id:n+step-1})
+                y+=h+30.0
+            }
+            .Activate { who } => busy.push((who.to_u64(),y-20.0,step))
+            .Deactivate { who } => end_work(mut graph,mut busy,who.to_u64(),left+pitch*(who.to_f64()+0.5),y-20.0)
+            .BlockStart { kind, label, .. } => {
+                open.push(graph.fences.len())
+                let inset=10.0*open.len().to_f64()
+                graph.fences.push(Fence {x:left-14.0+inset,y,w:room+28.0-inset*2.0,h:0.0,title:block_name(kind,label),step:step+1})
+                y+=row+30.0
+            }
+            .BlockDivider { label } => {
+                if !open.is_empty() {
+                    let at_fence=open[open.len()-1]
+                    graph.fences[at_fence].cuts.push((y,if label.is_empty() {"otherwise"} else {label.clone()}))
+                    y+=row+30.0
+                }
+            }
+            .BlockEnd => {
+                if !open.is_empty() {
+                    let at_fence=open.pop() ?? 0
+                    graph.fences[at_fence].h=y-graph.fences[at_fence].y
+                    y+=24.0
+                }
+            }
+        }
+    }
+    while busy.len()>0 {
+        let (who,_,_)=busy[busy.len()-1]
+        end_work(mut graph,mut busy,who,left+pitch*(who.to_f64()+0.5),y)
+    }
+    for i in 0..n {
+        let x=left+pitch*(i.to_f64()+0.5)
+        graph.links.push(Link {path:[(x,head),(x,y)],dashed:true,faint:true})
+    }
+    graph.pt=pt
+    graph.note=small
+    graph.bottom=y
+    y<=tall
+}
+/// Closes the newest working span of a participant and draws it as a slim bar on the lifeline.
+priv fn end_work(mut graph:Graph,mut busy:Vec<(u64,f64,u64)>,who:u64,x:f64,y:f64) {
+    let i=busy.len()
+    while i>0 {
+        i-=1
+        let (owner,from,step)=busy[i]
+        if owner!=who { continue }
+        graph.figures.push(Figure {form:"work",x:x-8.0,y:from,w:16.0,h:std.f64.max(12.0,y-from),step})
+        let _=busy.remove(i) ?? busy[i]
+        return
+    }
+}
+
+/// How much room a theme's label type takes. A diagram that outlives a theme change is laid out for
+/// the widest type it will be set in.
+pub fn broad(th:Theme)->f64 { wide("The quick brown fox jumps",face(GRAPH_PT,th.strong,th.ink)) }
+
+pub fn arrange_graphs(mut s:Story,th:Theme,roomy:bool,mid:Aim) fails { Issue } {
+    for e in s.events {
+        if e.kind!="mermaid" { continue }
+        let graph=Graph {source:s.graphs[e.art-1].source.clone(),line:s.graphs[e.art-1].line,steps:s.graphs[e.art-1].steps,names:s.graphs[e.art-1].names.clone(),rests:s.graphs[e.art-1].rests.clone()}
+        let under=if e.to.is_empty() {0.0} else {96.0}
+        let room=if roomy {1640.0} else {912.0}
+        let tall=790.0-under
+        match chart_of(graph.source,graph.line)? {
+            .Flowchart(chart) => arrange_flow(mut graph,chart,th,room,tall)?
+            .Sequence(seq) => {
+                let sizes:Vec<f64> = [44.0,40.0,36.0,32.0,29.0,27.0]
+                let done=false
+                for i in 0..sizes.len() {
+                    if lay_sequence(mut graph,seq,th,sizes[i],i+1==sizes.len(),room,tall) { done=true; break }
+                }
+                if !done { fail Issue {line:graph.line,detail:"This sequence is too tall to read on one card. Shorten its messages or split it over two cards"} }
+            }
+            _ => ()
+        }
+        let top=mid.y-(graph.bottom+under)*0.5
+        for figure in mut graph.figures { figure.x+=mid.x; figure.y+=top }
+        for fence in mut graph.fences {
+            fence.x+=mid.x
+            fence.y+=top
+            for cut in mut fence.cuts { cut.0+=top }
+        }
+        for link in mut graph.links {
+            link.x+=mid.x
+            link.y+=top
+            for p in mut link.path { p.0+=mid.x; p.1+=top }
+        }
+        graph.bottom+=top
+        s.graphs[e.art-1]=move graph
+    }
+}
+
+priv fn corners(f:Figure)->Vec<ui.canvas.Pt> {
+    let (x,y,r,b)=(f.x,f.y,f.x+f.w,f.y+f.h)
+    let cut=std.f64.min(f.w*0.22,f.h*0.5)
+    if f.form=="diamond" { return [at(f.x+f.w*0.5,y),at(r,y+f.h*0.5),at(f.x+f.w*0.5,b),at(x,y+f.h*0.5)] }
+    if f.form=="hexagon" { return [at(x+cut,y),at(r-cut,y),at(r,y+f.h*0.5),at(r-cut,b),at(x+cut,b),at(x,y+f.h*0.5)] }
+    if f.form=="lean" { return [at(x+cut,y),at(r,y),at(r-cut,b),at(x,b)] }
+    if f.form=="leanback" { return [at(x,y),at(r-cut,y),at(r,b),at(x+cut,b)] }
+    if f.form=="trapezoid" { return [at(x+cut,y),at(r-cut,y),at(r,b),at(x,b)] }
+    if f.form=="funnel" { return [at(x,y),at(r,y),at(r-cut,b),at(x+cut,b)] }
+    if f.form=="flag" { return [at(x,y),at(r,y),at(r,b),at(x,b),at(x+cut*0.7,y+f.h*0.5)] }
+    []
+}
+priv fn trail(mut pen:bloodshot.Sketch,tip:(f64,f64),from:(f64,f64),form:str,size:f64,width:f64,ink:ui.Color) {
+    if form.is_empty() || size<1.0 { return }
+    let (dx,dy)=(tip.0-from.0,tip.1-from.1)
+    let length=std.f64.max(0.01,std.f64.hypot(dx,dy))
+    let (ux,uy)=(dx/length,dy/length)
+    if form=="circle" { disc(mut pen,tip.0-ux*size*0.4,tip.1-uy*size*0.4,size*0.42,ink); return }
+    let back=if form=="cross" {size*0.5} else {size}
+    for side in [-1.0f64,1.0] {
+        let x=tip.0-ux*back+uy*side*back*0.55
+        let y=tip.1-uy*back-ux*side*back*0.55
+        if form=="cross" { stroke(mut pen,x,y,2.0*tip.0-x,2.0*tip.1-y,width,ink) }
+        else { stroke(mut pen,tip.0,tip.1,x,y,width,ink) }
+    }
+}
+
+priv fn link_shift(graph:Graph,link:Link,turns:Vec<Turn>,frame:f64,start:f64,pace:f64,swap:f64)->Shift {
+    let own=link.id!=NOBODY
+    let a=if own {link.id} else {link.from}
+    let b=if own {NOBODY} else {link.to}
+    let rest=if own {graph.rest(a)} else {link_state(graph.rest(a),graph.rest(b))}
+    standing(turns,a,b,graph.rest(a),graph.rest(b),frame,swap) ?? arriving(frame,start,pace*1.55,rest,swap)
+}
+
+/// Draws a diagram in the order its links are written. Each link runs from its source and the box it
+/// feeds arrives as the line reaches it. The theme's state looks color both the reveal and `focus`.
+priv fn diagram_card(graph:Graph,caption:str,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,turns:Vec<Turn>,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
+    let pace=unfold(graph.steps,until-born)/graph.steps.to_f64()
+    let goal=Aim {}
+    let label=face(graph.note,th.text,legible(toned(th,ui.Color.mix_srgb(th.page,th.ink,0.8),th.muted),th.page,th.ink))
+    let swap=th.state_frames
+    let beam=legible(th.looks[ACTIVE].edge,th.page,th.ink)
+    let noted=ui.Color.mix_srgb(th.page,th.looks[ACTIVE].stroke,0.14)
+    let lines=bloodshot.Sketch.new()
+    for fence in graph.fences {
+        let u=ease(frame+1.0,born+pace*fence.step.to_f64(),10.0)
+        if u<=0.0 { continue }
+        lines.round_rect(box(fence.x,fence.y,fence.w,fence.h),std.f64.min(18.0,th.radius).to_f32(),(0.0,u.to_f32()),ui.canvas.StrokeStyle {ink:fg(th,0.3*g),width:th.stroke.to_f32()})
+        for cut in fence.cuts { lines.line(at(fence.x,cut.0),at(fence.x+fence.w*u,cut.0),ui.canvas.StrokeStyle {ink:fg(th,0.3*g),width:th.stroke.to_f32(),dash_period:18.0,dash_duty:0.55}) }
+    }
+    for link in graph.links {
+        let start=born+pace*link.step.to_f64()-(if link.step>0 {pace*0.55} else {0.0})
+        let u=if link.faint {ease(frame+1.0,start+4.0,14.0)} else {ease(frame,start,std.f64.min(16.0,std.f64.max(7.0,pace*0.7)))}
+        if u<=0.0 || link.path.len()<2 { continue }
+        let shift=link_shift(graph,link,turns,frame,start,pace,swap)
+        let look=shift.look(th)
+        let ink=if link.faint {fg(th,0.26*g)} else {tint(look.edge,g*(if shift.was==ENTER {1.0} else {look.opacity}))}
+        let width=(if link.thick {th.stroke+4.0} else {th.stroke+1.0})*(if link.faint {1.0} else {0.6+0.4*look.width})
+        let route=Vec.new<ui.canvas.Pt>()
+        for p in link.path { route.push(at(p.0,p.1)) }
+        lines.path(route.view_of(),bloodshot.PathTrimOptions {fillet_radius:18.0,end:u.to_f32()},ui.canvas.StrokeStyle {ink,width:width.to_f32(),
+            dash_period:if link.dashed {16.0f32} else {0.0f32},dash_duty:if link.dashed {0.55f32} else {1.0f32}})
+        let n=link.path.len()
+        let size=22.0*ease(u,0.82,0.18)
+        trail(mut lines,link.path[n-1],link.path[n-2],link.head,size,width,ink)
+        trail(mut lines,link.path[0],link.path[1],link.tail,size,width,ink)
+        if !link.faint && shift.heat()>0.5 { goal=Aim {x:link.path[n-1].0,y:link.path[n-1].1} }
+    }
+    view.canvas("${ck}links",ui.Size {w:stage.canvas.w,h:stage.canvas.h},{mut c,_ => let _=bloodshot.paint_sketch(lines,mut c)})
+    for i in 0..graph.figures.len() {
+        let f=graph.figures[i]
+        let start=born+pace*f.step.to_f64()+(if f.step==0 {2.0*i.to_f64()} else {0.0})
+        let held=if f.step==0 {0.0} else {pace}
+        let shift=standing(turns,f.id,NOBODY,graph.rest(f.id),DONE,frame,swap) ?? arriving(frame+1.0,start,held,graph.rest(f.id),swap)
+        let look=shift.look(th)
+        let a=g*look.opacity*(if shift.was==ENTER {unit((frame+1.0-start)/3.0)} else {1.0})
+        if a<0.004 { continue }
+        let grown=spring(frame+1.0,start,th)
+        let small=th.looks[ENTER].scale
+        let size=small+((if shift.was==ENTER {th.looks[shift.now].scale} else {look.scale})-small)*grown
+        let (w,h)=(f.w*size,f.h*size)
+        let here=Figure {x:f.x+(f.w-w)*0.5,y:f.y+(f.h-h)*0.5,w,h,..f.clone()}
+        if f.form=="work" {
+            slab(mut view,"${ck}work$i",f.x,f.y,f.w,f.h*ease(frame,start,12.0),bloodshot.PanelSpec {radius:4.0,fill:tint(th.looks[ACTIVE].edge,0.55*a)})
+            continue
+        }
+        if shift.heat()>0.5 && !turns.is_empty() && frame>=turns[0].frame { goal=Aim {x:f.x+f.w*0.5,y:f.y+f.h*0.5} }
+        let fill=tint(look.fill,a)
+        let edge=tint(look.stroke,a)
+        let outline_w=(th.stroke*look.width).to_f32()
+        let shape=corners(here)
+        if !shape.is_empty() {
+            stage.fill_polygon(shape.view_of(),fill,1.0)
+            pen.path(shape.view_of(),bloodshot.PathTrimOptions {closed:true},ui.canvas.StrokeStyle {ink:edge,width:outline_w})
+        } else {
+            let radius=if f.form=="pill" || f.form=="circle" {h*0.5} else if f.form=="round" {std.f64.max(th.radius,h*0.26)} else if f.form=="store" {std.f64.min(20.0,h*0.2)} else if f.form=="note" {4.0} else {std.f64.min(th.radius,h*0.3)}
+            bordered(mut view,mut pen,th,"${ck}box$i",here.x,here.y,w,h,bloodshot.PanelSpec {radius:radius.to_f32(),fill:if f.form=="note" {tint(noted,a)} else {fill},border:edge,border_w:if f.form=="note" {0.0f32} else {outline_w}})
+            if f.form=="store" { pen.bezier(at(here.x+3.0,here.y+h*0.12),at(here.x+w*0.5,here.y+h*0.34),at(here.x+w-3.0,here.y+h*0.12),ui.canvas.StrokeStyle {ink:edge,width:outline_w}) }
+        }
+        let t=if f.form=="note" {Type {ink:tint(legible(label.ink,noted,readable(th,noted)),a),..label}} else {face(graph.pt,th.strong,look.ink(th.page,a))}
+        block_text(mut view,mut stage,"${ck}name$i",f.lines,t,f.x+f.w*0.5,f.y+f.h*0.5,f.w)
+    }
+    for i in 0..graph.links.len() {
+        let link=graph.links[i]
+        if link.lines.is_empty() { continue }
+        let start=born+pace*link.step.to_f64()-pace*0.3
+        let shift=link_shift(graph,link,turns,frame,start-pace*0.25,pace,swap)
+        let a=g*ease(frame+1.0,start,7.0)*(if shift.was==ENTER {1.0} else {shift.look(th).opacity})
+        if a<0.004 { continue }
+        let t=Type {ink:tint(ui.Color.mix_srgb(label.ink,beam,shift.heat().to_f32()),a),..label}
+        let most=0.0f64
+        for row in link.lines { most=std.f64.max(most,wide(row,t)) }
+        let tall=t.pt*1.18*link.lines.len().to_f64()
+        slab(mut view,"${ck}clear$i",link.x-most*0.5-8.0,link.y-tall*0.5-2.0,most+16.0,tall+4.0,bloodshot.PanelSpec {radius:6.0,fill:tint(th.page,g*ease(frame+1.0,start,7.0))})
+        block_text(mut view,mut stage,"${ck}say$i",link.lines,t,link.x,link.y,most+8.0)
+    }
+    for i in 0..graph.fences.len() {
+        let fence=graph.fences[i]
+        let a=g*ease(frame+1.0,born+pace*fence.step.to_f64(),8.0)
+        let t=face(graph.note,th.strong,tint(label.ink,a))
+        patch(mut view,"${ck}clear.group$i",fence.title,fence.x+18.0,fence.y+8.0,t,tint(th.page,a))
+        put(mut view,mut stage,"${ck}group$i",fence.title,fence.x+18.0,fence.y+8.0,fence.w-36.0,t)
+        for j in 0..fence.cuts.len() {
+            patch(mut view,"${ck}clear.else$i.$j",fence.cuts[j].1,fence.x+18.0,fence.cuts[j].0+8.0,t,tint(th.page,a))
+            put(mut view,mut stage,"${ck}else$i.$j",fence.cuts[j].1,fence.x+18.0,fence.cuts[j].0+8.0,fence.w-36.0,t)
+        }
+    }
+    if !caption.is_empty() {
+        let t=fitted(caption,th.strong,quiet(th,0.8,g*ease(frame,born+6.0,8.0)),[52.0,46.0,40.0],880.0,1)
+        centred_at(mut view,mut stage,"${ck}caption",mid.x,[caption.clone()],t,graph.bottom+40.0)
+    }
+    goal
+}
+/// Page-colored ground that keeps a lifeline from running through a frame's title.
+priv fn patch(mut view:ui.View<bloodshot.PreviewMsg>,key:str,text:str,x:f64,y:f64,t:Type,fill:ui.Color) {
+    if !text.is_empty() { slab(mut view,key,x-8.0,y,wide(text,t)+16.0,t.pt*1.23,bloodshot.PanelSpec {radius:6.0,fill}) }
+}
+/// Rows of text centered on a point.
+priv fn block_text(mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,key:str,rows:Vec<str>,t:Type,x:f64,y:f64,max_w:f64) {
+    let lead=t.pt*1.18
+    for i in 0..rows.len() {
+        put(mut view,mut stage,"$key.$i",rows[i],x-std.f64.min(max_w,wide(rows[i],t))*0.5,y-lead*rows.len().to_f64()*0.5+lead*i.to_f64()-t.pt*0.03,max_w,t)
+    }
+}

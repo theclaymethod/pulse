@@ -46,6 +46,35 @@ elif [ -f src/syntax.blood ]; then
   cp -R inspector/src "$tmp/src/examples/studies/pulsecheck/"
 fi
 cp -R "$source_dir" "$tmp/src/examples/studies/pulse"
+# A linked film can lock Blood's own packages. The SDK already carries its own `color`, so the
+# rest join its workspace as members instead of as dependencies that would claim that name twice.
+if [ "${1:-}" = --link ] && [ -f "$2/packages/package.lock" ]; then
+  "$BLOOD_BIN" --version | grep -q '^blood 0\.0\.27 ' || { echo "The locked packages need Blood 0.0.27. Set BLOOD_BIN to it." >&2; exit 1; }
+  (cd "$2/packages" && env -u BLOOD_CACHE_DIR "$BLOOD_BIN" pkg fetch)
+  store="${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}"
+  members=
+  deps=
+  for pair in $(awk -F'"' '/^ *name:/ { name=$2 } /^ *hash:/ { sub("blake3:","",$2); print name "=" $2 }' "$2/packages/package.lock"); do
+    name=${pair%%=*}
+    [ "$name" != color ] || continue
+    from="$store/${pair#*=}"
+    [ -f "$from/package.blood" ] || { echo "Package $name is not in $store. Run blood pkg fetch in $2/packages" >&2; exit 1; }
+    cp -R "$from" "$tmp/pkg/cards.$name"
+    chmod -R u+w "$tmp/pkg/cards.$name"
+    find "$tmp/pkg/cards.$name" -name '*_tests.blood' -delete
+    sed '/test_deps:/d' "$from/package.blood" > "$tmp/pkg/cards.$name/package.blood"
+    members="$members        \"pkg/cards.$name\",\n"
+    case $name in
+      xml) ;;
+      diff) deps="$deps        Dep { name: \"diff\", allow_ffi: true }\n" ;;
+      *) deps="$deps        Dep { name: \"$name\" }\n" ;;
+    esac
+  done
+  awk -v add="$members" '/^ *"src",/ { printf "%s", add } { print }' "$tmp/workspace.blood" > "$tmp/workspace.new"
+  mv "$tmp/workspace.new" "$tmp/workspace.blood"
+  awk -v add="$deps" '{ print } /Dep { name: "motion" }/ { printf "%s", add }' "$tmp/src/package.blood" > "$tmp/package.new"
+  mv "$tmp/package.new" "$tmp/src/package.blood"
+fi
 (cd "$tmp" && scripts/bloodshot build pulse)
 if [ "$output" = .build/pulsec ]; then
   mkdir "$tmp/host"

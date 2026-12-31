@@ -8,6 +8,8 @@ Inspect tokens with `bin/pulse bleed tokens update/themes/update.bleed --mode Si
 - **Creator:** `kurzgesagt`, `xkcd`, `mustard`, `vox`, `3b1b`, `wendover`, `welch`, `fireship`, `riso`, `blood`, `codingtrain`.
 - **Knit:** `knit` (black wool, bone type, crimson yarn). Pair with `shader knit` before the first card; hold cards >= 2 s; MP4s over 9.5 MB auto-compact under 10 MB.
 
+- **Diagram and code states:** `idle|enter|active|done` × `_fill|_stroke|_edge|_label|_width|_scale|_opacity`, plus `state_frames` and `code_add|code_remove|code_focus`. All optional; `active_fill` alone restyles every diagram. Defaults and ranges: `update/AUTHORING.md` → Diagram and code states.
+
 ## Stage-Integrated Acting & Two-Character Dialogue
 
 ```text

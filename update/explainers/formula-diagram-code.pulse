@@ -1,0 +1,35 @@
+explain Diagrams that follow the theme
+headline Your request: diagrams that match every theme, with shared animation states
+step theme Each theme styles its diagrams
+step state One set of states moves them
+step code Code and formulas follow too
+say Diagrams that match every theme.
+pause 0.3s
+theme 3b1b
+mermaid "flowchart TD; A[Write the code]-->B{Tests pass?}; B-->|yes|C([Ship it]); B-->|no|D[Read the failure]; D-->A" The loop every change goes through
+say One. The theme file now styles the diagram: its boxes, its arrows, and how each one arrives.
+keep flow
+focus flow Tests pass?
+say Two. The script says where to look. This box turns active, and the rest go quiet.
+theme vox
+focus flow Ship it
+say Change the theme, and the state stays. The last box is done, and this one has the light.
+theme kurzgesagt
+focus flow Read the failure
+say Same script, third theme. The arrow lights up on its way in.
+theme Paper
+focus flow Write the code
+say And on a light page, back to the top of the loop.
+move flow clear
+theme fireship
+diff cards/before.py cards/after.py
+say Three. Code runs on the same states. The old line turns red, and the new ones open in green.
+keep src
+focus src 5..6
+say Point at two lines, and the rest step back.
+move src clear
+theme codingtrain
+tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
+say Formulas land in the active color, then settle.
+stamp One theme file, *one set of states*
+say So every screen stays cohesive, and the theme and the script drive the same states.

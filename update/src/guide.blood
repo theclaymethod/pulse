@@ -73,6 +73,8 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
   redact TEXT | SOURCE    a quoted passage with everything but its *starred words* blacked out (150)
   quote TEXT | WHO     someone's exact words (110)
   stamp TEXT           the takeaway, framed on the accent color. End on one.
+  outro [TEXT]         the closing bumper: a heartbeat trace that beats lub-dub on the bpm grid, with a
+                       sub-bass thump, under Made with Pulse. or your own words (up to 32 characters).
   surface ink          write it on the line before a card to flip that card: ink swaps page and ink colors,
                        surface accent floods the page. Use it once or twice, on the line that matters.
                        Not before a stamp, which floods the page by itself.

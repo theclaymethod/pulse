@@ -99,6 +99,7 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `code FILE [A..B] [highlight 3,5..6]` | Real code, with the light moving from one highlight to the next. |
 | `diff OLD NEW [highlight N]` | What changed in a file. Old lines turn red and new ones open in green. |
 | `stamp TEXT` | The takeaway. End on one. |
+| `outro [TEXT]` | The sign-off. A heartbeat beats under *Made with Pulse.* or your own words. See [Sign off with a heartbeat](#sign-off-with-a-heartbeat). |
 
 `surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
 
@@ -314,6 +315,27 @@ The optional `idiom` token sets the line work and background. The legacy `mascot
 | `mustard` | `drafting` | `compass` |
 
 See the [three-style example](../launch/pulse/mascots-and-styles/proof.pulse) for a pinned pipeline that changes focus as the theme switches.
+
+## Sign off with a heartbeat
+
+```text
+explain Why agents need tickets
+hook Tickets sound *boring.*
+say Tickets sound boring. But for AI agents, they fix the hardest problem.
+stamp Give agents a *ticket.*
+say So give them a ticket.
+outro
+```
+
+Write `outro` as the last cue. A bare `outro` signs *Made with Pulse.*, and `outro TEXT` signs your own words, up to 32 characters. The last word is set in the headline face and a closing period takes the accent.
+
+- **The mark is a heartbeat.** A glowing trace with two spikes sits under the words. A bright point sweeps along it once per heartbeat and passes the first spike on the beat, so the spike flares and then cools to a dim afterglow. Each spike sends a faint ring outward, and the lead words brighten a little.
+- **It keeps time with `bpm`.** The first spike, the lub, lands on a beat of the film's grid, and the second, the dub, follows 200 ms later. One heartbeat spans the whole number of beats closest to 72 a minute: two beats at `bpm 120`, so one heartbeat a second. Without `bpm` the grid is 120. An outro can use `bpm` without `score pulse`.
+- **It is heard.** Each lub-dub plays a sub-bass thump, and the mixer masters the film to −14 LUFS as usual. `--no-sfx` silences it. A thump needs half a second before the film ends, so the last heartbeat comes no later than that.
+- **It follows the theme.** The trace is drawn in the theme's `accent`. On a dark page it is light, with a soft glow, grain in the glow, and a slight color split at the peak. On a light page it is printed ink. No new tokens.
+- **Timing.** In an untimed script the outro holds for about three heartbeats after the last line. In a timed script, give it about 4 seconds, for example `0 outro` and `end 120` at `bpm 120`. The check counts the outro as moving, so it never reports it as a long hold.
+
+[explainers/made-with-pulse.pulse](explainers/made-with-pulse.pulse) is the 4-second bumper on its own.
 
 ## Shaders that follow the sound
 

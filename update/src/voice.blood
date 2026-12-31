@@ -444,10 +444,11 @@ pub fn mix(s: Story, v: Voice) -> str needs { std.sys.Process, std.sys.Stdio, st
             hits+=1
         }
     }
+    if v.sfx { hits+=outro_thumps(s,mut graph,mut mixed,hits) }
     if s.score.is_empty() && v.sfx && !manual && !lines.is_empty() {
         let heard=0u64
         for e in s.events {
-            if e.frame==0 || e.frame==heard || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || e.kind=="layout") { continue }
+            if e.frame==0 || e.frame==heard || e.kind=="outro" || !(CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind) || e.kind=="layout") { continue }
             heard=e.frame
             let at=e.frame*RATE/30
             if e.kind=="stamp" {

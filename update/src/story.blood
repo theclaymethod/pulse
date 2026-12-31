@@ -31,7 +31,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart pchart waterfall lanes replay tex mermaid listing patch term"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart pchart waterfall lanes replay tex mermaid listing patch term outro"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -558,6 +558,10 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         let row = squash(raw.trim())
         if row.is_empty() || row.starts_with("#") { continue }
         let head = row.split(" ")
+        if head[head.len()-1]=="outro" && head.len()<=2 {
+            row="$row $SIGNATURE"
+            head=row.split(" ")
+        }
         if head.len() < 2 { fail Issue { line, detail: "Expected a cue and its text, got only ${head[0]}" } }
         if (head[0]=="update" || head[0]=="explain") && s.title.is_empty() {
             s.title = rest(head,1)
@@ -725,6 +729,10 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
             if (kind=="before" || kind=="after") && current!="kinetic" { current=on_screen(mut s,current,"diff",kind,line)? }
             e.from=rest(w,2)
             fits(mut s,e.from,38,"statement",line)?
+        } else if kind=="outro" {
+            e.from=plain(rest(w,2))
+            fits(mut s,e.from,32,kind,line)?
+            plain_words(e.from,line)?
         } else if kind=="hook" || kind=="stamp" {
             e.extra=rest(w,2)
             e.from=plain(e.extra)
@@ -971,7 +979,7 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
                 e.extra=w[4].clone()
             }
         } else {
-            fail Issue {line,detail:"Unknown cue ${w[1]}, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, pchart, waterfall, lanes, stack, fork, timeline, equation, tex, mermaid, code, diff, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
+            fail Issue {line,detail:"Unknown cue ${w[1]}, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, pchart, waterfall, lanes, stack, fork, timeline, equation, tex, mermaid, code, diff, plane, actor, bars, tally, matrix, stamp, outro. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if !surface.is_empty() && kind!="say" {
             if current!="kinetic" || kind=="stamp" || kind=="layout" || kind=="after" {
@@ -1000,7 +1008,9 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         seen.push(kind.clone())
         s.events.push(move e)
     }
-    if s.bpm!=0 && s.score.is_empty() { fail Issue {line,detail:"Add score pulse to use bpm"} }
+    let signed=false
+    for e in s.events { if e.kind=="outro" { signed=true } }
+    if s.bpm!=0 && s.score.is_empty() && !signed { fail Issue {line,detail:"Add score pulse or an outro to use bpm"} }
     if pending {fail Issue {line,detail:"Missing after"}}
     if !surface.is_empty() { fail Issue {line:surface_line,detail:"surface needs a card after it"} }
     for required in ["goal","change","criterion","proof","limit","decision"] {
@@ -1177,6 +1187,11 @@ pub fn lint(s: Story) fails { Issue } {
         }
         if e.frame>=at { at=e.frame; line=e.line }
         if e.fullbleed && (e.drift || !is_still(e.from)) { at=std.num.max(at,e.until) }
+        if e.kind=="outro" {
+            let next=s.frames
+            for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
+            at=std.num.max(at,next)
+        }
         if e.kind=="overlay" && !e.marks.is_empty() { at=std.num.max(at,e.marks[e.marks.len()-1]) }
         if e.kind=="steps" || e.kind=="replay" || e.kind=="term" {
             let next=s.frames
@@ -1213,6 +1228,7 @@ priv fn dwell(s:Story,e:Event,with_card:bool)->u64 {
     if (e.kind=="replay" || e.kind=="term") { return std.num.max(BEAT,10*e.data.len()) }
     if walk(e.kind) { return 26 }
     if e.kind=="chart" || e.kind=="pchart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
+    if e.kind=="outro" { return outro_frames(s) }
     if e.kind=="loop" && !e.data.is_empty() {
         let laps=std.num.max(std.num.parse_u64(e.to.split(" ")[0]) ?? 0,e.data[0].values.len())
         return std.num.min(144u64,40+12*std.num.min(12u64,laps))

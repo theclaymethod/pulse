@@ -1,0 +1,42 @@
+explain Diagrams, second pass
+headline Your request: another shot at diagrams
+step route Square lines, labels with a seat
+step light The light travels down the line
+step talk Conversations get the same care
+step theme Every theme runs the same script
+say A new look for diagrams. You asked for another shot at them, so here are four things to check.
+pause 0.6s
+theme Paper
+mermaid "flowchart TD; A[Open a pull request]-->B{Checks pass?}; B-->|yes|C{Approved?}; B-->|no|D[Fix it]; C-->|changes|D; C-->|yes|E([Merge]); D-->A" How a change ships
+say One. Every line runs square and turns on a soft corner. A fork leaves as one stem, the loop goes around the outside, and each label sits in its own gap.
+keep ship
+focus ship Checks pass?
+say Two. Watch the light. It lands on the question.
+focus ship Fix it
+say The answer is no, so it runs down that line, and only then does the box take it.
+theme kurzgesagt
+focus ship Open a pull request
+say Change the theme and the state holds. The loop carries the light back to the top.
+theme Signal
+focus ship Approved?
+say Boxes the light has left stay settled, and the rest step back.
+theme vox
+focus ship Merge
+say And once it is approved, the light runs on and it merges.
+move ship clear
+theme 3b1b
+mermaid "sequenceDiagram; participant U as You; participant A as Agent; participant T as Tests; U->>A: Fix the login bug; A->>T: Run the suite; T-->>A: 2 failing; Note over A,T: Reads the failure; A->>T: Run again; T-->>U: All green" Who talks to whom
+say Three. Conversations get the same care. Each person is a pill on a thin lifeline, and the lifeline breaks around every label.
+keep talk
+focus talk Run the suite
+say The lit message sweeps across, and both ends stay in view.
+theme Blueprint
+focus talk 2 failing
+say The reply comes back on a dashed line, in a new theme.
+theme xkcd
+focus talk All green
+say Four. Same script on a hand drawn theme, and it still reads.
+move talk clear
+theme Paper
+stamp Same script, *sharper diagrams*
+say That is the second pass you asked for. Cleaner lines, clearer labels, motion that leads the eye.

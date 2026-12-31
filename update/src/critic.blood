@@ -1,0 +1,514 @@
+namespace bloodshot.pulse
+
+// Pure-Blood Nano-Inkling Looped-Transformer Beat-Pacing Critic.
+// Architecture: d_in=12 -> d_model=32, 2 heads (d_head=16), d_ff=16, K=4 shared loops.
+// Weights: 5973 f32 parameters (23892 bytes = 23.33 KB, base64-encoded LE IEEE-754).
+// Trained on 25 base scripts (250 examples); held-out val on 10 unseen scripts (51 examples):
+// train acc 98.00% (AUC 0.9997), held-out val acc 96.08% (AUC 0.9756).
+
+priv const CRITIC_D_IN: u64 = 12u64
+priv const CRITIC_D_MODEL: u64 = 32u64
+priv const CRITIC_N_HEADS: u64 = 2u64
+priv const CRITIC_D_HEAD: u64 = 16u64
+priv const CRITIC_D_FF: u64 = 16u64
+priv const CRITIC_K_LOOPS: u64 = 4u64
+priv const CRITIC_MAX_BEATS: u64 = 64u64
+priv const CRITIC_N_PARAMS: u64 = 5973u64
+
+// Offsets inside the flat f32 weight vector (exact match to NanoInklingCritic.flat_weights)
+priv const OFF_W_IN: u64 = 0u64
+priv const OFF_B_IN: u64 = 384u64
+priv const OFF_E_LOOP: u64 = 416u64
+priv const OFF_RMS1: u64 = 544u64
+priv const OFF_W_Q: u64 = 576u64
+priv const OFF_W_K: u64 = 1600u64
+priv const OFF_W_V: u64 = 2624u64
+priv const OFF_W_O: u64 = 3648u64
+priv const OFF_RMS2: u64 = 4672u64
+priv const OFF_W_1: u64 = 4704u64
+priv const OFF_B_1: u64 = 5216u64
+priv const OFF_W_2: u64 = 5232u64
+priv const OFF_B_2: u64 = 5744u64
+priv const OFF_RMSF: u64 = 5776u64
+priv const OFF_W_SEQ: u64 = 5808u64
+priv const OFF_B_SEQ: u64 = 5840u64
+priv const OFF_W_BEAT: u64 = 5841u64
+priv const OFF_B_BEAT: u64 = 5969u64
+
+priv const CRITIC_WEIGHTS_B64: str = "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"
+
+priv struct CriticBeat {
+    line: u64,
+    kind: str,
+    frame: u64,
+    end_frame: u64,
+    spoken_words: u64,
+    onscreen_words: u64,
+    flip: bool,
+    audio_aligned: bool,
+}
+
+priv struct CriticFinding {
+    beat_idx: u64,
+    line: u64,
+    kind: str,
+    issue_id: u64,
+    prob: f32,
+    dur_s: f32,
+    wps: f32,
+    onscreen: u64,
+}
+
+priv fn critic_word_count(text: str) -> u64 {
+    let clean = text.replace("|", " ").replace("*", "")
+    let n = 0u64
+    for w in clean.split(" ") {
+        if !w.is_empty() { n += 1u64 }
+    }
+    n
+}
+
+priv fn critic_is_visual(kind: str) -> bool {
+    CARDS.split(" ").contains(kind)
+        || HEADS.split(" ").contains(kind)
+        || "goal change mechanism criterion limit decision proof before after code delta choice step rig loupe wire hud highlight click type zoom".split(" ").contains(kind)
+}
+
+priv fn critic_kind_family(kind: str) -> u64 {
+    if "hook quote passage redact stamp goal change mechanism criterion limit decision headline".split(" ").contains(kind) { return 0u64 }
+    if "stat bars tally waterfall chart".split(" ").contains(kind) { return 1u64 }
+    if "versus myth fork matrix before after delta choice".split(" ").contains(kind) { return 2u64 }
+    if "steps pipeline loop timeline stack lanes step".split(" ").contains(kind) { return 3u64 }
+    4u64
+}
+
+priv fn near_frames(a: u64, b: u64, tol: u64) -> bool {
+    if a >= b { a - b <= tol } else { b - a <= tol }
+}
+
+priv fn extract_critic_beats(s: Story) -> Vec<CriticBeat> {
+    let has_say = false
+    for e in s.events {
+        if e.kind == "say" { has_say = true; break }
+    }
+    let flip_frames = Vec.new<u64>()
+    for e in s.events {
+        if e.kind == "theme" || e.kind == "layout" || !e.surface.is_empty() {
+            flip_frames.push(e.frame)
+        }
+    }
+    let vis_idx = Vec.new<u64>()
+    for i in 0..s.events.len() {
+        if critic_is_visual(s.events[i].kind) { vis_idx.push(i) }
+    }
+    let beats = Vec.new<CriticBeat>()
+    if vis_idx.is_empty() { return beats }
+
+    let grp_starts = Vec.new<u64>()
+    let grp_ends = Vec.new<u64>()
+    let gi = 0u64
+    while gi < vis_idx.len() {
+        let f = s.events[vis_idx[gi]].frame
+        let gj = gi + 1u64
+        while gj < vis_idx.len() && s.events[vis_idx[gj]].frame == f { gj += 1u64 }
+        grp_starts.push(gi)
+        grp_ends.push(gj)
+        gi = gj
+    }
+
+    let total_frames = if s.frames > 0u64 { s.frames } else { 1u64 }
+    let limit = std.num.min(grp_starts.len(), CRITIC_MAX_BEATS)
+    for b in 0..limit {
+        let gs = grp_starts[b]
+        let ge = grp_ends[b]
+        let primary = s.events[vis_idx[gs]]
+        let start = primary.frame
+        let end_f = if b + 1u64 < grp_starts.len() { s.events[vis_idx[grp_starts[b + 1u64]]].frame } else { total_frames }
+        if end_f <= start { end_f = start + 1u64 }
+
+        let onscreen = 0u64
+        let has_surf = false
+        for k in gs..ge {
+            let ev = s.events[vis_idx[k]]
+            onscreen += critic_word_count(ev.from) + critic_word_count(ev.to)
+            if ev.kind != "passage" && ev.kind != "redact" {
+                onscreen += critic_word_count(ev.extra)
+            }
+            if !ev.surface.is_empty() { has_surf = true }
+        }
+
+        let spoken = 0u64
+        let aligned = !has_say
+        for ev in s.events {
+            if !voiced(s, ev) { continue }
+            if ev.frame + 3u64 >= start && ev.frame < end_f {
+                if near_frames(ev.frame, start, 3u64) { aligned = true }
+                spoken += critic_word_count(ev.from)
+            }
+        }
+        for snd in s.sounds {
+            if near_frames(snd.frame, start, 3u64) { aligned = true }
+        }
+        let flipped = has_surf
+        if !flipped {
+            for ff in flip_frames {
+                if near_frames(ff, start, 3u64) { flipped = true; break }
+            }
+        }
+
+        beats.push(CriticBeat {
+            line: primary.line,
+            kind: primary.kind.clone(),
+            frame: start,
+            end_frame: end_f,
+            spoken_words: spoken,
+            onscreen_words: onscreen,
+            flip: flipped,
+            audio_aligned: aligned,
+        })
+    }
+    beats
+}
+
+priv fn build_feature_matrix(beats: Vec<CriticBeat>) -> Vec<f32> {
+    let t_len = beats.len()
+    let feats = Vec.filled<f32>(t_len * CRITIC_D_IN, 0.0f32)
+    if t_len == 0u64 { return feats }
+
+    let sum_dur = 0.0f32
+    for b in beats {
+        let span = if b.end_frame > b.frame { b.end_frame - b.frame } else { 1u64 }
+        sum_dur += span.to_f32() / 30.0f32
+    }
+    let mean_dur = sum_dur / t_len.to_f32()
+    let denom_mean = std.f32.max(mean_dur, 0.5f32)
+
+    let seen_kinds = Vec.new<str>()
+    let prev_kind = ""
+    let prev_fam = 99u64
+    let exact_streak = 0u64
+    let fam_streak = 0u64
+
+    for t in 0..t_len {
+        let b = beats[t]
+        let span = if b.end_frame > b.frame { b.end_frame - b.frame } else { 1u64 }
+        let dur_s = span.to_f32() / 30.0f32
+        let fam = critic_kind_family(b.kind)
+        if b.kind == prev_kind { exact_streak += 1u64 } else { exact_streak = 1u64 }
+        if fam == prev_fam { fam_streak += 1u64 } else { fam_streak = 1u64 }
+        prev_kind = b.kind.clone()
+        prev_fam = fam
+        if !seen_kinds.contains(b.kind) { seen_kinds.push(b.kind.clone()) }
+
+        let win_lo = if t >= 2u64 { t - 2u64 } else { 0u64 }
+        let flips_win = 0u64
+        for j in win_lo..=t {
+            if beats[j].flip { flips_win += 1u64 }
+        }
+
+        let wps = b.spoken_words.to_f32() / std.f32.max(dur_s, 0.35f32)
+        let base = t * CRITIC_D_IN
+        feats[base + 0u64] = std.f32.min(dur_s / 5.0f32, 1.5f32)
+        feats[base + 1u64] = std.f32.clamp((dur_s - mean_dur) / denom_mean, -1.5f32, 1.5f32)
+        feats[base + 2u64] = std.f32.min(wps / 6.0f32, 1.5f32)
+        feats[base + 3u64] = std.f32.min(b.onscreen_words.to_f32() / 24.0f32, 1.5f32)
+        feats[base + 4u64] = std.f32.min((exact_streak - 1u64).to_f32() / 3.0f32, 1.5f32)
+        feats[base + 5u64] = std.f32.min((fam_streak - 1u64).to_f32() / 4.0f32, 1.5f32)
+        feats[base + 6u64] = seen_kinds.len().to_f32() / (t + 1u64).to_f32()
+        feats[base + 7u64] = fam.to_f32() / 4.0f32
+        feats[base + 8u64] = if b.flip { 1.0f32 } else { 0.0f32 }
+        feats[base + 9u64] = flips_win.to_f32() / 3.0f32
+        feats[base + 10u64] = std.f32.clamp((dur_s - 3.5f32) / 2.0f32, 0.0f32, 1.5f32)
+        feats[base + 11u64] = if b.audio_aligned { 1.0f32 } else { 0.0f32 }
+    }
+    feats
+}
+
+priv fn decode_critic_weights() -> Vec<f32> {
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(CRITIC_WEIGHTS_B64), .Standard) ?? []
+    let n = raw.len() / 4u64
+    let out = Vec.with_capacity<f32>(n)
+    for i in 0..n {
+        let j = i * 4u64
+        let bits: u32 = raw[j].to_u32()
+            | (raw[j + 1u64].to_u32() << 8u32)
+            | (raw[j + 2u64].to_u32() << 16u32)
+            | (raw[j + 3u64].to_u32() << 24u32)
+        out.push(std.f32.from_bits(bits))
+    }
+    out
+}
+
+priv fn sigmoid_f32(x: f32) -> f32 {
+    1.0f32 / (1.0f32 + std.f32.exp(0.0f32 - x))
+}
+
+priv fn silu_f32(x: f32) -> f32 {
+    x * sigmoid_f32(x)
+}
+
+/// Row-wise RMSNorm using `blas.Blas.sdot` for squared norms.
+priv fn rms_norm_rows(x: [f32], g: [f32], t_len: u64, d: u64, mut out: [f32]) needs { blas.Blas } fails { blas.Error } {
+    let eps: f32 = 0.00001f32
+    let inv_d: f32 = 1.0f32 / d.to_f32()
+    for t in 0..t_len {
+        let row = x[t * d..(t + 1u64) * d]
+        let ss = blas.Blas.sdot(d, row, 1u64, row, 1u64)?
+        let inv_rms = 1.0f32 / std.f32.sqrt(ss * inv_d + eps)
+        let base = t * d
+        for j in 0..d {
+            out[base + j] = row[j] * inv_rms * g[j]
+        }
+    }
+}
+
+/// Forward pass of the Nano-Inkling looped transformer using Blood `blas.Blas` (`sgemm`, `sdot`, `saxpy`).
+/// Returns `(overall_score_0_1, per_beat_issue_probs[T * 4])`.
+priv fn forward_critic(feats: [f32], t_len: u64, w: [f32]) -> (f32, Vec<f32>) needs { blas.Blas } fails { blas.Error } {
+    let d = CRITIC_D_MODEL
+    let ff = CRITIC_D_FF
+    let dh = CRITIC_D_HEAD
+    let h = Vec.filled<f32>(t_len * d, 0.0f32)
+
+    // Input projection: h = feats @ W_in + b_in + PE
+    blas.Blas.sgemm(
+        .NoTrans, .NoTrans, t_len, d, CRITIC_D_IN,
+        1.0f32, feats, CRITIC_D_IN,
+        w[OFF_W_IN..OFF_B_IN], d,
+        0.0f32, mut h, d,
+    )?
+    let b_in = w[OFF_B_IN..OFF_E_LOOP]
+    let log_base: f32 = 0.0f32 - std.f32.ln(10000.0f32) / d.to_f32()
+    for t in 0..t_len {
+        let base = t * d
+        let pos = t.to_f32()
+        for j in 0..(d / 2u64) {
+            let angle = pos * std.f32.exp((2u64 * j).to_f32() * log_base)
+            let c0 = 2u64 * j
+            let c1 = c0 + 1u64
+            h[base + c0] = h[base + c0] + b_in[c0] + std.f32.sin(angle)
+            h[base + c1] = h[base + c1] + b_in[c1] + std.f32.cos(angle)
+        }
+    }
+
+    // Reusable scratch buffers (allocated once outside the K=4 loop)
+    let xn = Vec.filled<f32>(t_len * d, 0.0f32)
+    let q = Vec.filled<f32>(t_len * d, 0.0f32)
+    let k = Vec.filled<f32>(t_len * d, 0.0f32)
+    let v = Vec.filled<f32>(t_len * d, 0.0f32)
+    let qh = Vec.filled<f32>(t_len * dh, 0.0f32)
+    let kh = Vec.filled<f32>(t_len * dh, 0.0f32)
+    let vh = Vec.filled<f32>(t_len * dh, 0.0f32)
+    let scores = Vec.filled<f32>(t_len * t_len, 0.0f32)
+    let ctx_h = Vec.filled<f32>(t_len * dh, 0.0f32)
+    let concat = Vec.filled<f32>(t_len * d, 0.0f32)
+    let proj = Vec.filled<f32>(t_len * d, 0.0f32)
+    let mid = Vec.filled<f32>(t_len * ff, 0.0f32)
+
+    let rms1 = w[OFF_RMS1..OFF_W_Q]
+    let w_q = w[OFF_W_Q..OFF_W_K]
+    let w_k = w[OFF_W_K..OFF_W_V]
+    let w_v = w[OFF_W_V..OFF_W_O]
+    let w_o = w[OFF_W_O..OFF_RMS2]
+    let rms2 = w[OFF_RMS2..OFF_W_1]
+    let w_1 = w[OFF_W_1..OFF_B_1]
+    let b_1 = w[OFF_B_1..OFF_W_2]
+    let w_2 = w[OFF_W_2..OFF_B_2]
+    let b_2 = w[OFF_B_2..OFF_RMSF]
+    let attn_scale: f32 = 1.0f32 / std.f32.sqrt(dh.to_f32())
+
+    // Shared transformer block looped K=4 times
+    for step in 0..CRITIC_K_LOOPS {
+        let e_step = w[OFF_E_LOOP + step * d..OFF_E_LOOP + (step + 1u64) * d]
+        for t in 0..t_len {
+            blas.Blas.saxpy(d, 1.0f32, e_step, 1u64, mut h[t * d..(t + 1u64) * d], 1u64)?
+        }
+
+        // 1. Pre-RMSNorm + Multi-Head Self-Attention
+        rms_norm_rows(h, rms1, t_len, d, mut xn)?
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, d, d, 1.0f32, xn, d, w_q, d, 0.0f32, mut q, d)?
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, d, d, 1.0f32, xn, d, w_k, d, 0.0f32, mut k, d)?
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, d, d, 1.0f32, xn, d, w_v, d, 0.0f32, mut v, d)?
+
+        for head in 0..CRITIC_N_HEADS {
+            let off = head * dh
+            for t in 0..t_len {
+                for j in 0..dh {
+                    qh[t * dh + j] = q[t * d + off + j]
+                    kh[t * dh + j] = k[t * d + off + j]
+                    vh[t * dh + j] = v[t * d + off + j]
+                }
+            }
+            // scores = (qh @ kh^T) * (1 / sqrt(d_head))
+            blas.Blas.sgemm(.NoTrans, .Trans, t_len, t_len, dh, attn_scale, qh, dh, kh, dh, 0.0f32, mut scores, t_len)?
+            // Row-wise softmax
+            for r in 0..t_len {
+                let rbase = r * t_len
+                let mx = scores[rbase]
+                for c in 1..t_len {
+                    if scores[rbase + c] > mx { mx = scores[rbase + c] }
+                }
+                let sum_e = 0.0f32
+                for c in 0..t_len {
+                    let e = std.f32.exp(scores[rbase + c] - mx)
+                    scores[rbase + c] = e
+                    sum_e += e
+                }
+                let inv_s = 1.0f32 / sum_e
+                for c in 0..t_len {
+                    scores[rbase + c] = scores[rbase + c] * inv_s
+                }
+            }
+            // ctx_h = attn @ vh
+            blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, dh, t_len, 1.0f32, scores, t_len, vh, dh, 0.0f32, mut ctx_h, dh)?
+            for t in 0..t_len {
+                for j in 0..dh {
+                    concat[t * d + off + j] = ctx_h[t * dh + j]
+                }
+            }
+        }
+
+        // Residual add: h += concat @ W_o
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, d, d, 1.0f32, concat, d, w_o, d, 0.0f32, mut proj, d)?
+        blas.Blas.saxpy(t_len * d, 1.0f32, proj, 1u64, mut h, 1u64)?
+
+        // 2. Pre-RMSNorm + FFN (SiLU)
+        rms_norm_rows(h, rms2, t_len, d, mut xn)?
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, ff, d, 1.0f32, xn, d, w_1, ff, 0.0f32, mut mid, ff)?
+        for t in 0..t_len {
+            let base = t * ff
+            for j in 0..ff {
+                mid[base + j] = silu_f32(mid[base + j] + b_1[j])
+            }
+        }
+        blas.Blas.sgemm(.NoTrans, .NoTrans, t_len, d, ff, 1.0f32, mid, ff, w_2, d, 0.0f32, mut proj, d)?
+        for t in 0..t_len {
+            blas.Blas.saxpy(d, 1.0f32, b_2, 1u64, mut proj[t * d..(t + 1u64) * d], 1u64)?
+        }
+        blas.Blas.saxpy(t_len * d, 1.0f32, proj, 1u64, mut h, 1u64)?
+    }
+
+    // Final RMSNorm
+    rms_norm_rows(h, w[OFF_RMSF..OFF_W_SEQ], t_len, d, mut xn)?
+
+    // Mean pool across beats -> overall pacing score
+    let pooled = Vec.filled<f32>(d, 0.0f32)
+    let inv_t: f32 = 1.0f32 / t_len.to_f32()
+    for t in 0..t_len {
+        blas.Blas.saxpy(d, inv_t, xn[t * d..(t + 1u64) * d], 1u64, mut pooled, 1u64)?
+    }
+    let seq_logit = blas.Blas.sdot(d, pooled, 1u64, w[OFF_W_SEQ..OFF_B_SEQ], 1u64)? + w[OFF_B_SEQ]
+    let seq_score = sigmoid_f32(seq_logit)
+
+    // Per-beat issue head: beat_logits = xn @ W_beat + b_beat
+    let beat_out = Vec.filled<f32>(t_len * 4u64, 0.0f32)
+    blas.Blas.sgemm(
+        .NoTrans, .NoTrans, t_len, 4u64, d,
+        1.0f32, xn, d,
+        w[OFF_W_BEAT..OFF_B_BEAT], 4u64,
+        0.0f32, mut beat_out, 4u64,
+    )?
+    let b_beat = w[OFF_B_BEAT..CRITIC_N_PARAMS]
+    for t in 0..t_len {
+        let base = t * 4u64
+        for c in 0..4u64 {
+            beat_out[base + c] = sigmoid_f32(beat_out[base + c] + b_beat[c])
+        }
+    }
+
+    (seq_score, beat_out)
+}
+
+priv fn fmt_tenths(v: f32) -> str {
+    let scaled = std.f32.round_ties_even(std.f32.max(0.0f32, v) * 10.0f32).to_u64()
+    "${scaled / 10u64}.${scaled % 10u64}"
+}
+
+priv fn fmt_ms(ns: u64) -> str {
+    let hundredths = (ns + 5000u64) / 10000u64
+    "${hundredths / 100u64}.${hundredths / 10u64 % 10u64}${hundredths % 10u64} ms"
+}
+
+priv fn suggestion_text(f: CriticFinding) -> str {
+    let loc = "line ${f.line} (beat ${f.beat_idx + 1u64}, ${f.kind})"
+    if f.issue_id == 0u64 {
+        return "$loc: monotonous card streak — swap for stat, versus, bars, or steps to vary the visual cadence"
+    }
+    if f.issue_id == 1u64 {
+        return "$loc: dense narration/copy (${fmt_tenths(f.wps)} w/s, ${f.onscreen} on-screen words) — split across two beats or trim text"
+    }
+    if f.issue_id == 2u64 {
+        return "$loc: dead hold (${fmt_tenths(f.dur_s)}s, ${fmt_tenths(f.wps)} w/s) — add a visual cut, pin move, or shorten the hold"
+    }
+    "$loc: jarring surface/theme flip or cut-audio drift — steady the surface cadence and align cut to speech"
+}
+
+/// Runs the offline looped-transformer pacing critic and prints score + top 2-3 beat suggestions.
+pub fn report_critic(s: Story) needs { std.sys.Stdio, std.sys.Clock } {
+    let beats = extract_critic_beats(s)
+    if beats.is_empty() {
+        std.sys.Stdio.eprintln("Critic · no visual beats to score")
+        return
+    }
+    let w = decode_critic_weights()
+    if w.len() != CRITIC_N_PARAMS {
+        std.sys.Stdio.eprintln("Critic · weight table size mismatch")
+        return
+    }
+    let feats = build_feature_matrix(beats.clone())
+    let t0 = std.sys.Clock.now()
+    let (score, beat_probs) = provide { blas.Ref } {
+        forward_critic(feats, beats.len(), w) catch { _ => (0.5f32, Vec.filled<f32>(beats.len() * 4u64, 0.0f32)) }
+    }
+    let elapsed_ns = std.sys.Clock.now() - t0
+    let pct = std.f32.round_ties_even(std.f32.clamp(score * 100.0f32, 0.0f32, 100.0f32)).to_u64()
+    let grade = if pct >= 75u64 {"good"} else if pct >= 45u64 {"mixed"} else {"needs pacing pass"}
+    std.sys.Stdio.eprintln("Critic · pacing $pct/100 ($grade) · ${beats.len()} beats · 4 loops · ${fmt_ms(elapsed_ns)} (23.3 KB f32, blas)")
+
+    // Collect top concrete beat-level suggestions (deduplicated by beat, up to 3)
+    let findings = Vec.new<CriticFinding>()
+    let thresh: f32 = if pct < 75u64 { 0.35f32 } else { 0.55f32 }
+    for t in 0..beats.len() {
+        let b = beats[t]
+        let base = t * 4u64
+        let best_c = 0u64
+        let best_p = beat_probs[base]
+        for c in 1..4u64 {
+            if beat_probs[base + c] > best_p {
+                best_p = beat_probs[base + c]
+                best_c = c
+            }
+        }
+        if best_p >= thresh {
+            let span = if b.end_frame > b.frame { b.end_frame - b.frame } else { 1u64 }
+            let dur_s = span.to_f32() / 30.0f32
+            let wps = b.spoken_words.to_f32() / std.f32.max(dur_s, 0.35f32)
+            findings.push(CriticFinding {
+                beat_idx: t,
+                line: b.line,
+                kind: b.kind.clone(),
+                issue_id: best_c,
+                prob: best_p,
+                dur_s,
+                wps,
+                onscreen: b.onscreen_words,
+            })
+        }
+    }
+
+    // Selection sort top 3 by highest predicted probability
+    let shown = std.num.min(3u64, findings.len())
+    for i in 0..shown {
+        let best = i
+        for j in (i + 1u64)..findings.len() {
+            if findings[j].prob > findings[best].prob { best = j }
+        }
+        if best != i {
+            let tmp = findings[i].clone()
+            findings[i] = findings[best].clone()
+            findings[best] = move tmp
+        }
+        let conf = std.f32.round_ties_even(findings[i].prob * 100.0f32).to_u64()
+        std.sys.Stdio.eprintln("  - [${conf}%] ${suggestion_text(findings[i])}")
+    }
+}

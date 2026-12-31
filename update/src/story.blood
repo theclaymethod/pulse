@@ -3,7 +3,7 @@ namespace bloodshot.pulse
 pub struct Issue { line: u64, detail: str, code: str = "U1" }
 pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 0 }
 /// Per row, samples for charts, start/end pairs for lanes, or opening and closing balances.
-pub struct Series { label:str, values:Vec<f64> = [], note:str = "" }
+pub struct Series { label:str, glyphs:Vec<TermCell> = [], values:Vec<f64> = [], note:str = "" }
 pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// Pins and controls reference one-based event indices. Zero means no owner or release.
 /// `art` is the one-based place of a card's formula, graph or listing in the story.
@@ -16,6 +16,7 @@ pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// out of a clip takes over from the clip on the frame `since`.
 pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0, zoom_slot: u32 = 0, zoom_scale: f64 = 1.0 }
 pub struct Story {
+    bpm:u64 = 0, score:str = "", lut:str = "",
     staged:bool = false, nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],
     title: str = "", frames: u64 = 0, opening: str = "kinetic", aspect: str = "",
@@ -28,7 +29,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay tex mermaid listing patch"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay tex mermaid listing patch term"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -473,7 +474,7 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
     }
 }
 
-pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails { Issue } {
+pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Issue } {
     let s = Story {}
     let line = 0u64
     let last = 0u64
@@ -506,7 +507,23 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         if cut && (head.len()>3 || !LAYOUTS.split(" ").contains(head[head.len()-1])) {
             fail Issue { line, detail: "Choose one layout: kinetic, brief, diff, compare, choices, map or trace" }
         }
+        if "bpm score lut".split(" ").contains(head[0]) {
+            if !s.events.is_empty() || !s.sounds.is_empty() || head.len()!=2 { fail Issue {line,detail:"Write bpm N, score pulse or lut PRESET|FILE.cube before cues"} }
+            if head[0]=="bpm" {
+                let n=std.num.parse_u64(head[1]) ?? 0
+                if s.bpm!=0 || n<30 || n>300 { fail Issue {line,detail:"Write bpm once, from 30 to 300"} }
+                s.bpm=n
+            } else if head[0]=="score" {
+                if !s.score.is_empty() || !s.music.is_empty() || head[1]!="pulse" { fail Issue {line,detail:"Choose one soundtrack, score pulse or music PATH"} }
+                s.score=head[1].clone()
+            } else {
+                if !s.lut.is_empty() { fail Issue {line,detail:"Choose one LUT"} }
+                s.lut=read_grade(head[1],folder,line)?
+            }
+            continue
+        }
         if head[0]=="music" {
+            if !s.score.is_empty() { fail Issue {line,detail:"Choose score or music"} }
             if !s.music.is_empty() || !s.events.is_empty() || !s.sounds.is_empty() || head.len()>3 {
                 fail Issue {line,detail:"Write music PATH [DB] once before the first cue"}
             }
@@ -617,6 +634,8 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             read_mermaid(mut s,mut e,raw,folder,w)?
         } else if kind=="listing" || kind=="patch" {
             read_listing(mut s,mut e,raw,folder,w)?
+        } else if kind=="term" {
+            read_term(mut e,parts,folder,live)?
         } else if kind=="replay" {
             read_replay(mut e,folder,w)?
         } else if kind=="highlight" && current=="kinetic" && w.len()==3 {
@@ -897,6 +916,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         seen.push(kind.clone())
         s.events.push(move e)
     }
+    if s.bpm!=0 && s.score.is_empty() { fail Issue {line,detail:"Add score pulse to use bpm"} }
     if pending {fail Issue {line,detail:"Missing after"}}
     if !surface.is_empty() { fail Issue {line:surface_line,detail:"surface needs a card after it"} }
     for required in ["goal","change","criterion","proof","limit","decision"] {
@@ -1072,10 +1092,10 @@ pub fn lint(s: Story) fails { Issue } {
             holds.push("\n  line $line: nothing changes for ${tenths/10}.${tenths%10} s")
         }
         if e.frame>=at { at=e.frame; line=e.line }
-        if e.kind=="steps" || e.kind=="replay" {
+        if e.kind=="steps" || e.kind=="replay" || e.kind=="term" {
             let next=s.frames
             for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
-            let count=if e.kind=="replay" {e.data.len()} else {e.from.split(" | ").len()}
+            let count=if (e.kind=="replay" || e.kind=="term") {e.data.len()} else {e.from.split(" | ").len()}
             at=std.num.max(at,e.frame+(next-e.frame)*(count-1)/count)
         }
         let parts=parts_of(s,e)
@@ -1104,7 +1124,7 @@ priv fn dwell(s:Story,e:Event,with_card:bool)->u64 {
     if e.kind=="waterfall" { return 14*e.data.len() }
     if e.kind=="tex" { return 36 }
     if parts_of(s,e)>0 { return std.num.min(110u64,std.num.max(42u64,8*parts_of(s,e))) }
-    if e.kind=="replay" { return std.num.max(BEAT,10*e.data.len()) }
+    if (e.kind=="replay" || e.kind=="term") { return std.num.max(BEAT,10*e.data.len()) }
     if walk(e.kind) { return 26 }
     if e.kind=="chart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
     if e.kind=="loop" && !e.data.is_empty() {

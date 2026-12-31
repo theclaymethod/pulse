@@ -37,6 +37,12 @@ source_dir=src
 output=film
 if [ "${1:-}" = --link ]; then
   source_dir="$2/src"
+  if [ -f "$source_dir/grade.blood" ]; then
+    sed '/^    deps: \[/a\
+        Dep { name: "color" }
+' "$tmp/src/package.blood" > "$tmp/src/package.new"
+    mv "$tmp/src/package.new" "$tmp/src/package.blood"
+  fi
   output="$2/program"
 elif [ -f src/syntax.blood ]; then
   output=.build/pulsec

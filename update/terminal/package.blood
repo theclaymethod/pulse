@@ -1,0 +1,7 @@
+Package {
+    ffi: Ffi {}
+    name: "pulse_term"
+    version: "0.1.0"
+    entry: "pulse_term.main"
+    deps: [Dep { name: "vt", source: .Blood }, Dep { name: "pty", source: .Blood, allow_ffi: true }]
+}

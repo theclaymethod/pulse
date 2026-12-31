@@ -1,0 +1,58 @@
+namespace pulse_term
+
+@derive(std.Json)
+priv struct Run { row:u64, col:u64, text:str, r:u8, g:u8, b:u8 }
+
+/// Fixed executables and argument vectors only. The format string is never user input.
+pub fn main() -> u8 {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let args=std.os.args()
+        if args.len()!=2 { return 2 }
+        let cmd=args[1]
+        let term=vt.Terminal.new(32,36)
+        if args[0]=="file" {
+            let body=std.sys.Fs.read_text(cmd) catch { _ => { std.sys.Stdio.eprintln("Cannot read UTF-8 capture"); return 3 } }
+            if body.len()>65536 { return 4 }
+            term.feed_str(body.replace("\r\n","\n").replace("\n","\r\n"))
+        } else {
+            let print=cmd.starts_with("printf ") && cmd.len()<=2048
+            if !print && cmd!="uname -srm" && cmd!="sw_vers" { return 2 }
+            let program=if print {"/usr/bin/printf"} else if cmd=="sw_vers" {"/usr/bin/sw_vers"} else {"/usr/bin/uname"}
+            let argv:Vec<str> = if print {["%b",cmd[7..cmd.len()].clone()]} else if cmd=="sw_vers" {[]} else {["-srm"]}
+            if args[0]=="live" {
+                let child=pty.Pty.spawn(program,argv,pty.SpawnOptions {}) catch { _ => { std.sys.Stdio.eprintln("Cannot start PTY"); return 5 } }
+                let bytes=std.bytes.Bytes.new()
+                while !child.is_eof() {
+                    let _=child.read_some(mut bytes) catch { _ => { let _=pty.Pty.kill_and_close(move child); std.sys.Stdio.eprintln("Cannot read PTY"); return 6 } }
+                }
+                if !pty.Pty.close(move child).is_success() { return 7 }
+                term.feed(bytes.view_of())
+            } else if print {
+                term.feed_str(argv[1].replace("\\033","\u{1b}").replace("\\n","\r\n").replace("\\r","\r"))
+            } else {
+                term.feed_str("Output captured at render time")
+            }
+        }
+        let runs=Vec.new<Run>()
+        for row in 0..32 {
+            for col in 0..36 {
+                let c=term.cell(row,col)
+                let glyph=term.grapheme_at(row,col)
+                if glyph.is_empty() {
+                    if c.codepoint()==0 || c.codepoint()==32 { continue }
+                    let bytes=std.bytes.Bytes.new()
+                    let _=bytes.push_scalar(c.codepoint())
+                    glyph=bytes.to_str() ?? ""
+                }
+                let rgb=match vt.Color.from_packed(term.style_at(row,col).fg) {
+                    .Default => vt.Rgb.new(230,235,246)
+                    .Indexed(i) => term.palette_color(.Palette(i))
+                    .Rgb {r,g,b} => vt.Rgb.new(r,g,b)
+                }
+                runs.push(Run { row,col,text:move glyph,r:rgb.r,g:rgb.g,b:rgb.b })
+            }
+        }
+        std.sys.Stdio.write_out(std.json.encode(runs)) catch { _ => { std.sys.Stdio.eprintln("Cannot write terminal cells"); return 8 } }
+        0
+    }
+}

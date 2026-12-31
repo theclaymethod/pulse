@@ -79,6 +79,8 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
   diff OLD NEW [highlight N]   old lines turn red and new ones open in green. Or cite one unified .patch file.
   goal, change, mechanism, criterion, limit, decision TEXT   the statements of an update, one card each
   proof FILE LINE      one whole line of FILE, which sits beside the script. It must match exactly.
+  term COMMAND         sw_vers, uname -srm or printf TEXT. Add | FILE.ansi to replay a capture.
+                       --check and PULSE_OFFLINE=1 never execute the command.
   replay FILE [N]      reveal the first N nonempty rows, or all rows. Use START..END for a range.
                        Reads CLI output, JSON objects or arrays, and JSONL. highlight N selects
                        a row in the selection. Both the range and highlight count from 1.
@@ -119,6 +121,8 @@ SOUND AND TIME
   pause DURATION       add time after a say in an untimed script, such as pause 0.4s or pause 350ms
   sfx KIND             put before a picture, or write FRAME sfx KIND. Choose tick, hit, rise, chime,
                        buzz, pop, click or whoosh. Written effects replace automatic card sounds.
+  score pulse          synthesize a bass pulse and key taps. bpm N sets 30–300 beats/minute (120 default).
+  lut LOOK             kodak2383, bleach, noir or a 3D .cube file. Put these settings before cues.
   music PATH [DB]      before the first cue. Loops underneath speech and effects, at -22 dB by default.
   Music and effects work without --voice. Voiced films get captions and automatic card sounds.
   --no-captions hides captions. --no-sfx mutes all effects and leaves music alone.

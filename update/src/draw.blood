@@ -1311,7 +1311,7 @@ priv fn kinetic(s:Story,p:Page,card:Event,next:f64,actor:Actor,mut view:ui.View<
     let big: Vec<f64> = [168.0,146.0,126.0,108.0,94.0,82.0,72.0]
     let u=unit((p.frame-born)/std.f64.max(1.0,(until-born)*0.76))
     if kind=="plane" { goal=plane_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,mut view,mut stage,mut pen) }
-    else if kind=="replay" { terminal(s,p,card,ck,g,f,mut view,mut stage,mut pen) }
+    else if kind=="replay" || kind=="term" { terminal(s,p,card,ck,if kind=="term" {g*ease(p.frame+1.0,born,6.0)} else {g},f,mut view,mut stage,mut pen) }
     else if kind=="chart" { goal=chart_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="waterfall" { goal=waterfall_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
     else if kind=="lanes" { goal=lanes_card(card,ck,th,g*ease(p.frame+1.0,born,6.0),u,f,mut view,mut stage,mut pen) }
@@ -2148,6 +2148,38 @@ priv fn terminal(s:Story,p:Page,card:Event,ck:str,g:f64,focus:Focus,mut view:ui.
     let born=card.frame.to_f64()
     let step=(card.until.to_f64()-born)*0.84/n.to_f64()
     let shown=std.num.min(n,1+((p.frame-born)/step).to_u64())
+    if card.kind=="term" {
+        let lines=std.num.min(10u64,n)
+        let begin=if shown>lines {shown-lines} else {0u64}
+        let height=204.0+lines.to_f64()*66.0
+        let top=EYE-height*0.5
+        let mint=ui.Color.srgb(134,233,200,g.to_f32())
+        slab(mut view,"${ck}shell",54.0,top,972.0,height,bloodshot.PanelSpec {
+            radius:24.0,fill:ui.Color.srgb(18,24,34,g.to_f32()),border:ui.Color.srgb(68,80,98,g.to_f32()),border_w:2.0 })
+        put(mut view,mut stage,"${ck}cmd","› ${card.from}",102.0,top+40.0,876.0,face(39.0,ui.FACE_MONO,mint))
+        for i in begin..shown {
+            let y=top+118.0+66.0*(i-begin).to_f64()
+            let a=g*ease(p.frame+1.0,born+step*i.to_f64(),4.0)
+            let cells=card.data[i].glyphs
+            let j=0u64
+            while j<cells.len() {
+                let c=cells[j]
+                let text=c.text.clone()
+                j+=1
+                while j<cells.len() {
+                    let next=cells[j]
+                    if next.r!=c.r || next.g!=c.g || next.b!=c.b || next.col!=cells[j-1].col+1 { break }
+                    text.push(next.text)
+                    j+=1
+                }
+                let ink=ui.Color.srgb(c.r,c.g,c.b,a.to_f32())
+                put(mut view,mut stage,"${ck}out$i.$j",text,102.0+24.0*c.col.to_f64(),y,24.0*(cells[j-1].col+1-c.col).to_f64(),face(39.0,ui.FACE_MONO,ink))
+            }
+        }
+        let pulse=0.6+0.4*std.f64.cos((p.frame-born)*0.21)
+        slab(mut view,"${ck}cursor",102.0,top+128.0+66.0*(shown-begin).to_f64(),22.0,38.0,bloodshot.PanelSpec {fill:tint(mint,pulse)})
+        return
+    }
     let selected=focus.index
     let turn=born
     let leave=p.until

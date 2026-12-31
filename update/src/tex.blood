@@ -1,0 +1,410 @@
+namespace bloodshot.pulse
+
+priv const MATH_FACE: str = "/System/Library/Fonts/Supplemental/STIXTwoMath.otf"
+/// The first math slot measures glyphs. Each formula then draws from a slot of its own.
+priv const MATH_SLOT: u8 = 32
+priv const MATH_LIMIT: u64 = 60
+/// The renderer crops a sign to its line box. Signs that outgrow it share one more face whose em is
+/// declared `TALL_EM` times larger, so the same outline sits in a box that much bigger.
+priv const TALL_SLOT: u8 = 93
+priv const TALL_EM: f64 = 4.0
+/// How far a baseline sits under the top of its line box, in ems of each face.
+priv const SIGN_DROP: f64 = 0.8773846
+priv const TALL_DROP: f64 = 0.7153846
+/// Formulas are laid out once at this size and scaled to the room their card has.
+priv const MATH_EM: f64 = 100.0
+/// Every glyph id sits at this code point plus its number in the measuring face.
+priv const MATH_BASE: u32 = 0xF0000
+priv const MATH_HUES: str = "accent good bad warn muted"
+
+/// One glyph of a formula, from its baseline, with y growing downward. `code` is its byte in the formula's face.
+@derive(Copy) pub struct Sign { code:u8, x:f64, y:f64, size:f64, hue:u64, tall:bool }
+/// A fraction bar, a radical's roof or any other rule.
+@derive(Copy) pub struct Bar { x:f64, y:f64, x2:f64, y2:f64, size:f64, hue:u64 }
+pub struct Formula {
+    source:str, line:u64, signs:Vec<Sign> = [], bars:Vec<Bar> = [],
+    width:f64 = 0.0, height:f64 = 0.0, depth:f64 = 0.0, slot:u8 = 0, pt:f64 = 0.0,
+}
+
+/// What stands before, inside and after the outermost quotes of a cue. LaTeX and Mermaid use bars themselves.
+priv fn quoted(raw:str)->Option<(str,str,str)> {
+    let first=raw.len()
+    let last=0u64
+    for i in 0..raw.len() { if raw.byte(i)=='"' { if first==raw.len() { first=i }; last=i } }
+    if first>=last { return .None }
+    .Some((raw[0..first].trim().clone(),raw[first+1..last].clone(),raw[last+1..raw.len()].trim().clone()))
+}
+
+/// Theme colors travel through the layout as reserved hexes, so every mode paints them in its own ink.
+priv fn hued(source:str)->str {
+    let out=source.clone()
+    let names=MATH_HUES.split(" ")
+    for i in 0..names.len() { out=out.replace("color{${names[i]}}","color{#01010${i+1}}") }
+    out
+}
+priv fn hue_of(c:Option<math.tex.Color>)->u64 {
+    if c is .Some(v) { return if v.r==1u8 && v.g==1u8 {v.b.to_u64()} else {0} }
+    0
+}
+priv fn math_trouble(kind:math.tex.ParseErrorKind)->str {
+    match kind {
+        .UnknownCommand => "this command is not known"
+        .UnknownEnvironment => "this environment is not known"
+        .UnclosedGroup | .UnexpectedEof => "a brace is never closed"
+        .UnclosedLeft => "\\left has no \\right"
+        .UnmatchedRight => "\\right has no \\left"
+        .UnclosedEnvironment => "\\begin has no \\end"
+        .MismatchedEnvironment => "\\begin and \\end name different environments"
+        .MissingArgument => "a command is missing its argument"
+        .DoubleScript => "two scripts sit on one symbol. Group them in braces"
+        .UnexpectedAlignment => "& belongs inside aligned, cases or a matrix"
+        _ => "the notation is not valid"
+    }
+}
+
+pub fn read_tex(mut s:Story,mut e:Event,raw:str) fails { Issue } {
+    let line=e.line
+    let .Some((_,source,after))=quoted(raw) else { fail Issue {line,detail:"Write tex \"LATEX\" [CAPTION], such as tex \"e^{i\\pi}+1=0\" The famous one"} }
+    let marked=hued(source)
+    if marked.trim().is_empty() { fail Issue {line,detail:"Put a formula between the quotes of tex"} }
+    if marked.split("color{").len()!=marked.split("color{#01010").len() {
+        fail Issue {line,detail:"Color a formula with the theme: \\textcolor{accent}{x}, or good, bad, warn or muted"}
+    }
+    let _=math.tex.parse(marked) catch {
+        error => {
+            let from=marked.floor_char_boundary(std.num.min(marked.len(),error.offset))
+            let near=prefix_chars(marked[from..marked.len()],18)
+            fail Issue {line,detail:"Cannot read this LaTeX: ${math_trouble(error.kind)}${if near.is_empty() {""} else {". Look near $near"}}"}
+        }
+    }
+    if s.formulas.len()>=MATH_LIMIT { fail Issue {line,detail:"One film holds at most $MATH_LIMIT formulas"} }
+    e.to=after
+    fits(mut s,e.to,40,"caption",line)?
+    e.from=source.clone()
+    s.formulas.push(Formula {source:marked,line})
+    e.art=s.formulas.len()
+}
+
+@derive(Copy) priv struct Extent { glyph:u16, top:f32, bottom:f32 }
+/// The font's own metrics with the ink of each glyph as it is drawn. The layout engine reads no
+/// outlines, and without them it centers tall brackets and sums on a guess.
+priv struct Inked { font:math.tex.MathFont, seen:Vec<Extent> = [] }
+
+impl math.tex.MathMetrics for Inked {
+    fn constants(m:Inked)->math.tex.MathConstants { math.tex.MathMetrics.constants(m.font) }
+    fn glyph_metrics(m:Inked,codepoint:u32)->math.tex.GlyphMetrics {
+        math.tex.MathMetrics.glyph_metrics_by_id(m,m.font.lookup_glyph(codepoint),codepoint)
+    }
+    fn glyph_metrics_by_id(m:Inked,glyph_id:u16,fallback_cp:u32)->math.tex.GlyphMetrics {
+        let plain=math.tex.MathMetrics.glyph_metrics_by_id(m.font,glyph_id,fallback_cp)
+        for ink in m.seen {
+            if ink.glyph==glyph_id { return math.tex.GlyphMetrics {ascent:ink.top,descent:0.0-ink.bottom,has_exact_extents:true,..plain} }
+        }
+        plain
+    }
+    fn text_metrics(m:Inked,text:str)->math.tex.TextMetrics {
+        math.tex.TextMetrics {ascent:0.72,descent:0.22,..math.tex.MathMetrics.text_metrics(m.font,text)}
+    }
+    fn min_connector_overlap(m:Inked)->f32 { math.tex.MathMetrics.min_connector_overlap(m.font) }
+    fn variant_count(m:Inked,axis:math.tex.MathMetrics.Axis,glyph_id:u16)->u64 { math.tex.MathMetrics.variant_count(m.font,axis,glyph_id) }
+    fn variant(m:Inked,axis:math.tex.MathMetrics.Axis,glyph_id:u16,index:u64)->Option<math.tex.GlyphVariantRecord> { math.tex.MathMetrics.variant(m.font,axis,glyph_id,index) }
+    fn assembly_info(m:Inked,axis:math.tex.MathMetrics.Axis,glyph_id:u16)->Option<math.tex.AssemblyInfo> { math.tex.MathMetrics.assembly_info(m.font,axis,glyph_id) }
+    fn assembly_part(m:Inked,axis:math.tex.MathMetrics.Axis,glyph_id:u16,index:u64)->Option<math.tex.GlyphPartRecord> { math.tex.MathMetrics.assembly_part(m.font,axis,glyph_id,index) }
+}
+
+priv fn word_at(font:[u8],i:u64)->u32 { (font[i].to_u32()<<24)|(font[i+1].to_u32()<<16)|(font[i+2].to_u32()<<8)|font[i+3].to_u32() }
+priv fn tally_words(table:[u8])->u64 {
+    let sum=0u64
+    let i=0u64
+    while i<table.len {
+        for k in 0..4 { if i+k<table.len { sum+=table[i+k].to_u64()<<(24-8*k) } }
+        i+=4
+    }
+    sum&0xFFFFFFFFu64
+}
+/// A character map from runs of code points to runs of glyphs: first code, last code, first glyph.
+priv fn char_map(runs:Vec<(u32,u32,u32)>)->std.bytes.Bytes {
+    let out=std.bytes.Bytes.new()
+    out.push_u16_be(0u16)
+    out.push_u16_be(2u16)
+    for (platform,encoding) in [(0u16,4u16),(3u16,10u16)] {
+        out.push_u16_be(platform)
+        out.push_u16_be(encoding)
+        out.push_u32_be(20u32)
+    }
+    out.push_u16_be(12u16)
+    out.push_u16_be(0u16)
+    out.push_u32_be((16+12*runs.len()).to_u32())
+    out.push_u32_be(0u32)
+    out.push_u32_be(runs.len().to_u32())
+    for (first,last,glyph) in runs { out.push_u32_be(first); out.push_u32_be(last); out.push_u32_be(glyph) }
+    out
+}
+priv fn name_table(name:str)->std.bytes.Bytes {
+    let out=std.bytes.Bytes.new()
+    let ids:[u16;4] = [1,2,4,6]
+    out.push_u16_be(0u16)
+    out.push_u16_be(4u16)
+    out.push_u16_be(54u16)
+    for id in ids {
+        out.push_u16_be(3u16)
+        out.push_u16_be(1u16)
+        out.push_u16_be(1033u16)
+        out.push_u16_be(id)
+        out.push_u16_be((name.len()*2).to_u16())
+        out.push_u16_be(0u16)
+    }
+    for i in 0..name.len() { out.push_u16_be(name.byte(i).to_u16()) }
+    out
+}
+/// The math font with another character map. The renderer draws characters, but a tall bracket, a
+/// radical or a display sum is a glyph no character names. The outlines are copied untouched.
+priv fn recast(font:[u8],name:str,runs:Vec<(u32,u32,u32)>,tall:bool)->std.bytes.Bytes {
+    let tags:[str;9] = ["CFF ","OS/2","cmap","head","hhea","hmtx","maxp","name","post"]
+    let count=(font[4].to_u64()<<8)|font[5].to_u64()
+    let map=char_map(runs)
+    let label=name_table(name)
+    let out=std.bytes.Bytes.new()
+    out.push_u32_be(0x4F54544Fu32)
+    out.push_u16_be(9u16)
+    out.push_u16_be(128u16)
+    out.push_u16_be(3u16)
+    out.push_u16_be(16u16)
+    let body=std.bytes.Bytes.new()
+    let sum=0u64
+    let head=0u64
+    for tag in tags {
+        let start=156+body.len()
+        let size=0u64
+        let check=0u64
+        if tag=="cmap" || tag=="name" {
+            let table=if tag=="cmap" {map.view_of()} else {label.view_of()}
+            size=table.len
+            check=tally_words(table)
+            body.push_bytes(table)
+        } else {
+            for i in 0..count {
+                let at=12+16*i
+                if std.text.from_utf8_lossy(font[at..at+4])!=tag { continue }
+                check=word_at(font,at+4).to_u64()
+                let from=word_at(font,at+8).to_u64()
+                size=word_at(font,at+12).to_u64()
+                body.push_bytes(font[from..from+size])
+                if tall {
+                    let at=start-156
+                    if tag=="head" {
+                        body.put_u16_be(at+18,((word_at(font,from+16)&0xFFFFu32)*4u32).to_u16())
+                        body.put_u32_be(at+8,0u32)
+                    }
+                    let lead=if tag=="hhea" {4u64} else if tag=="OS/2" {68u64} else {0u64}
+                    if lead>0 {
+                        body.put_u16_be(at+lead,2800u16)
+                        body.put_u16_be(at+lead+2,63536u16)
+                        body.put_u16_be(at+lead+4,0u16)
+                    }
+                    check=tally_words(body.view_of()[at..at+size])
+                }
+            }
+        }
+        if tag=="head" { head=start }
+        while body.len()%4!=0 { body.push_byte(0u8) }
+        out.push_str(tag)
+        out.push_u32_be(check.to_u32())
+        out.push_u32_be(start.to_u32())
+        out.push_u32_be(size.to_u32())
+        sum+=check
+    }
+    sum+=tally_words(out.view_of())
+    out.push_bytes(body.view_of())
+    out.put_u32_be(head+8,((0x1B1B0AFBAu64-(sum&0xFFFFFFFFu64))&0xFFFFFFFFu64).to_u32())
+    out
+}
+
+priv fn math_error(line:u64,detail:str)->Issue { Issue {line,code:"U3",detail:detail.clone()} }
+/// Writes a face once under its content, then registers it. Returns its path for the renderer.
+priv fn cast_face(font:[u8],seed:u64,folder:str,slot:u8,runs:Vec<(u32,u32,u32)>,tall:bool) -> str needs { std.sys.Fs, bloodshot.TextHost } fails { Issue } {
+    let name="Pulse${if tall {"Tall"} else {"Math"}}${std.hash.xxh64(char_map(runs).view_of(),seed)}"
+    let path="$folder/$name.otf"
+    if !(std.sys.Fs.exists(path) ?? false) {
+        std.sys.Fs.write_atomic(path,recast(font,name,runs,tall).view_of()) catch { _ => fail math_error(0,"Cannot write the math face $path") }
+    }
+    if !bloodshot.register_font_file(path,slot) { fail math_error(0,"Cannot load the math face $path") }
+    path
+}
+
+/// Notes the glyph a formula draws, along with every taller or wider form the layout may swap in.
+priv fn Inked.measure(mut m:Inked,glyph:u16) needs { bloodshot.TextHost } {
+    for ink in m.seen { if ink.glyph==glyph { return } }
+    let ink=bloodshot.exact_ink(std.text.from_scalar(MATH_BASE+glyph.to_u32()),1000.0,MATH_SLOT)
+    m.seen.push(Extent {glyph,top:std.f32.max(0.0,(ink.y_from_base+ink.height)/1000.0),bottom:std.f32.min(0.0,ink.y_from_base/1000.0)})
+    for axis in [math.tex.MathMetrics.Axis.Vertical,math.tex.MathMetrics.Axis.Horizontal] {
+        for i in 0..math.tex.MathMetrics.variant_count(m.font,axis,glyph) {
+            if math.tex.MathMetrics.variant(m.font,axis,glyph,i) is .Some(v) { m.measure(v.variant_glyph) }
+        }
+        if math.tex.MathMetrics.assembly_info(m.font,axis,glyph) is .Some(info) {
+            for i in 0..info.part_count {
+                if math.tex.MathMetrics.assembly_part(m.font,axis,glyph,i) is .Some(part) { m.measure(part.glyph) }
+            }
+        }
+    }
+}
+
+priv struct Typesetter { signs:Vec<Sign> = [], glyphs:Vec<u16> = [], tall:Vec<u16> = [] }
+priv fn outgrows(seen:Vec<Extent>,glyph:u16)->bool {
+    for ink in seen { if ink.glyph==glyph { return ink.top>0.86 || ink.bottom<(-0.34) } }
+    false
+}
+priv fn seat(mut glyphs:Vec<u16>,glyph:u16)->u8 {
+    let at=glyphs.len()
+    for i in 0..glyphs.len() { if glyphs[i]==glyph { at=i; break } }
+    if at==glyphs.len() { glyphs.push(glyph) }
+    (33+std.num.min(at,93u64)).to_u8()
+}
+/// Adds a sign in reading order. The layout emits a radical or a bracket after what it holds.
+priv fn Typesetter.set(mut t:Typesetter,seen:Vec<Extent>,glyph:u16,x:f64,y:f64,size:f64,hue:u64) {
+    let tall=outgrows(seen,glyph)
+    let code=if tall {seat(mut t.tall,glyph)} else {seat(mut t.glyphs,glyph)}
+    let sign=Sign {code,x,y:0.0-y,size,hue,tall}
+    let at=t.signs.len()
+    for ink in seen {
+        if ink.glyph!=glyph { continue }
+        let top=sign.y-ink.top.to_f64()*size
+        let bottom=sign.y-ink.bottom.to_f64()*size
+        while at>0 && t.signs[at-1].x>x && t.signs[at-1].y>top && t.signs[at-1].y<=bottom+size*0.1 { at-=1 }
+    }
+    t.signs.insert(at,sign) catch { _ => t.signs.push(sign) }
+}
+
+priv fn seats(glyphs:Vec<u16>)->Vec<(u32,u32,u32)> {
+    let runs=Vec.new<(u32,u32,u32)>()
+    for k in 0..glyphs.len() { runs.push(((33+k).to_u32(),(33+k).to_u32(),glyphs[k].to_u32())) }
+    runs
+}
+
+/// Typesets every formula for the room its card has, and gives each one a face to draw with.
+pub fn arrange_tex(mut s:Story,roomy:bool) -> Vec<bloodshot.FontSpec> needs { std.sys.Fs, std.sys.Env, bloodshot.TextHost } fails { Issue } {
+    let fonts=Vec.new<bloodshot.FontSpec>()
+    if s.formulas.is_empty() { return fonts }
+    let bytes=std.sys.Fs.read(MATH_FACE) catch { _ => fail math_error(0,"tex needs the math font $MATH_FACE") }
+    let font=math.tex.parse_font(bytes) catch { _ => fail math_error(0,"Cannot read the math font $MATH_FACE") }
+    let .Some(home)=std.sys.Env.var("HOME") else { fail math_error(0,"tex needs HOME to keep its math faces") }
+    let folder="$home/.cache/pulse/math"
+    std.sys.Fs.make_dir_all(folder) catch { _ => fail math_error(0,"Cannot create $folder") }
+    let seed=std.hash.xxh64(bytes,0u64)
+    let _=cast_face(bytes,seed,folder,MATH_SLOT,[(MATH_BASE,MATH_BASE+font.num_glyphs.to_u32()-1u32,0u32)],false)?
+    let metrics=Inked {font:move font}
+    let tall=Vec.new<u16>()
+    for i in 0..s.formulas.len() {
+        let line=s.formulas[i].line
+        let options=math.tex.LayoutOptions.display(MATH_EM.to_f32())
+        let bad=math_error(line,"This formula cannot be laid out")
+        let known=0u64
+        let block=math.tex.typeset_with(s.formulas[i].source,options,metrics) catch { _ => fail bad }
+        while true {
+            for item in block.items {
+                if item is .Glyph { codepoint, glyph_id, .. } {
+                    metrics.measure(metrics.font.lookup_glyph(codepoint))
+                    metrics.measure(glyph_id)
+                }
+            }
+            if metrics.seen.len()==known { break }
+            known=metrics.seen.len()
+            block=math.tex.typeset_with(s.formulas[i].source,options,metrics) catch { _ => fail bad }
+        }
+        let set=Typesetter {tall:tall.clone()}
+        let bars=Vec.new<Bar>()
+        for k in 0..block.items.len() {
+            let hue=hue_of(block.item_color(k))
+            match block.items[k] {
+                .Glyph { x, y, size, codepoint, glyph_id } => {
+                    if glyph_id==0u16 { fail math_error(line,"The math font has no ${std.text.from_scalar(codepoint)}") }
+                    set.set(metrics.seen,glyph_id,x.to_f64(),y.to_f64(),size.to_f64(),hue)
+                }
+                .Rule { x, y, width, height } => {
+                    let mid=0.0-(y+height*0.5).to_f64()
+                    bars.push(Bar {x:x.to_f64(),y:mid,x2:(x+width).to_f64(),y2:mid,size:height.to_f64(),hue})
+                }
+                .Line { x0, y0, x1, y1, thickness } => bars.push(Bar {x:x0.to_f64(),y:(0.0-y0).to_f64(),x2:x1.to_f64(),y2:(0.0-y1).to_f64(),size:thickness.to_f64(),hue})
+                .Text { x, y, size, byte_off, byte_len } => {
+                    let pen=x.to_f64()
+                    let run=block.text_at(byte_off,byte_len) ?? ""
+                    for c in run.chars() {
+                        let glyph=metrics.font.lookup_glyph(c)
+                        if c!=32u32 { set.set(metrics.seen,glyph,pen,y.to_f64(),size.to_f64(),hue) }
+                        pen+=metrics.font.advance_width(glyph).to_f64()*size.to_f64()
+                    }
+                }
+            }
+        }
+        if set.glyphs.len()>94 { fail math_error(line,"This formula uses ${set.glyphs.len()} different symbols and a card holds 94. Split it over two cards") }
+        if set.signs.is_empty() { fail math_error(line,"This formula draws nothing") }
+        if set.tall.len()>94 { fail math_error(line,"One film holds 94 different tall signs, and this formula goes past that") }
+        tall=set.tall.clone()
+        let slot=MATH_SLOT+1u8+i.to_u8()
+        fonts.push(bloodshot.FontSpec {slot,spec:cast_face(bytes,seed,folder,slot,seats(set.glyphs),false)?})
+        let width=block.width.to_f64()
+        let tall=(block.height+block.depth).to_f64()
+        let room=if roomy {1640.0} else {900.0}
+        let pt=std.f64.min(168.0,std.f64.min(room/std.f64.max(1.0,width),600.0/std.f64.max(1.0,tall))*MATH_EM)
+        if pt<38.0 { fail math_error(line,"This formula is too long to read at this size. Break it with \\\\ inside \\begin{aligned}, or split it over two cards") }
+        if pt<56.0 { s.notes.push("$line note This formula is set at ${std.f64.floor(pt).to_u64()} pt to fit. Break it with \\\\ inside \\begin{aligned} to set it larger") }
+        s.formulas[i].signs=move set.signs
+        s.formulas[i].bars=move bars
+        s.formulas[i].width=width
+        s.formulas[i].height=block.height.to_f64()
+        s.formulas[i].depth=block.depth.to_f64()
+        s.formulas[i].slot=slot
+        s.formulas[i].pt=pt
+    }
+    if !tall.is_empty() { fonts.push(bloodshot.FontSpec {slot:TALL_SLOT,spec:cast_face(bytes,seed,folder,TALL_SLOT,seats(tall),true)?}) }
+    fonts
+}
+
+priv fn hue_ink(th:Theme,hue:u64,a:f64)->ui.Color {
+    if hue==1 {hot(th,a)} else if hue==2 {good(th,a)} else if hue==3 {bad(th,a)} else if hue==4 {warn(th,a)} else if hue==5 {quiet(th,0.72,a)} else {fg(th,a)}
+}
+
+/// Writes a formula sign by sign. Each one lands in the accent and cools to its own ink, and every
+/// rule draws from left to right as the signs around it arrive.
+priv fn tex_card(f:Formula,caption:str,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
+    let k=f.pt/MATH_EM
+    let label=fitted(caption,th.strong,quiet(th,0.8,g),[56.0,48.0],880.0,2)
+    let rows=if caption.is_empty() {Vec.new<str>()} else {wrap(caption,label,880.0,2)}
+    let under=if rows.is_empty() {0.0} else {64.0+label.lead*rows.len().to_f64()}
+    let tall=(f.height+f.depth)*k
+    let base=mid.y-(tall+under)*0.5+f.height*k
+    let left=mid.x-f.width*k*0.5
+    let n=f.signs.len().to_f64()
+    let step=std.f64.min(2.4,std.f64.max(1.0,(until-born)*0.5)/n)
+    for i in 0..f.signs.len() {
+        let sign=f.signs[i]
+        let start=born+step*i.to_f64()
+        let a=g*ease(frame+1.0,start,6.0)
+        if a<0.004 { continue }
+        let size=sign.size*k
+        let lift=size*0.22*(1.0-settle(frame,start,12.0))
+        let ink=ui.Color.mix_srgb(hot(th,a),hue_ink(th,sign.hue,a),ease(frame,start+5.0,14.0).to_f32())
+        let em=if sign.tall {size*TALL_EM} else {size}
+        let drop=if sign.tall {TALL_DROP} else {SIGN_DROP}
+        let y=base+sign.y*k+lift-em*drop
+        // A tall sign's box can start above the canvas, where plain placement would push it down.
+        if y<0.0 { stage.bleed_begin(view) }
+        bloodshot.draw_text(mut view,mut stage,"${ck}tex.$i",std.text.from_scalar(sign.code.to_u32()),bloodshot.TextSpec {
+            x:(left+sign.x*k).to_f32(),y:y.to_f32(),size_pt:em.to_f32(),face:if sign.tall {TALL_SLOT} else {f.slot},loose:1.0,ink })
+        if y<0.0 { stage.bleed_end(view) }
+    }
+    for bar in f.bars {
+        let before=f.signs.len()
+        for i in 0..f.signs.len() {
+            if f.signs[i].x>=bar.x-4.0 && std.f64.abs(f.signs[i].y-bar.y)<MATH_EM*1.4 { before=i; break }
+        }
+        let start=born+step*before.to_f64()
+        let drawn=settle(frame+1.0,start,16.0)
+        if drawn<=0.0 { continue }
+        let ink=ui.Color.mix_srgb(hot(th,g),hue_ink(th,bar.hue,g),ease(frame,start+8.0,14.0).to_f32())
+        stroke(mut pen,left+bar.x*k,base+bar.y*k,left+(bar.x+(bar.x2-bar.x)*drawn)*k,base+(bar.y+(bar.y2-bar.y)*drawn)*k,std.f64.max(2.5,bar.size*k),ink)
+    }
+    let turn=std.f64.min(born+step*n,until-8.0)
+    centred_at(mut view,mut stage,"${ck}tex.caption",mid.x,rows,Type {ink:tint(label.ink,ease(frame,turn,8.0)),..label},base+f.depth*k+64.0+20.0*(1.0-settle(frame,turn,10.0)))
+    Aim {x:mid.x,y:base-f.height*k*0.4}
+}

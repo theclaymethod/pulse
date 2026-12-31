@@ -6,9 +6,10 @@ pub struct Node { key: str, label: str, x: f64 = 0.0, y: f64 = 0.0, line: u64 = 
 pub struct Series { label:str, values:Vec<f64> = [], note:str = "" }
 pub struct Acting { rig:str, pose:str, target:str, bubble:str }
 /// Pins and controls reference one-based event indices. Zero means no owner or release.
+/// `art` is the one-based place of a card's formula, graph or listing in the story.
 pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = "", line: u64 = 0, surface: str = "", pause: u64 = 0,
     data:Vec<Series> = [], pin:str = "", owner:u64 = 0, release:u64 = 0, target:u64 = 0, amount:f64 = 0.0,
-    until:u64 = 0, acting:Vec<Acting> = [] }
+    until:u64 = 0, acting:Vec<Acting> = [], art:u64 = 0 }
 /// Keep sound out of the picture list. It never consumes a slot or resets the stillness clock.
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
@@ -19,6 +20,7 @@ pub struct Story {
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],
     title: str = "", frames: u64 = 0, opening: str = "kinetic", aspect: str = "",
     box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
+    formulas: Vec<Formula> = [], graphs: Vec<Graph> = [], listings: Vec<Listing> = [],
 }
 
 priv const LAYOUTS: str = "kinetic brief diff compare choices map trace"
@@ -26,7 +28,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay tex mermaid listing patch"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -581,7 +583,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         let frame=coord(w[0],108000,line)?
         if frame<last { fail Issue {line,detail:"Cues must follow presentation order"} }
         last=frame
-        let kind=w[1]
+        let kind=card_kind(w,raw)
         let key=if kind=="layout" {page_of(w[2])} else {w[2].clone()}
         if kind=="sfx" {
             let kinds="tick hit rise chime buzz pop click whoosh"
@@ -607,6 +609,12 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
             if current!="kinetic" { fail Issue {line,detail:"Keep and direct objects on layout kinetic"} }
             stage_command(mut s,mut e,w)?
             if kind=="keep" { continue }
+        } else if kind=="tex" {
+            read_tex(mut s,mut e,raw)?
+        } else if kind=="mermaid" {
+            read_mermaid(mut s,mut e,raw,folder,w)?
+        } else if kind=="listing" || kind=="patch" {
+            read_listing(mut s,mut e,raw,folder,w)?
         } else if kind=="replay" {
             read_replay(mut e,folder,w)?
         } else if kind=="highlight" && current=="kinetic" && w.len()==3 {
@@ -858,7 +866,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
                 e.extra=w[4].clone()
             }
         } else {
-            fail Issue {line,detail:"Unknown cue $kind, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
+            fail Issue {line,detail:"Unknown cue ${w[1]}, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, tex, mermaid, code, diff, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if !surface.is_empty() && kind!="say" {
             if current!="kinetic" || kind=="stamp" || kind=="layout" || kind=="after" {
@@ -877,6 +885,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         }
         let checked=Vec.new<str>()
         if "stat step tally equation".split(" ").contains(kind) { checked.push(e.to.clone()) }
+        else if kind=="tex" || kind=="mermaid" { checked.push(e.to.clone()) }
         else if kind=="matrix" { checked.push(e.from.replace(","," ")); checked.push(e.to.replace(","," ").replace(":"," ")) }
         else if kind=="versus" || kind=="choice" || kind=="myth" { checked.push(e.from.clone()); checked.push(e.to.clone()); checked.push(e.extra.clone()) }
         else if STATEMENTS.split(" ").contains(kind) || "headline hook stamp steps say delta bars timeline stack pipeline loop fork".split(" ").contains(kind) { checked.push(e.from.clone()) }
@@ -917,7 +926,7 @@ pub fn parse_story(text: str, folder: str) -> Story needs { std.sys.Fs } fails {
         if HEADS.split(" ").contains(e.kind) { headline=e.from.clone(); titled=true }
         if page!="kinetic" { run=0; continue }
         if e.kind=="after" { continue }
-        let card=if "goal change mechanism headline".split(" ").contains(e.kind) {"statement"} else {e.kind.clone()}
+        let card=if "goal change mechanism headline".split(" ").contains(e.kind) {"statement"} else {card_name(e.kind)}
         run=if card==run_kind {run+1} else {1}
         run_kind=move card
         if run==3 {
@@ -1038,6 +1047,15 @@ pub fn voiced(s: Story, e: Event) -> bool {
 
 /// The longest a screen may hold still, in frames, before the eye has nothing to follow.
 pub const STILL: u64 = 150
+/// How many arrivals a diagram or a listing steps through, or none for any other cue.
+pub fn parts_of(s:Story,e:Event)->u64 {
+    if e.kind=="mermaid" { return s.graphs[e.art-1].steps }
+    if e.kind!="listing" && e.kind!="patch" { return 0 }
+    let code=s.listings[e.art-1]
+    if code.turns>0 {code.turns} else {code.lines.len()}
+}
+/// The frames those arrivals take: most of the time the card is up, and at most a second each.
+pub fn unfold(parts:u64,span:f64)->f64 { std.f64.max(1.0,std.f64.min(span*0.74,30.0*parts.to_f64())) }
 /// Collect the whole timeline so a single edit pass can fix every long hold.
 pub fn lint(s: Story) fails { Issue } {
     let at=0u64
@@ -1058,6 +1076,13 @@ pub fn lint(s: Story) fails { Issue } {
             let count=if e.kind=="replay" {e.data.len()} else {e.from.split(" | ").len()}
             at=std.num.max(at,e.frame+(next-e.frame)*(count-1)/count)
         }
+        let parts=parts_of(s,e)
+        if parts>0 {
+            let next=s.frames
+            for o in s.events { if o.frame>e.frame && !UNSEEN.split(" ").contains(o.kind) { next=o.frame; break } }
+            let span=unfold(parts,(next-e.frame).to_f64())
+            at=std.num.max(at,e.frame+(span*(parts-1).to_f64()/parts.to_f64()).to_u64())
+        }
     }
     if s.frames>at+STILL+10 {
         if holds.is_empty() { first=line }
@@ -1071,10 +1096,12 @@ pub fn lint(s: Story) fails { Issue } {
 
 /// A reveal needs time even with a very short voice line. A release shares the next
 /// card's beat, so an untimed cut never inserts a blank picture after the last pin.
-priv fn dwell(e:Event,with_card:bool)->u64 {
+priv fn dwell(s:Story,e:Event,with_card:bool)->u64 {
     if with_card && CONTROLS.split(" ").contains(e.kind) { return 0 }
     if UNSEEN.split(" ").contains(e.kind) || (e.kind=="move" && e.to=="clear") { return 0 }
     if e.kind=="waterfall" { return 14*e.data.len() }
+    if e.kind=="tex" { return 36 }
+    if parts_of(s,e)>0 { return std.num.min(110u64,std.num.max(42u64,8*parts_of(s,e))) }
     if e.kind=="replay" { return std.num.max(BEAT,10*e.data.len()) }
     if walk(e.kind) { return 26 }
     if e.kind=="chart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
@@ -1113,7 +1140,7 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
         let minimum=0u64
         let last=0u64
         for k in i..j {
-            let duration=dwell(s.events[k],with_card)
+            let duration=dwell(s,s.events[k],with_card)
             if duration>0 { last=minimum; minimum+=duration }
         }
         let length=if heard && said<lengths.len() {lengths[said]} else {0}
@@ -1126,7 +1153,7 @@ pub fn schedule(mut s: Story, lengths: Vec<u64>) {
             pause+=s.events[k].pause
             let offset=if kind=="move" && s.events[k].to=="clear" {slot} else {std.num.min(slot,last)}
             s.events[k].frame=clock+(if minimum==0 || kind=="say" {0} else {offset*span/minimum})
-            slot+=dwell(s.events[k],with_card)
+            slot+=dwell(s,s.events[k],with_card)
         }
         clock+=if heard {std.num.max(length+BREATH,span)} else {span}
         clock+=pause

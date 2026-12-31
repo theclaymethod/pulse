@@ -1,0 +1,435 @@
+namespace bloodshot.pulse
+
+/// A run of code in one color. `col` counts characters from the left edge of its line.
+pub struct Token { text:str, tone:syntax.Tone, col:u64 = 0 }
+/// One source line. `mark` is a space, + for added, - for removed or ~ for lines left out.
+pub struct Coded { mark:u8, number:u64, tokens:Vec<Token>, turn:u64 = 0, rows:Vec<Vec<Token>> = [] }
+/// Code or a diff on a card. `turns` counts the highlights or changes it steps through.
+pub struct Listing {
+    line:u64, name:str = "", patch:bool = false, numbered:bool = false, lines:Vec<Coded> = [], turns:u64 = 0,
+    pt:f64 = 0.0, cell:f64 = 0.0, gutter:f64 = 0.0, width:f64 = 0.0,
+}
+
+priv const CODE_HELP: str = "Write code FILE [START..END] [highlight 3,5..6] or code \"let x = 1\\nprint(x)\" [LANGUAGE] [highlight 2]. code FILE LINE alone cites one line on the diff page"
+priv const DIFF_HELP: str = "Write diff CHANGES.patch or diff OLD_FILE NEW_FILE, with an optional highlight 3,5..6 that counts lines of the new file"
+priv const CODE_LINES: u64 = 24
+
+/// The cue a line stands for. `code FILE LINE` keeps its place on the diff page. Every other code
+/// cue is a card, and so is diff.
+pub fn card_kind(w:Vec<str>,raw:str)->str {
+    let kind=w[1]
+    if kind=="diff" { return "patch" }
+    if kind=="code" && !(w.len()==4 && !raw.contains("\"") && is_number(w[3])) { return "listing" }
+    if kind=="patch" || kind=="listing" { return "$kind?" }
+    kind.clone()
+}
+/// The name an author knows a card by.
+pub fn card_name(kind:str)->str { if kind=="listing" {"code"} else if kind=="patch" {"diff"} else {kind.clone()} }
+
+/// Splits text into lines with control sequences removed and tabs opened to four spaces.
+priv fn code_lines(text:str)->Vec<str> {
+    let out=Vec.new<str>()
+    for row in text.lines() { out.push(printed(row).trim_end().clone()) }
+    while !out.is_empty() && out[out.len()-1].is_empty() { let _=out.pop() ?? "" }
+    out
+}
+priv fn language_of(path:str)->str {
+    let parts=base_name(path).split(".")
+    let word=parts[parts.len()-1]
+    if parts.len()>1 && !(syntax.lang_from_name(word) is .Plain) {word.clone()} else {"generic"}
+}
+priv fn lexed(mut lexer:syntax.Lexer,line:str)->Vec<Token> {
+    let spans=Vec.new<syntax.Span>()
+    syntax.lex_line(mut lexer,line,mut spans)
+    let out=Vec.new<Token>()
+    for span in spans {
+        if span.end>span.start && span.end<=line.len() { out.push(Token {text:line[span.start..span.end].clone(),tone:span.tone}) }
+    }
+    out
+}
+priv fn lex_all(lines:Vec<str>,language:str)->Vec<Vec<Token>> {
+    let lexer=syntax.start(language)
+    let out=Vec.new<Vec<Token>>()
+    for line in lines { out.push(lexed(mut lexer,line)) }
+    out
+}
+priv fn unescaped(text:str)->str {
+    let out=std.bytes.Bytes.with_capacity(text.len())
+    let i=0u64
+    while i<text.len() {
+        let b=text.byte(i)
+        let next=if i+1<text.len() {text.byte(i+1)} else {0u8}
+        if b=='\\' && (next=='n' || next=='t' || next=='"' || next=='\\') {
+            out.push_byte(if next=='n' {10u8} else if next=='t' {9u8} else {next})
+            i+=2
+        } else {
+            out.push_byte(b)
+            i+=1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+priv fn code_file(path:str,folder:str,line:u64)->str needs { std.sys.Fs } fails { Issue } {
+    let full=if path.starts_with("/") {path.clone()} else {std.path.join(folder,path)}
+    std.sys.Fs.read_text(full) catch { _ => fail Issue {line,detail:"Code file not found: $full"} }
+}
+/// Reads 3,5..6 as separate highlights: line 3, then lines 5 and 6 together.
+priv fn ranges(text:str,line:u64)->Vec<(u64,u64)> fails { Issue } {
+    let out=Vec.new<(u64,u64)>()
+    for part in text.split(",") {
+        let ends=part.split("..")
+        let first=std.num.parse_u64(ends[0]) ?? 0
+        let last=if ends.len()==2 {std.num.parse_u64(ends[1]) ?? 0} else {first}
+        if ends.len()>2 || first==0 || last<first { fail Issue {line,detail:"Write highlight 3,5..6 with line numbers and ranges, got $text"} }
+        out.push((first,last))
+    }
+    out
+}
+
+pub fn read_listing(mut s:Story,mut e:Event,raw:str,folder:str,w:Vec<str>) needs { std.sys.Fs } fails { Issue } {
+    let line=e.line
+    let help=Issue {line,detail:if e.kind=="patch" {DIFF_HELP.clone()} else {CODE_HELP.clone()}}
+    let snippet=if e.kind=="listing" {quoted(raw)} else {Option<(str,str,str)>.None}
+    let tail=Vec.new<str>()
+    if snippet is .Some((_,_,after)) { for word in squash(after).split(" ") { if !word.is_empty() { tail.push(word.clone()) } } }
+    else { tail=w.slice(2,w.len()) }
+    let marked=""
+    for i in 0..tail.len() {
+        if tail[i]!="highlight" { continue }
+        marked=std.text.join(tail.slice(i+1,tail.len()),"")
+        if marked.is_empty() { fail help }
+        tail.truncate(i)
+        break
+    }
+    let out=Listing {line}
+    if e.kind=="patch" {
+        out.patch=true
+        if tail.len()==1 { read_patch(mut out,code_file(tail[0],folder,line)?,tail[0])? }
+        else if tail.len()==2 { compare_files(mut out,code_file(tail[0],folder,line)?,code_file(tail[1],folder,line)?,tail[1]) }
+        else { fail help }
+        if out.lines.is_empty() { fail Issue {line,detail:"This diff changes nothing"} }
+    } else {
+        let start=1u64
+        let rows=Vec.new<str>()
+        let language="generic"
+        if snippet is .Some((_,text,_)) {
+            if tail.len()>1 { fail help }
+            if tail.len()==1 { language=tail[0].clone() }
+            rows=code_lines(unescaped(text))
+        } else {
+            if tail.is_empty() || tail.len()>2 { fail help }
+            rows=code_lines(code_file(tail[0],folder,line)?)
+            language=language_of(tail[0])
+            out.name=base_name(tail[0])
+            out.numbered=true
+        }
+        let tokens=lex_all(rows,language)
+        let end=rows.len()
+        if !(snippet is .Some(_)) && tail.len()==2 {
+            let picked=ranges(tail[1],line)?
+            start=picked[0].0
+            end=picked[0].1
+            if picked.len()!=1 || end>rows.len() { fail Issue {line,detail:"Choose lines within 1..${rows.len()} of ${tail[0]}, got ${tail[1]}"} }
+        }
+        for i in (start-1)..end { out.lines.push(Coded {mark:' ',number:i+1,tokens:tokens[i].clone()}) }
+        if out.lines.is_empty() { fail Issue {line,detail:"There is no code to show"} }
+    }
+    if out.lines.len()>CODE_LINES { fail Issue {line,detail:"A card holds $CODE_LINES lines of code and this shows ${out.lines.len()}. ${if out.patch {"Cite a smaller change"} else {"Choose a range such as 10..24"}}"} }
+    if !marked.is_empty() {
+        for row in mut out.lines { row.turn=0 }
+        out.turns=0
+        for (first,last) in ranges(marked,line)? {
+            out.turns+=1
+            let found=false
+            for row in mut out.lines {
+                if row.number>=first && row.number<=last && row.mark!='-' && row.mark!='~' { row.turn=out.turns; found=true }
+            }
+            if !found { fail Issue {line,detail:"highlight $first is outside the lines this card shows"} }
+        }
+    }
+    undent(mut out)
+    e.from=if out.name.is_empty() {"code"} else {out.name.clone()}
+    s.listings.push(move out)
+    e.art=s.listings.len()
+}
+
+/// Shifts every line left by the indentation they share.
+priv fn undent(mut out:Listing) {
+    let least=std.u64.MAX
+    for row in out.lines {
+        if row.tokens.is_empty() { continue }
+        let head=row.tokens[0].text
+        least=std.num.min(least,head.len()-head.trim_start().len())
+    }
+    if least==0 || least==std.u64.MAX { return }
+    for row in mut out.lines {
+        if row.tokens.is_empty() { continue }
+        let head=row.tokens[0].text.clone()
+        row.tokens[0].text=head[std.num.min(least,head.len())..head.len()].clone()
+    }
+}
+/// Numbers each run of changed lines, so the card can step through them.
+priv fn number_changes(mut out:Listing) {
+    let inside=false
+    for row in mut out.lines {
+        let changed=row.mark=='+' || row.mark=='-'
+        if changed && !inside { out.turns+=1 }
+        inside=changed
+        row.turn=if changed {out.turns} else {0}
+    }
+}
+
+priv fn read_patch(mut out:Listing,text:str,path:str) fails { Issue } {
+    let bytes:[u8]=text
+    let cursor=diff.patch_rows(bytes)
+    let old_side=syntax.start("generic")
+    let new_side=syntax.start("generic")
+    let files=0u64
+    let hunks=0u64
+    let label=""
+    while cursor.next() is .Some(row) {
+        match row {
+            .OldFile { label:span, .. } => label=std.text.from_utf8_lossy(span.slice(bytes)).split("\t")[0].clone()
+            .NewFile { label:span, .. } => {
+                files+=1
+                let fresh=std.text.from_utf8_lossy(span.slice(bytes)).split("\t")[0].clone()
+                if fresh!="/dev/null" { label=fresh }
+                out.name=base_name(label.trim())
+                old_side=syntax.start(language_of(out.name))
+                new_side=syntax.start(language_of(out.name))
+            }
+            .HunkHeader { .. } => {
+                hunks+=1
+                if hunks>1 { out.lines.push(Coded {mark:'~',number:0,tokens:[]}) }
+            }
+            .Context { new_line, text:span, .. } => {
+                let line=code_line(span.slice(bytes))
+                let _=lexed(mut old_side,line)
+                out.lines.push(Coded {mark:' ',number:new_line,tokens:lexed(mut new_side,line)})
+            }
+            .Add { new_line, text:span, .. } => out.lines.push(Coded {mark:'+',number:new_line,tokens:lexed(mut new_side,code_line(span.slice(bytes)))})
+            .Delete { old_line, text:span, .. } => out.lines.push(Coded {mark:'-',number:old_line,tokens:lexed(mut old_side,code_line(span.slice(bytes)))})
+            _ => ()
+        }
+    }
+    if files>1 { fail Issue {line:out.line,detail:"$path changes $files files. Cite a patch of one file"} }
+    if hunks==0 { fail Issue {line:out.line,detail:"$path is not a unified diff. $DIFF_HELP"} }
+    if out.name.is_empty() { out.name=base_name(path) }
+    number_changes(mut out)
+}
+priv fn code_line(bytes:[u8])->str { printed(std.text.from_utf8_lossy(bytes)).trim_end().clone() }
+
+priv fn compare_files(mut out:Listing,old:str,new:str,path:str) {
+    let before=code_lines(old)
+    let after=code_lines(new)
+    let was=lex_all(before,language_of(path))
+    let now=lex_all(after,language_of(path))
+    out.name=base_name(path)
+    let first=true
+    for hunk in diff.group_hunks(diff.diff_lines(std.text.join(before,"\n"),std.text.join(after,"\n")).view_of(),2) {
+        if !first { out.lines.push(Coded {mark:'~',number:0,tokens:[]}) }
+        first=false
+        for edit in hunk.edits {
+            match edit.op {
+                .Equal => for i in 0..edit.b_len { out.lines.push(Coded {mark:' ',number:edit.b_start+i+1,tokens:now[edit.b_start+i].clone()}) }
+                .Delete => for i in 0..edit.a_len { out.lines.push(Coded {mark:'-',number:edit.a_start+i+1,tokens:was[edit.a_start+i].clone()}) }
+                .Insert => for i in 0..edit.b_len { out.lines.push(Coded {mark:'+',number:edit.b_start+i+1,tokens:now[edit.b_start+i].clone()}) }
+            }
+        }
+    }
+    number_changes(mut out)
+}
+
+/// Breaks a line at token edges once it passes the last column. Later rows hang two characters in.
+priv fn folded(tokens:Vec<Token>,cols:u64)->Vec<Vec<Token>> {
+    let rows=Vec.new<Vec<Token>>()
+    let row=Vec.new<Token>()
+    let col=0u64
+    let hang=0u64
+    for token in tokens {
+        let left=token.text.clone()
+        if col==0 && rows.is_empty() { hang=std.num.min(cols/3,left.len()-left.trim_start().len())+2 }
+        while !left.is_empty() {
+            let size=chars(left)
+            if col+size<=cols {
+                row.push(Token {text:left.clone(),tone:token.tone,col})
+                col+=size
+                break
+            }
+            if col<=hang || size>cols-hang {
+                let head=prefix_chars(left,std.num.max(1u64,cols-std.num.min(col,cols-1)))
+                row.push(Token {text:head.clone(),tone:token.tone,col})
+                left=left[head.len()..left.len()].clone()
+            }
+            rows.push(move row)
+            row=Vec.new<Token>()
+            col=hang
+            if rows.len()>12 { return rows }
+        }
+    }
+    rows.push(move row)
+    rows
+}
+
+priv const CODE_LEAD: f64 = 1.5
+priv const CODE_PAD: f64 = 34.0
+
+pub fn arrange_listings(mut s:Story,roomy:bool) fails { Issue } {
+    for i in 0..s.listings.len() { set_listing(mut s.listings[i],roomy)? }
+}
+/// Sets a listing at the largest size its longest line and its height allow.
+priv fn set_listing(mut listing:Listing,roomy:bool) fails { Issue } {
+    let room=if roomy {1620.0} else {936.0}
+    let tall=if listing.name.is_empty() {790.0} else {700.0}
+    let most=0u64
+    let longest=1u64
+    for row in listing.lines {
+        most=std.num.max(most,row.number)
+        let size=0u64
+        for token in row.tokens { size+=chars(token.text) }
+        longest=std.num.max(longest,size)
+    }
+    let digits="$most".len().to_f64()
+    let placed=false
+    for pt in [46.0f64,42.0,38.0,35.0,32.0,30.0,28.0,26.0,24.0] {
+        let cell=wide("0000000000",face(pt,ui.FACE_MONO,ui.Color.clear()))/10.0
+        let gutter=if listing.patch {cell*2.0} else if listing.numbered {cell*(digits+1.6)} else {0.0}
+        let cols=std.f64.floor((room-CODE_PAD*2.0-gutter)/cell).to_u64()
+        if longest>cols && pt>30.0 { continue }
+        let count=0u64
+        for row in mut listing.lines {
+            row.rows=folded(row.tokens,cols)
+            count+=row.rows.len()
+        }
+        if count.to_f64()*pt*CODE_LEAD+CODE_PAD*2.0>tall { continue }
+        listing.pt=pt
+        listing.cell=cell
+        listing.gutter=gutter
+        listing.width=std.f64.min(room,std.f64.max(936.0,longest.to_f64()*cell+gutter+CODE_PAD*2.0))
+        placed=true
+        break
+    }
+    if !placed { fail Issue {line:listing.line,detail:"This code is too long to read on one card. Show fewer lines or shorter ones"} }
+}
+
+/// A color moved toward the ink until text in it reads on this ground, even while it fades in.
+priv fn legible(c:ui.Color,ground:ui.Color,ink:ui.Color)->ui.Color {
+    for k in [0.0f32,0.2f32,0.4f32,0.6f32,0.8f32] {
+        let m=ui.Color.mix_srgb(c,ink,k)
+        if contrast(m,ground)>=5.6 { return m }
+    }
+    ink
+}
+priv fn code_ink(th:Theme,tone:syntax.Tone)->ui.Color {
+    match tone {
+        .Keyword | .Info => th.accent
+        .StringLit => th.good
+        .Number | .Constant => th.warn
+        .Comment => toned(th,ui.Color.mix_srgb(th.page,th.ink,0.62),th.muted)
+        .Type => ui.Color.mix_srgb(th.accent,th.ink,0.45)
+        .Function => ui.Color.mix_srgb(th.accent,th.ink,0.65)
+        .Operator | .Punctuation => ui.Color.mix_srgb(th.page,th.ink,0.78)
+        _ => th.ink
+    }
+}
+
+/// Code lands line by line. With highlights, the lines land at once and the light then moves from one
+/// highlight to the next. A diff shows the file as it was, then each change turns the old lines red and
+/// opens room for the new ones in green.
+priv fn listing_card(code:Listing,ck:str,th:Theme,g:f64,frame:f64,born:f64,until:f64,mid:Aim,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage,mut pen:bloodshot.Sketch)->Aim {
+    let lead=code.pt*CODE_LEAD
+    let turns=code.turns
+    let parts=if turns>0 {turns} else {code.lines.len()}
+    let pace=unfold(parts,until-born)/parts.to_f64()
+    let quick=std.f64.min(1.5,8.0/code.lines.len().to_f64())
+    let first=if turns==0 {born} else {born+14.0}
+    let total=0.0f64
+    for row in code.lines { total+=lead*row.rows.len().to_f64() }
+    let head=if code.name.is_empty() {0.0} else {code.pt*0.5+56.0}
+    let left=mid.x-code.width*0.5
+    let top=mid.y-(total+CODE_PAD*2.0+head)*0.5+head
+    let ground=if th.tone>0.5 {th.panel} else {ui.Color.mix_srgb(th.page,th.ink,0.04)}
+    let goal=Aim {}
+    let grown=0.0f64
+    let opens=Vec.new<f64>()
+    let nth=0u64
+    let seen=0u64
+    for row in code.lines {
+        nth=if row.turn!=seen {0} else {nth+1}
+        seen=row.turn
+        let open=if row.mark=='+' {settle(frame,first+pace*(row.turn.to_f64()-1.0)+6.0+2.0*nth.to_f64(),12.0)} else {1.0}
+        if row.mark=='+' && row.turn==0 { open=ease(frame+1.0,born,8.0) }
+        opens.push(open)
+        grown+=lead*row.rows.len().to_f64()*open
+    }
+    if !code.name.is_empty() { put(mut view,mut stage,"${ck}file",code.name,left+4.0,top-head,code.width-8.0,face(44.0,th.strong,fg(th,g*ease(frame+1.0,born,6.0)))) }
+    bordered(mut view,mut pen,th,"${ck}panel",left,top,code.width,grown+CODE_PAD*2.0,bloodshot.PanelSpec {
+        radius:std.f64.min(th.radius,22.0).to_f32(),fill:tint(ground,g*ease(frame+1.0,born,6.0)),border:rim(th,fg(th,0.18*g),0.0,g),border_w:2.0 })
+    let now=if turns==0 || frame<first {0u64} else {std.num.min(turns,1+std.f64.floor((frame-first)/pace).to_u64())}
+    let since=first+pace*(now.to_f64()-1.0)
+    let dim=if turns==0 {0.0} else {ease(frame,first,8.0)}
+    let y=top+CODE_PAD
+    for i in 0..code.lines.len() {
+        let row=code.lines[i]
+        let tall=lead*row.rows.len().to_f64()
+        let start=if turns==0 {born+pace*i.to_f64()} else {born+quick*i.to_f64()}
+        let arrived=if row.mark=='+' && row.turn>0 {opens[i]} else {ease(frame+1.0,start,6.0)}
+        let changed=row.mark=='+' || row.mark=='-'
+        let lit=if row.turn>0 && row.turn==now {ease(frame,since,7.0)} else if row.turn>0 && row.turn+1==now && !changed {1.0-ease(frame,since,7.0)} else {0.0}
+        if changed && row.turn>0 && row.turn<now { lit=1.0 }
+        let weight=if changed && row.turn>0 {1.0} else {1.0-0.5*dim*(1.0-lit)}
+        let a=g*arrived*weight*(if row.mark=='+' {ease(opens[i],0.35,0.6)} else {1.0})
+        let turned=if changed {if row.turn==0 {arrived} else {ease(frame,first+pace*(row.turn.to_f64()-1.0),8.0)}} else {0.0}
+        let stain=if row.mark=='-' {th.bad} else if row.mark=='+' {th.good} else {th.accent}
+        let wash=if changed {turned*arrived} else {lit}
+        let washed=ui.Color.mix_srgb(ground,stain,if changed {0.2f32} else {0.17f32})
+        if wash>0.003 && opens[i]>0.05 {
+            slab(mut view,"${ck}band$i",left+8.0,y,code.width-16.0,tall*opens[i],bloodshot.PanelSpec {radius:4.0,fill:tint(washed,wash*g)})
+            stroke(mut pen,left+11.0,y+3.0,left+11.0,y+3.0+(tall*opens[i]-6.0)*(if changed {turned} else {lit}),6.0,tint(stain,g*(if changed {turned} else {lit})))
+        }
+        if lit>0.5 { goal=Aim {x:left+code.width*0.5,y:y+tall*0.5} }
+        if row.mark=='~' {
+            stroke(mut pen,left+CODE_PAD,y+tall*0.5,left+code.width-CODE_PAD,y+tall*0.5,2.0,fg(th,0.2*g*arrived))
+        } else if a>0.004 {
+            let base=face(code.pt,ui.FACE_MONO,fg(th,a))
+            let up=(lead-code.pt*1.23)*0.5
+            let slide=if turns==0 {18.0*(1.0-settle(frame+1.0,start,9.0))} else {0.0}
+            if code.patch && turned>0.0 { put(mut view,mut stage,"${ck}sign$i",if row.mark=='-' {"−"} else {"+"},left+CODE_PAD,y+up,code.gutter,Type {ink:tint(legible(stain,washed,th.ink),a*turned),..base}) }
+            else if code.numbered {
+                let number="${row.number}"
+                let quiet_ink=legible(toned(th,ui.Color.mix_srgb(th.page,th.ink,0.6),th.muted),ground,th.ink)
+                put(mut view,mut stage,"${ck}no$i",number,left+CODE_PAD+code.gutter-code.cell*1.6-wide(number,base),y+up,code.gutter,Type {ink:tint(quiet_ink,a),..base})
+            }
+            for j in 0..row.rows.len() {
+                let ends=std.u64.MAX
+                let wide_run=false
+                let parts=row.rows[j]
+                for k in 0..parts.len() {
+                    let token=parts[k]
+                    let text=token.text
+                    let skip=text.len()-text.trim_start().len()
+                    if skip==text.len() { continue }
+                    let ink=legible(code_ink(th,token.tone),ground,th.ink)
+                    if changed { ink=legible(ui.Color.mix_srgb(ink,stain,(0.55*turned).to_f32()),ui.Color.mix_srgb(ground,washed,turned.to_f32()),th.ink) }
+                    let t=Type {ink:tint(ink,a),..base}
+                    let word=text[skip..text.len()].trim_end()
+                    let col=token.col+skip
+                    let x=left+CODE_PAD+code.gutter+slide+code.cell*col.to_f64()
+                    let key="${ck}t$i.$j.$k"
+                    let row_y=y+up+lead*j.to_f64()
+                    // Two touching runs of several bytes read as a collision to the render check.
+                    // One character on its own between them does not.
+                    if wide_run && ends==col && word.len()>1 {
+                        let head=prefix_chars(word,1)
+                        put(mut view,mut stage,"$key.a",head,x,row_y,2000.0,t)
+                        put(mut view,mut stage,key,word[head.len()..word.len()],x+code.cell,row_y,2000.0,t)
+                    } else { put(mut view,mut stage,key,word,x,row_y,2000.0,t) }
+                    ends=col+chars(word)
+                    wide_run=word.len()>1
+                }
+            }
+        }
+        y+=tall*opens[i]
+    }
+    goal
+}

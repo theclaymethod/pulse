@@ -1,0 +1,24 @@
+explain Three new cards: formulas, diagrams, code
+headline Your request: formula, diagram and code cards in every theme
+step formula Formulas write themselves
+step diagram Diagrams draw themselves
+step code Code shows what changed
+say Three new cards: formulas, diagrams and code.
+pause 0.3s
+tex "x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}" Every quadratic, solved
+say One. A formula writes itself, sign by sign, the way a teacher would at the board.
+tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
+say Any part can take the film's own color, so your eye lands on the answer.
+mermaid "flowchart TD; A[Write the code]-->B{Tests pass?}; B-->|yes|C([Ship it]); B-->|no|D[Read the failure]; D-->A" The loop every change goes through
+say Two. Describe a diagram in one line of text, and the boxes and arrows place themselves.
+mermaid "sequenceDiagram; participant U as You; participant A as App; participant D as Database; U->>A: Sign in; A->>D: Find this person; D-->>A: Found; Note over A: Check the password; A-->>U: Welcome back"
+say Conversations work too. You sign in, the app looks you up, and it lets you through.
+code cards/before.py highlight 3,5
+say Three. Real code, with a light that moves to the line being talked about.
+diff cards/before.py cards/after.py
+say And when code changes, the old line turns red while the new ones open up in green.
+theme Paper
+tex "\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}" The same card on a light page
+say Switch the theme, and every card changes its colors with it.
+stamp Formulas, diagrams and code, *as asked*
+say Formulas, diagrams and code, as you asked, in every theme.

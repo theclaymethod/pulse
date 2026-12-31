@@ -93,11 +93,30 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `passage TEXT \| SOURCE` | A quoted passage with its starred words highlighted. |
 | `redact TEXT \| SOURCE` | A quoted passage with everything but its starred words blacked out. |
 | `quote TEXT \| WHO` | Someone's exact words. |
+| `tex "LATEX" [CAPTION]` | A formula, written sign by sign. |
+| `mermaid "DIAGRAM" [CAPTION]` | A flowchart or a conversation between parts, drawn link by link. |
+| `code FILE [A..B] [highlight 3,5..6]` | Real code, with the light moving from one highlight to the next. |
+| `diff OLD NEW [highlight N]` | What changed in a file. Old lines turn red and new ones open in green. |
 | `stamp TEXT` | The takeaway. End on one. |
 
 `surface ink` or `surface accent` on the line before a card flips the page under that one card. Use it once or twice in a film.
 
 Pulse handles entrances and exits. Big lines arrive a different way each time: word by word, letter by letter, rising through a mask, spreading out, or sliding in from both sides. Stressed words are underlined as they land, the camera pushes in slowly on hooks, figures and quotes, and each card leaves through a short focus pull.
+
+### Formulas, diagrams and code
+
+```text
+tex "\sum_{n=1}^{\infty} \frac{1}{n^2} = \textcolor{accent}{\frac{\pi^2}{6}}"
+mermaid "flowchart TD; A[Write]-->B{Works?}; B-->|yes|C([Ship]); B-->|no|A" The loop
+code totals.py 10..18 highlight 12,14..15
+code "const greet = (name) => {\n  return name;\n};" js
+diff before.py after.py
+```
+
+- **tex** takes LaTeX between double quotes. Color a part with `\textcolor{accent}{x}`, or `good`, `bad`, `warn` or `muted`, so every theme paints it in its own ink. Raw colors are refused. Break a long formula with `\\` inside `\begin{aligned}`. The check names an unknown command or an open brace. It needs macOS's STIX Two Math font.
+- **mermaid** takes a diagram between double quotes, with `;` or `\n` between statements, or a `.mmd` file beside the script. Flowcharts hold 2 to 14 boxes and 18 links. Sequences hold 2 to 6 participants and 12 messages or notes, with loops, alternatives and activation. Other kinds are refused. A flowchart turns on its side when that makes it clearly larger.
+- **code** shows up to 24 lines. `highlight` counts by the file's own line numbers. For a snippet, quote it and name its language. `code FILE N` with one line number is still the [diff page](#pages).
+- **diff** compares two files or reads one unified `.patch` of one file. Its highlights count lines of the new file.
 
 ## Acting, dialogue, and geometry
 

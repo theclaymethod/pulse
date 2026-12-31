@@ -67,6 +67,15 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
   surface ink          write it on the line before a card to flip that card: ink swaps page and ink colors,
                        surface accent floods the page. Use it once or twice, on the line that matters.
                        Not before a stamp, which floods the page by itself.
+  tex \"LATEX\" [CAPTION]    a formula written sign by sign, such as tex \"e^{i\\pi}+1=0\" The famous one
+                       Color a part with \\textcolor{accent}{x}, or good, bad, warn or muted. Break a long
+                       one with \\\\ inside \\begin{aligned}.
+  mermaid \"DIAGRAM\" [CAPTION]   a flowchart (2 to 14 boxes) or a sequence (2 to 6 people) that draws link by
+                       link. Separate statements with ; as in mermaid \"flowchart TD; A[Write]-->B{Works?}\".
+                       Or name a .mmd file beside the script.
+  code FILE [A..B] [highlight 3,5..6]    up to 24 lines with syntax colors. Highlights light in turn, by the
+                       file's own line numbers. For a snippet write code \"let x = 1;\\nx\" js
+  diff OLD NEW [highlight N]   old lines turn red and new ones open in green. Or cite one unified .patch file.
   goal, change, mechanism, criterion, limit, decision TEXT   the statements of an update, one card each
   proof FILE LINE      one whole line of FILE, which sits beside the script. It must match exactly.
   replay FILE [N]      reveal the first N nonempty rows, or all rows. Use START..END for a range.

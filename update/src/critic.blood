@@ -76,9 +76,9 @@ priv fn critic_is_visual(kind: str) -> bool {
 
 priv fn critic_kind_family(kind: str) -> u64 {
     if "hook quote passage redact stamp goal change mechanism criterion limit decision headline".split(" ").contains(kind) { return 0u64 }
-    if "stat bars tally waterfall chart".split(" ").contains(kind) { return 1u64 }
-    if "versus myth fork matrix before after delta choice".split(" ").contains(kind) { return 2u64 }
-    if "steps pipeline loop timeline stack lanes step".split(" ").contains(kind) { return 3u64 }
+    if "stat bars tally waterfall chart pchart ring pie".split(" ").contains(kind) { return 1u64 }
+    if "versus myth fork matrix heatmap before after delta choice".split(" ").contains(kind) { return 2u64 }
+    if "steps pipeline loop timeline stack lanes step particle-flow".split(" ").contains(kind) { return 3u64 }
     4u64
 }
 
@@ -99,7 +99,7 @@ priv fn extract_critic_beats(s: Story) -> Vec<CriticBeat> {
     }
     let vis_idx = Vec.new<u64>()
     for i in 0..s.events.len() {
-        if critic_is_visual(s.events[i].kind) { vis_idx.push(i) }
+        if critic_is_visual(s.events[i].kind) || s.events[i].kind=="morph" { vis_idx.push(i) }
     }
     let beats = Vec.new<CriticBeat>()
     if vis_idx.is_empty() { return beats }
@@ -130,6 +130,12 @@ priv fn extract_critic_beats(s: Story) -> Vec<CriticBeat> {
         let has_surf = false
         for k in gs..ge {
             let ev = s.events[vis_idx[k]]
+            if ev.kind=="pchart" || ev.kind=="morph" {
+                let card=if ev.kind=="pchart" {ev.clone()} else {s.events[ev.owner-1].clone()}
+                onscreen+=critic_word_count(card.from)
+                for row in card.data { onscreen+=critic_word_count(row.label)+1 }
+                continue
+            }
             onscreen += critic_word_count(ev.from) + critic_word_count(ev.to)
             if ev.kind != "passage" && ev.kind != "redact" {
                 onscreen += critic_word_count(ev.extra)
@@ -156,9 +162,15 @@ priv fn extract_critic_beats(s: Story) -> Vec<CriticBeat> {
             }
         }
 
+        // Repeated morph commands may show very different pictures. Score
+        // bars as bars, flows as lanes and heatmaps as matrices.
+        let kind=primary.kind.clone()
+        if kind=="pchart" { kind=SHAPES.split(" ")[shape_slot(s.charts[primary.art-1].shape)].clone() }
+        else if kind=="morph" { kind=primary.to.clone() }
+        if kind=="flow" { kind="particle-flow" }
         beats.push(CriticBeat {
             line: primary.line,
-            kind: primary.kind.clone(),
+            kind:move kind,
             frame: start,
             end_frame: end_f,
             spoken_words: spoken,

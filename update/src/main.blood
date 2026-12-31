@@ -347,6 +347,7 @@ priv fn beat_keyframes(s: Story) -> Vec<u64> {
     let has_any=false
     for e in s.events {
         let visual=CARDS.split(" ").contains(e.kind) || HEADS.split(" ").contains(e.kind)
+            || "morph glyph palette".split(" ").contains(e.kind)
             || (e.kind=="focus" && s.events[e.owner-1].art>0) || e.kind=="layout" || e.kind=="rig" || e.kind=="overlay" || walk(e.kind) || e.kind=="loupe"
         if !visual { continue }
         if !has_any || e.frame>=prev+10u64 || ((e.kind=="overlay" || e.fullbleed) && e.frame!=prev) {
@@ -497,6 +498,10 @@ pub fn main() -> u8 {
                 let beats=if count==1 {"1 beat"} else {"$count beats"}
                 let source=if fx.heard.measured {"heard in the soundtrack"} else {"placed on the cues, with no soundtrack to hear"}
                 std.sys.Stdio.eprintln("Shaders · $beats $source")
+            }
+            if !story.charts.is_empty() {
+                let id=shaders.add(particle_kernel()) catch { _ => fail Issue {line:0,code:"U2",detail:"Cannot register particle charts"} }
+                fx.particle_id=bloodshot.gpu.SCENE_SHADER_BASE+id.index().to_u32()
             }
             let has_rig=false
             for e in story.events { if e.kind=="rig" { has_rig=true; break } }

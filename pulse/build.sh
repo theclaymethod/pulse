@@ -61,6 +61,12 @@ if [ "${1:-}" = --link ] && [ -f "$2/packages/package.lock" ]; then
   store="${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}"
   members=
   deps=
+  if [ -f "$2/particles/package.blood" ]; then
+    mkdir "$tmp/pkg/particles"
+    cp "$2/particles/"*.blood "$tmp/pkg/particles/"
+    members='        "pkg/particles",\n'
+    deps='        Dep { name: "particles" }\n'
+  fi
   for pair in $(awk -F'"' '/^ *name:/ { name=$2 } /^ *hash:/ { sub("blake3:","",$2); print name "=" $2 }' "$2/packages/package.lock"); do
     name=${pair%%=*}
     [ "$name" != color ] || continue

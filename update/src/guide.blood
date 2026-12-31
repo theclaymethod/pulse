@@ -35,6 +35,15 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
                        accumulate. Optional branch TEXT above the ring explains the starred stop.
   chart X1..X4 | A: 10,25,45,80 | B: 10,18,22,26 | Gap label
                        Two lines with a shaded gap. Give both 2 to 24 samples. The label is optional.
+  pchart ring | Orders | Store: 42 | Web: 84 | App: 63
+                       Choose ring, pie, bars, flow or heatmap. Title optional. Each of 2 to 6 names
+                       takes 1 to 8 comma-separated samples. Start with dots in the current theme,
+                       or write pchart ring hex blood. Follow with any of these on separate beats.
+  morph [ID] bars      reuse the same numbers. Flow sorts the totals. Heatmap shows each sample.
+  glyph [ID] hex       dots, slots, ascii, diamonds, crosses or hex
+  palette [ID] blood   theme, emerald or blood
+  focus [ID] Web       name, one-based position or all. Omit ID on the current particle chart.
+  b4 morph flow        b0 is the start. At bpm 120, b4 is frame 60. Use end FRAME as usual.
   waterfall Gross 100 | Fee -15 | Tax -20 | Net =65
                        2 to 6 steps. A signed change floats. A checked =total starts at zero.
   lanes Agent A: 0-40, 45-85 | Agent B: 0-60 | Agent C: 10-75

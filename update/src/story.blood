@@ -22,6 +22,7 @@ pub struct Story {
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],
     title: str = "", frames: u64 = 0, opening: str = "kinetic", aspect: str = "",
     box_w: f64 = 0.0, box_h: f64 = 0.0, untimed: bool = false, explainer: bool = false, notes: Vec<str> = [], source: str = "", spans: Vec<u64> = [],
+    charts: Vec<particles.Layout> = [],
     formulas: Vec<Formula> = [], graphs: Vec<Graph> = [], listings: Vec<Listing> = [],
 }
 
@@ -30,7 +31,7 @@ priv const STATEMENTS: str = "goal change mechanism criterion limit decision"
 /// The cues that can title a page. On a kinetic page each one is a card of its own.
 pub const HEADS: str = "goal change mechanism decision headline hook"
 /// A kinetic card takes the stage until the next one, unless it has a pin.
-pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart waterfall lanes replay tex mermaid listing patch term"
+pub const CARDS: str = "hook stat versus quote steps stamp bars tally matrix passage redact equation plane timeline stack pipeline myth loop fork chart pchart waterfall lanes replay tex mermaid listing patch term"
 /// Words that sell instead of saying what the thing does.
 priv const HYPE: str = "supercharge supercharged Supercharge elevate Elevate seamless Seamless seamlessly effortless Effortless effortlessly cutting-edge Cutting-edge game-changer Game-changer game-changing revolutionary Revolutionary revolutionize unleash Unleash"
 /// Cues that are heard or that steer the film, and draw nothing themselves.
@@ -444,7 +445,7 @@ priv fn loop_state(mut s:Story,mut e:Event,mut parts:Vec<str>) fails { Issue } {
     }
 }
 
-pub const CONTROLS:str="keep move focus accumulate"
+pub const CONTROLS:str="keep move focus accumulate morph glyph palette"
 pub fn picture(kind:str)->bool {
     CARDS.split(" ").contains(kind) || "goal change mechanism criterion limit decision headline proof before".split(" ").contains(kind)
 }
@@ -452,6 +453,7 @@ pub fn picture(kind:str)->bool {
 /// Bind commands to the source card rather than its frame (timing is still unknown).
 priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
     let line=e.line
+    let implicit=false
     let id=e.from
     let current=0u64
     let bound=0u64
@@ -475,23 +477,36 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
         s.staged=true
         return
     }
+    // The current particle card needs no pin. An explicit named pin still wins.
+    if current!=0 && s.events[current-1].kind=="pchart" && s.events[current-1].release==0 && (w.len()==3 || bound==0) &&
+        "morph glyph palette focus".split(" ").contains(e.kind) {
+        bound=current
+        implicit=true
+    }
     if bound==0 { fail Issue {line,detail:"Unknown stage object $id. Write keep $id after its card first"} }
     e.owner=bound
     let card=s.events[bound-1]
-    if e.kind=="move" {
+    let arg=if implicit {2u64} else {3u64}
+    if "morph glyph palette".split(" ").contains(e.kind) {
+        if card.kind!="pchart" || w.len()!=arg+1 { fail Issue {line,detail:"Write ${e.kind} [ID] VALUE after a pchart"} }
+        e.to=w[arg].clone()
+        if e.kind=="morph" { e.target=option_index(e.to,SHAPES,line)? }
+        if e.kind=="glyph" { e.target=option_index(e.to,GLYPHS,line)? }
+        if e.kind=="palette" { e.target=option_index(e.to,PALETTES,line)? }
+    } else if e.kind=="move" {
         if w.len()!=4 || !"top bottom left right center corner clear".split(" ").contains(w[3]) {
             fail Issue {line,detail:"Write move ID top, bottom, left, right, center, corner or clear"}
         }
         e.to=w[3].clone()
         if e.to=="clear" { s.events[bound-1].release=s.events.len()+1 }
     } else if e.kind=="focus" {
-        if w.len()<4 { fail Issue {line,detail:"Write focus ID LABEL, focus ID 1 or focus ID all"} }
-        e.to=rest(w,3)
+        if w.len()<=arg { fail Issue {line,detail:"Write focus ID LABEL, focus ID 1 or focus ID all"} }
+        e.to=rest(w,arg)
         if e.to=="all" { return }
         if card.kind=="mermaid" { mark_parts(mut e,s.graphs[card.art-1].names,id)?; return }
         if card.kind=="listing" || card.kind=="patch" { mark_lines(mut e,s.listings[card.art-1])?; return }
         let names=Vec.new<str>()
-        if "lanes chart waterfall replay".split(" ").contains(card.kind) {
+        if "lanes chart pchart waterfall replay".split(" ").contains(card.kind) {
             for row in card.data { names.push(row.label.clone()) }
         } else if "stack pipeline loop bars steps".split(" ").contains(card.kind) {
             for part in card.from.split(" | ") {
@@ -551,6 +566,13 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         }
         if s.title.is_empty() { fail Issue { line, detail: "Open with update TITLE, or explain TITLE for a piece with nothing to verify" } }
         if s.frames>0 { fail Issue { line, detail: "Nothing can follow end" } }
+        // Absolute beats round independently, just like score_track.
+        if head[0].starts_with("b") && head[0].len()>1 && is_number(head[0][1..head[0].len()]) {
+            let beat=coord(head[0][1..head[0].len()],108001,line)?
+            let bpm=if s.bpm>0 {s.bpm} else {120u64}
+            head[0]="${(beat*1800+bpm/2)/bpm}"
+            row=std.text.join(head," ")
+        }
         let cut=head[0]=="layout" || (is_number(head[0]) && head.len()>2 && head[1]=="layout")
         if cut && (head.len()>3 || !LAYOUTS.split(" ").contains(head[head.len()-1])) {
             fail Issue { line, detail: "Choose one layout: kinetic, brief, diff, compare, choices, map or trace" }
@@ -692,6 +714,8 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
         } else if walk(kind) {
             let _=on_screen(mut s,current,"rig",kind,line)?
             read_walk(mut s,mut e,w)?
+        } else if kind=="pchart" {
+            read_particles(mut s,mut e,parts)?
         } else if "chart waterfall lanes".split(" ").contains(kind) {
             if parts.contains("") { fail Issue {line,detail:"Give each $kind field a value"} }
             read_data(mut s,mut e,parts)?
@@ -947,7 +971,7 @@ pub fn parse_story(text: str, folder: str, live:bool) -> Story needs { std.sys.F
                 e.extra=w[4].clone()
             }
         } else {
-            fail Issue {line,detail:"Unknown cue ${w[1]}, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, waterfall, lanes, stack, fork, timeline, equation, tex, mermaid, code, diff, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
+            fail Issue {line,detail:"Unknown cue ${w[1]}, or it is missing a part. Cards: hook, stat, versus, myth, quote, passage, redact, steps, pipeline, loop, chart, pchart, waterfall, lanes, stack, fork, timeline, equation, tex, mermaid, code, diff, plane, actor, bars, tally, matrix, stamp. Pages: delta, choice, step, state, flow, code, before, after, rig. Statements: goal, change, mechanism, criterion, proof, limit, decision, headline. $HELP"}
         }
         if !surface.is_empty() && kind!="say" {
             if current!="kinetic" || kind=="stamp" || kind=="layout" || kind=="after" {
@@ -1188,7 +1212,7 @@ priv fn dwell(s:Story,e:Event,with_card:bool)->u64 {
     if parts_of(s,e)>0 { return std.num.min(110u64,std.num.max(42u64,8*parts_of(s,e))) }
     if (e.kind=="replay" || e.kind=="term") { return std.num.max(BEAT,10*e.data.len()) }
     if walk(e.kind) { return 26 }
-    if e.kind=="chart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
+    if e.kind=="chart" || e.kind=="pchart" || e.kind=="lanes" || e.kind=="plane" { return 42 }
     if e.kind=="loop" && !e.data.is_empty() {
         let laps=std.num.max(std.num.parse_u64(e.to.split(" ")[0]) ?? 0,e.data[0].values.len())
         return std.num.min(144u64,40+12*std.num.min(12u64,laps))

@@ -7,6 +7,7 @@ pub enum Mascot { None, Bird, Stick, Compass }
 
 /// How every screen looks and moves. A Bleed design supplies these as tokens, one mode per theme.
 pub struct Theme {
+    blood_red:f64 = 0.0,
     page: ui.Color, ink: ui.Color, accent: ui.Color, good: ui.Color, bad: ui.Color, warn: ui.Color,
     head: u8, strong: u8, text: u8,
     radius: f64, stroke: f64, bounce: f64, wash: bool,
@@ -278,6 +279,7 @@ pub fn load_theme(spec: str) -> Theme needs { std.sys.Fs, std.sys.Process, std.s
     }
     let sans=if fonts.weight<350.0 {ui.FACE_LIGHT} else if fonts.weight<450.0 {ui.FACE_REGULAR} else if fonts.weight<550.0 {ui.FACE_MEDIUM}
         else if fonts.weight<650.0 {ui.FACE_SEMIBOLD} else {ui.FACE_BOLD}
+    if mode=="blood" || mode=="bloodshot" { th.blood_red=1.0 }
     th.head=family(fonts.head,sans)
     th.text=family(fonts.body,ui.FACE_REGULAR)
     th.strong=family(fonts.body,ui.FACE_MEDIUM)
@@ -328,6 +330,7 @@ pub fn Theme.blend(a: Theme, b: Theme, t: f64) -> Theme {
     let q=t.to_f32()
     let late=t>=0.5
     Theme {
+        blood_red:std.f64.lerp(a.blood_red,b.blood_red,t),
         page: ui.Color.mix_srgb(a.page,b.page,q), ink: ui.Color.mix_srgb(a.ink,b.ink,q), accent: ui.Color.mix_srgb(a.accent,b.accent,q),
         good: ui.Color.mix_srgb(a.good,b.good,q), bad: ui.Color.mix_srgb(a.bad,b.bad,q), warn: ui.Color.mix_srgb(a.warn,b.warn,q),
         radius: a.radius+(b.radius-a.radius)*t, stroke: a.stroke+(b.stroke-a.stroke)*t, bounce: a.bounce+(b.bounce-a.bounce)*t,

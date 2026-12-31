@@ -1,0 +1,177 @@
+namespace bloodshot.pulse
+
+/// The order here matches the shape and glyph weights in px_particles.
+priv const SHAPES: str = "ring pie bars flow heatmap"
+priv const GLYPHS: str = "dots slots ascii diamonds crosses hex"
+priv const PALETTES: str = "theme emerald blood"
+
+priv fn shape_slot(v:particles.Shape)->u64 {
+    match v { .Ring=>0, .Pie=>1, .Bars=>2, .Flow=>3, .Heatmap=>4 }
+}
+priv fn glyph_slot(v:particles.Glyph)->u64 {
+    match v { .Dots=>0, .Slots=>1, .Ascii=>2, .Diamonds=>3, .Crosses=>4, .Hex=>5 }
+}
+priv fn palette_slot(v:particles.Palette)->u64 {
+    match v { .Theme=>0, .Emerald=>1, .Blood=>2 }
+}
+
+priv fn option_index(name:str,options:str,line:u64)->u64 fails { Issue } {
+    let keys=options.split(" ")
+    for i in 0..keys.len() { if name==keys[i] { return i } }
+    fail Issue {line,detail:"Unknown particle option '$name'. Choose from $options"}
+}
+priv fn read_particles(mut s:Story,mut e:Event,parts:Vec<str>) fails { Issue } {
+    let line=e.line
+    let head=parts[0].split(" ")
+    let help=Issue {line,detail:"Write pchart ring [dots] [theme] | Title | Name: 30 | Other: 70. Use 2 to 6 series with 1 to 8 matching samples"}
+    if head.len()>3 || parts.len()<3 || parts.len()>8 || parts.contains("") { fail help }
+    let shape=option_index(head[0],SHAPES,line)?
+    let palette_only=head.len()==2 && PALETTES.split(" ").contains(head[1])
+    let glyph=if head.len()>1 && !palette_only {option_index(head[1],GLYPHS,line)?} else {0u64}
+    let palette=if head.len()>2 || palette_only {option_index(head[head.len()-1],PALETTES,line)?} else {0u64}
+    let titled=!parts[1].contains(":")
+    e.from=if titled {parts[1].clone()} else {""}
+    fits(mut s,e.from,30,"particle chart title",line)?
+    plain_words(e.from,line)?
+    let data=Vec.new<Vec<f64>>()
+    for i in (if titled {2u64} else {1u64})..parts.len() {
+        let pair=parts[i].split(":")
+        if pair.len()!=2 { fail help }
+        let label=pair[0].trim()
+        if label.is_empty() || label=="all" || is_number(label) { fail Issue {line,detail:"Use a name for each series. Numbers and all are focus targets"} }
+        for old in e.data { if old.label==label { fail Issue {line,detail:"Each series needs a different name. Found $label twice"} } }
+        fits(mut s,label,12,"particle series name",line)?
+        plain_words(label,line)?
+        let values=Vec.new<f64>()
+        for word in pair[1].split(",") {
+            let v=std.num.parse_f64(word.trim()) ?? -1.0
+            if !std.f64.is_finite(v) || v<0.0 || v>999999.0 { fail Issue {line,detail:"Use numbers from 0 to 999999 for $label"} }
+            values.push(v)
+        }
+        data.push(move values)
+        e.data.push(Series {label:label.clone()})
+    }
+    let shapes=[particles.Shape.Ring,.Pie,.Bars,.Flow,.Heatmap]
+    let marks=[particles.Glyph.Dots,.Slots,.Ascii,.Diamonds,.Crosses,.Hex]
+    let colors=[particles.Palette.Theme,.Emerald,.Blood]
+    let chart=particles.Chart.rows(data).morph(shapes[shape]).glyph(marks[glyph]).palette(colors[palette])
+    let layout=chart.layout() catch {
+        particles.Invalid.Empty => fail Issue {line,detail:"Give at least one particle sample a positive value"}
+        _ => fail help
+    }
+    s.charts.push(move layout)
+    e.art=s.charts.len()
+}
+
+priv fn toward(mut weights:[f64;6],index:u64,u:f64) {
+    for i in 0..6 { weights[i]=std.f64.lerp(weights[i],if index==i {1.0} else {0.0},u) }
+}
+/// Three unit weights per float, exactly representable as 24 bits.
+priv fn triple(w:[f64;6],i:u64)->f32 {
+    let n=0u64
+    for j in i..(i+3) { n=n*256+std.f64.round_ties_even(unit(w[j])*255.0).to_u64() }
+    n.to_f32()
+}
+priv fn heat_cells(b:particles.Band,start:u64)->f32 {
+    let n=0u64
+    for j in start..(start+4) {
+        n*=64
+        if j<b.heat.len() { n+=std.f64.round_ties_even(b.heat[j]*63.0).to_u64() }
+    }
+    n.to_f32()
+}
+priv fn particle_color(th:Theme,palette:u64)->ui.Color {
+    let night=luminance(th.page)<0.35
+    let red=if night {ui.Color.srgb(255u8,59u8,79u8,1.0)} else {ui.Color.srgb(193u8,20u8,48u8,1.0)}
+    let green=if night {ui.Color.srgb(46u8,232u8,165u8,1.0)} else {ui.Color.srgb(0u8,114u8,88u8,1.0)}
+    if palette==2 { return red }
+    if palette==1 { return green }
+    ui.Color.mix_srgb(ui.Color.mix_srgb(green,th.accent,0.32),red,th.blood_red.to_f32())
+}
+
+/// Give the outgoing label a full fade before the incoming label takes its place.
+priv fn particle_label(weight:f64)->f64 {
+    let u=ease(weight,0.5,0.5)
+    u*u
+}
+
+priv fn particle_card(s:Story,p:Page,e:Event,key:str,g:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
+    let chart=s.charts[e.art-1]
+    let th=p.th
+    let count=chart.bands.len()
+    let born=e.frame.to_f64()
+    // Bloodshot clips the layer to its backing canvas before Pulse scales
+    // it. Leave room for the legend descenders on 1080-high stages.
+    let lift=if stage.canvas.h<1200.0 {54.0f64} else {0.0f64}
+    let beat=1800.0/(if s.bpm==0 {120u64} else {s.bpm}).to_f64()
+    let shape:[f64;6]=[0.0;6]
+    let glyph:[f64;6]=[0.0;6]
+    let focus:[f64;6]=[0.0;6]
+    let selected=0.0f64
+    let color=particle_color(th,palette_slot(chart.palette))
+    shape[shape_slot(chart.shape)]=1.0
+    glyph[glyph_slot(chart.glyph)]=1.0
+    if chart.selected is .Some(i) { focus[i]=1.0; selected=1.0 }
+    // Recompute from absolute time. Interrupted cues start at the live mixture,
+    // including nonsequential stills and fractional shutter samples.
+    for cue in s.events {
+        if cue.frame.to_f64()>p.frame { break }
+        if cue.owner==0 || s.events[cue.owner-1].line!=e.line { continue }
+        let u=ease(p.frame,cue.frame.to_f64(),std.f64.clamp(beat,10.0,12.0))
+        if cue.kind=="morph" { toward(mut shape,cue.target,u) }
+        if cue.kind=="glyph" { toward(mut glyph,cue.target,u) }
+        if cue.kind=="palette" { color=ui.Color.mix_srgb(color,particle_color(th,cue.target),u.to_f32()) }
+        if cue.kind=="focus" {
+            toward(mut focus,if cue.target==0 {6u64} else {cue.target-1},u)
+            selected=std.f64.lerp(selected,if cue.target==0 {0.0} else {1.0},u)
+        }
+    }
+    let gain=g*ease(p.frame+1.0,born,6.0)
+    centred(mut view,mut stage,"${key}title",[e.from.clone()],face(66.0,th.head,fg(th,gain)),176.0-lift)
+    // The center of a ring reads the total, or the selected share. Fade
+    // it away before a pie or another layout occupies the same space.
+    let sum=0.0f64
+    for b in chart.bands { sum+=b.total }
+    let center=gain*particle_label(shape[0])
+    if center>0.0 {
+        let shown=0u64
+        for i in 0..count { if focus[i]>focus[shown] { shown=i } }
+        let all=1.0-selected>=focus[shown]
+        let caption=if all {"Total"} else {e.data[shown].label.clone()}
+        let value=if all {written(sum,precision(sum))} else {"${written(100.0*chart.bands[shown].share,1)}%"}
+        let opacity=center*particle_label(std.f64.max(1.0-selected,focus[shown]))
+        let title=face(30.0,th.strong,fg(th,opacity))
+        let number=face(64.0,figure_face(th.head),fg(th,opacity))
+        put(mut view,mut stage,"${key}center",caption,MID-std.f64.min(190.0,wide(caption,title))*0.5,550.0-lift,190.0,title)
+        put(mut view,mut stage,"${key}share",value,MID-std.f64.min(214.0,wide(value,number))*0.5,592.0-lift,214.0,number)
+    }
+    let width=888.0/count.to_f64()
+    let base=bloodshot.gpu.CustomParams.zero().set(2,(p.frame/beat).to_f32())
+        .set(3,triple(shape,0)).set(4,triple(shape,3)).set(5,triple(glyph,0)).set(6,triple(glyph,3))
+    for i in 0..count {
+        let b=chart.bands[i]
+        let lit=focus[i]
+        let strength=gain*(1.0-0.69*(selected-lit))
+        let level=i.to_f64()/(count-1).to_f64()
+        let hue=ui.Color.mix_srgb(color,th.ink,(0.8*level*(1.0-lit)*(1.0-shape[4])).to_f32())
+        let enter=spring(p.frame+1.0,born+1.2*i.to_f64(),th)
+        let params=base.set(0,packed(hue)).set(1,strength.to_f32())
+            .set(7,(100*i+10*count+b.heat.len()).to_f32()).set(8,b.start.to_f32())
+            .set(9,b.share.to_f32()).set(10,b.height.to_f32()).set(11,b.destination.to_f32())
+            .set(12,heat_cells(b,0)).set(13,heat_cells(b,4)).set(14,enter.to_f32()).set(15,lit.to_f32())
+        stage.shader(ui.Rect.new(66.0,(264.0-lift).to_f32(),948.0,688.0),bloodshot.gpu.ShaderKind.custom(p.particle_id,params.raw()),(p.frame/30.0).to_f32(),1.0)
+        let x=96.0+width*i.to_f64()
+        let size=std.f64.min(54.0,width*0.25)
+        if shape[4]>0.0 {
+            let y=320.0-lift+576.0*(i.to_f64()+0.5)/count.to_f64()-18.0
+            let label=face(30.0,th.strong,fg(th,gain*particle_label(shape[4])))
+            put(mut view,mut stage,"${key}row$i",e.data[i].label,104.0,y,130.0,label)
+        }
+        let value=written(b.total,precision(b.total))
+        let text=face(size,figure_face(th.head),clear_ink(hue,th.page,size,gain))
+        let name=face(31.0,th.strong,fg(th,gain))
+        slab(mut view,"${key}rule$i",x+8.0,963.0-lift,width-16.0,5.0+5.0*lit,bloodshot.PanelSpec {fill:tint(hue,strength)})
+        put(mut view,mut stage,"${key}label$i",e.data[i].label,x+8.0,988.0-lift,width-16.0,name)
+        put(mut view,mut stage,"${key}total$i",value,x+8.0,1031.0-lift,width-16.0,text)
+    }
+}

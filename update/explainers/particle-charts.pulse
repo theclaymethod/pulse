@@ -1,0 +1,44 @@
+explain Particle charts in Pulse
+bpm 120
+score pulse
+layout trace
+0 headline Particle charts in Pulse
+0 step shares Show the split on the beat
+0 step bars Compare totals as bars
+0 step flow Follow each source to its rank
+0 step heat See daily orders by source
+0 say You asked for charts that move to the beat.
+# Example orders, Monday through Sunday. Declare the series once.
+b6 layout kinetic
+b6 pchart ring | Orders this week | Store: 5,9,4,3,8,7,6 | Web: 12,15,7,19,9,14,8 | App: 3,4,8,7,11,13,17 | Phone: 7,4,3,2,1,3,1
+b6 say One. Watch the ring shift focus.
+b8 focus Web
+b10 glyph diamonds
+b10 focus App
+b12 focus all
+b12 morph bars
+b12 glyph slots
+b12 say Two. Compare those orders as bars.
+b15 focus Web
+b15 glyph crosses
+b18 morph flow
+b18 glyph dots
+b18 palette blood
+b18 say Three. Web orders take first place.
+b21 focus App
+b21 glyph hex
+b24 morph heatmap
+b24 palette emerald
+b24 focus all
+b24 say Four. Daily orders.
+b27 glyph ascii
+b27 focus App
+b27 say App orders climb.
+b30 morph pie
+b30 palette theme
+b30 glyph diamonds
+b30 focus all
+b30 say Same total, different view.
+b34 stamp One chart, timed to the beat.
+b34 say One Pulse script drives every change.
+end 600

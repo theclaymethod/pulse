@@ -379,18 +379,20 @@ kernel void px_focus(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [
             float falloff = smoothstep(0.0f, band, sd) * gain;
             float blur_r = sigma * falloff * sc;
             if (blur_r > 0.35f) {
-                float3 acc = col * 1.0f;
+                float3 acc = col;
                 float wsum = 1.0f;
-                const int TAPS = 20;
-                const float GOLDEN = 2.39996323f;
-                for (int i = 0; i < TAPS; i++) {
-                    float frac = sqrt((float(i) + 0.5f) / float(TAPS));
-                    float ang = float(i) * GOLDEN;
-                    float2 off = float2(cos(ang), sin(ang)) * (frac * blur_r);
-                    float2 tap = clamp(px + off, lo, hi);
-                    float w = exp(-1.8f * frac * frac);
-                    acc += bm_to_lin(px_tap(src, tap, u).rgb) * w;
-                    wsum += w;
+                const float3 taps[20] = {
+                    float3(0.158114f, 0.000000f, 0.955997f), float3(-0.201937f, 0.184991f, 0.873716f), float3(0.030910f, -0.352200f, 0.798516f), float3(0.254528f, 0.331987f, 0.729789f),
+                    float3(-0.467091f, -0.082622f, 0.666977f), float3(0.442469f, -0.281463f, 0.609571f), float3(-0.147997f, 0.550542f, 0.557106f), float3(-0.282247f, -0.543449f, 0.509156f),
+                    float3(0.612363f, 0.223634f, 0.465334f), float3(-0.637061f, 0.262970f, 0.425283f), float3(0.307106f, -0.656267f, 0.388680f), float3(0.226943f, 0.723531f, 0.355226f),
+                    float3(-0.684010f, -0.396398f, 0.324652f), float3(0.802421f, -0.176410f, 0.296710f), float3(-0.489705f, 0.696555f, 0.271173f), float3(-0.113133f, -0.873041f, 0.247833f),
+                    float3(0.694527f, 0.585348f, 0.226502f), float3(-0.934616f, 0.038649f, 0.207008f), float3(0.681730f, -0.678413f, 0.189191f), float3(-0.045610f, 0.986367f, 0.172907f)
+                };
+                for (int i = 0; i < 20; i++) {
+                    float3 t = taps[i];
+                    float2 tap = clamp(px + t.xy * blur_r, lo, hi);
+                    acc += bm_to_lin(px_tap(src, tap, u).rgb) * t.z;
+                    wsum += t.z;
                 }
                 col = acc / wsum;
             }

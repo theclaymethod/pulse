@@ -2199,7 +2199,8 @@ priv fn walkthrough(s:Story,p:Page,shot:Event,still:Still,bx:f64,by:f64,bw:f64,b
     let w=bw*camera.scale
     let h=bh*camera.scale
     if camera.scale>1.0 {
-        stage.image_clipped(still.slot,box(camera.x,camera.y,w,h),box(bx,by,bw,bh),opacity.to_f32(),false)
+        let active_slot=if still.zoom_slot!=0u32 && camera.scale>=still.zoom_scale-0.002 { still.zoom_slot } else { still.slot }
+        stage.image_clipped(active_slot,box(camera.x,camera.y,w,h),box(bx,by,bw,bh),opacity.to_f32(),false)
     } else { stage.image(still.slot,box(bx,by,bw,bh),opacity.to_f32()) }
     let is_mono=shot.surface=="mono"
     if active==0 {

@@ -4,16 +4,15 @@ pub fn heartbeat_kernel() -> bloodshot.gpu.CustomShaderSpec {
     bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_heartbeat",entry:"px_heartbeat",msl:"$SHARED_MSL$HEARTBEAT_MSL"}
 }
 
-/// The outro's cardiac monitor trace. A phosphor write head runs left to right and draws the ECG
-/// live, P wave, QRS spike and T wave, several heartbeats to a sweep, crossing each R peak on the
-/// beat. The fresh trace behind the head is hot and cools along the sweep to a dim residue, and a
-/// short dark gap just ahead of the head wipes the last sweep before the new one is written. The
-/// sweep is not a whole number of heartbeats, so each new beat lands beside the old one it erases.
-/// Each R sends one faint ring out from its peak. On a dark page the trace is light added to the
+/// The outro's cardiac monitor trace. A phosphor write head runs left to right once per heartbeat
+/// and draws one R-R cycle live: flat baseline, P wave, the R spike in the middle of the trace on
+/// the beat, T wave, flat baseline. The fresh trace behind the head is hot and cools along the
+/// sweep to a dim residue, and a short dark gap just ahead of the head wipes the last heartbeat
+/// before the next one is written over it. Each R sends one faint ring out from its peak. On a dark page the trace is light added to the
 /// page. On a light page it is ink. Grain lives in the light, never on the bare page.
 ///
 /// params: 0 page, 1 ink, 2 accent, 3 sweeps (unwrapped, the fraction is where the head is),
-/// 4 heart period (s), 5 sweep (s), 6 age of the latest R (s, negative if none), 7 age of the one
+/// 4 heart period (s), which is also one sweep, 6 age of the latest R (s, negative if none), 7 age of the one
 /// before, 8 gain, 9 R height, 10 baseline y, 11 trace left, 12 trace width, 13 seconds since an
 /// R on the beat grid (unwrapped), 15 line weight. The card's layer holds the wordmark, so light
 /// only fills what the layer leaves clear and the words stay in front of it.
@@ -58,7 +57,6 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float3 accent = bm_to_lin(px_rgb(u.params[2]));
     float sweeps = u.params[3];
     float period = max(u.params[4], 0.3f);
-    float sweep_s = max(u.params[5], 0.5f);
     float age0 = u.params[6];
     float age1 = u.params[7];
     float amp = u.params[9];
@@ -72,8 +70,8 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float2 p = s.pt;
 
     float flash = age0 >= 0.0f ? exp(-age0 / 0.11f) : 0.0f;
-    float2 apex0 = float2(x0 + fract(sweeps - age0 / sweep_s) * span, base - amp);
-    float2 apex1 = float2(x0 + fract(sweeps - age1 / sweep_s) * span, base - amp);
+    float2 apex0 = float2(x0 + fract(sweeps - age0 / period) * span, base - amp);
+    float2 apex1 = float2(x0 + fract(sweeps - age1 / period) * span, base - amp);
     float near_peak = exp(-dot(p - apex0, p - apex0) / (2.0f * 95.0f * 95.0f));
     float split = 1.1f * flash * near_peak * weight * mix(0.5f, 1.0f, night);
     float lift = 1.0f + 0.5f * flash * near_peak;
@@ -107,7 +105,7 @@ kernel void px_heartbeat(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
             float since = sweeps - along;
             float pass = floor(since);
             float behind = since - pass;
-            float age = behind * sweep_s;
+            float age = behind * period;
             float2 q = float2(x, base - amp * hb_ecg(hb_beat_time(since_r - age, period), period));
             float lit = 0.0f;
             float hot = 0.0f;

@@ -6,12 +6,8 @@ pub const SIGNATURE: str = "Made with Pulse."
 priv const LUB_LEAD_S: f64 = 0.4
 /// Room a thump needs before the picture changes or the film ends.
 priv const LUB_ROOM_S: f64 = 0.5
-/// Heartbeats in one sweep of the write head. Not a whole number, so each new beat is written
-/// beside the old one it erases.
-priv const SWEEP_BEATS: f64 = 3.75
-/// Where along the trace the head crosses the first R peak, so the opening sweep fits every beat
-/// of a four-second outro before the right edge.
-priv const FIRST_R_AT: f64 = 0.11
+/// Where along the trace the head crosses every R peak. One sweep is one heartbeat.
+priv const R_AT: f64 = 0.5
 
 /// A soft sub-bass thump with a quiet monitor tone on top, both starting on the R peak. The thump
 /// falls in pitch as it lands, the way a kick drum does, and carries its second harmonic so a
@@ -73,12 +69,11 @@ priv fn outro_card(s:Story,p:Page,e:Event,key:str,g:f64,next:f64,mut view:ui.Vie
     let until=if next>0.0 {next} else {p.until}
     let beats=lubs(s,e,until)
     let step=heart_period(s)
-    let sweep=step*SWEEP_BEATS
     let born=e.frame.to_f64()
     let now=p.frame/30.0
     let first=if beats.is_empty() {born/30.0+LUB_LEAD_S} else {beats[0]}
-    // Two sweeps in hand, so the last sweep is already on screen for the head to erase.
-    let sweeps=(now-first)/sweep+FIRST_R_AT+2.0
+    // Two sweeps in hand, so the last heartbeat is already on screen for the head to erase.
+    let sweeps=(now-first)/step+R_AT+2.0
     let age0=-1.0f64
     let age1=-1.0f64
     for t in beats { if t<=now { age1=age0; age0=now-t } }
@@ -118,7 +113,7 @@ priv fn outro_card(s:Story,p:Page,e:Event,key:str,g:f64,next:f64,mut view:ui.Vie
     if p.heart_id==0u32 { return }
     let rect=box(0.0,rect_y,1080.0,830.0)
     let params=bloodshot.gpu.CustomParams.zero().set(0,packed(th.page)).set(1,packed(th.ink)).set(2,packed(th.accent))
-        .set(3,sweeps.to_f32()).set(4,step.to_f32()).set(5,sweep.to_f32())
+        .set(3,sweeps.to_f32()).set(4,step.to_f32())
         .set(6,age0.to_f32()).set(7,age1.to_f32()).set(8,(g*enter).to_f32())
         .set(9,170.0f32).set(10,(790.0-rect_y).to_f32()).set(11,140.0f32).set(12,800.0f32).set(13,(now-first).to_f32())
         .set(15,(1.0/std.f64.max(0.5,p.stage_s)).to_f32())

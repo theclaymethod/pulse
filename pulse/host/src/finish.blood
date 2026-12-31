@@ -94,7 +94,8 @@ priv fn audible(s: J, start: u64, end: u64) -> bool {
 }
 
 pub fn preview(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
-    let a = parse_args(args, ["--cue", "--turn", "--chapter", "--handles", "--revise", "-o", "--out"], [])?
+    let shutter = film_exposure(args)?
+    let a = parse_args(shutter.rest, ["--cue", "--turn", "--chapter", "--handles", "--revise", "-o", "--out"], [])?
     let usage = "pulse preview FILM (--turn NAME | --chapter NAME | --cue TURN.CUE) -o FILE.mp4 [--handles 500ms]"
     let source = a.one(usage)?
     let chosen = (if a.has("--cue") { 1u64 } else { 0u64 }) + (if a.has("--turn") { 1u64 } else { 0u64 }) + (if a.has("--chapter") { 1u64 } else { 0u64 })
@@ -113,7 +114,7 @@ pub fn preview(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Pro
     make_dirs(folder_of(target))?
     let work = scratch(folder_of(target))?
     defer remove_tree(work)
-    let parent = build(host, scene, film, work, [], a.opt("--revise"), Window { from, to, set: true })?
+    let parent = build(host, scene, film, work, shutter.flags, a.opt("--revise"), Window { from, to, set: true })?
     let path = "$work/preview.mp4"
     let _ = project(host, ["render", parent.clone(), "--from", "f$from", "--to", "f$to", "-o", path.clone()])?
     let result = verify_master(host, path, score, to - from, audible(score, from, to))?
@@ -250,12 +251,14 @@ priv fn public_clearance(rights: str, sources: J, missing: Vec<str>) -> J needs 
 }
 
 pub fn deliver(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
-    let a = parse_args(args, ["-o", "--out", "--revise", "--rights"], ["--public", "--inventory"])?
+    let shutter = film_exposure(args)?
+    let a = parse_args(shutter.rest, ["-o", "--out", "--revise", "--rights"], ["--public", "--inventory"])?
     let source = a.one("pulse deliver FILM -o DIR [--public --rights FILE]")?
     let film = existing(source)?
     let target = if a.has("--out") { a.opt("--out") } else { a.opt("-o") }
     let public_profile = a.has("--public")
     let listing = a.has("--inventory")
+    if listing && !shutter.flags.is_empty() { fail Usage { message: "Inventory does not render a shutter" } }
     if !listing && (target.is_empty() || exists(target) || is_link(target)) { fail Fault { message: "Choose a new delivery directory with -o DIR" } }
     if a.has("--rights") && !public_profile { fail Usage { message: "--rights applies to --public delivery" } }
     let scene = checked(host, film)?
@@ -275,7 +278,7 @@ pub fn deliver(host: Host, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Pro
     defer remove_tree(work)
     let dest = "$work/delivery"
     make_dirs(dest)?
-    let parent = build(host, scene, film, dest, [], a.opt("--revise"), Window { from: 0, to: 0 })?
+    let parent = build(host, scene, film, dest, shutter.flags, a.opt("--revise"), Window { from: 0, to: 0 })?
     copy_script(host, film, scene, dest)?
     let movie = "$dest/cut.mp4"
     let _ = project(host, ["render", parent.clone(), "-o", movie.clone()])?

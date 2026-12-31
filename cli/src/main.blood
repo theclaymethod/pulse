@@ -14,6 +14,7 @@ Films    catalog, parts, graphics, templates, project, patch, plan, score, lines
 Decks    new, check, check-json, trace, export, watch, publish, targets, studio,
          critique, doctor, asr
 Video    build, build-json, render, ship, capture, demo, webgpu
+Shutter  render --shutter-preset off|crisp|cinematic|smooth|full or --shutter-deg 0..360 [--shutter-samples N]
 Evals    eval FILE, eval report, eval score, eval meta
 
 check, render, trace and export accept both film and deck sources.

@@ -198,8 +198,12 @@ priv fn any_kind(scene: J, kinds: Vec<str>) -> bool {
 
 /// An all-built-in film finishes in the compiler process. A custom film emits
 /// one checked cut, then the cached player receives only the lowered scene.
-pub fn render(host: Host, args: Vec<str>) -> u8
+pub fn render(host: Host, raw: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
+    let shutter = film_exposure(raw)?
+    let args = shutter.rest.clone()
+    if args.len() < 2 { fail Usage { message: "pulse render FILM [options]" } }
+    for flag in shutter.flags { args.push(flag.clone()) }
     let film = args[1].clone()
     make_dirs("${host.root}/.build")?
     let tmp = scratch("${host.root}/.build")?
@@ -238,4 +242,8 @@ pub fn export_scene(host: Host, args: Vec<str>) -> u8
         say(compact(scene))
     } else { out(got.stdout) }
     0
+}
+
+pub fn film_exposure(args: Vec<str>) -> Exposure fails { Usage } {
+    exposure(args, false) catch { ShutterError { message } => fail Usage { message } }
 }

@@ -208,8 +208,8 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
         if node.name == "welch_stage" {
             let yaw: f64 = 0.0
             let pitch: f64 = 0.0
-            let blur: f64 = 0.0
-            let bloom: f64 = 0.0
+            let post = "{}"
+            let camera = "null"
             let count: f64 = 2000.0
             let seed: f64 = 1.0
             for k in node.kids {
@@ -217,15 +217,16 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
                     if !value_of(k, "yaw").is_empty() { yaw = number(value_of(k, "yaw"))? }
                     if !value_of(k, "pitch").is_empty() { pitch = number(value_of(k, "pitch"))? }
                 } else if k.name == "cinema_post" {
-                    if !value_of(k, "amount").is_empty() { blur = number(value_of(k, "amount"))? }
-                    if !value_of(k, "intensity").is_empty() { bloom = number(value_of(k, "intensity"))? }
+                    post = optics(k)?
+                } else if k.name == "camera_dolly" {
+                    camera = dolly(k)?
                 } else if k.name == "particle_field" {
                     if !value_of(k, "count").is_empty() { count = number(value_of(k, "count"))? }
                     if !value_of(k, "seed").is_empty() { seed = number(value_of(k, "seed"))? }
                 } else { fail diagnostic("E0101", "unknown welch_stage setting `${k.name}`", path, src, k.line, k.name) }
             }
             if count < 1.0 || count > 200000.0 { fail diagnostic("E0900", "particle count must be 1..200000", path, src, node.line, "welch_stage") }
-            out.welch = "{\"yaw\":$yaw,\"pitch\":$pitch,\"blur\":$blur,\"bloom\":$bloom,\"count\":${count.to_u64()},\"seed\":${seed.to_u64()}}"
+            out.welch = "{\"yaw\":$yaw,\"pitch\":$pitch,\"post\":$post,\"dolly\":$camera,\"count\":${count.to_u64()},\"seed\":${seed.to_u64()}}"
             continue
         }
         let held = hold_of(node)?
@@ -298,6 +299,14 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
         }
         if (card.kind == "pipeline_flow" || card.kind == "tensor_cube") && !welch_theme {
             fail diagnostic("E0101", "`${card.kind}` needs theme \"welch3d\"", path, src, node.line, node.name)
+        }
+        for setting in node.kids {
+            if setting.name == "cinema_post" || setting.name == "camera_dolly" {
+                if card.kind != "pipeline_flow" && card.kind != "tensor_cube" { fail fault("error: particle optics require a 3D card") }
+                let field = if setting.name == "cinema_post" { "\"post\":${optics(setting)?}" } else { "\"dolly\":${dolly(setting)?}" }
+                let updated = "${card.json},$field"
+                card.json = move updated
+            }
         }
         out.total += held
         out.cards.push(card)

@@ -1,0 +1,70 @@
+namespace host
+
+/// The two renderers share angle and sampling policy. An omitted angle leaves
+/// each renderer's authored shutter and sampling defaults intact.
+pub struct Exposure {
+    rest: Vec<str> = []
+    flags: Vec<str> = []
+    degrees: str = ""
+    samples: str = ""
+}
+pub struct ShutterError { message: str }
+
+pub fn exposure(args: Vec<str>, browser: bool) -> Exposure fails { ShutterError } {
+    let e = Exposure {}
+    let kernel = ""
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        let key = arg[0..(arg.find("=") ?? arg.len())].clone()
+        if !key.starts_with("--shutter-") || !browser && key == "--shutter-range" {
+            e.rest.push(arg.clone())
+            continue
+        }
+        let v = ""
+        if arg.len() > key.len() { v = arg[key.len()+1..arg.len()].clone() }
+        else if i < args.len() { v = args[i].clone(); i += 1 }
+        if v.is_empty() || v.starts_with("-") { fail ShutterError { message: "$key needs a nonnegative value" } }
+        if key == "--shutter-samples" {
+            if !e.samples.is_empty() { fail ShutterError { message: "Specify --shutter-samples once" } }
+            let count = std.num.parse_u64(v) ?? 0
+            if browser && (count < 1 || count > 32) { fail ShutterError { message: "--shutter-samples must be in 1..32" } }
+            if !browser && v != "auto" && (count < 1 || count > 16) { fail ShutterError { message: "--shutter-samples must be in 1..16 or auto" } }
+            e.samples = if v == "auto" { "auto" } else { "$count" }
+        } else if key == "--shutter-kernel" {
+            if browser { fail ShutterError { message: "Welch uses uniform exposure. Remove --shutter-kernel." } }
+            if !kernel.is_empty() || !(v == "box" || v == "trap" || v == "hann") { fail ShutterError { message: "Choose one --shutter-kernel box, trap or hann" } }
+            kernel = v.clone()
+        } else if key == "--shutter-preset" || key == "--shutter-deg" {
+            if !e.degrees.is_empty() { fail ShutterError { message: "Choose one --shutter-preset or --shutter-deg" } }
+            if key == "--shutter-deg" {
+                let angle = std.num.parse_u64(v) ?? 361
+                if angle > 360 { fail ShutterError { message: "--shutter-deg expects an integer in 0..360" } }
+                e.degrees = "$angle"
+            } else {
+                e.degrees = match v {
+                    "off" => "0", "crisp" => "90", "cinematic" => "180", "smooth" => "270", "full" => "360",
+                    _ => fail ShutterError { message: "--shutter-preset takes off, crisp, cinematic, smooth or full" },
+                }
+            }
+        } else { fail ShutterError { message: "Unknown shutter option $key" } }
+    }
+    if !e.degrees.is_empty() {
+        let off = e.degrees == "0"
+        if e.samples.is_empty() {
+            let angle = std.num.parse_u64(e.degrees) ?? 0
+            e.samples = if off { "1" } else if angle > 270 { "12" } else if angle > 180 { "8" } else { "4" }
+        }
+        if off && e.samples != "1" || !off && e.samples == "1" {
+            fail ShutterError { message: "Use one sample for 0 degrees and at least two for motion blur" }
+        }
+        e.flags.push("--shutter-deg"); e.flags.push(e.degrees.clone())
+    }
+    if !kernel.is_empty() {
+        if e.samples == "1" { fail ShutterError { message: "A shutter kernel needs multiple samples" } }
+        e.flags.push("--shutter-kernel"); e.flags.push(kernel.clone())
+    }
+    if !e.samples.is_empty() { e.flags.push("--shutter-samples"); e.flags.push(e.samples.clone()) }
+    move e
+}

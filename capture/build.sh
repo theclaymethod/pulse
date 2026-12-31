@@ -12,11 +12,13 @@ fi
 pkg="$here/.build/pkg"
 rm -rf "$pkg"
 mkdir -p "$pkg/src"
+# Reuse the film host's shutter policy in this standalone package.
+sed 's/^namespace host$/namespace capture/' "$here/../pulse/host/src/shutter.blood" > "$pkg/src/shutter.blood"
 cp "$here/package.blood" "$pkg/"
 cp "$here"/src/*.blood "$pkg/src/"
 {
     echo 'namespace capture'
-    for pair in STAGE_JS:stage.js STAGE_CSS:stage.css; do
+    for pair in STAGE_JS:stage.js STAGE_CSS:stage.css PREVIEW_JS:preview.js; do
         file="$here/assets/${pair#*:}"
         if grep -q '"#' "$file"; then echo "$file must not contain a double quote followed by #" >&2; exit 1; fi
         printf '\nconst %s: str = r#"' "${pair%%:*}"

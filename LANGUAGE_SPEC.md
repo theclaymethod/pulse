@@ -454,6 +454,49 @@ welch_stage {
 
 Only the listed effects run. `cinema_post()` uses the filmic curve alone. Bare `motion_blur` and `halation` use their defaults. A shot-level `cinema_post` replaces the full inherited optics block. Use `cinema_post(off)` to use the ungraded scene. The `focus` argument also accepts the same closed arithmetic as slice planes, with `t` in presentation seconds and `u` in normalized presentation progress. Use `rack_focus(from, to, start=0, end=1)` for a smooth focus pull between two distances over the specified portion of the shot.
 
+### Welch particle optics
+
+The browser renderer supports this subset on `pipeline_flow` and `tensor_cube`.
+Place the controls in `welch_stage` or override them inside an individual card.
+
+```pulse
+welch_stage {
+  camera_dolly(zoom=1.08, yaw=-18, pitch=6)
+  cinema_post(
+    motion_blur(amount=0.5),
+    dof(focus=rack_focus(from=2.79, to=3.21, start=0.1, end=0.9),
+        aperture=0.26, anamorphic=1.15),
+    bloom(threshold=0.48, intensity=0.9)
+  )
+}
+```
+
+```sh
+bin/pulse build forecast.pulse --target stage --shutter-preset cinematic -o preview.html
+bin/pulse render forecast.pulse --shutter-preset cinematic -o forecast.mp4
+```
+
+The standalone preview accepts decks composed entirely of these two card
+types. It starts paused. Scrub or play in a WebGPU browser, or await
+`window.seek(seconds)` after `window.ready`. The frame slider uses the same
+60 fps timeline and viewport as the default film target.
+
+- The camera starts three units from the particle origin. Focus distances
+  refer to that starting camera. The focal plane follows the dolly. Use
+  `dof(focus=3, aperture=0.2)` to hold the center, or use named rack endpoints
+  and a normalized interval with `0 <= start < end <= 1` per shot.
+- Each particle spreads light according to its projected depth. Bloom adds
+  a bounded glow to bright emitters. This is an additive point renderer
+  without opaque geometry, depth gathering or a full-frame bloom pyramid.
+  Titles, labels and controls stay outside the optical pass.
+- [Shutter presets](pulse/README.md#set-the-shutter) override authored blur.
+  Without a CLI angle, a positive `motion_blur(amount=...)` requests four
+  uniform samples over that fraction of a frame, capped at one frame.
+  Without either, a single sample is used unless a sample count is requested,
+  in which case the default angle is 180°. Welch accepts 1–32 samples.
+- `cinema_post(off)` clears inherited effects. Unsupported effects such as
+  halation and grain fail compilation on this path.
+
 `particle_field` supports `chalk_wake`, `data_flow` and `dust_drift`. The field is evaluated from seed and simulation time in a WGSL compute pass and drawn as depth-tested billboard instances. The wake disperses and falls, data particles curl around three streams, and dust follows a rotating wind. A local density term attenuates the self-shadowed core and the sprites catch rim light. Count is an integer from 1 to 150,000 (default 24,000). Seed is an unsigned 32-bit integer (default 1). Size is a world-space radius from 0.001 to 0.15 (default 0.017), and intensity is 0–4 (default 0.8). The default mode is `dust_drift`. Use `particle_field(off)` to remove an inherited field.
 
 `sim_clock(geometry, particles)` sets independently inherited clock multipliers from 0× to 32× and both default to 1×. Use a named argument to set just one multiplier. Write a multiplier as `0.12x` or `0.12`. Geometry and camera use the first clock, capped at the end of the shot. The second clock drives the particle field, the data rail packets and animated slab surfaces. Animated surfaces receive that clock's seconds and progress, which can advance beyond one at rates above 1×. `dust_clock(3x)` sets just the particle multiplier and takes precedence over `sim_clock(..., particles=...)` in the same scope. Lens focus uses presentation time regardless of either clock. Invalid options, bounds or directions produce checker diagnostics.

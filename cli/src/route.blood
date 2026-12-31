@@ -99,7 +99,7 @@ fn renders_video(args: Vec<str>, backend: str) -> bool needs { std.sys.Fs } fail
 
 /// The deck handler owns the errors for option combinations the GPU renderer cannot honour.
 fn gpu_translatable(args: Vec<str>) -> bool {
-    for name in ["--eval", "--strict", "--voice", "--style", "--auto-tempo", "--internal", "--shutter-samples",
+    for name in ["--eval", "--strict", "--voice", "--style", "--auto-tempo", "--internal", "--shutter-samples", "--shutter-deg", "--shutter-preset", "--shutter-kernel",
         "--evidence", "--help", "-h"] {
         if flag(args, name) { return false }
     }

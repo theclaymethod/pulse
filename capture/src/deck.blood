@@ -71,6 +71,38 @@ priv fn is_punct(toks: Vec<Tok>, at: u64, text: str) -> bool {
     at < toks.len() && toks[at].kind == PUNCT && toks[at].text == text
 }
 
+/// Keep each effect's arguments separate, including the named rack inside dof.
+priv fn effects(toks: Vec<Tok>, mut at: u64) -> Vec<Node> fails { Fault } {
+    let effects: Vec<Node> = []
+    at += 1
+    while at < toks.len() && !is_punct(toks, at, ")") {
+        if is_punct(toks, at, ",") || is_punct(toks, at, ";") { at += 1; continue }
+        let k = Node { name: toks[at].text.clone(), line: toks[at].line }
+        at += 1
+        if is_punct(toks, at, "(") {
+            at += 1
+            let depth = 1u64
+            while at < toks.len() && depth > 0 {
+                if is_punct(toks, at, ")") { depth -= 1; at += 1; continue }
+                if is_punct(toks, at, "(") { depth += 1; at += 1; continue }
+                if is_punct(toks, at, ",") || is_punct(toks, at, ";") { at += 1; continue }
+                let key = "amount"
+                if is_punct(toks, at + 1, "=") { key = toks[at].text.clone(); at += 2 }
+                if at >= toks.len() || toks[at].kind != WORD || k.keys.contains(key) {
+                    fail fault("error: missing or duplicate ${k.name}.$key")
+                }
+                k.keys.push(key.clone())
+                k.vals.push(toks[at].text.clone())
+                at += 1
+            }
+        }
+        effects.push(move k)
+    }
+    if at >= toks.len() { fail fault("error: unclosed cinema_post") }
+    at += 1
+    move effects
+}
+
 priv fn block(toks: Vec<Tok>, mut at: u64, depth: u64) -> Vec<Node> fails { Fault } {
     if depth > 16 { fail fault("error[E0002]: blocks are nested too deeply") }
     let out: Vec<Node> = []
@@ -88,6 +120,7 @@ priv fn block(toks: Vec<Tok>, mut at: u64, depth: u64) -> Vec<Node> fails { Faul
         if toks[at].kind == PUNCT { fail fault("error[E0002]: unexpected `${toks[at].text}` on line ${toks[at].line}") }
         let node = Node { name: toks[at].text.clone(), line: toks[at].line }
         at += 1
+        if node.name == "cinema_post" && is_punct(toks, at, "(") { node.kids = effects(toks, mut at)? }
         let parens: u64 = 0
         loop {
             if at >= toks.len() { break }

@@ -76,9 +76,11 @@ const views = S.cards.map(card => {
 
 const SHADER = `
 struct U { size: vec2f, t: f32, mode: f32, yaw: f32, pitch: f32, weight: f32, seed: f32,
-           a: vec4f, b: vec4f, colorA: vec4f, colorB: vec4f };
+           a: vec4f, b: vec4f, colorA: vec4f, colorB: vec4f,
+           lens: vec4f, bloom: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
-struct V { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) color: vec4f };
+struct V { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) color: vec4f,
+           @location(2) halo: f32 };
 
 fn hash(n: f32) -> f32 { return fract(sin(n * 12.9898 + u.seed) * 43758.5453); }
 
@@ -113,19 +115,26 @@ fn hash(n: f32) -> f32 { return fract(sin(n * 12.9898 + u.seed) * 43758.5453); }
   p = vec3f(p.x, cp * p.y - sp * p.z, sp * p.y + cp * p.z);
   // Orbit each cube in place so its center stays aligned with its DOM label.
   if (u.mode > 0.5) { p += select(u.a.xyz, u.b.xyz, i % 2u == 1u); }
-  let depth = 3.0 + p.z;
+  let depth = u.lens.x + p.z;
+  // Scatter each luminous point at its own depth, conserving its integrated energy.
+  let coc = min(18., u.size.y * u.lens.z * abs(1./depth - 1./u.lens.y));
+  let spot = sqrt(vec2f(radius * radius) + vec2f(u.lens.w * u.lens.w, 1.) * coc * coc);
+  let peak = max(color.r, max(color.g, color.b));
+  let halo = min(.12, max(0., peak - u.bloom.x) * u.bloom.y * .16);
+  let extent = select(1., 3., halo > 0.);
   let aspect = u.size.x / u.size.y;
   var out: V;
   let center = vec2f(p.x / aspect, p.y) * (3.0 / depth);
-  out.position = vec4f(center + corner * radius * 2.0 / u.size * (3.0 / depth), 0.0, 1.0);
-  out.uv = corner;
-  out.color = vec4f(color.rgb, u.weight);
+  out.position = vec4f(center + corner * extent * spot * 2.0 / u.size * (3.0 / depth), 0.0, 1.0);
+  out.uv = corner * extent;
+  out.halo = halo;
+  out.color = vec4f(color.rgb, u.weight * radius * radius / (spot.x * spot.y));
   return out;
 }
 
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let d = length(in.uv);
-  let glow = smoothstep(1.0, 0.15, d);
+  let glow = smoothstep(1.0, 0.15, d) + in.halo * smoothstep(3., 0., d);
   return vec4f(in.color.rgb * glow * in.color.a * 0.62, glow * in.color.a);
 }`;
 
@@ -145,16 +154,32 @@ async function prepareGpu() {
   const problems = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
   if (problems.length) throw Error(problems.map(m => m.message).join('; '));
   const add = {srcFactor: 'one', dstFactor: 'one', operation: 'add'};
+  // Subpixel energy in defocused particles vanishes in an 8-bit blend target.
+  // Keep the exposure in floating point until all taps have contributed.
+  const hdr = device.createTexture({size: [S.w, S.h], format: 'rgba16float',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING}).createView();
   const pipeline = await device.createRenderPipelineAsync({
     layout: 'auto',
     vertex: {module, entryPoint: 'vs'},
-    fragment: {module, entryPoint: 'fs', targets: [{format, blend: {color: add, alpha: add}}]},
+    fragment: {module, entryPoint: 'fs', targets: [{format: 'rgba16float', blend: {color: add, alpha: add}}]},
   });
-  const samples = Array.from({length: S.shutter}, () => {
-    const buffer = device.createBuffer({size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const display = device.createShaderModule({code: `
+    @group(0) @binding(0) var image: texture_2d<f32>;
+    @vertex fn cover(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
+      let xy = array(vec2f(-1,-1), vec2f(3,-1), vec2f(-1,3));
+      return vec4f(xy[i],0,1);
+    }
+    @fragment fn resolve(@builtin(position) p:vec4f) -> @location(0) vec4f {
+      return vec4f(textureLoad(image,vec2i(p.xy),0).rgb,1.);
+    }`});
+  const resolve = await device.createRenderPipelineAsync({layout:'auto',
+    vertex:{module:display,entryPoint:'cover'}, fragment:{module:display,entryPoint:'resolve',targets:[{format}]}});
+  const source = device.createBindGroup({layout:resolve.getBindGroupLayout(0),entries:[{binding:0,resource:hdr}]});
+  const samples = Array.from({length: Math.max(...S.cards.map(c => shutter(c).count))}, () => {
+    const buffer = device.createBuffer({size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
     return {buffer, group: device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer}}]})};
   });
-  gpu = {device, context, pipeline, samples, canvas};
+  gpu = {device, context, pipeline, samples, hdr, resolve, source};
 }
 
 // Cube and node placement in scene units, shared with the DOM labels.
@@ -174,27 +199,50 @@ function layout(card) {
   });
 }
 
+function shutter(card) {
+  const amount = (card.post ?? S.welch.post)?.blur;
+  const angle = S.angle ?? (amount == null ? 180 : Math.min(360, amount * 360));
+  const count = angle === 0 ? 1 : S.shutter ?? (amount > 0 ? 4 : 1);
+  return {count, duration: angle / (360 * S.fps)};
+}
+
 function drawGpu(card, local) {
   const places = layout(card);
   const data = card.kind === 'pipeline_flow' ? card.stages : card.cubes;
-  const yaw = (S.welch.yaw + local * 4) * Math.PI / 180 * 0.5;
-  const pitch = S.welch.pitch * Math.PI / 180;
+  const post = card.post ?? S.welch.post ?? {};
+  const [zoom, pan, tilt] = card.dolly ?? S.welch.dolly ?? [1, 0, 0];
+  const [near, far, start, end] = post.focus ?? [3, 3, 0, 1];
+  const exposure = shutter(card);
   const encoder = gpu.device.createCommandEncoder();
-  const pass = encoder.beginRenderPass({colorAttachments: [{view: gpu.context.getCurrentTexture().createView(),
+  const pass = encoder.beginRenderPass({colorAttachments: [{view: gpu.hdr,
     clearValue: {r: 0.045, g: 0.052, b: 0.08, a: 1}, loadOp: 'clear', storeOp: 'store'}]});
   pass.setPipeline(gpu.pipeline);
   const count = Math.min(S.welch.count, 200000);
-  gpu.samples.forEach((sample, i) => {
-    // A 180 degree shutter, integrated over the requested sub-frames.
-    const t = local + (i / S.shutter) * (0.5 / 60) * (1 + S.welch.blur * 6);
+  for (let i = 0; i < exposure.count; i++) {
+    const sample = gpu.samples[i];
+    const offset = exposure.count === 1 ? 0 : (i + .5) * exposure.duration / exposure.count;
+    const t = Math.min(card.seconds, local + offset);
+    const u = t / card.seconds, travel = smooth(u);
+    const yaw = ((S.welch.yaw + t * 4) * .5 + pan * travel) * Math.PI / 180;
+    const pitch = (S.welch.pitch + tilt * travel) * Math.PI / 180;
+    const distance = 3 / (1 + (zoom - 1) * travel);
+    const focus = near + (far - near) * smooth((u - start) / (end - start));
     const first = [...places[0], 0].slice(0, 4), last = [...places[places.length - 1], 0].slice(0, 4);
-    const values = new Float32Array([S.w, S.h, t, card.kind === 'pipeline_flow' ? 0 : 1, yaw, pitch, 1 / S.shutter, S.welch.seed,
-      ...first, ...last, ...(COLORS[data[0].color] || [0.7, 0.7, 0.8]), 1, ...(COLORS[data[data.length - 1].color] || [0.7, 0.7, 0.8]), 1]);
+    const values = new Float32Array([S.w, S.h, t, card.kind === 'pipeline_flow' ? 0 : 1, yaw, pitch, 1 / exposure.count, S.welch.seed,
+      ...first, ...last, ...(COLORS[data[0].color] || [0.7, 0.7, 0.8]), 1, ...(COLORS[data[data.length - 1].color] || [0.7, 0.7, 0.8]), 1,
+      distance, Math.max(.1, focus + distance - 3), post.aperture ?? 0, post.stretch ?? 1,
+      post.threshold ?? .65, post.bloom ?? 0, 0, 0]);
     gpu.device.queue.writeBuffer(sample.buffer, 0, values);
     pass.setBindGroup(0, sample.group);
     pass.draw(6, count);
-  });
+  }
   pass.end();
+  const display = encoder.beginRenderPass({colorAttachments: [{view: gpu.context.getCurrentTexture().createView(),
+    loadOp: 'clear', storeOp: 'store'}]});
+  display.setPipeline(gpu.resolve);
+  display.setBindGroup(0, gpu.source);
+  display.draw(3);
+  display.end();
   gpu.device.queue.submit([encoder.finish()]);
 }
 
@@ -264,7 +312,7 @@ window.seek = async t => {
   return key;
 };
 
-(async () => {
+window.initialized = (async () => {
   try {
     if (S.cards.some(isWelch)) await prepareGpu();
     await Promise.all(images);

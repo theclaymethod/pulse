@@ -747,7 +747,7 @@ pub fn build(host: Host, scene: J, film: str, dest: str, flags: Vec<str>, previo
     move path
 }
 
-priv fn pack(host: Host, source: str, target: str, previous: str, movie: bool, force_parent: bool) -> str
+priv fn pack(host: Host, source: str, target: str, previous: str, movie: bool, force_parent: bool, flags: Vec<str>) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Fault } {
     if exists(target) || is_link(target) {
         fail Fault { message: "$target already exists. Choose a new directory. Use --revise OLD_DIR to carry across edits." }
@@ -760,7 +760,7 @@ priv fn pack(host: Host, source: str, target: str, previous: str, movie: bool, f
     let dest = "$tmp/film"
     make_dirs(dest)?
     if force_parent || !previous.is_empty() || movie || external(scene) {
-        let path = build(host, scene, film, dest, [], previous, Window { from: 0, to: 0 })?
+        let path = build(host, scene, film, dest, flags, previous, Window { from: 0, to: 0 })?
         copy_script(host, film, scene, dest)?
         if movie { let _ = project(host, ["render", path.clone(), "-o", "$dest/cut.mp4"])? }
     } else {
@@ -773,7 +773,11 @@ priv fn pack(host: Host, source: str, target: str, previous: str, movie: bool, f
 /// `pulse project FILM -o DIR` and `pulse export FILM --to project [DIR]`.
 pub fn export_project(host: Host, args: Vec<str>, force_parent: bool) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Fault, Usage } {
-    let a = parse_args(args, ["-o", "--out", "--revise"], ["--movie"])?
+    let shutter = film_exposure(args)?
+    let a = parse_args(shutter.rest, ["-o", "--out", "--revise"], ["--movie"])?
+    if !shutter.flags.is_empty() && !force_parent && !a.has("--movie") {
+        fail Usage { message: "Add --movie to apply shutter options to a project export" }
+    }
     let film = ""
     let target = ""
     if force_parent {
@@ -790,7 +794,7 @@ pub fn export_project(host: Host, args: Vec<str>, force_parent: bool) -> u8
         fail Usage { message: if force_parent { "pulse project FILM -o DIR [--movie] [--revise OLD]" } else { "pulse export FILM --to project DIR [--movie] [--revise OLD]" } }
     }
     while target.ends_with("/") && target.len() > 1 { let cut: str = target[0..target.len()-1].clone(); target = move cut }
-    say(pack(host, film, target, a.opt("--revise"), a.has("--movie"), force_parent)?)
+    say(pack(host, film, target, a.opt("--revise"), a.has("--movie"), force_parent, shutter.flags)?)
     0
 }
 

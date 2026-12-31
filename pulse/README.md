@@ -58,6 +58,37 @@ F=pulse/films/orbits/straight.pulse
 ./pulse/export "$F" my-wheel
 ```
 
+## Set the shutter
+
+Choose one angle for the render. A 180° exposure covers half of one output
+frame, so a 30 fps film exposes for 1/60 second. Changing the angle never
+changes the frame count or retimes narration.
+
+```sh
+bin/pulse render pulse/examples/two-pens.pulse --shutter-preset cinematic --still pen.png --at f272
+bin/pulse render pulse/examples/two-pens.pulse --shutter-deg 110 --shutter-samples 6 -o wheels.mp4
+```
+
+| Preset | Degrees | Samples |
+| --- | ---: | ---: |
+| `off` | 0 | 1 |
+| `crisp` | 90 | 4 |
+| `cinematic` | 180 | 4 |
+| `smooth` | 270 | 8 |
+| `full` | 360 | 12 |
+
+Use `--shutter-deg` for an integer from 0 to 360. Positive angles default
+to four samples through 180°, eight through 270°, then twelve. Override with
+`--shutter-samples`. Use one sample only with a closed shutter. With no
+shutter flags, native films retain Bloodshot's defaults.
+
+Native films accept 1–16 samples or `auto`, and `--shutter-kernel box|trap|hann`.
+The same controls work on the native layer of `preview`, `deliver`, `project`
+and `export FILM --to project DIR --movie`. External inserts retain their own
+exposure. Existing videos and flat deck clips do not acquire scene depth or
+new motion samples. See [Welch particle optics](../LANGUAGE_SPEC.md#welch-particle-optics)
+for the WebGPU preview and render path.
+
 ## Add a drawing in Blood
 
 In [the square floor](films/squares/double.pulse) one number drives the spoken totals, the growing grid and the claims. The [drawing](films/squares/squares.blood) accepts named controls. Ordinary edits reuse the compiled painter. Read [how the compiler and player fit together](ARCHITECTURE.md) and [where the language needs more vocabulary](EXPRESSIVENESS.md).

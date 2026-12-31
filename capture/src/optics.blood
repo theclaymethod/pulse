@@ -1,0 +1,60 @@
+namespace capture
+
+/// Shutter sampling and camera motion run on the particle layer only.
+priv fn param(k: Node, key: str, fallback: f64, lo: f64, hi: f64) -> f64 fails { Fault } {
+    let raw = value_of(k, key)
+    let x = if raw.is_empty() { fallback } else { number(raw)? }
+    if !(x >= lo && x <= hi) { fail fault("error: ${k.name}.$key must be in $lo..$hi") }
+    x
+}
+
+priv fn validate_keys(k: Node, allowed: Vec<str>) fails { Fault } {
+    for key in k.keys {
+        if !allowed.contains(key) { fail fault("error: unsupported ${k.name} option $key") }
+    }
+}
+
+pub fn dolly(k: Node) -> str fails { Fault } {
+    validate_keys(k, ["zoom", "yaw", "pitch"])?
+    if !k.words.is_empty() { fail fault("error: camera_dolly expects named zoom, yaw and pitch") }
+    let zoom = param(k, "zoom", 1.035, 0.9, 1.08)?
+    let yaw = param(k, "yaw", 12.0, -18.0, 18.0)?
+    let pitch = param(k, "pitch", 2.0, -6.0, 6.0)?
+    "[$zoom,$yaw,$pitch]"
+}
+
+pub fn optics(node: Node) -> str fails { Fault } {
+    let fields: Vec<str> = []
+    let names: Vec<str> = []
+    for k in node.kids {
+        if names.contains(k.name) { fail fault("error: repeated cinema_post effect ${k.name}") }
+        names.push(k.name.clone())
+        if k.name == "motion_blur" {
+            validate_keys(k, ["amount"])?
+            let amount = param(k, "amount", 0.5, 0.0, 2.0)?
+            fields.push("\"blur\":$amount")
+        } else if k.name == "bloom" {
+            validate_keys(k, ["threshold", "intensity"])?
+            let threshold = param(k, "threshold", 0.65, 0.0, 16.0)?
+            let intensity = param(k, "intensity", 0.45, 0.0, 4.0)?
+            fields.push("\"threshold\":$threshold,\"bloom\":$intensity")
+        } else if k.name == "dof" {
+            let aperture = param(k, "aperture", 0.45, 0.0, 2.0)?
+            let stretch = param(k, "anamorphic", 1.0, 0.25, 4.0)?
+            let rack = value_of(k, "focus") == "rack_focus"
+            if rack { validate_keys(k, ["focus", "aperture", "anamorphic", "from", "to", "start", "end"])? }
+            else { validate_keys(k, ["focus", "aperture", "anamorphic"])? }
+            let first = param(k, if rack { "from" } else { "focus" }, 3.0, 0.1, 1000.0)?
+            let last = if rack { param(k, "to", first, 0.1, 1000.0)? } else { first }
+            let start = param(k, "start", 0.0, 0.0, 1.0)?
+            let end = param(k, "end", 1.0, 0.0, 1.0)?
+            if rack && (start >= end || value_of(k,"from").is_empty() || value_of(k,"to").is_empty()) {
+                fail fault("error: rack_focus needs from, to and start < end")
+            }
+            fields.push("\"focus\":[$first,$last,$start,$end],\"aperture\":$aperture,\"stretch\":$stretch")
+        } else if k.name != "off" || node.kids.len() != 1 {
+            fail fault("error: Welch cinema_post supports motion_blur, dof, bloom or off, got ${k.name}")
+        }
+    }
+    "{${std.text.join(fields, ",")}}"
+}

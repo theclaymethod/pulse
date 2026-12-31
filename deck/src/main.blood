@@ -211,6 +211,9 @@ priv fn default_out(path: str, target: str) -> str {
 
 priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
     if a == b { return true }
+    if try { std.sys.Fs.stat(a)?.file_id() } catch { _ => .None } is .Some(id) {
+        return try { std.sys.Fs.stat(b)?.file_id() == .Some(id) } catch { _ => false }
+    }
     try { std.sys.Fs.resolve(a)? == std.sys.Fs.resolve(b)? } catch { _ => false }
 }
 
@@ -229,13 +232,39 @@ priv fn protects_input(deck: Checked, source: str, path: str) -> bool needs { st
     false
 }
 
-priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str) -> u64
+priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str, receipt: str) -> u64
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     if protects_input(deck, run.path, out) || protects_input(deck, run.path, record) || same_file(out, record) {
         return usage(mut run, "output and manifest need distinct paths away from the deck and its evidence")
     }
-    let dir = std.path.parent(out) ?? "."
-    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    for path in [out.clone(), record.clone()] {
+        let stat = std.sys.Fs.lstat(path) catch { e => {
+            if e.kind == .NotFound { continue }
+            return usage(mut run, "cannot inspect $path")
+        } }
+        if stat.kind != .File { return usage(mut run, "expected regular output file at $path") }
+    }
+    let parent = std.path.parent(out) ?? "."
+    let dir = if parent.is_empty() { "." } else { parent.clone() }
+    let (pid, nonce) = std.sys.Fs.temp_seed("pulse-deck")
+    let work = "$dir/.pulse-deck-$pid-$nonce"
+    std.sys.Fs.make_dir_all(work)?
+    let result = try staged(mut run, deck, target, "$work/movie.mp4", out, record, receipt)
+    std.sys.Fs.remove_tree(work)?
+    match move result { .Ok(status) => status, .Err(problem) => fail problem }
+}
+
+priv fn staged(mut run: Run, deck: Checked, target: str, temp: str, out: str, record: str, receipt: str) -> u64
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let status = render_artifact(mut run, deck, target, temp)?
+    if status != 0 { return status }
+    std.sys.Fs.write_atomic(record, std.bytes.of_str(receipt).view_of())?
+    std.sys.Fs.rename(temp, out)?
+    0
+}
+
+priv fn render_artifact(mut run: Run, deck: Checked, target: str, out: str) -> u64
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     if target == "essay" || target == "sheet" {
         let data = if target == "essay" { std.bytes.of_str(essay(deck)?) } else { sheet(deck) }
         std.sys.Fs.write_atomic(out, data.view_of())?
@@ -304,10 +333,9 @@ priv fn build_file(mut run: Run, a: Args, wanted: str) -> u64
     let out = if a.out.is_empty() { default_out(a.file, target) } else { a.out.clone() }
     let record_at = "${stem(out)}.manifest.json"
     run.backend = target.clone()
-    let status = emit(mut run, deck, target, out, record_at)?
-    if status != 0 { return status }
     let files = "{${std.json.encode(target)}: ${std.json.encode(out)}}"
-    std.sys.Fs.write_atomic(record_at, std.bytes.of_str(manifest(deck, target, "{}", files)).view_of())?
+    let status = emit(mut run, deck, target, out, record_at, manifest(deck, target, "{}", files))?
+    if status != 0 { return status }
     say("${summary(deck)}\nwrote=$out manifest=$record_at")?
     0
 }
@@ -334,10 +362,7 @@ priv fn publish_file(mut run: Run, a: Args) -> u64
     if !in_words(TARGETS, target) { return usage(mut run, "unknown target") }
     let artifact = if a.artifact.is_empty() { default_out(a.file, target) } else { a.artifact.clone() }
     let record = "${stem(a.file)}.publish.manifest.json"
-    if a.artifact.is_empty() && a.build {
-        let status = emit(mut run, deck, target, artifact, record)?
-        if status != 0 { return status }
-    } else if protects_input(deck, a.file, record) || same_file(record, artifact) {
+    if protects_input(deck, a.file, record) || same_file(record, artifact) {
         return usage(mut run, "publish manifest would overwrite an input")
     }
     let cards = deck.publish.clone()
@@ -365,7 +390,11 @@ priv fn publish_file(mut run: Run, a: Args) -> u64
     }
     let receipt = "{\"ok\":\"1\",\"mode\":\"dry-run\",\"drop_url\":${std.json.encode(a.drop_url)},\"drops\":[${std.text.join(drops, ",")}]}"
     let files = "{\"artifact\": ${std.json.encode(artifact)}}"
-    std.sys.Fs.write_atomic(record, std.bytes.of_str(manifest(deck, "publish", receipt, files)).view_of())?
+    let report = manifest(deck, "publish", receipt, files)
+    if a.artifact.is_empty() && a.build {
+        let status = emit(mut run, deck, target, artifact, record, report)?
+        if status != 0 { return status }
+    } else { std.sys.Fs.write_atomic(record, std.bytes.of_str(report).view_of())? }
     say("${summary(deck)}\n${std.text.join(lines, "\n")}")?
     0
 }

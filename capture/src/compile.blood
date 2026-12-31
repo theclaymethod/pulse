@@ -17,6 +17,7 @@ pub struct Compiled {
     welch: str = ""
     cards: Vec<Card> = []
     evidence: Vec<str> = []
+    inputs: Vec<str> = []
     total: f64 = 0.0
 }
 
@@ -183,6 +184,7 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
     let src = read_text(path)?
     let deck = parse_deck(src)?
     let out = Compiled { title: header_title(deck.header).clone(), aspect: aspect_of(deck.header) }
+    out.inputs.push(absolute(path)?)
     let captures: Vec<Capture> = []
     let metric_names: Vec<str> = []
     let metric_texts: Vec<str> = []
@@ -196,10 +198,12 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
             let file = beside(path, first_str(node))
             if kind == "capture" {
                 let doc = load_manifest(file)?
+                out.inputs.push(absolute(if file.ends_with("selectors.json") { file.clone() } else { "$file/selectors.json" })?)
                 captures.push(Capture { alias: alias, doc: doc, dir: file })
             } else if kind == "metrics" {
                 if !exists(file) { fail diagnostic("E0302", "evidence file is missing", path, src, node.line, first_str(node)) }
                 metric_names.push(alias)
+                out.inputs.push(absolute(file)?)
                 metric_texts.push(read_text(file)?)
                 out.evidence.push("${quote(first_str(node))}:${quote(sha256_hex(read_bytes(file)?.view_of()))}")
             } else { fail diagnostic("E0101", "unsupported source `$kind`", path, src, node.line, kind) }
@@ -309,6 +313,8 @@ pub fn compile(path: str) -> Compiled needs { std.sys.Fs } fails { Fault } {
             }
         }
         out.total += held
+        if !card.clip.is_empty() { out.inputs.push(card.clip.clone()) }
+        for image in card.images { out.inputs.push(image.clone()) }
         out.cards.push(card)
     }
     if out.cards.is_empty() { fail fault("error[E0206]: the deck has no beats") }

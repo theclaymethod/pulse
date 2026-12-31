@@ -108,6 +108,28 @@ priv fn contact_sheet(video: str, contact: str, deck: Compiled, w: u64, h: u64) 
         "-fps_mode", "vfr", "-frames:v", "1", "-update", "1", contact.clone()])?
 }
 
+/// Only replace regular files. Resolve existing destinations before any writer
+/// runs, including FFmpeg and the automatically named receipt and contact sheet.
+priv fn check_outputs(deck: Compiled, paths: Vec<str>) needs { std.sys.Fs } fails { Fault } {
+    let seen: Vec<str> = []
+    for path in paths {
+        if seen.contains(path) { fail fault("error: conflicting outputs at $path") }
+        seen.push(path.clone())
+        let stat = std.sys.Fs.lstat(path) catch { e => {
+            if e.kind == .NotFound { continue }
+            fail fault("error: cannot inspect $path")
+        } }
+        if stat.kind != .File { fail fault("error: expected regular output file at $path") }
+        if stat.file_id() is .Some(id) {
+            for input in deck.inputs {
+                let source = std.sys.Fs.stat(input) catch { _ => fail fault("error: cannot inspect input $input") }
+                if source.file_id() == .Some(id) { fail fault("error: output would replace an input: $path") }
+            }
+        }
+        if deck.inputs.contains(absolute(path)?) { fail fault("error: output would replace an input: $path") }
+    }
+}
+
 /// `render`: draw every frame in Chromium, encode with FFmpeg, then verify the delivered file.
 pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
     needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
@@ -123,12 +145,15 @@ pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
         }
         let file = if out_name.is_empty() { "${stem_path(path)}.stage.html" } else { out_name.clone() }
         if !file.ends_with(".html") || exists(file) { fail fault("error: choose a new .html path for the stage") }
+        check_outputs(deck, [file.clone()])?
         make_dirs(dir_of(file))?
         say(render_in("", path, deck, "stage", w, h, file, lens)?)
         return
     }
     let out = if out_name.is_empty() { "${stem_path(path)}.mp4" } else { out_name.clone() }
     if !out.ends_with(".mp4") { fail fault("error: render needs an .mp4 output") }
+    let stem = stem_path(out)
+    check_outputs(deck, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
     make_dirs(dir_of(out))?
     let parent=dir_of(out).clone()
     let folder=absolute(parent)?
@@ -186,7 +211,7 @@ priv fn render_in(work: str, path: str, deck: Compiled, target: str, w: u64, h: 
             <nav><button disabled>Play</button><input disabled type="range" aria-label="Frame" min="0" max="$last" value="0"><output></output></nav>
             <textarea hidden>$source</textarea><script>$PREVIEW_JS</script>
             """
-        write_text(out, body)?
+        atomic_text(out, body)?
         return "ok=1 stage=$out"
     }
     let html = "$work/stage.html"
@@ -202,16 +227,20 @@ priv fn render_in(work: str, path: str, deck: Compiled, target: str, w: u64, h: 
     let range = poster_ok(silent)?
     let stem = stem_path(out)
     let contact = "$stem-contact.png"
-    contact_sheet(silent, contact, deck, w, h)?
+    contact_sheet(silent, "$work/contact.png", deck, w, h)?
     let probe = run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
         "stream=nb_read_frames", "-of", "csv=p=0", silent.clone()])?.stdout.trim()
     if probe != "$total" { fail fault("error: the video has $probe frames, expected $total") }
-    std.sys.Fs.rename(silent, out) catch { std.sys.IoError { kind, path: p } => fail fault("error: cannot write $out: $kind") }
-    write_text("$stem.deck.json", "{\"aspect\":${quote(aspect_for(target))},\"voice\":{\"name\":\"studio-narrator\",\"tempo\":1.65},\"cards\":${list_json(lowered)}}\n")?
+    write_text("$work/deck.json", "{\"aspect\":${quote(aspect_for(target))},\"voice\":{\"name\":\"studio-narrator\",\"tempo\":1.65},\"cards\":${list_json(lowered)}}\n")?
     let elapsed = number(run("date", ["+%s"])?.stdout.trim())? - started
     let shutters = if !lens.flags.is_empty() { ",\"shutter_samples\":\"$shutter\",\"shutter_deg\":$angle" } else { "" }
     let receipt = "{\"ok\":\"1\",\"mp4\":${quote(out)},\"contact\":${quote(contact)},\"video\":\"${w}x$h@$FPS\"$shutters,\"seconds\":\"${deck.total}\",\"cards\":\"${deck.cards.len()}\",\"voice\":\"none\",\"checks\":\"decode:0\",\"poster\":{\"ok\":true,\"luma_range\":$range},\"webgl_contexts\":$webgl,\"render_s\":\"$elapsed\"}"
-    write_text("$stem.manifest.json", "{\"source\":${quote(path)},\"title\":${quote(deck.title)},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)},\"receipt\":$receipt}\n")?
+    write_text("$work/manifest.json", "{\"source\":${quote(path)},\"title\":${quote(deck.title)},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)},\"receipt\":$receipt}\n")?
+    // Commit the movie last. A failed encode or sidecar install leaves the last movie playable.
+    rename("$work/contact.png", contact)?
+    rename("$work/deck.json", "$stem.deck.json")?
+    rename("$work/manifest.json", "$stem.manifest.json")?
+    rename(silent, out)?
     "ok=1 mp4=$out contact=$contact video=${w}x$h@$FPS seconds=${deck.total} cards=${deck.cards.len()} voice=none checks=decode:0 render_s=$elapsed"
 }
 
@@ -222,6 +251,8 @@ priv fn aspect_for(target: str) -> str {
 /// `build --target essay`: one self-contained page with every image inlined.
 pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let deck = compile(path)?
+    let record = "${stem_path(out)}.manifest.json"
+    check_outputs(deck, [out.clone(), record.clone()])?
     let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>${html_escape(deck.title)}</title><style>body{font:18px/1.5 system-ui;max-width:42rem;margin:auto;padding:24px}img{max-width:100%;border-radius:12px;border:1px solid #ddd}section{margin:48px 0}</style><h1>${html_escape(deck.title)}</h1>"
     for card in deck.cards {
         body.push("<section><h2>${html_escape(card.title)}</h2>")
@@ -236,14 +267,14 @@ pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fa
         body.push("</section>")
     }
     make_dirs(dir_of(out))?
-    write_text(out, body)?
     let beats: Vec<str> = []
     let start: f64 = 0.0
     for card in deck.cards {
         beats.push("{\"kind\":${quote(card.kind)},\"start\":$start,\"seconds\":${card.seconds}}")
         start += card.seconds
     }
-    write_text("${stem_path(out)}.manifest.json", "{\"source\":${quote(path)},\"seconds\":${deck.total},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)}}\n")?
+    atomic_text(record, "{\"source\":${quote(path)},\"seconds\":${deck.total},\"evidence\":{${std.text.join(deck.evidence.clone(), ",")}},\"beats\":${list_json(beats)}}\n")?
+    atomic_text(out, body)?
     say("ok=1 essay=$out")
 }
 
@@ -257,4 +288,8 @@ priv fn feed(mut b:Browser,mut encoder:std.sys.IoChild,total:u64) needs {std.sys
             std.sys.IoError { kind, path } => fail fault("error: ffmpeg stopped accepting frames at $n: $kind")
         }
     }
+}
+
+priv fn atomic_text(path: str, body: str) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(body).view_of()) catch { _ => fail fault("error: cannot write $path") }
 }

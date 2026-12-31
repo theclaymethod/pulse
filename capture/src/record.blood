@@ -663,7 +663,7 @@ priv fn finish_track(script: Script, folder: str, version: str, webgl: u64, move
     "{\"url\":${quote(script.url)},\"viewport\":{\"w\":${script.width},\"h\":${script.height},\"scale\":${script.scale}},\"touch\":${script.width < 600},\"js_enabled\":${script.js},\"browser\":${quote(version)},\"selectors\":{${std.text.join(selectors.clone(), ",")}},\"states\":[${std.text.join(out.clone(), ",")}],\"webgl_contexts\":$webgl,\"plate\":{\"file\":${quote(plate_name)},\"fps\":$SCROLL_FPS,\"frames\":$end,\"sha256\":${quote(digest)}}}"
 }
 
-priv fn rename(from: str, to: str) needs { std.sys.Fs } fails { Fault } {
+pub fn rename(from: str, to: str) needs { std.sys.Fs } fails { Fault } {
     std.sys.Fs.rename(from, to) catch {
         std.sys.IoError { kind, path } => fail fault("error: cannot move $from to $to: $kind")
     }

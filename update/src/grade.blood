@@ -1,0 +1,53 @@
+namespace bloodshot.pulse
+
+/// Red changes fastest in a .cube lattice. These are creative looks, not stock measurements.
+priv fn cinema(name:str)->str {
+    let out="LUT_3D_SIZE 17\n"
+    for z in 0..17 {
+        for y in 0..17 {
+            for x in 0..17 {
+                let r=x.to_f64()/16.0
+                let g=y.to_f64()/16.0
+                let b=z.to_f64()/16.0
+                let l=0.2126*r+0.7152*g+0.0722*b
+                let silver=std.num.clamp((l-0.5)*1.22+0.5,0.0,1.0)
+                if name=="noir" { out.push("$silver $silver $silver\n") }
+                else if name=="bleach" { out.push("${0.42*r+0.58*silver} ${0.42*g+0.58*silver} ${0.42*b+0.58*silver}\n") }
+                else {
+                    let red=std.num.clamp(r*1.05+0.06*(silver-l)-0.016,0.0,1.0)
+                    let green=std.num.clamp(g+0.12*(silver-l),0.0,1.0)
+                    let blue=std.num.clamp(0.91*b+0.05*(1.0-l)+0.10*(silver-l),0.0,1.0)
+                    out.push("$red $green $blue\n")
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn read_grade(name:str,folder:str,line:u64)->str needs { std.sys.Fs } fails { Issue } {
+    let source=if "noir bleach kodak2383".split(" ").contains(name) { cinema(name) } else {
+        if !name.ends_with(".cube") { fail Issue {line,detail:"Use lut noir, bleach, kodak2383 or FILE.cube"} }
+        let path=if name.starts_with("/") {name.clone()} else {std.path.join(folder,name)}
+        std.sys.Fs.read_text(path) catch { _ => fail Issue {line,detail:"Cannot read $path"} }
+    }
+    let (side,lo,hi,data)=color.CubeLut.parse_3d(source,65) catch { e => fail Issue {line,detail:"Invalid 3D LUT $name at line ${e.line} (maximum side 65)"} }
+    let out="LUT_3D_SIZE $side\nDOMAIN_MIN ${lo.r} ${lo.g} ${lo.b}\nDOMAIN_MAX ${hi.r} ${hi.g} ${hi.b}\n"
+    for c in data { out.push("${c.r} ${c.g} ${c.b}\n") }
+    out
+}
+
+/// Grade after rig compositing and preserve the already mastered audio stream.
+pub fn apply_grade(film:str,lut:str,sheet:bool) needs { std.sys.Fs, std.sys.Process } fails { Issue } {
+    let path="$film.cube"
+    if path.contains("'") || path.contains("\\") || path.contains(":") { fail Issue {line:0,detail:"Choose a LUT output path without quotes, colons or backslashes"} }
+    std.sys.write_text(path,lut) catch { _ => fail Issue {line:0,detail:"Cannot write $path"} }
+    let tmp=if sheet {"$film.grade.png"} else {"$film.grade.mp4"}
+    let args:Vec<str> = ["-v","error","-y","-i",film.clone(),"-vf","lut3d=file='$path':interp=tetrahedral"]
+    if !sheet {
+        for a in ["-c:v","libx264","-crf","16","-pix_fmt","yuv420p","-c:a","copy"] { args.push(a.clone()) }
+    }
+    args.push(tmp.clone())
+    let _=run("ffmpeg",args,0)?
+    let _=run("mv",["-f",tmp,film.clone()],0)?
+}

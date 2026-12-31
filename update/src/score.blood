@@ -1,0 +1,21 @@
+namespace bloodshot.pulse
+
+/// Each hit is rounded independently. A fractional beat cannot accumulate timing error.
+pub fn score_track(s:Story,path:str) needs { std.sys.Fs } fails { Issue } {
+    let duration=timeline.frame_to_ns(s.frames,timeline.Fps(30u32))
+    let bpm=if s.bpm==0 {120u64} else {s.bpm}
+    if s.frames*1600>audio.sfx.SFX_MAX_FRAMES { fail Issue {line:0,detail:"Score exceeds the native audio buffer (1250 seconds)"} }
+    let track=audio.sfx.Track.new(duration,48000u32)
+    let i=0u64
+    while true {
+        let at=(i*60000000000u64+bpm/2)/bpm
+        if at>=duration { break }
+        let down=i%4==0
+        track.sub_lock(at,if down {164.0} else {128.0},56.0,185.0,if down {0.45} else {0.32})
+        track.key_tick(at,if i%2==0 {-0.18f32} else {0.18f32},if down {0.50} else {0.38})
+        i+=1
+    }
+    let pcm=audio.sfx.Track.to_buffer(move track)
+    let data=audio.encode_wav_f32(pcm) catch { _ => fail Issue {line:0,detail:"Cannot encode score"} }
+    std.sys.Fs.write(path,data) catch { _ => fail Issue {line:0,detail:"Cannot write $path"} }
+}

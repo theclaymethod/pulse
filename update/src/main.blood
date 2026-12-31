@@ -213,13 +213,14 @@ pub fn main() -> u8 {
         let text=std.sys.Fs.read_text(path) catch {
             _ => {std.sys.Stdio.eprintln("$path: U1 File not found\n$USAGE"); return 2}
         }
-        let story=try { parse_story(text,std.path.parent(path) ?? ".")? } catch {
-            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
-        }
-        for note in story.notes { std.sys.Stdio.eprintln("$path:$note") }
         let voice=try { take_voice(args.slice(1,args.len()))? } catch {
             e => {std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}\n$USAGE"); return 2}
         }
+        let live=!args.contains("--check") && voice.rescore.is_empty() && (std.sys.Env.var("PULSE_OFFLINE") ?? "")!="1"
+        let story=try { parse_story(text,std.path.parent(path) ?? ".",live)? } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
+        }
+        for note in story.notes { std.sys.Stdio.eprintln("$path:$note") }
         let flips=Vec.new<Flip>()
         let theme=try {
             let base=if voice.theme.is_empty() {Theme.ember()} else {load_theme(voice.theme)?}
@@ -267,7 +268,7 @@ pub fn main() -> u8 {
                 rescore_video(voice.rescore,wav,film_out)?
                 return 0u8
             }
-            if !checking && !making_sheet && (narrated || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
+            if !checking && !making_sheet && (narrated || !story.score.is_empty() || !story.music.is_empty() || (voice.sfx && !story.sounds.is_empty())) {
                 let wav=mix(story,voice)?
                 if !story.shades.is_empty() { fx.heard=hear(wav,story,"${voice.film}.voice")? }
                 audio.push(bloodshot.AudioClip.single(wav))
@@ -344,6 +345,7 @@ pub fn main() -> u8 {
                 width_px:bloodshot.EvenPx(w_px),height_px:bloodshot.EvenPx(h_px)
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()
             }
+            let lut=std.mem.take(mut story.lut)
             let scene=bloodshot.Scene<Screen> {title:story.title.clone(),duration_ns:duration,spec,
                 tl:seq.compile_timeline()?,rig:Screen {story:move story,theme,flips:move flips,captions:has_captions,fx:move fx},shaders:move shaders,audio:move audio,images:move images,cuts:move cuts,fonts:move fonts}
             match params.finish()? {
@@ -367,6 +369,11 @@ pub fn main() -> u8 {
                     if !checking && !making_sheet && has_knit && !film_out.is_empty() {
                         try { compact_knit(film_out)? } catch {
                             e => { std.sys.Stdio.eprintln("$path: ${e.code} ${e.detail}"); return 1u8 }
+                        }
+                    }
+                    if !checking && !lut.is_empty() && (making_sheet || !film_out.is_empty()) {
+                        try { apply_grade(if making_sheet {voice.sheet.clone()} else {film_out.clone()},lut,making_sheet)? } catch {
+                            e => { std.sys.Stdio.eprintln(e.detail); return 1u8 }
                         }
                     }
                     rc

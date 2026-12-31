@@ -9,3 +9,4 @@ bleed/bleed-blood
 *.update.voice/
 *.mov
 *.webm
+/update/pulse-term

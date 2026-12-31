@@ -280,3 +280,23 @@ The camera push, tilt and blur of a card are left out while it is knitted, so th
 ## Setting frames by hand
 
 Open every cue with its frame at 30 fps and close with `end FRAME`. A timed script cuts between pages with `FRAME layout NAME` and refuses a body cue on the wrong page. `--no-captions` leaves the captions off.
+
+### Live terminal, score and color
+
+Build with Blood 0.0.27 and run through `bin/pulse update`. This six-second example prints colored text through a pseudo-terminal and then reads the Mac's OS version.
+
+```text
+explain A live terminal
+bpm 120
+score pulse
+lut kodak2383
+0 term "printf \\033[96mStarting\\033[0m\\nReady"
+90 term "sw_vers"
+end 180
+```
+
+The live list is exactly `sw_vers`, `uname -srm` and `printf TEXT`. Pulse passes TEXT as one argument to a fixed format. There is no shell expansion. For other commands write `term "make build" | build.ansi` to display an existing UTF-8 capture (up to 64 KiB) relative to the script. The capture always takes precedence. During `--check` or with `PULSE_OFFLINE=1`, printf previews support `\\033`, `\\r` and `\\n`. System commands show a placeholder without a capture. VT resolves cursor movement and foreground colors on a 36-column, 32-row screen. Pulse reveals the final screen by row.
+
+`score pulse` replaces the music bed and automatic card accents. Each bass hit and key tap starts on the absolute beat grid. Use an integer `bpm` from 30 to 300 (default 120). The score runs up to 1250 seconds. Speech and separately authored effects retain their cue times. The existing mixer masters the combined track to −14 LUFS.
+
+Choose `lut noir` for monochrome, `lut bleach` for reduced saturation or `lut kodak2383` for an original warm print look. A script-relative `lut film.cube` accepts 3D grids through 65 per side. The renderer saves the parsed cube beside the output and applies tetrahedral interpolation after compositing. Rescoring leaves the picture untouched.

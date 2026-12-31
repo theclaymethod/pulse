@@ -157,7 +157,7 @@ pub fn press_at(e:Event)->u64 { e.frame+std.num.min(16u64,(e.until-e.frame)/2) }
 pub fn cue_spans(mut s:Story) {
     for i in 0..s.events.len() {
         let e=s.events[i]
-        if !walk(e.kind) && e.kind!="replay" { continue }
+        if !walk(e.kind) && e.kind!="replay" && e.kind!="term" { continue }
         let end=s.frames
         for j in (i+1)..s.events.len() {
             let other=s.events[j]
@@ -173,4 +173,31 @@ pub fn cue_spans(mut s:Story) {
             if !exists { s.sounds.push(Sound {kind:"click",frame,anchor:i,automatic:true}) }
         }
     }
+}
+
+@derive(std.Json)
+pub struct TermCell { row:u64, col:u64, text:str, r:u8, g:u8, b:u8 }
+
+pub fn read_term(mut e:Event,parts:Vec<str>,folder:str,live:bool) needs { std.sys.Env, std.sys.Process } fails { Issue } {
+    let cmd=parts[0].clone()
+    if cmd.len()>=2 && cmd.starts_with("\"") && cmd.ends_with("\"") { cmd=cmd[1..cmd.len()-1].clone() }
+    if parts.len()>2 || cmd.is_empty() { fail Issue {line:e.line,detail:"Write term COMMAND [| FILE.ansi]"} }
+    let mode=if parts.len()==2 {"file"} else if live {"live"} else {"preview"}
+    let input=if mode=="file" {
+        if parts[1].starts_with("/") {parts[1].clone()} else {std.path.join(folder,parts[1])}
+    } else {cmd.clone()}
+    let root=std.sys.Env.var("PULSE_ROOT") ?? "."
+    let tool=std.sys.command("$root/update/pulse-term")
+    tool.args=[mode,input]
+    let output=std.sys.Process.run(tool) catch {
+        std.sys.Nonzero { .. } => fail Issue {line:e.line,detail:"Use term sw_vers, uname -srm, printf TEXT or COMMAND | FILE.ansi (64 KiB maximum)"}
+        std.sys.IoError { .. } => fail Issue {line:e.line,detail:"Build the terminal helper with update/build.sh"}
+    }
+    let cells=std.json.decode<Vec<TermCell>>(output.stdout) catch { _ => fail Issue {line:e.line,detail:"Invalid terminal output"} }
+    e.from=if cmd.starts_with("printf ") {"printf"} else {prefix_chars(cmd,34)}
+    for cell in cells {
+        while e.data.len()<=cell.row { e.data.push(Series {label:""}) }
+        e.data[cell.row].glyphs.push(cell.clone())
+    }
+    if e.data.is_empty() { fail Issue {line:e.line,detail:"Terminal output is empty"} }
 }

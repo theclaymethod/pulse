@@ -79,6 +79,7 @@ Cards are the default. Each one is set large in the middle of the screen.
 | `steps A \| B \| C` | Two to four things that happen in order. |
 | `pipeline A \| B \| C` | Two to four stages that work passes through. |
 | `loop A \| B \| C \| x8 passes` | Something that repeats. A dot circles the stops and the laps are counted. |
+| `pchart ring \| Store: 42 \| Web: 84` | [Particle charts](#particle-charts) keep the same data as the picture changes. |
 | `chart X1..X4 \| A: 10,25,45,80 \| B: 10,18,22,26 \| Gap label` | Two lines on shared axes. The band shows their difference. |
 | `waterfall Gross 100 \| Fee -15 \| Tax -20 \| Net =65` | Additions and deductions with a running balance. |
 | `lanes Agent A: 0-40, 45-85 \| Agent B: 0-60 \| Agent C: 10-75` | Parallel jobs, a shared clock and a finish line. |
@@ -341,6 +342,43 @@ The camera push, tilt and blur of a card are left out while it is knitted, so th
 ## Setting frames by hand
 
 Open every cue with its frame at 30 fps and close with `end FRAME`. A timed script cuts between pages with `FRAME layout NAME` and refuses a body cue on the wrong page. `--no-captions` leaves the captions off.
+
+### Particle charts
+
+Declare the data once. Each cue changes one part of the current chart. In this example, the web slice comes forward on beat two. Two beats later it becomes a bar drawn with hexagons.
+
+```text
+explain Orders by source
+bpm 120
+score pulse
+b0 pchart ring | Orders | Store: 42 | Web: 84 | App: 63
+b2 focus Web
+b4 morph bars
+b4 glyph hex
+b6 palette blood
+b8 focus all
+b8 morph flow
+end 165
+```
+
+- Write `pchart SHAPE [GLYPH] [PALETTE] | Optional title | Name: 12,8 | Other: 6,10`. The defaults are `dots` and `theme`. Give 2 to 6 distinct names and 1 to 8 samples per name, with equal row lengths. Use numbers between 0 and 999999 and at least one positive sample. The legend shows row totals.
+- `morph ring` and `morph pie` divide the total clockwise from the top. `morph bars` compares row totals against the largest. `morph flow` takes rows from input order on the left to largest first on the right. Ties keep their input order. `morph heatmap` puts the first row at the top and the first sample on the left. Intensity follows the sample relative to the largest cell.
+- `glyph dots`, `slots`, `ascii`, `diamonds`, `crosses` or `hex` changes the marks. `palette theme` follows Bleed, using Blood Red for the blood and bloodshot modes. Force a ramp with `palette emerald` or `palette blood`. The page, text and motion still follow the theme.
+- `focus Web`, `focus 2` and `focus all` move or release the light. To address a pinned chart, write `keep sales` after it and include the ID, as in `glyph sales slots` or `focus sales Web`.
+- `b0` starts at frame zero. Each `bN` cue rounds independently to the nearest frame on the score grid, so fractional beat lengths never accumulate drift. You can mix beat addresses and frames in order. End with `end FRAME`. In a narration-timed script omit all addresses and `end`, as usual.
+
+[The showcase](explainers/particle-charts.pulse) uses one week of example orders and all six glyphs. Run `bin/pulse update update/explainers/particle-charts.pulse --theme update/themes/update.bleed#Signal -o out/orders.mp4` to render it.
+
+#### From Blood
+
+The [particles package](particles/chart.blood) has no renderer dependencies. Add `update/particles` as a workspace member and `Dep { name: "particles" }` to your package. The builder accepts totals directly or a matrix with `Chart.rows` or `Chart.heatmap`. Blood indices start at zero. Use `.all()` to clear focus.
+
+```blood
+let chart=particles.Chart.pie([42.0,84.0,63.0]).glyph(.Hex).palette(.Blood).focus(1)
+let layout=chart.morph(.Flow).layout()?
+```
+
+`layout()` validates the input and can fail with `particles.Invalid`. It returns the chosen shape, glyph, palette and selection alongside the normalized bands Pulse draws. Each band supplies its total, start and share, relative height, flow destination and heat samples.
 
 ### Live terminal, score and color
 

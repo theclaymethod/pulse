@@ -1,0 +1,83 @@
+namespace particles
+
+@derive(Copy, Eq)
+pub enum Shape { Ring, Pie, Bars, Flow, Heatmap }
+@derive(Copy, Eq)
+pub enum Glyph { Dots, Slots, Ascii, Diamonds, Crosses, Hex }
+@derive(Copy, Eq)
+pub enum Palette { Theme, Emerald, Blood }
+
+/// A chart is independent of the host renderer. Each row is one series.
+pub struct Chart {
+    pub rows: Vec<Vec<f64>>,
+    pub shape: Shape,
+    pub mark: Glyph = .Dots,
+    pub colors: Palette = .Theme,
+    pub selected: Option<u64> = .None,
+}
+
+pub fn Chart.rows(data: Vec<Vec<f64>>) -> Chart { Chart {rows:data.clone(), shape:.Ring} }
+pub fn Chart.ring(data: Vec<f64>) -> Chart {
+    let rows=Vec.new<Vec<f64>>()
+    for n in data { rows.push([n]) }
+    Chart {rows:move rows, shape:.Ring}
+}
+pub fn Chart.pie(data: Vec<f64>) -> Chart { Chart.ring(data).morph(.Pie) }
+pub fn Chart.bars(data: Vec<f64>) -> Chart { Chart.ring(data).morph(.Bars) }
+pub fn Chart.flow(data: Vec<f64>) -> Chart { Chart.ring(data).morph(.Flow) }
+pub fn Chart.heatmap(data: Vec<Vec<f64>>) -> Chart { Chart.rows(data).morph(.Heatmap) }
+pub fn Chart.morph(move c: Chart, shape: Shape) -> Chart { c.shape=shape; move c }
+pub fn Chart.glyph(move c: Chart, mark: Glyph) -> Chart { c.mark=mark; move c }
+pub fn Chart.palette(move c: Chart, colors: Palette) -> Chart { c.colors=colors; move c }
+pub fn Chart.focus(move c: Chart, index: u64) -> Chart { c.selected=.Some(index); move c }
+pub fn Chart.all(move c: Chart) -> Chart { c.selected=.None; move c }
+
+@derive(Copy)
+pub enum Invalid { Series, Samples, Value, Empty, Focus }
+pub struct Band {
+    pub total:f64, pub start:f64, pub share:f64, pub height:f64,
+    pub destination:f64, pub heat:Vec<f64>,
+}
+pub struct Layout {
+    pub bands:Vec<Band>, pub shape:Shape, pub glyph:Glyph, pub palette:Palette,
+    pub selected:Option<u64>,
+}
+/// Normalized geometry in source order. Flow destinations sort by total,
+/// with ties broken by input order so that equal bands never overlap.
+pub fn Chart.layout(c: Chart) -> Layout fails { Invalid } {
+    let count=c.rows.len()
+    if count<2 || count>6 { fail .Series }
+    if c.selected is .Some(i) { if i>=count { fail .Focus } }
+    let width=c.rows[0].len()
+    let (sum,peak,cell)=(0.0f64,0.0f64,0.0f64)
+    let totals=Vec.new<f64>()
+    for row in c.rows {
+        if width<1 || width>8 || row.len()!=width { fail .Samples }
+        let total=0.0f64
+        for v in row {
+            if !std.f64.is_finite(v) || v<0.0 { fail .Value }
+            total+=v
+            cell=std.f64.max(cell,v)
+        }
+        totals.push(total)
+        sum+=total
+        peak=std.f64.max(peak,total)
+    }
+    if !std.f64.is_finite(sum) { fail .Value }
+    if sum==0.0 { fail .Empty }
+    let start=0.0f64
+    let out=Vec.new<Band>()
+    for i in 0..count {
+        let total=totals[i]
+        let destination=0.0f64
+        for j in 0..count {
+            if totals[j]>total || (totals[j]==total && j<i) { destination+=totals[j]/sum }
+        }
+        let heat=Vec.new<f64>()
+        for v in c.rows[i] { heat.push(v/cell) }
+        let share=total/sum
+        out.push(Band {total,start,share,height:total/peak,destination,heat:move heat})
+        start+=share
+    }
+    Layout {bands:move out,shape:c.shape,glyph:c.mark,palette:c.colors,selected:c.selected}
+}

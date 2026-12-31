@@ -1,0 +1,106 @@
+namespace bloodshot.pulse
+
+pub fn particle_kernel()->bloodshot.gpu.CustomShaderSpec {
+    bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_particles",entry:"px_particles",msl:"$SHARED_MSL$PARTICLES_MSL"}
+}
+priv const PARTICLES_MSL:str = "
+// Bit rows from the WebGPU Charts v2 five-by-seven intensity ramp.
+inline float pc_ascii(float2 local, float level) {
+    constexpr uint2 atlas[] = {
+        uint2(0x0c000000u,6u), uint2(0x0c6018c0u,0u), uint2(0x000f8000u,0u),
+        uint2(0x01f003e0u,0u), uint2(0x084f9080u,0u), uint2(0x2aefbaa0u,0u),
+        uint2(0x15f52beau,0u), uint2(0x064844d9u,0u), uint2(0x03daf62eu,14u)
+    };
+    float2 uv = local / float2(8.5f, 10.0f) + .5f;
+    if (any(uv<0.f) || any(uv>=1.f)) return 0.f;
+    uint n = uint(uv.y*7.f)*5u + uint(uv.x*5.f);
+    uint2 bits = atlas[uint(clamp(level*9.f,0.f,8.f))];
+    return float(((n<30u ? bits.x : bits.y) >> (n%30u)) & 1u);
+}
+inline float pc_mark(float2 local, float radius, float intensity, float3 first, float3 last) {
+    float2 a = abs(local);
+    float circle = length(a) - radius;
+    float slot = max(a.x-1.8f, a.y-4.f);
+    float diamond = (a.x+a.y-1.25f*radius)*.7071f;
+    float cross = max(min(a.x,a.y)-1.12f,max(a.x,a.y)-4.f);
+    float hex = max(a.y, dot(a,float2(.8660254f,.5f))) - radius;
+    float d = dot(first.xy,float2(circle,slot)) + dot(last,float3(diamond,cross,hex));
+    float ascii = first.z;
+    float mark = 1.f-smoothstep(-.65f,.65f,d/max(1.f-ascii,.001f));
+    return ascii>0.f ? mix(mark,pc_ascii(local,intensity),ascii) : mark;
+}
+
+// Each series owns a moving lattice. Carry its origin from one layout centroid
+// to the next, evaluating the same cell in each active shape during a morph.
+kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                         uint2 gid [[thread_position_in_grid]]) {
+    PxSample s;
+    if (!px_locate(u,gid,s)) return;
+    float enter=u.params[14], lit=u.params[15];
+    if (enter<=.001f || u.params[1]<=0.f) return;
+    float3 a=px_rgb(u.params[3]), b=px_rgb(u.params[4]);
+    float3 first=px_rgb(u.params[5]), last=px_rgb(u.params[6]);
+    float roundWeight=a.x+a.y;
+    float row=floor(u.params[7]/100.f);
+    float rows=fmod(floor(u.params[7]/10.f),10.f);
+    float cells=fmod(u.params[7],10.f);
+    float start=u.params[8], share=u.params[9], height=u.params[10], dest=u.params[11];
+    float beat=u.params[2], kick=exp(-fract(beat)*5.f);
+    float tau=6.283185307f, mid=(start+.5f*share)*tau;
+    float2 dir=float2(sin(mid),-cos(mid));
+    float2 arc=dir*(a.x*202.f+a.y*161.f)/max(roundWeight,.001f);
+    float2 bar=float2(864.f*((row+.5f)/rows-.5f),280.f*(1.f-height));
+    float2 flow=float2(0.f,288.f*(start+dest+share-1.f));
+    float2 heat=float2(74.f,576.f*((row+.5f)/rows-.5f));
+    float2 origin=roundWeight*(arc+dir*(10.f+lit*(16.f+kick*4.f))) + a.z*bar + b.x*flow + b.y*heat;
+    float2 p=(s.pt-.5f*s.size)/(.72f+.28f*enter)-origin;
+    p.y-=80.f*(1.f-enter);
+    // Flow runs along the band. The phase of each row advances continuously.
+    p.x-=b.x*beat*17.f;
+    float pitch=10.f+1.f*first.z;
+    float2 id=floor(p/pitch+.5f);
+    float2 local=p-id*pitch;
+    float2 q=id*pitch;
+    q.x+=b.x*beat*17.f;
+    float seed=px_hash(id+row*91.f);
+    float coverage=0.f, light=1.f;
+    if (roundWeight>0.f && share>0.f) {
+        float2 v=q+arc;
+        float rad=length(v);
+        float turn=fract(atan2(v.x+0.0001f,-v.y+0.0001f)/tau-start+1.f);
+        float gap=min(.004f,share*.1f);
+        if (turn>gap && turn<share-gap && rad<296.f) {
+            coverage+=a.y+a.x*smoothstep(137.f,145.f,rad);
+            light+=roundWeight*.16f*cos(rad*.036f-beat*1.57f);
+        }
+    }
+    if (a.z>0.f && height>0.f) {
+        float2 halfBar=float2(432.f/rows-13.f,280.f*height);
+        if (all(abs(q)<halfBar)) coverage+=a.z;
+        light-=a.z*.22f*q.y/280.f;
+    }
+    if (b.x>0.f && share>0.f) {
+        float2 v=q+flow;
+        float x=v.x/864.f+.5f;
+        float center=576.f*(mix(start,dest,smoothstep(.05f,.95f,x))+.5f*share-.5f);
+        if (x>0.f && x<1.f && abs(v.y-center)<max(2.f,288.f*share-6.f)) coverage+=b.x;
+        light+=b.x*.2f*cos(x*11.f-beat*3.14f);
+    }
+    if (b.y>0.f) {
+        float col=(q.x/716.f+.5f)*cells;
+        if (col>=0.f && col<cells && abs(q.y)<288.f/rows-7.f && abs(fract(col)-.5f)<.5f-6.f*cells/716.f) {
+            uint k=uint(col);
+            uint bits=uint(u.params[12u+k/4u]);
+            float value=float((bits >> (6u*(3u-k%4u))) & 63u)/63.f;
+            coverage+=b.y*(.12f+.88f*sqrt(value));
+            light-=b.y*.4f*(1.f-value);
+        }
+    }
+    if (coverage<=0.f) return;
+    float intensity=clamp((.63f+.32f*seed+.12f*kick+.13f*lit)*light,0.f,1.f);
+    float radius=1.25f+2.62f*intensity;
+    float mask=pc_mark(local,radius,(.52f+.48f*seed)*(.85f+.15f*intensity),first,last);
+    float opacity=mask*coverage*u.params[1]*(.54f+.46f*intensity);
+    px_over(img,s.idx,bm_to_lin(px_rgb(u.params[0])),opacity,0.f);
+}
+"

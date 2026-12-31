@@ -7,7 +7,7 @@ pub const SHADERS: str = "field ribbon beat ink knit"
 pub struct Shade { active: [bool;5], frame: u64, anchor: u64 }
 
 /// The compiled kernels, in the order of SHADERS, and what the soundtrack does on every frame.
-pub struct Fx { ids: Vec<bloodshot.gpu.ShaderId> = [], heard: Heard = Heard {}, focus_id: u32 = 0u32, focus_mode: str = "dof8" }
+pub struct Fx { particle_id:u32 = 0u32, ids: Vec<bloodshot.gpu.ShaderId> = [], heard: Heard = Heard {}, focus_id: u32 = 0u32, focus_mode: str = "dof8" }
 
 /// What a layer needs to print itself as ink. A layer is composited after the frame's own pass,
 /// so the ink kernel has to run inside it as well.

@@ -13,7 +13,7 @@ pub struct Event { frame: u64, kind: str, from: str, to: str = "", extra: str = 
 pub struct Sound { kind: str, frame: u64, anchor: u64, automatic: bool = false }
 /// A still image a rig shows, loaded into a texture slot, with its size in pixels. A frame frozen
 /// out of a clip takes over from the clip on the frame `since`.
-pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0 }
+pub struct Still { path: str, slot: u32, w: f64, h: f64, since: u64 = 0, zoom_slot: u32 = 0, zoom_scale: f64 = 1.0 }
 pub struct Story {
     staged:bool = false, nodes: Vec<Node> = [], events: Vec<Event> = [], stills: Vec<Still> = [],
     sounds: Vec<Sound> = [], music: str = "", music_db: f64 = -22.0, shades: Vec<Shade> = [],

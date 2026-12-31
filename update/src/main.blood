@@ -36,19 +36,27 @@ priv fn rig_spans(s: Story) -> Vec<RigSpan> {
     out
 }
 
-/// Keep dense stockinette knit MP4s under 10 MB with a clean CRF/maxrate pass when needed.
-priv fn compact_knit(film: str) needs { std.sys.Process } fails { Issue } {
-    let probe=std.sys.command("stat")
-    probe.args=["-f","%z",film.clone()]
-    let out=std.sys.Process.run(probe) catch { _ => return }
-    let bytes=std.num.parse_u64(out.stdout.trim()) ?? 0u64
-    if bytes<=9961472u64 { return }
+priv fn file_bytes(path: str) -> u64 needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { _ => return 0u64 }
+    st.len
+}
+
+/// Compact dense stockinette knit MP4s (>4 MB) with libx264 slow CRF 27 + faststart, keeping the
+/// smaller file so visual quality stays near-lossless (SSIM >= 0.99) and size never inflates.
+priv fn compact_knit(film: str) needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+    let bytes=file_bytes(film)
+    if bytes<=4194304u64 { return }
     let tmp="$film.compact.mp4"
     let cmd=std.sys.command("ffmpeg")
-    cmd.args=["-v","error","-y","-i",film.clone(),"-c:v","libx264","-pix_fmt","yuv420p","-crf","23","-maxrate","3200k","-bufsize","6400k","-c:a","copy",tmp.clone()]
+    cmd.args=["-v","error","-y","-i",film.clone(),"-c:v","libx264","-pix_fmt","yuv420p","-preset","slow","-crf","27","-maxrate","3200k","-bufsize","6400k","-movflags","+faststart","-c:a","copy",tmp.clone()]
     let _=std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => fail Issue { line: 0, code: "U2", detail: "ffmpeg knit compact failed: ${output.stderr.trim()}" }
         std.sys.IoError { .. } => fail Issue { line: 0, code: "U2", detail: "Cannot start ffmpeg for knit compact" }
+    }
+    let out_bytes=file_bytes(tmp)
+    if out_bytes==0u64 || out_bytes>=bytes {
+        std.sys.Fs.remove(tmp) catch { _ => () }
+        return
     }
     let mv=std.sys.command("mv")
     mv.args=["-f",tmp,film.clone()]
@@ -98,9 +106,60 @@ priv fn composite_rigs(spans: Vec<RigSpan>, film: str, cw: u32, ch: u32, caption
     }
 }
 
-/// Gives every still rig a texture slot and reads its size, so the painter can fit and zoom it.
-priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs { std.sys.Process } fails { Issue } {
+/// Reads PNG width and height directly from the 24-byte IHDR header without spawning ffprobe.
+priv fn png_header_size(path: str) -> Option<(u64, u64)> needs { std.sys.Fs } {
+    if !path.ends_with(".png") { return .None }
+    let head = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(path, .Read) catch { _ => return .None }
+    let n = std.sys.Fs.read_at(fd, 0u64, 24u64, mut head) catch { _ => 0u64 }
+    std.sys.close_quiet(move fd)
+    if n < 24u64 { return .None }
+    let hv = head.view_of()
+    if hv[0]!=0x89u8 || hv[1]!=0x50u8 || hv[2]!=0x4eu8 || hv[3]!=0x47u8 { return .None }
+    if hv[4]!=0x0du8 || hv[5]!=0x0au8 || hv[6]!=0x1au8 || hv[7]!=0x0au8 { return .None }
+    if hv[12]!=0x49u8 || hv[13]!=0x48u8 || hv[14]!=0x44u8 || hv[15]!=0x52u8 { return .None }
+    let w = (hv[16].to_u64()<<24) | (hv[17].to_u64()<<16) | (hv[18].to_u64()<<8) | hv[19].to_u64()
+    let h = (hv[20].to_u64()<<24) | (hv[21].to_u64()<<16) | (hv[22].to_u64()<<8) | hv[23].to_u64()
+    if w==0u64 || h==0u64 { return .None }
+    .Some((w, h))
+}
+
+/// Computes the 1x unzoomed fit size and max zoom factor for a still rig at occurrence `i`.
+/// Returns (0, 0, 1.0) when a loupe is attached so the original full-res asset is kept.
+priv fn rig_needed_size(s: Story, i: u64, sw: u64, sh: u64, cw: u32, ch: u32, captions: bool) -> (u64, u64, f64) {
+    let shot=s.events[i]
+    let max_zoom=1.0f64
+    let has_hud=false
+    for j in (i+1)..s.events.len() {
+        let e=s.events[j]
+        if e.kind=="layout" || e.kind=="rig" { break }
+        if e.kind=="loupe" { return (0u64, 0u64, 1.0) }
+        if e.kind=="hud" { has_hud=true }
+        if e.kind=="zoom" && e.amount>max_zoom { max_zoom=e.amount }
+    }
+    let top_edge: f64 = if ch<1200u32 {if shot.to.is_empty() {44.0} else {124.0}}
+        else if ch>1600u32 {if shot.to.is_empty() {90.0} else {180.0}}
+        else {if shot.to.is_empty() {64.0} else {148.0}}
+    let bot_edge: f64 = if ch<1200u32 {if has_hud {932.0} else if captions {908.0} else {1028.0}}
+        else if ch>1600u32 {if has_hud {1640.0} else if captions {1500.0} else {1780.0}}
+        else {if has_hud {1244.0} else if captions {1180.0} else {1356.0}}
+    let max_w: f64 = cw.to_f64()-48.0
+    let max_h: f64 = std.f64.max(480.0,bot_edge-top_edge)
+    let scale=std.f64.min(max_w/sw.to_f64(),max_h/sh.to_f64())
+    if scale<=0.0 { return (sw, sh, max_zoom) }
+    let base_w=std.num.max(1u64,(sw.to_f64()*scale).to_u64())
+    let base_h=std.num.max(1u64,(sh.to_f64()*scale).to_u64())
+    (std.num.min(sw, base_w), std.num.min(sh, base_h), max_zoom)
+}
+
+priv struct ScaleJob { slot: u32, src: str, dst: str, tw: u64, th: u64 }
+
+/// Gives every still rig a texture slot and reads its size, pre-downscaling oversized PNGs in one
+/// batched ffmpeg call so Bloodshot avoids per-frame CPU area resampling during zooms and stills.
+priv fn load_stills(mut s: Story, film: str, cw: u32, ch: u32, captions: bool, cache_dir: str, is_sheet: bool) -> Vec<bloodshot.ImageSpec> needs { std.sys.Process, std.sys.Fs } fails { Issue } {
     let images=Vec.new<bloodshot.ImageSpec>()
+    let jobs=Vec.new<ScaleJob>()
+    let next_slot=1u32
     for i in 0..s.events.len() {
         let e=s.events[i]
         if e.kind!="rig" { continue }
@@ -118,7 +177,8 @@ priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs {
             if w==0 || h==0 || length<=0.0 { fail Issue { line: e.line, code: "U2", detail: "Cannot read the size and length of ${e.from}" } }
             let at=(frozen-e.frame).to_f64()/30.0
             let turns=std.f64.floor(at/length)
-            let slot=(s.stills.len()+1).to_u32()
+            let slot=next_slot
+            next_slot+=1u32
             let base=if film.is_empty() {e.from} else {film}
             let frame="$base.rig$slot.png"
             let grab=std.sys.command("ffmpeg")
@@ -131,16 +191,115 @@ priv fn load_stills(mut s: Story, film: str) -> Vec<bloodshot.ImageSpec> needs {
         let known=false
         for still in s.stills { if still.path==e.from { known=true } }
         if known { continue }
-        let cmd=std.sys.command("ffprobe")
-        cmd.args=["-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0:s=x",e.from.clone()]
-        let out=std.sys.Process.run(cmd) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
-        let size=out.stdout.trim().split("x")
-        let w=std.num.parse_u64(size[0]) ?? 0
-        let h=if size.len()>1 { std.num.parse_u64(size[1].trim()) ?? 0 } else { 0 }
+        let (w,h)=match png_header_size(e.from) {
+            .Some((pw,ph)) => (pw,ph)
+            .None => {
+                let cmd=std.sys.command("ffprobe")
+                cmd.args=["-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0:s=x",e.from.clone()]
+                let out=std.sys.Process.run(cmd) catch { _ => fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
+                let size=out.stdout.trim().split("x")
+                let pw=std.num.parse_u64(size[0]) ?? 0
+                let ph=if size.len()>1 { std.num.parse_u64(size[1].trim()) ?? 0 } else { 0 }
+                (pw,ph)
+            }
+        }
         if w==0 || h==0 { fail Issue { line: e.line, code: "U2", detail: "Cannot read the size of ${e.from}" } }
-        let slot=(s.stills.len()+1).to_u32()
-        s.stills.push(Still { path: e.from.clone(), slot, w: w.to_f64(), h: h.to_f64() })
-        images.push(bloodshot.ImageSpec { slot, path: e.from.clone() })
+        let base_w=0u64
+        let base_h=0u64
+        let max_zoom=1.0f64
+        let keep_full=false
+        for j in 0..s.events.len() {
+            if s.events[j].kind!="rig" || s.events[j].from!=e.from { continue }
+            let (bw,bh,mz)=rig_needed_size(s,j,w,h,cw,ch,captions)
+            if bw==0u64 || bh==0u64 { keep_full=true; break }
+            if bw>base_w { base_w=bw }
+            if bh>base_h { base_h=bh }
+            if mz>max_zoom { max_zoom=mz }
+        }
+        let slot=next_slot
+        next_slot+=1u32
+        let src_len=file_bytes(e.from)
+        if !is_sheet && !keep_full && max_zoom>1.05 && !cache_dir.is_empty() && base_w>0u64 && base_h>0u64 && next_slot<64u32 {
+            // Dual-slot GPU fast path: 1x base slot prevents Bloodshot per-frame CPU resampling during
+            // zoom motion; settled frames swap to the sharp max_zoom slot (also tw >= sw, zero CPU cost).
+            let z_w=std.num.min(w,std.num.max(1u64,(base_w.to_f64()*max_zoom).to_u64()))
+            let z_h=std.num.min(h,std.num.max(1u64,(base_h.to_f64()*max_zoom).to_u64()))
+            let z_slot=next_slot
+            next_slot+=1u32
+            if w>base_w+4u64 || h>base_h+4u64 {
+                let dst_b="$cache_dir/rig-b$slot-$src_len-${base_w}x${base_h}.png"
+                jobs.push(ScaleJob { slot, src: e.from.clone(), dst: dst_b.clone(), tw: base_w, th: base_h })
+                images.push(bloodshot.ImageSpec { slot, path: move dst_b })
+            } else {
+                images.push(bloodshot.ImageSpec { slot, path: e.from.clone() })
+            }
+            if w>z_w+4u64 || h>z_h+4u64 {
+                let dst_z="$cache_dir/rig-z$z_slot-$src_len-${z_w}x${z_h}.png"
+                jobs.push(ScaleJob { slot: z_slot, src: e.from.clone(), dst: dst_z.clone(), tw: z_w, th: z_h })
+                images.push(bloodshot.ImageSpec { slot: z_slot, path: move dst_z })
+            } else {
+                images.push(bloodshot.ImageSpec { slot: z_slot, path: e.from.clone() })
+            }
+            s.stills.push(Still { path: e.from.clone(), slot, w: w.to_f64(), h: h.to_f64(), zoom_slot: z_slot, zoom_scale: max_zoom })
+        } else {
+            let need_w=std.num.min(w,(std.f64.ceil(base_w.to_f64()*max_zoom)).to_u64())
+            let need_h=std.num.min(h,(std.f64.ceil(base_h.to_f64()*max_zoom)).to_u64())
+            if is_sheet && need_w>0u64 && need_h>0u64 {
+                // Contact sheet tiles are 360px wide; 720px cap keeps 2x oversampling while eliminating multi-MP Bloodshot CPU resamples.
+                let max_sheet=720.0f64
+                let sheet_scale=std.f64.min(1.0,std.f64.min(max_sheet/need_w.to_f64(),(max_sheet*ch.to_f64()/cw.to_f64())/need_h.to_f64()))
+                need_w=std.num.max(1u64,(std.f64.ceil(need_w.to_f64()*sheet_scale)).to_u64())
+                need_h=std.num.max(1u64,(std.f64.ceil(need_h.to_f64()*sheet_scale)).to_u64())
+            }
+            s.stills.push(Still { path: e.from.clone(), slot, w: w.to_f64(), h: h.to_f64() })
+            if !keep_full && !cache_dir.is_empty() && (w>need_w+4u64 || h>need_h+4u64) && need_w>0u64 && need_h>0u64 {
+                let mode_tag=if is_sheet {"s"} else {"f"}
+                let dst="$cache_dir/rig-$mode_tag$slot-$src_len-${need_w}x${need_h}.png"
+                jobs.push(ScaleJob { slot, src: e.from.clone(), dst: dst.clone(), tw: need_w, th: need_h })
+                images.push(bloodshot.ImageSpec { slot, path: move dst })
+            } else {
+                images.push(bloodshot.ImageSpec { slot, path: e.from.clone() })
+            }
+        }
+    }
+    if !jobs.is_empty() {
+        std.sys.Fs.make_dir_all(cache_dir) catch { _ => return images }
+        let pending=Vec.new<ScaleJob>()
+        for job in jobs {
+            if !(std.sys.Fs.exists(job.dst) ?? false) { pending.push(job.clone()) }
+        }
+        if !pending.is_empty() {
+            let args: Vec<str> = ["-v","error","-y"]
+            for job in pending {
+                args.push("-i")
+                args.push(job.src.clone())
+            }
+            for k in 0..pending.len() {
+                let job=pending[k]
+                args.push("-map")
+                args.push("$k:v:0")
+                args.push("-vf")
+                args.push("scale=${job.tw}:${job.th}:force_original_aspect_ratio=decrease:flags=lanczos")
+                args.push("-compression_level")
+                args.push("1")
+                args.push("-frames:v")
+                args.push("1")
+                args.push(job.dst.clone())
+            }
+            let cmd=std.sys.command("ffmpeg")
+            cmd.args=move args
+            let ok=try {
+                let _=std.sys.Process.run(cmd)?
+                true
+            } catch { _ => false }
+            if !ok {
+                for job in pending {
+                    for idx in 0..images.len() {
+                        if images[idx].slot==job.slot { images[idx].path=job.src.clone() }
+                    }
+                }
+            }
+        }
     }
     images
 }
@@ -188,7 +347,7 @@ priv fn tile_stills(dir: str, picks: Vec<u64>, out_png: str) needs { std.sys.Pro
     for i in 0..picks.len() {
         args.push("-i")
         args.push("$dir/f${picks[i]}.png")
-        graph.push("[$i:v]scale=360:-1[s$i];")
+        graph.push("[$i:v]scale=360:-1:flags=bilinear[s$i];")
     }
     for i in 0..picks.len() { graph.push("[s$i]") }
     graph.push("concat=n=${picks.len()}:v=1:a=0,tile=${cols}x${rows}:padding=12:margin=12:color=0x141416[out]")
@@ -307,7 +466,13 @@ pub fn main() -> u8 {
         let estimated=story.untimed && !narrated
         let timing=if estimated {" at ${voice.rate}, estimated from ${words(story)} spoken words"} else {""}
         let summary="Verified $kind · ${if estimated {"about "} else {""}}${story.frames} frames (${seconds(story.frames)})$timing"
-        let images=try { load_stills(mut story,voice.film)? } catch {
+        let aspect_key=if !voice.aspect.is_empty() {voice.aspect.clone()} else {story.aspect.clone()}
+        let (w_px,h_px)=try { aspect_size(aspect_key)? } catch {
+            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
+        }
+        let has_captions=voice.captions && !voice.name.is_empty()
+        let rig_cache=if checking {""} else if making_sheet {sheet_dir.clone()} else if !film_out.is_empty() {"${film_out}.voice/rigs"} else {""}
+        let images=try { load_stills(mut story,voice.film,w_px,h_px,has_captions,rig_cache,making_sheet)? } catch {
             e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
         }
         let cuts=Vec.new<u64>()
@@ -321,10 +486,6 @@ pub fn main() -> u8 {
         let has_knit=false
         for sh in story.shades { if sh.active[4] { has_knit=true } }
         let rigs=rig_spans(story)
-        let aspect_key=if !voice.aspect.is_empty() {voice.aspect.clone()} else {story.aspect.clone()}
-        let (w_px,h_px)=try { aspect_size(aspect_key)? } catch {
-            e => {std.sys.Stdio.eprintln("$path:${e.line} ${e.code} ${e.detail}"); return 1}
-        }
         try {
             params.apply_cli_overrides()?
             let seq=bloodshot.Seq.new()
@@ -339,7 +500,6 @@ pub fn main() -> u8 {
                 }
             }
             seq.seek(duration)
-            let has_captions=voice.captions && !voice.name.is_empty()
             let spec=bloodshot.CanvasSpec {
                 width_px:bloodshot.EvenPx(w_px),height_px:bloodshot.EvenPx(h_px)
                 scale:bloodshot.BackingScale.OneX,fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()

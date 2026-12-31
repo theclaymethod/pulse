@@ -85,15 +85,20 @@ inline KnHit kn_cloth(float2 p, thread const KnPull &k) {
     best.h = -99.0f; best.across = 0.0f; best.along = 0.0f; best.run = float2(0.0f, -1.0f);
     best.stitch = float2(-1.0f); best.side = 0.0f; best.r = kn_r; best.dip = 0.0f;
     float2 g = (p - kn_origin) / kn_cell;
+    float row_min = floor(k.rows);
+    if (g.x < -1.0f || g.x > k.wide + 1.0f || g.y < row_min - 2.0f || g.y > k.count + 1.0f) return best;
     float col0 = floor(g.x);
     float row0 = floor(g.y);
     float toward = g.x - col0 < 0.5f ? -1.0f : 1.0f;
     for (int i = 0; i < 2; i++) {
         float col = col0 + (i == 0 ? 0.0f : toward);
+        if (col < 0.0f || col >= k.wide) continue;
+        float open = row_min + (col >= k.stitch ? 1.0f : 0.0f);
         for (int j = -1; j <= 2; j++) {
-            float2 st = float2(col, row0 + float(j));
-            if (!kn_there(st, k)) continue;
-            bool bare = !kn_there(st - float2(0.0f, 1.0f), k);
+            float row = row0 + float(j);
+            if (row < open || row >= k.count) continue;
+            float2 st = float2(col, row);
+            bool bare = (row - 1.0f) < open;
             if (j == 2 && !bare) continue;
             float odd = px_hash(st + 7.0f) - 0.5f;
             float odd2 = px_hash(st + 151.0f) - 0.5f;
@@ -173,14 +178,12 @@ inline float3 kn_wool(float3 dye, thread const KnHit &hit, float3 lamp, float ca
     return mix(full, dye * mix(1.38f, 0.93f, smoothstep(0.10f, 0.45f, light)), calm);
 }
 
-inline float3 kn_seen(float3 dye, float2 p, thread const KnHit &hit, thread const KnPull &k, float calm) {
-    float3 lamp = kn_lamp(p, k);
-    KnHit near = kn_cloth(p + lamp.xy * 7.0f, k);
-    float shadow = 1.0f - 0.62f * smoothstep(1.5f, 9.0f, near.h - hit.h - 2.5f);
+inline float3 kn_seen_sh(float3 dye, float3 lamp, float shadow_h, thread const KnHit &hit, float2 p, thread const KnPull &k, float calm) {
+    float shadow = 1.0f - 0.62f * smoothstep(1.5f, 9.0f, shadow_h - hit.h - 2.5f);
     return kn_wool(dye, hit, lamp, calm) * mix(shadow, 1.0f, calm) * mix(kn_pool(p, k), 1.0f, max(calm, 0.55f * smoothstep(0.05f, 0.4f, px_lum(dye))));
 }
 
-struct KnEnd { float2 a; float2 b; float2 c; float len; float amp; float fade; float shift; };
+struct KnEnd { float2 a; float2 b; float2 c; float2 lo; float2 hi; float len; float amp; float fade; float shift; };
 
 /// The pulled end hangs in one curve from the open stitch to the corner. Every number here is a smooth
 /// function of how far the piece is undone, so the curve cannot jump from one frame to the next.
@@ -196,6 +199,9 @@ inline KnEnd kn_end(thread const KnPull &k) {
     l.amp = mix(4.6f, 8.0f, going);
     l.fade = mix(80.0f, 170.0f, going);
     l.shift = 3.0f * pull;
+    float margin = 1.35f * l.amp + 8.0f;
+    l.lo = min(min(l.a, l.b), l.c) - margin;
+    l.hi = max(max(l.a, l.b), l.c) + margin;
     return l;
 }
 
@@ -221,6 +227,7 @@ inline KnHit kn_loose(float2 p, thread const KnEnd &l) {
     KnHit best;
     best.h = -99.0f; best.across = 0.0f; best.along = 0.0f; best.run = float2(1.0f, 0.0f);
     best.stitch = float2(3.0f, 5.0f); best.side = 0.0f; best.r = kn_r; best.dip = 0.0f;
+    if (any(p < l.lo) || any(p > l.hi)) return best;
     float r = 5.6f;
     float2 chord = l.c - l.a;
     float t = clamp(dot(p - l.a, chord) / dot(chord, chord), 0.0f, 1.0f);
@@ -317,10 +324,13 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
         float under = 0.62f * exp(-dot(out, out) / (34.0f * 34.0f)) + 0.30f * exp(-dot(out2, out2) / (9.0f * 9.0f));
         KnEnd end_ = kn_end(k);
         float3 still = normalize(float3(-0.52f, -0.62f, 0.62f));
+        float3 lamp = kn_lamp(frame_pt, k);
+        float2 p0 = frame_pt - bend;
+        bool shadow_ready = false;
+        float shadow_h = -99.0f;
         for (int i = 0; i < 4; i++) {
             float2 q = frame_pt + taps[i] * step_;
             float2 p = q - bend;
-            KnHit hit = kn_cloth(p, k);
             KnHit free_ = kn_loose(q, end_);
             float3 c;
             if (free_.h > -90.0f) {
@@ -328,19 +338,25 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
             } else {
                 KnHit cast = kn_loose(q - float2(7.0f, 10.0f), end_);
                 float dim = cast.h > -90.0f ? 0.42f : 1.0f;
-                if (hit.h > -90.0f) c = kn_seen(dye, p, hit, k, 0.0f) * dim;
-                else {
+                KnHit hit = kn_cloth(p, k);
+                if (hit.h > -90.0f) {
+                    if (!shadow_ready) { shadow_h = kn_cloth(p0 + lamp.xy * 7.0f, k).h; shadow_ready = true; }
+                    c = kn_seen_sh(dye, lamp, shadow_h, hit, p, k, 0.0f) * dim;
+                } else {
                     bool inside = kn_there(floor((p - kn_origin) / kn_cell), k);
                     c = inside ? dye * 0.06f : table * (1.0f - under) * dim;
                 }
             }
             sum += c * 0.25f;
         }
-        float2 root = float2(0.0f);
-        float hair = kn_hairs(frame_pt - bend, float2(11.0f), root);
-        if (hair > 0.0f && kn_there(floor((root - kn_origin) / kn_cell), k)) {
-            float3 lit = dye * 0.8f + float3(0.075f) * kn_pool(root, k);
-            sum = mix(sum, lit, hair * 0.55f);
+        float2 hb = p0 - kn_origin;
+        if (hb.x >= -18.0f && hb.x <= k.wide * kn_cell.x + 18.0f && hb.y >= floor(k.rows) * kn_cell.y - 18.0f && hb.y <= k.count * kn_cell.y + 18.0f) {
+            float2 root = float2(0.0f);
+            float hair = kn_hairs(p0, float2(11.0f), root);
+            if (hair > 0.0f && kn_there(floor((root - kn_origin) / kn_cell), k)) {
+                float3 lit = dye * 0.8f + float3(0.075f) * kn_pool(root, k);
+                sum = mix(sum, lit, hair * 0.55f);
+            }
         }
         float dither = (bm_ign(float2(float(gx), float(gy))) - 0.5f) * (1.0f / 255.0f);
         px_over(img, idx, sum, gain, dither);
@@ -348,15 +364,24 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
     }
 
     float4 own = float4(float(img[idx].z), float(img[idx].y), float(img[idx].x), float(img[idx].w)) * (1.0f / 255.0f);
-    float4 was = float4(bm_to_lin(own.rgb), own.w);
     float2 p0 = frame_pt - bend;
+    float2 cb = p0 - kn_origin;
+    bool near_cloth = cb.x >= -20.0f && cb.x <= k.wide * kn_cell.x + 20.0f && cb.y >= floor(k.rows) * kn_cell.y - 20.0f && cb.y <= k.count * kn_cell.y + 20.0f;
+    if (own.w <= 0.0f && !near_cloth) return;
+    float4 was = float4(bm_to_lin(own.rgb), own.w);
     float2 from = at - bend / turn;
     float4 fine = kn_src(src, from, u);
+    const float w5[5] = { 0.186374f, 0.657047f, 1.0f, 0.657047f, 0.186374f };
+    float2 max_px = float2(float(u.w - 1u), float(u.h - 1u));
     float nearby = 0.0f;
     for (int y = -2; y <= 2; y++) {
+        uint ny = uint(clamp((from.y + float(y) * 9.0f / zoom) * u.scale, 0.0f, max_px.y));
+        uint row_off = ny * u.stride;
+        float wy = w5[y + 2];
         for (int x = -2; x <= 2; x++) {
-            float2 near = clamp((from + float2(float(x), float(y)) * 9.0f / zoom) * u.scale, float2(0.0f), float2(float(u.w - 1u), float(u.h - 1u)));
-            nearby += float(src[uint(near.y) * u.stride + uint(near.x)].w) * (1.0f / 255.0f) * exp(-0.42f * float(x * x + y * y));
+            uint nx = uint(clamp((from.x + float(x) * 9.0f / zoom) * u.scale, 0.0f, max_px.x));
+            uchar a8 = src[row_off + nx].w;
+            if (a8 != 0u) nearby += float(a8) * (1.0f / 255.0f) * wy * w5[x + 2];
         }
     }
     if (own.w <= 0.0f && fine.w <= 0.0f && nearby <= 0.0f) return;
@@ -371,14 +396,25 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
             for (int n = 1; n <= 3; n++) {
                 float reach = float(way) * (float(n) * 5.0f - 1.0f) / zoom;
                 run_ = min(run_, kn_src(src, from + (axis == 0 ? float2(reach, 0.0f) : float2(0.0f, reach)), u).w);
+                if (run_ <= 0.001f) break;
             }
             best = max(best, run_);
-            float beyond = float(way) * 24.0f / zoom;
-            widest = max(widest, min(run_, kn_src(src, from + (axis == 0 ? float2(beyond, 0.0f) : float2(0.0f, beyond)), u).w));
+            if (run_ > 0.001f) {
+                float beyond = float(way) * 24.0f / zoom;
+                widest = max(widest, min(run_, kn_src(src, from + (axis == 0 ? float2(beyond, 0.0f) : float2(0.0f, beyond)), u).w));
+            }
         }
         thick = min(thick, best);
         broad = min(broad, widest);
     }
+    float3 lamp = kn_lamp(p0, k);
+    bool shadow_ready = false;
+    float shadow_h = -99.0f;
+    bool vote_ready = false;
+    float2 prev_st = float2(-99.0f);
+    float prev_side = -99.0f;
+    float4 cached_vote = float4(0.0f);
+    float cached_top = 0.0f;
     float3 lit = float3(0.0f);
     float cover = 0.0f;
     for (int i = 0; i < 4; i++) {
@@ -390,16 +426,27 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
             hit.stitch = floor((p - kn_origin) / kn_cell);
             hit.side = fract((p.x - kn_origin.x) / kn_cell.x) < 0.5f ? -1.0f : 1.0f;
         }
-        float2 heart = kn_origin + (hit.stitch + float2(0.5f + hit.side * 0.235f, 0.36f)) * kn_cell;
-        float2 middle = (heart - pivot - slide) / turn + pivot;
-        float4 vote = float4(0.0f);
-        float top = fine.w;
-        for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-                float4 t = kn_src(src, middle + float2(float(x) * 4.6f, float(y) * 7.0f) / zoom, u);
-                vote += t * (1.0f / 9.0f);
-                top = max(top, t.w);
+        float4 vote;
+        float top;
+        if (vote_ready && hit.stitch.x == prev_st.x && hit.stitch.y == prev_st.y && hit.side == prev_side) {
+            vote = cached_vote;
+            top = cached_top;
+        } else {
+            float2 heart = kn_origin + (hit.stitch + float2(0.5f + hit.side * 0.235f, 0.36f)) * kn_cell;
+            float2 middle = (heart - pivot - slide) / turn + pivot;
+            vote = float4(0.0f);
+            top = fine.w;
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    float4 t = kn_src(src, middle + float2(float(x) * 4.6f, float(y) * 7.0f) / zoom, u);
+                    if (t.w > 0.0f) { vote += t * (1.0f / 9.0f); top = max(top, t.w); }
+                }
             }
+            vote_ready = true;
+            prev_st = hit.stitch;
+            prev_side = hit.side;
+            cached_vote = vote;
+            cached_top = top;
         }
         if (top < 0.004f) continue;
         float share = clamp(vote.w / top, 0.0f, 1.0f);
@@ -413,7 +460,8 @@ kernel void px_knit(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[
         float a = c * top * 0.25f;
         float tone = px_lum(paint);
         float bright = 1.0f + 0.60f * smoothstep(0.04f, 0.12f, tone) * (1.0f - smoothstep(0.30f, 0.65f, tone)) * (1.0f - pale);
-        lit += kn_seen(paint * bright, p, hit, k, calm) * a;
+        if (!shadow_ready) { shadow_h = kn_cloth(p0 + lamp.xy * 7.0f, k).h; shadow_ready = true; }
+        lit += kn_seen_sh(paint * bright, lamp, shadow_h, hit, p, k, calm) * a;
         cover += a;
     }
     float2 root = float2(0.0f);

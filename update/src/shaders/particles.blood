@@ -17,30 +17,36 @@ inline float pc_ascii(float2 local, float level) {
     uint2 bits = atlas[uint(clamp(level*9.f,0.f,8.f))];
     return float(((n<30u ? bits.x : bits.y) >> (n%30u)) & 1u);
 }
-inline float pc_mark(float2 local, float radius, float intensity, float3 first, float3 last) {
+inline float pc_mark(float2 local, float pitch, float radius, float intensity, float3 first, float3 last) {
     float2 a = abs(local);
     float circle = length(a) - radius;
     float slot = max(a.x-1.8f, a.y-4.f);
     float diamond = (a.x+a.y-1.25f*radius)*.7071f;
     float cross = max(min(a.x,a.y)-1.12f,max(a.x,a.y)-4.f);
-    float hex = max(a.y, dot(a,float2(.8660254f,.5f))) - radius;
+    float hex = max(a.x, dot(a,float2(.5f,.8660254f))) - .425f*pitch;
     float d = dot(first.xy,float2(circle,slot)) + dot(last,float3(diamond,cross,hex));
     float ascii = first.z;
     float mark = 1.f-smoothstep(-.65f,.65f,d/max(1.f-ascii,.001f));
     return ascii>0.f ? mix(mark,pc_ascii(local,intensity),ascii) : mark;
 }
 
-// Each series owns a moving lattice. Carry its origin from one layout centroid
-// to the next, evaluating the same cell in each active shape during a morph.
-kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
-                         uint2 gid [[thread_position_in_grid]]) {
-    PxSample s;
-    if (!px_locate(u,gid,s)) return;
+// Pointy-top cells, as in Tally. Compare the closest centers on the even
+// and odd rows. xy is the center, zw is the integer address for shading.
+inline float4 pc_hive(float2 p, float pitch) {
+    float2 period=pitch*float2(1.f,1.732050808f);
+    float2 uv=p/period;
+    float2 even=floor(uv+float2(0.f,.5f));
+    float2 odd=floor(uv+float2(.5f,0.f));
+    float2 a=(even+float2(.5f,0.f))*period;
+    float2 b=(odd+float2(0.f,.5f))*period;
+    return dot(p-a,p-a)<=dot(p-b,p-b) ? float4(a,even.x,2.f*even.y)
+                                      : float4(b,odd.x,2.f*odd.y+1.f);
+}
+
+inline float4 pc_layer(constant BmCustomUni &u, PxSample s, float3 first, float3 last) {
     float meta=abs(u.params[15]);
     float enter=u.params[14], lit=2.f*fract(meta);
-    if (enter<=.001f || u.alpha<=0.f) return;
     float3 a=px_rgb(u.params[3]), b=px_rgb(u.params[4]);
-    float3 first=px_rgb(u.params[5]), last=px_rgb(u.params[6]);
     float roundWeight=a.x+a.y;
     float row=floor(meta/100.f);
     float rows=fmod(floor(meta/10.f),10.f);
@@ -59,9 +65,18 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     // Flow runs along the band. The phase of each row advances continuously.
     p.x-=u.params[1]*17.f;
     float pitch=10.f+1.f*first.z;
-    float2 id=floor(p/pitch+.5f);
-    float2 local=p-id*pitch;
-    float2 q=id*pitch;
+    float2 id, local, q;
+    if (last.z>0.f) {
+        // Anchor all bands to one lattice so crossings share walls.
+        float4 cell=pc_hive(p+origin,pitch);
+        id=cell.zw;
+        q=cell.xy-origin;
+        local=p-q;
+    } else {
+        id=floor(p/pitch+.5f);
+        local=p-id*pitch;
+        q=id*pitch;
+    }
     q.x+=u.params[1]*17.f;
     float seed=px_hash(id+row*91.f);
     float coverage=0.f, light=1.f;
@@ -114,12 +129,12 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
             light-=b.y*.4f*(1.f-value);
         }
     }
-    if (coverage<=0.f) return;
+    if (coverage<=0.f) return 0.f;
     float intensity=clamp((.63f+.32f*seed+.12f*kick+.13f*lit)*light,0.f,1.f);
     float radius=1.25f+2.62f*intensity;
-    float mask=pc_mark(local,radius,(.52f+.48f*seed)*(.85f+.15f*intensity),first,last);
+    float mask=pc_mark(local,pitch,radius,(.52f+.48f*seed)*(.85f+.15f*intensity),first,last);
     float opacity=mask*coverage*u.alpha*(.54f+.46f*intensity);
-    if (opacity<=0.f) return;
+    if (opacity<=0.f) return 0.f;
     float3 hue=px_rgb(u.params[0]);
     if (u.params[15]>0.f) {
         float3 ink=px_rgb(u.params[7]);
@@ -135,6 +150,26 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
         else hue*=.43f+.57f*gain;
         hue=mix(hue,ink,.72f*sheen);
     }
-    px_over(img,s.idx,bm_to_lin(hue),opacity,0.f);
+    return float4(bm_to_lin(hue),opacity);
+}
+
+kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                         uint2 gid [[thread_position_in_grid]]) {
+    PxSample s;
+    if (!px_locate(u,gid,s) || u.params[14]<=.001f || u.alpha<=0.f) return;
+    float3 first=px_rgb(u.params[5]), last=px_rgb(u.params[6]);
+    float hive=last.z;
+    float4 color;
+    if (hive<=0.f || hive>=1.f) {
+        color=pc_layer(u,s,first,last);
+    } else {
+        // A glyph spring can straddle both lattices. Fade the two samples,
+        // never their centers (which would split marks at cell boundaries).
+        float4 square=pc_layer(u,s,first/(1.f-hive),float3(last.xy/(1.f-hive),0.f));
+        float4 hex=pc_layer(u,s,float3(0.f),float3(0.f,0.f,1.f));
+        float alpha=mix(square.a,hex.a,hive);
+        color=float4(mix(square.rgb*square.a,hex.rgb*hex.a,hive)/max(alpha,1.e-6f),alpha);
+    }
+    if (color.a>0.f) px_over(img,s.idx,color.rgb,color.a,0.f);
 }
 "

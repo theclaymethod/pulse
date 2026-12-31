@@ -35,10 +35,11 @@ priv fn mime(path: str) -> str {
 
 priv fn image(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let low = lower(path)
-    if !(low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".webp")) {
-        return "<p class=\"clip\">Video evidence: ${esc(file_name(path))}</p>"
-    }
     let data = std.enc.base64_str(std.sys.Fs.read(path)?.view_of(), .Standard)
+    if low.ends_with(".mp4") || low.ends_with(".mov") || low.ends_with(".webm") {
+        let format = if low.ends_with(".mov") { "quicktime" } else if low.ends_with(".webm") { "webm" } else { "mp4" }
+        return "<video controls playsinline preload=\"metadata\" width=\"100%\" aria-label=\"${esc(file_name(path))}\" src=\"data:video/$format;base64,$data\"></video>"
+    }
     "<img alt=\"\" src=\"data:${mime(path)};base64,$data\">"
 }
 

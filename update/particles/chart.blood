@@ -5,7 +5,7 @@ pub enum Shape { Ring, Pie, Bars, Flow, Heatmap }
 @derive(Copy, Eq)
 pub enum Glyph { Dots, Slots, Ascii, Diamonds, Crosses, Hex }
 @derive(Copy, Eq)
-pub enum Palette { Theme, Emerald, Blood }
+pub enum Palette { Theme, Emerald, Blood, Amber, Slate, Blueprint, Paper, Vox }
 
 /// A chart is independent of the host renderer. Each row is one series.
 pub struct Chart {

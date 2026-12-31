@@ -1,7 +1,7 @@
 namespace bloodshot.pulse
 
 pub fn particle_kernel()->bloodshot.gpu.CustomShaderSpec {
-    bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_particles",entry:"px_particles",msl:"$SHARED_MSL$PARTICLES_MSL"}
+    bloodshot.gpu.CustomShaderSpec {id:0u32,name:"pulse_particles",entry:"px_particles",msl:"$SHARED_MSL$LIGHTING_MSL$PARTICLES_MSL"}
 }
 priv const PARTICLES_MSL:str = "
 // Bit rows from the WebGPU Charts v2 five-by-seven intensity ramp.
@@ -36,14 +36,15 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
                          uint2 gid [[thread_position_in_grid]]) {
     PxSample s;
     if (!px_locate(u,gid,s)) return;
-    float enter=u.params[14], lit=u.params[15];
-    if (enter<=.001f || u.params[1]<=0.f) return;
+    float meta=abs(u.params[15]);
+    float enter=u.params[14], lit=2.f*fract(meta);
+    if (enter<=.001f || u.alpha<=0.f) return;
     float3 a=px_rgb(u.params[3]), b=px_rgb(u.params[4]);
     float3 first=px_rgb(u.params[5]), last=px_rgb(u.params[6]);
     float roundWeight=a.x+a.y;
-    float row=floor(u.params[7]/100.f);
-    float rows=fmod(floor(u.params[7]/10.f),10.f);
-    float cells=fmod(u.params[7],10.f);
+    float row=floor(meta/100.f);
+    float rows=fmod(floor(meta/10.f),10.f);
+    float cells=fmod(floor(meta),10.f);
     float start=u.params[8], share=u.params[9], height=u.params[10], dest=u.params[11];
     float beat=u.params[2], kick=exp(-fract(beat)*5.f);
     float tau=6.283185307f, mid=(start+.5f*share)*tau;
@@ -56,34 +57,49 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float2 p=(s.pt-.5f*s.size)/(.72f+.28f*enter)-origin;
     p.y-=80.f*(1.f-enter);
     // Flow runs along the band. The phase of each row advances continuously.
-    p.x-=b.x*beat*17.f;
+    p.x-=u.params[1]*17.f;
     float pitch=10.f+1.f*first.z;
     float2 id=floor(p/pitch+.5f);
     float2 local=p-id*pitch;
     float2 q=id*pitch;
-    q.x+=b.x*beat*17.f;
+    q.x+=u.params[1]*17.f;
     float seed=px_hash(id+row*91.f);
     float coverage=0.f, light=1.f;
+    // Same lattice coordinates for shading and coverage. At a morph,
+    // blend only the layouts that actually contribute to this glyph.
+    float2 cloud=0.f;
     if (roundWeight>0.f && share>0.f) {
         float2 v=q+arc;
         float rad=length(v);
         float turn=fract(atan2(v.x+0.0001f,-v.y+0.0001f)/tau-start+1.f);
         float gap=min(.004f,share*.1f);
         if (turn>gap && turn<share-gap && rad<296.f) {
-            coverage+=a.y+a.x*smoothstep(137.f,145.f,rad);
+            float ring=a.x*smoothstep(137.f,145.f,rad);
+            coverage+=a.y+ring;
+            float2 radial=v/max(rad,.001f);
+            float along=2.f*turn/share-1.f;
+            cloud+=a.y*v/296.f+ring*(radial*((rad-218.f)/78.f)
+                   +float2(-radial.y,radial.x)*along*along*along);
             light+=roundWeight*.16f*cos(rad*.036f-beat*1.57f);
         }
     }
     if (a.z>0.f && height>0.f) {
         float2 halfBar=float2(432.f/rows-13.f,280.f*height);
-        if (all(abs(q)<halfBar)) coverage+=a.z;
+        if (all(abs(q)<halfBar)) {
+            coverage+=a.z;
+            cloud+=a.z*q/halfBar;
+        }
         light-=a.z*.22f*q.y/280.f;
     }
     if (b.x>0.f && share>0.f) {
         float2 v=q+flow;
         float x=v.x/864.f+.5f;
         float center=576.f*(mix(start,dest,smoothstep(.05f,.95f,x))+.5f*share-.5f);
-        if (x>0.f && x<1.f && abs(v.y-center)<max(2.f,288.f*share-6.f)) coverage+=b.x;
+        float halfBand=max(2.f,288.f*share-6.f);
+        if (x>0.f && x<1.f && abs(v.y-center)<halfBand) {
+            coverage+=b.x;
+            cloud+=b.x*float2(2.f*x-1.f,(v.y-center)/halfBand);
+        }
         light+=b.x*.2f*cos(x*11.f-beat*3.14f);
     }
     if (b.y>0.f) {
@@ -92,7 +108,9 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
             uint k=uint(col);
             uint bits=uint(u.params[12u+k/4u]);
             float value=float((bits >> (6u*(3u-k%4u))) & 63u)/63.f;
-            coverage+=b.y*(.12f+.88f*sqrt(value));
+            float cell=b.y*(.12f+.88f*sqrt(value));
+            coverage+=cell;
+            cloud+=cell*float2((fract(col)-.5f)/(.5f-6.f*cells/716.f),q.y/(288.f/rows-7.f));
             light-=b.y*.4f*(1.f-value);
         }
     }
@@ -100,7 +118,23 @@ kernel void px_particles(device uchar4 *img [[buffer(0)]], constant BmCustomUni 
     float intensity=clamp((.63f+.32f*seed+.12f*kick+.13f*lit)*light,0.f,1.f);
     float radius=1.25f+2.62f*intensity;
     float mask=pc_mark(local,radius,(.52f+.48f*seed)*(.85f+.15f*intensity),first,last);
-    float opacity=mask*coverage*u.params[1]*(.54f+.46f*intensity);
-    px_over(img,s.idx,bm_to_lin(px_rgb(u.params[0])),opacity,0.f);
+    float opacity=mask*coverage*u.alpha*(.54f+.46f*intensity);
+    if (opacity<=0.f) return;
+    float3 hue=px_rgb(u.params[0]);
+    if (u.params[15]>0.f) {
+        float3 ink=px_rgb(u.params[7]);
+        float3 field=pc_cloud(float3(cloud*float2(1.f,-1.f)/coverage,(seed-.5f)*.6f));
+        float energy=(.14f+2.6f*field.r)*(.67f+field.g+.68f*field.b+.16f*lit*(.5f+field.g));
+        float exposed=1.f-exp(-.8f*energy);
+        float sheen=smoothstep(.72f,.98f,exposed)*.85f;
+        // Resolve highlights toward ink on both polarities. Paper needs
+        // opaque cores; dim its shadows toward the page, never toward black.
+        bool paper=px_lum(bm_to_lin(ink))<.18f;
+        float gain=smoothstep(.04f,.62f,exposed);
+        if (paper) opacity=1.f-pow(1.f-saturate(opacity),1.4f+.6f*gain);
+        else hue*=.43f+.57f*gain;
+        hue=mix(hue,ink,.72f*sheen);
+    }
+    px_over(img,s.idx,bm_to_lin(hue),opacity,0.f);
 }
 "

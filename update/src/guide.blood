@@ -41,7 +41,8 @@ CARDS    each replaces the previous card unless you keep it. Big lines arrive a 
                        or write pchart ring hex blood. Follow with any of these on separate beats.
   morph [ID] bars      reuse the same numbers. Flow sorts the totals. Heatmap shows each sample.
   glyph [ID] hex       dots, slots, ascii, diamonds, crosses or hex
-  palette [ID] blood   theme, emerald or blood
+  palette [ID] blood   theme, emerald, blood, amber, slate, blueprint, paper or vox
+  ao [ID] off          disable neural lighting on this chart. Use on to restore it.
   focus [ID] Web       name, one-based position or all. Omit ID on the current particle chart.
   b4 morph flow        b0 is the start. At bpm 120, b4 is frame 60. Use end FRAME as usual.
   waterfall Gross 100 | Fee -15 | Tax -20 | Net =65

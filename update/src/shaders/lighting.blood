@@ -1,0 +1,75 @@
+namespace bloodshot.pulse
+
+/// Tally 3.0 (fintech-illos b196aa43, MIT). Verbatim little-endian words
+/// from src/lib/{blood/field,ao}.bin. Keep the original scale/bias headers
+/// and signed INT8 packing; the final four field words are vortex-only.
+/// Bloodshot stamps expose one 2D unorm texture, so evaluate the continuous
+/// field directly on covered marks instead of quantizing a 3D bake to PNG.
+priv const LIGHTING_MSL:str = "
+// 368 B, SHA-256 4c5dd8aabf3409388982e5c56a94a83e7d447818899f83a9fcace46ef87bd726
+constant uint pc_radiance[] = {
+    0x3c97578eu, 0x3c3484ddu, 0x3c48c7eau, 0x3caad83bu, 0x3dd5b10bu, 0x3f7f1454u,
+    0x00000000u, 0x00000000u, 0x13bc0b06u, 0xfdf50504u, 0xaafcfa08u, 0x14e3f705u,
+    0x06e40df9u, 0xfdf7fef8u, 0xf425e3f9u, 0x13ecf005u, 0xe1eb13e7u, 0xe7e40415u,
+    0xfaf921e6u, 0x0e0df8fau, 0x2ea23401u, 0xec2f12ffu, 0xe2ea06d1u, 0x32edfb16u,
+    0x39eb05feu, 0xfd051f02u, 0x44d1040bu, 0xe110f601u, 0xe506d40bu, 0x12180808u,
+    0xfff4e4c1u, 0xf6f6f4fau, 0x1f070a02u, 0xc225f900u, 0xffedf801u, 0x05c50803u,
+    0xe5e70ae5u, 0xfbf5ff0au, 0xcbff0416u, 0xe60218f4u, 0x25d2eafbu, 0x01f1f300u,
+    0x281a0a03u, 0xe5140204u, 0x11f225f0u, 0xeb24ee04u, 0x060b3012u, 0x0f20fbfcu,
+    0x7ffeec18u, 0xf4e605feu, 0x0fed1b1fu, 0xedfef800u, 0x1f090908u, 0xa244fa01u,
+    0xd706ed06u, 0x17cff7feu, 0x05dcd909u, 0x05080206u, 0x21c420f9u, 0xef270efeu,
+    0x48dee90cu, 0xf4fb0802u, 0x15da2ae9u, 0xe939f102u, 0x21d3201cu, 0xfb03f5ffu,
+    0x0a1ecf0au, 0xfcdbeff3u, 0x55bde7f6u, 0xfdfaf400u, 0x79a0e8f5u, 0xfdfef4ffu,
+    0xfeda0b38u, 0xecc50bdfu, 0xe7fe0f16u, 0x03e0f0cau, 0x15d5dd29u, 0x2a81f6fbu,
+    0xf527f6dbu, 0x0e1b0625u, 0xe7061015u, 0x0be00905u, 0xf7f725f5u, 0xfafe0b2au,
+    0x0e1c0d16u, 0x107f12edu, 0x190fd708u, 0x382af71cu, 0x10151c81u, 0x0607090cu,
+    0x02030405u, 0x01010202u,
+};
+// 384 B, SHA-256 a4a06161c3d857f78f56f1d2dc042d3000ea86e79392e7740ea2390777514a4d
+constant uint pc_ao[] = {
+    0x3c7d6bc5u, 0x3bdd1987u, 0x3c126bd4u, 0x00000000u, 0x3cc5d48eu, 0x3e4775aau,
+    0x00000000u, 0x00000000u, 0xe6f3e702u, 0x1002fbfeu, 0xff0b22fdu, 0xfa040deau,
+    0xf9060307u, 0x09fae9e9u, 0x1b2100f4u, 0x0f1600ebu, 0x150a05fcu, 0xf3fbedf4u,
+    0xe9d612fdu, 0x1ef6eef1u, 0xf8050501u, 0xebeb06f0u, 0xfef1f914u, 0x0cf20bfbu,
+    0x0d0d08ffu, 0xf5fc13feu, 0x0e2f05fcu, 0x10f00a09u, 0x36130cf4u, 0x1aecfe1au,
+    0x000d0808u, 0xeefefb19u, 0x100707f7u, 0xfceefc0cu, 0xfe02040cu, 0x05f4ec32u,
+    0xef0b070du, 0x04edf216u, 0x00110ff8u, 0x07e7f9fcu, 0x11051505u, 0xf505e320u,
+    0x0102070fu, 0x08fdf827u, 0xf0f81a07u, 0x01fe14edu, 0x04fefd0du, 0xf8f511f6u,
+    0xf502fbecu, 0xf0fde9f8u, 0x00fe2705u, 0x0401de0au, 0xf2e10900u, 0xfbe5f31eu,
+    0x0908f205u, 0xf9f80fe5u, 0x090612fau, 0x09ff0ff2u, 0x070118f9u, 0xfaf50d22u,
+    0xf3f01c15u, 0x0cfa111du, 0x04fd07f6u, 0xe9f7010cu, 0x00000c12u, 0xfffc8127u,
+    0x03fffb05u, 0xf2fd051fu, 0x14e01e11u, 0xf7ef04edu, 0x171afdf9u, 0x0309dff0u,
+    0x2921361bu, 0x17fde4dau, 0x29b8f4e0u, 0xcfb6abe5u, 0xe00c81c3u, 0xc8c3fbf1u,
+    0xe611edccu, 0x1c1cd18eu, 0xfcfeeffbu, 0x0c0bfc02u, 0x1efd040cu, 0xf90c14fdu,
+    0xfafc2420u, 0x071f2005u, 0xf61114f4u, 0x12062b7fu, 0xc42fd4f1u, 0xf6f6c012u,
+    0x07381ff3u, 0xf55b1f0eu, 0xff3065d6u, 0xfdaa3b13u, 0xf8002e06u, 0x16dfc771u,
+};
+
+inline float4 pc_i8(uint word) { return float4(as_type<char4>(word)); }
+
+// Both networks have eight inputs, 32 ReLU units and one or two heads.
+// Words 0..7 are floats, followed by 64 input, 8 bias and 8 words per head.
+inline float2 pc_mlp(constant uint *model, float4 a, float4 b, bool dual) {
+    float2 energy=float2(as_type<float>(model[4]),as_type<float>(model[5]));
+    for (uint i=0; i<8; ++i) {
+        float4 sums;
+        for (uint j=0; j<4; ++j) {
+            uint k=8+8*i+2*j;
+            sums[j]=dot(pc_i8(model[k]),a)+dot(pc_i8(model[k+1]),b);
+        }
+        float4 v=max(0.f,sums*as_type<float>(model[0])+pc_i8(model[72+i])*as_type<float>(model[1]));
+        energy.x+=dot(v,pc_i8(model[80+i]))*as_type<float>(model[2]);
+        if (dual) energy.y+=dot(v,pc_i8(model[88+i]))*as_type<float>(model[2]);
+    }
+    return energy;
+}
+
+inline float3 pc_cloud(float3 pos) {
+    float3 sun=normalize(float3(-.76f,.78f,-.46f));
+    float3 p=pos*rsqrt(max(1.f,dot(pos,pos)));
+    float r2=dot(p,p), mu=dot(p,sun), d=4.8f/6.f;
+    float rad=pc_mlp(pc_radiance,float4(r2,mu,d,mu*d),float4(p.z,sun.z,r2*r2,mu*mu),false).x;
+    float2 ao=pc_mlp(pc_ao,float4(r2,mu,p.z,mu*p.z),float4(r2*r2,mu*mu,p.z*p.z,dot(p.xy,p.xy)),true);
+    return float3(clamp(rad,0.f,2.f),saturate(ao));
+}
+"

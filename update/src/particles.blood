@@ -3,7 +3,7 @@ namespace bloodshot.pulse
 /// The order here matches the shape and glyph weights in px_particles.
 priv const SHAPES: str = "ring pie bars flow heatmap"
 priv const GLYPHS: str = "dots slots ascii diamonds crosses hex"
-priv const PALETTES: str = "theme emerald blood"
+priv const PALETTES: str = "theme emerald blood amber slate blueprint paper vox"
 
 priv fn shape_slot(v:particles.Shape)->u64 {
     match v { .Ring=>0, .Pie=>1, .Bars=>2, .Flow=>3, .Heatmap=>4 }
@@ -12,7 +12,7 @@ priv fn glyph_slot(v:particles.Glyph)->u64 {
     match v { .Dots=>0, .Slots=>1, .Ascii=>2, .Diamonds=>3, .Crosses=>4, .Hex=>5 }
 }
 priv fn palette_slot(v:particles.Palette)->u64 {
-    match v { .Theme=>0, .Emerald=>1, .Blood=>2 }
+    match v { .Theme=>0, .Emerald=>1, .Blood=>2, .Amber=>3, .Slate=>4, .Blueprint=>5, .Paper=>6, .Vox=>7 }
 }
 
 priv fn option_index(name:str,options:str,line:u64)->u64 fails { Issue } {
@@ -53,7 +53,7 @@ priv fn read_particles(mut s:Story,mut e:Event,parts:Vec<str>) fails { Issue } {
     }
     let shapes=[particles.Shape.Ring,.Pie,.Bars,.Flow,.Heatmap]
     let marks=[particles.Glyph.Dots,.Slots,.Ascii,.Diamonds,.Crosses,.Hex]
-    let colors=[particles.Palette.Theme,.Emerald,.Blood]
+    let colors=[particles.Palette.Theme,.Emerald,.Blood,.Amber,.Slate,.Blueprint,.Paper,.Vox]
     let chart=particles.Chart.rows(data).morph(shapes[shape]).glyph(marks[glyph]).palette(colors[palette])
     let layout=chart.layout() catch {
         particles.Invalid.Empty => fail Issue {line,detail:"Give at least one particle sample a positive value"}
@@ -63,11 +63,29 @@ priv fn read_particles(mut s:Story,mut e:Event,parts:Vec<str>) fails { Issue } {
     e.art=s.charts.len()
 }
 
-priv fn toward(mut weights:[f64;6],index:u64,u:f64) {
-    for i in 0..6 { weights[i]=std.f64.lerp(weights[i],if index==i {1.0} else {0.0},u) }
+priv const MORPH_RATE:f64 = 8.0
+
+/// A unit step of a critically damped spring. Superpose target changes
+/// rather than restarting from rest: interrupted beats keep both velocity and
+/// position, even when sampling out of order or at fractional shutter times.
+priv fn particle_weights(s:Story,e:Event,frame:f64,kind:str,initial:u64,omega:f64)->[f64;8] {
+    let w:[f64;8]=[0.0;8]
+    let prev=initial
+    w[prev]=1.0
+    for cue in s.events {
+        if cue.frame.to_f64()>frame { break }
+        if cue.kind!=kind || cue.owner==0 || s.events[cue.owner-1].line!=e.line { continue }
+        let t=omega*(frame-cue.frame.to_f64())/30.0
+        let u=if t>18.0 {1.0} else {1.0-(1.0+t)*std.f64.exp(0.0-t)}
+        w[prev]-=u
+        w[cue.target]+=u
+        prev=cue.target
+    }
+    w
 }
+
 /// Three unit weights per float, exactly representable as 24 bits.
-priv fn triple(w:[f64;6],i:u64)->f32 {
+priv fn triple(w:[f64;8],i:u64)->f32 {
     let n=0u64
     for j in i..(i+3) { n=n*256+std.f64.round_ties_even(unit(w[j])*255.0).to_u64() }
     n.to_f32()
@@ -80,13 +98,49 @@ priv fn heat_cells(b:particles.Band,start:u64)->f32 {
     }
     n.to_f32()
 }
-priv fn particle_color(th:Theme,palette:u64)->ui.Color {
-    let night=luminance(th.page)<0.35
-    let red=if night {ui.Color.srgb(255u8,59u8,79u8,1.0)} else {ui.Color.srgb(193u8,20u8,48u8,1.0)}
-    let green=if night {ui.Color.srgb(46u8,232u8,165u8,1.0)} else {ui.Color.srgb(0u8,114u8,88u8,1.0)}
-    if palette==2 { return red }
-    if palette==1 { return green }
-    ui.Color.mix_srgb(ui.Color.mix_srgb(green,th.accent,0.32),red,th.blood_red.to_f32())
+@derive(Copy)
+priv struct ParticlePaint { page:ui.Color, ink:ui.Color, low:ui.Color, high:ui.Color }
+
+/// Tally 3.0 themes.ts at b196aa43. The single-accent modes use a rounded
+/// 22% sRGB mix toward the page for their low stop.
+priv fn particle_paint(th:Theme,i:u64)->ParticlePaint {
+    if i==0 {
+        let night=luminance(th.page)<0.35
+        let red=ui.Color.from_rgb(if night {0xff3b4fu32} else {0xc11430u32},1.0)
+        let green=ui.Color.from_rgb(if night {0x2ee8a5u32} else {0x007258u32},1.0)
+        let high=ui.Color.mix_srgb(ui.Color.mix_srgb(green,th.accent,0.32),red,th.blood_red.to_f32())
+        return ParticlePaint {page:th.page,ink:th.ink,low:ui.Color.mix_srgb(high,th.ink,0.8),high}
+    }
+    let (page,ink,low,high)=match i {
+        1 => (0x0a0f14u32,0xe4eef2u32,0x5cc8ffu32,0x5be3a8u32)
+        2 => (0x10090cu32,0xfff3e9u32,0xff414cu32,0xff4c56u32)
+        3 => (0x0c1929u32,0xf2f6f7u32,0xca9344u32,0xffb64cu32)
+        4 => (0x111111u32,0xffffffu32,0x489db0u32,0x58c4ddu32)
+        5 => (0x0b2a6bu32,0xf2f6ffu32,0xc9ad49u32,0xffd23fu32)
+        6 => (0xfbf7edu32,0x111418u32,0x4e73ddu32,0x1d4ed8u32)
+        _ => (0xfbf7edu32,0x202224u32,0xc7684cu32,0xb8401fu32)
+    }
+    ParticlePaint {page:ui.Color.from_rgb(page,1.0),ink:ui.Color.from_rgb(ink,1.0),
+        low:ui.Color.from_rgb(low,1.0),high:ui.Color.from_rgb(high,1.0)}
+}
+
+priv fn chart_paint(s:Story,e:Event,frame:f64,th:Theme)->ParticlePaint {
+    let w=particle_weights(s,e,frame,"palette",palette_slot(s.charts[e.art-1].palette),28.0)
+    let paint=particle_paint(th,0)
+    let total=unit(w[0])
+    for i in 1..8 {
+        if w[i]<=0.0 { continue }
+        let next=particle_paint(th,i)
+        total+=w[i]
+        let u=(w[i]/total).to_f32()
+        paint=ParticlePaint {page:ui.Color.mix_srgb(paint.page,next.page,u),ink:ui.Color.mix_srgb(paint.ink,next.ink,u),
+            low:ui.Color.mix_srgb(paint.low,next.low,u),high:ui.Color.mix_srgb(paint.high,next.high,u)}
+    }
+    // Across a light/dark change the interpolated ink can meet the ground.
+    if contrast(paint.ink,paint.page)<4.5 {
+        paint.ink=ui.Color.from_rgb(if luminance(paint.page)>0.179 {0u32} else {0xffffffu32},1.0)
+    }
+    paint
 }
 
 /// Give the outgoing label a full fade before the incoming label takes its place.
@@ -97,36 +151,56 @@ priv fn particle_label(weight:f64)->f64 {
 
 priv fn particle_card(s:Story,p:Page,e:Event,key:str,g:f64,mut view:ui.View<bloodshot.PreviewMsg>,mut stage:bloodshot.Stage) {
     let chart=s.charts[e.art-1]
-    let th=p.th
+    let th=p.th.clone()
     let count=chart.bands.len()
     let born=e.frame.to_f64()
     // Bloodshot clips the layer to its backing canvas before Pulse scales
     // it. Leave room for the legend descenders on 1080-high stages.
     let lift=if stage.canvas.h<1200.0 {54.0f64} else {0.0f64}
     let beat=1800.0/(if s.bpm==0 {120u64} else {s.bpm}).to_f64()
-    let shape:[f64;6]=[0.0;6]
-    let glyph:[f64;6]=[0.0;6]
-    let focus:[f64;6]=[0.0;6]
-    let selected=0.0f64
-    let color=particle_color(th,palette_slot(chart.palette))
-    shape[shape_slot(chart.shape)]=1.0
-    glyph[glyph_slot(chart.glyph)]=1.0
-    if chart.selected is .Some(i) { focus[i]=1.0; selected=1.0 }
-    // Recompute from absolute time. Interrupted cues start at the live mixture,
-    // including nonsequential stills and fractional shutter samples.
+    let shape=particle_weights(s,e,p.frame,"morph",shape_slot(chart.shape),MORPH_RATE)
+    let glyph=particle_weights(s,e,p.frame,"glyph",glyph_slot(chart.glyph),46.0)
+    let initial=if chart.selected is .Some(i) {i+1} else {0u64}
+    let focus=particle_weights(s,e,p.frame,"focus",initial,23.0)
+    let selected=1.0-focus[0]
+    // Integrate the flow weight so a late switch never multiplies the
+    // entire film clock by a rapidly changing spring. The antiderivative
+    // of 1 - (1+t) exp(-t) from zero is t - 2 + (t+2) exp(-t).
+    let flowing=chart.shape==.Flow
+    let flow_frames=if flowing {p.frame-born} else {0.0f64}
+    let ao=true
     for cue in s.events {
         if cue.frame.to_f64()>p.frame { break }
         if cue.owner==0 || s.events[cue.owner-1].line!=e.line { continue }
-        let u=ease(p.frame,cue.frame.to_f64(),std.f64.clamp(beat,10.0,12.0))
-        if cue.kind=="morph" { toward(mut shape,cue.target,u) }
-        if cue.kind=="glyph" { toward(mut glyph,cue.target,u) }
-        if cue.kind=="palette" { color=ui.Color.mix_srgb(color,particle_color(th,cue.target),u.to_f32()) }
-        if cue.kind=="focus" {
-            toward(mut focus,if cue.target==0 {6u64} else {cue.target-1},u)
-            selected=std.f64.lerp(selected,if cue.target==0 {0.0} else {1.0},u)
+        if cue.kind=="ao" { ao=cue.target==1 }
+        if cue.kind=="morph" {
+            let next=cue.target==shape_slot(.Flow)
+            if next==flowing { continue }
+            let t=MORPH_RATE*(p.frame-cue.frame.to_f64())/30.0
+            let integral=(t-2.0+(t+2.0)*std.f64.exp(0.0-t))*30.0/MORPH_RATE
+            flow_frames+=if next {integral} else {0.0-integral}
+            flowing=next
         }
     }
+    let paint=if p.particle_paint is .Some(colors) {colors} else {chart_paint(s,e,p.frame,th)}
     let gain=g*ease(p.frame+1.0,born,6.0)
+    // Pinned charts can share the stage with another palette. Confine their
+    // ground to their own transformed layer and leave the host page intact.
+    // Keep that layer alive when a spring reaches the host color again.
+    let own_ground=chart.palette!=.Theme
+    if s.staged && !own_ground {
+        for cue in s.events {
+            if cue.kind=="palette" && cue.target!=0 && cue.owner!=0 && s.events[cue.owner-1].line==e.line {
+                own_ground=true
+                break
+            }
+        }
+    }
+    if s.staged && own_ground {
+        slab(mut view,"${key}ground",48.0,128.0-lift,984.0,1000.0,bloodshot.PanelSpec {fill:tint(paint.page,gain)})
+    }
+    th.page=paint.page
+    th.ink=paint.ink
     centred(mut view,mut stage,"${key}title",[e.from.clone()],face(66.0,th.head,fg(th,gain)),176.0-lift)
     // The center of a ring reads the total, or the selected share. Fade
     // it away before a pie or another layout occupies the same space.
@@ -134,32 +208,36 @@ priv fn particle_card(s:Story,p:Page,e:Event,key:str,g:f64,mut view:ui.View<bloo
     for b in chart.bands { sum+=b.total }
     let center=gain*particle_label(shape[0])
     if center>0.0 {
+        // Keep the readout visible long enough to fade between words at
+        // 30 fps. The faster focus spring still controls displacement and light.
+        let labels=particle_weights(s,e,p.frame,"focus",initial,12.0)
         let shown=0u64
-        for i in 0..count { if focus[i]>focus[shown] { shown=i } }
-        let all=1.0-selected>=focus[shown]
-        let caption=if all {"Total"} else {e.data[shown].label.clone()}
-        let value=if all {written(sum,precision(sum))} else {"${written(100.0*chart.bands[shown].share,1)}%"}
-        let opacity=center*particle_label(std.f64.max(1.0-selected,focus[shown]))
+        for i in 1..(count+1) { if labels[i]>labels[shown] { shown=i } }
+        let caption=if shown==0 {"Total"} else {e.data[shown-1].label.clone()}
+        let value=if shown==0 {written(sum,precision(sum))} else {"${written(100.0*chart.bands[shown-1].share,1)}%"}
+        let opacity=center*particle_label(labels[shown])
         let title=face(30.0,th.strong,fg(th,opacity))
         let number=face(64.0,figure_face(th.head),fg(th,opacity))
         put(mut view,mut stage,"${key}center",caption,MID-std.f64.min(190.0,wide(caption,title))*0.5,550.0-lift,190.0,title)
         put(mut view,mut stage,"${key}share",value,MID-std.f64.min(214.0,wide(value,number))*0.5,592.0-lift,214.0,number)
     }
     let width=888.0/count.to_f64()
-    let base=bloodshot.gpu.CustomParams.zero().set(2,(p.frame/beat).to_f32())
+    // Pack series metadata and focus together, leaving a full RGB slot for the rim ink.
+    let base=bloodshot.gpu.CustomParams.zero().set(7,packed(paint.ink)).set(2,(p.frame/beat).to_f32())
         .set(3,triple(shape,0)).set(4,triple(shape,3)).set(5,triple(glyph,0)).set(6,triple(glyph,3))
     for i in 0..count {
         let b=chart.bands[i]
-        let lit=focus[i]
+        let lit=focus[i+1]
         let strength=gain*(1.0-0.69*(selected-lit))
         let level=i.to_f64()/(count-1).to_f64()
-        let hue=ui.Color.mix_srgb(color,th.ink,(0.8*level*(1.0-lit)*(1.0-shape[4])).to_f32())
+        let hue=ui.Color.mix_srgb(paint.high,paint.low,(level*(1.0-lit)*(1.0-shape[4])).to_f32())
         let enter=spring(p.frame+1.0,born+1.2*i.to_f64(),th)
-        let params=base.set(0,packed(hue)).set(1,strength.to_f32())
-            .set(7,(100*i+10*count+b.heat.len()).to_f32()).set(8,b.start.to_f32())
+        let params=base.set(0,packed(hue)).set(1,(flow_frames/beat).to_f32())
+            .set(8,b.start.to_f32())
             .set(9,b.share.to_f32()).set(10,b.height.to_f32()).set(11,b.destination.to_f32())
-            .set(12,heat_cells(b,0)).set(13,heat_cells(b,4)).set(14,enter.to_f32()).set(15,lit.to_f32())
-        stage.shader(ui.Rect.new(66.0,(264.0-lift).to_f32(),948.0,688.0),bloodshot.gpu.ShaderKind.custom(p.particle_id,params.raw()),(p.frame/30.0).to_f32(),1.0)
+            .set(12,heat_cells(b,0)).set(13,heat_cells(b,4)).set(14,enter.to_f32())
+            .set(15,(if ao {1.0f32} else {-1.0f32})*((100*i+10*count+b.heat.len()).to_f32()+0.5*lit.to_f32()))
+        stage.shader(ui.Rect.new(66.0,(264.0-lift).to_f32(),948.0,688.0),bloodshot.gpu.ShaderKind.custom(p.particle_id,params.raw()),(p.frame/30.0).to_f32(),strength.to_f32())
         let x=96.0+width*i.to_f64()
         let size=std.f64.min(54.0,width*0.25)
         if shape[4]>0.0 {
@@ -168,7 +246,7 @@ priv fn particle_card(s:Story,p:Page,e:Event,key:str,g:f64,mut view:ui.View<bloo
             put(mut view,mut stage,"${key}row$i",e.data[i].label,104.0,y,130.0,label)
         }
         let value=written(b.total,precision(b.total))
-        let text=face(size,figure_face(th.head),clear_ink(hue,th.page,size,gain))
+        let text=face(size,figure_face(th.head),tint(legible(hue,th.page,th.ink),gain))
         let name=face(31.0,th.strong,fg(th,gain))
         slab(mut view,"${key}rule$i",x+8.0,963.0-lift,width-16.0,5.0+5.0*lit,bloodshot.PanelSpec {fill:tint(hue,strength)})
         put(mut view,mut stage,"${key}label$i",e.data[i].label,x+8.0,988.0-lift,width-16.0,name)

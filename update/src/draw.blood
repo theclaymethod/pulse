@@ -13,7 +13,7 @@ priv struct Word { text: str, hot: bool }
 /// and its body are, how far the body has still to travel into place, the y its body may reach
 /// down to, how far the accent color has flooded the page, and the frames at which its items arrive.
 priv struct Page {
-    particle_id:u32 = 0u32,
+    particle_id:u32 = 0u32, particle_paint:Option<ParticlePaint> = .None,
     frame: f64, since: f64, until: f64, rest: f64, gain: f64, body: f64, lift: f64, shift: f64, floor: f64, flood: f64,
     th: Theme, beats: Vec<f64>, theme_gain:f64, print: Print = Print {}, stage_s: f64 = 1.0, stage_tx: f64 = 0.0, stage_ty: f64 = 0.0, wide: bool = false,
 }
@@ -1873,6 +1873,13 @@ impl bloodshot.Painter for Screen {
         if layout=="kinetic" {
             if card.kind=="stamp" { flood=ease(frame,card.frame.to_f64(),7.0)*leave*(if after>0.0 {ease(after-frame,0.0,4.0)} else {1.0}) }
         }
+        let paint:Option<ParticlePaint> = .None
+        if card.kind=="pchart" && !sc.story.staged {
+            let colors=chart_paint(sc.story,card,frame,th)
+            th.page=colors.page
+            th.ink=colors.ink
+            paint=.Some(colors)
+        }
         let cw: f64 = stage.canvas.w.to_f64()
         let ch: f64 = stage.canvas.h.to_f64()
         let is_wide: bool = cw>ch
@@ -1884,7 +1891,7 @@ impl bloodshot.Painter for Screen {
         let cap_w: f64 = if is_wide {1440.0} else {920.0}
         let src_y: f64 = if ch<1200.0 {1024.0} else if ch>1600.0 {1810.0} else {1368.0}
         let foot: f64 = if ch<1200.0 {if sc.captions {890.0} else {1010.0}} else if ch>1600.0 {if sc.captions {1490.0} else {1760.0}} else {if sc.captions {1130.0} else {1330.0}}
-        let p=Page {particle_id:sc.fx.particle_id,frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
+        let p=Page {particle_id:sc.fx.particle_id,particle_paint:paint,frame,since:since.to_f64(),until:if next.is_empty() {sc.story.frames.to_f64()} else {until.to_f64()},
             rest:settle(frame,sc.story.frames.to_f64()-16.0,10.0),gain:gain*theme_gain,body:enter*leave*theme_gain,lift:0.0,shift,theme_gain,
             floor:if sc.captions {if footed {940.0} else {1130.0}} else if footed {1050.0} else {1330.0},flood,th:th.clone(),beats:move beats,stage_s,stage_tx,stage_ty,wide:is_wide}
         let dye=ui.Color.mix_srgb(th.page,th.accent,flood.to_f32())

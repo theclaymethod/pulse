@@ -387,11 +387,14 @@ end 165
 
 - Write `pchart SHAPE [GLYPH] [PALETTE] | Optional title | Name: 12,8 | Other: 6,10`. The defaults are `dots` and `theme`. Give 2 to 6 distinct names and 1 to 8 samples per name, with equal row lengths. Use numbers between 0 and 999999 and at least one positive sample. The legend shows row totals.
 - `morph ring` and `morph pie` divide the total clockwise from the top. `morph bars` compares row totals against the largest. `morph flow` takes rows from input order on the left to largest first on the right. Ties keep their input order. `morph heatmap` puts the first row at the top and the first sample on the left. Intensity follows the sample relative to the largest cell.
-- `glyph dots`, `slots`, `ascii`, `diamonds`, `crosses` or `hex` changes the marks. `palette theme` follows Bleed, using Blood Red for the blood and bloodshot modes. Force a ramp with `palette emerald` or `palette blood`. The page, text and motion still follow the theme.
+- `glyph dots`, `slots`, `ascii`, `diamonds`, `crosses` or `hex` changes the marks.
+- Choose `palette emerald`, `blood`, `amber`, `slate`, `blueprint`, `paper` or `vox` for Tally's ground, ink and accent ramp. The typefaces still come from Bleed. Pinned charts keep their own ground. Use `palette theme` to return to the film's colors.
+- Neural lighting starts on. Write `ao off` on the chart's opening beat for flat marks, then `ao on` to restore the shadows and rim light. These switches also accept a pin, such as `ao sales off`. Pulse evaluates Tally's 368-byte radiance and 384-byte occlusion models in Metal at each covered mark. The lighting changes neither the data nor the glyph mask.
+- A new `morph`, `glyph`, `palette` or `focus` cue redirects a critically damped spring. The chart keeps moving through an interruption. Sampling a frame directly gives the same result as playing up to it.
 - `focus Web`, `focus 2` and `focus all` move or release the light. To address a pinned chart, write `keep sales` after it and include the ID, as in `glyph sales slots` or `focus sales Web`.
 - `b0` starts at frame zero. Each `bN` cue rounds independently to the nearest frame on the score grid, so fractional beat lengths never accumulate drift. You can mix beat addresses and frames in order. End with `end FRAME`. In a narration-timed script omit all addresses and `end`, as usual.
 
-[The showcase](explainers/particle-charts.pulse) uses one week of example orders and all six glyphs. Run `bin/pulse update update/explainers/particle-charts.pulse --theme update/themes/update.bleed#Signal -o out/orders.mp4` to render it.
+[The Tally showcase](explainers/tally.pulse) switches the lighting on during the first ring and visits all seven palettes in 15 seconds. [The original showcase](explainers/particle-charts.pulse) uses one week of example orders and all six glyphs. Run `bin/pulse update update/explainers/particle-charts.pulse --theme update/themes/update.bleed#Signal -o out/orders.mp4` to render it.
 
 #### From Blood
 

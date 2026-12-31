@@ -445,7 +445,7 @@ priv fn loop_state(mut s:Story,mut e:Event,mut parts:Vec<str>) fails { Issue } {
     }
 }
 
-pub const CONTROLS:str="keep move focus accumulate morph glyph palette"
+pub const CONTROLS:str="keep move focus accumulate morph glyph palette ao"
 pub fn picture(kind:str)->bool {
     CARDS.split(" ").contains(kind) || "goal change mechanism criterion limit decision headline proof before".split(" ").contains(kind)
 }
@@ -479,7 +479,7 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
     }
     // The current particle card needs no pin. An explicit named pin still wins.
     if current!=0 && s.events[current-1].kind=="pchart" && s.events[current-1].release==0 && (w.len()==3 || bound==0) &&
-        "morph glyph palette focus".split(" ").contains(e.kind) {
+        "morph glyph palette ao focus".split(" ").contains(e.kind) {
         bound=current
         implicit=true
     }
@@ -487,11 +487,12 @@ priv fn stage_command(mut s:Story,mut e:Event,w:Vec<str>) fails { Issue } {
     e.owner=bound
     let card=s.events[bound-1]
     let arg=if implicit {2u64} else {3u64}
-    if "morph glyph palette".split(" ").contains(e.kind) {
+    if "morph glyph palette ao".split(" ").contains(e.kind) {
         if card.kind!="pchart" || w.len()!=arg+1 { fail Issue {line,detail:"Write ${e.kind} [ID] VALUE after a pchart"} }
         e.to=w[arg].clone()
         if e.kind=="morph" { e.target=option_index(e.to,SHAPES,line)? }
         if e.kind=="glyph" { e.target=option_index(e.to,GLYPHS,line)? }
+        if e.kind=="ao" { e.target=option_index(e.to,"off on",line)? }
         if e.kind=="palette" { e.target=option_index(e.to,PALETTES,line)? }
     } else if e.kind=="move" {
         if w.len()!=4 || !"top bottom left right center corner clear".split(" ").contains(w[3]) {

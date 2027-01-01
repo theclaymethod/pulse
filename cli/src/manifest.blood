@@ -1,0 +1,452 @@
+namespace pulse_cli
+
+const MANIFEST_HELP: str = r#"usage: pulse manifest verify <PROJECT|MANIFEST.yaml> [--next vN] [--strict]
+
+Enforce SHA-256 asset pins, Blood-only compositing on the active cut script,
+WebGPU determinism (webgl_contexts == 0), hero shots, and version progression.
+"#
+
+const INGEST_HELP: str = r#"usage: pulse ingest <RIG_DIR> [--manifest MANIFEST.yaml --write] [--prefix NAME] [--emit-evidence FILE.json]
+
+Verify deterministic WebGPU rig captures (Relic examples/cinema/capture.mjs clips.json
+or launch/relic/capture.mjs capture.json) and plug them into MANIFEST.yaml or Pulse essays.
+
+Enforced guardrails (hard-fail):
+  - webgl_contexts == 0 on every clip
+  - deterministic seed + positive dimensions/fps/frames
+  - 64-hex SHA-256 of every MP4 matches its receipt on disk
+  - CREDITS.md and LICENSE exist when attribution is declared
+"#
+
+priv fn is_hex64(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..64 {
+        let b = s.byte(i)
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn has_ffmpeg_compositing(text: str) -> bool {
+    text.contains("-filter_complex") || text.contains("filter_complex") || text.contains("ffmpeg ") || text.contains("'ffmpeg'") || text.contains("\"ffmpeg\"")
+}
+
+priv fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    let digest = std.crypto.sha256(bytes.view_of())
+    let hex_chars: [u8; 16] = ['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f']
+    let out = std.bytes.Bytes.with_capacity(64)
+    for b in digest {
+        out.push_byte(hex_chars[(b / 16u8).to_u64()])
+        out.push_byte(hex_chars[(b % 16u8).to_u64()])
+    }
+    try { out.to_str()? } catch { _ => "" }
+}
+
+priv fn object_keys(v: view std.json.Value) -> Vec<str> {
+    let out = Vec.new<str>()
+    if v is std.json.Value.Object { keys, .. } {
+        for i in 0..keys.len() { out.push(keys[i].clone()) }
+    }
+    out
+}
+
+priv fn parse_version_num(v: str) -> Option<u64> {
+    if !v.starts_with("v") || v.len() < 2 { return .None }
+    let rest = v[1..v.len()].clone()
+    if rest.starts_with("0") { return .None }
+    try { .Some(std.num.parse_u64(rest)?) } catch { _ => .None }
+}
+
+priv fn verify_pin_group(root: str, group: view std.json.Value, group_name: str, active_edit_key: str, strict: bool) -> Option<u64>
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let keys = object_keys(group)
+    if keys.is_empty() {
+        std.sys.Stdio.eprintln("pulse manifest: empty section '$group_name'")
+        return .None
+    }
+    let count: u64 = 0
+    for key in keys {
+        let .Some(entry) = group.get_view(key) else { continue }
+        let .Some(rel) = json_str(entry, "path") else {
+            std.sys.Stdio.eprintln("pulse manifest: $group_name.$key missing path")
+            return .None
+        }
+        if rel.starts_with("http://") || rel.starts_with("https://") {
+            std.sys.Stdio.eprintln("pulse manifest: non-deterministic remote URL rejected for $group_name.$key: $rel")
+            return .None
+        }
+        let .Some(want) = json_str(entry, "sha256") else {
+            std.sys.Stdio.eprintln("pulse manifest: $group_name.$key missing sha256 pin")
+            return .None
+        }
+        if !is_hex64(want) {
+            std.sys.Stdio.eprintln("pulse manifest: $group_name.$key has invalid sha256 (expected 64 lowercase hex chars)")
+            return .None
+        }
+        let full = if rel.starts_with("/") { rel.clone() } else { std.path.join(root, rel) }
+        if !std.sys.Fs.exists(full)? {
+            std.sys.Stdio.eprintln("pulse manifest: missing file for $group_name.$key: $rel")
+            return .None
+        }
+        let got = sha256_file(full)?
+        if got != want {
+            std.sys.Stdio.eprintln("pulse manifest: pin mismatch on $group_name.$key ($rel)\n  want: $want\n  got:  $got")
+            return .None
+        }
+        // Enforce Blood-only compositing on the active edit script (and all non-legacy scripts under --strict).
+        let is_legacy = if entry.get_view("legacy") is .Some(lv) { lv.as_bool() ?? false } else { false }
+        let is_script = rel.ends_with(".sh") || rel.ends_with(".mjs") || rel.ends_with(".js") || rel.ends_with(".py")
+        if group_name == "rigs" && is_script && !is_legacy && (key == active_edit_key || strict) {
+            let src_text = try { std.sys.Fs.read_text(full)? } catch { _ => "" }
+            if has_ffmpeg_compositing(src_text) {
+                std.sys.Stdio.eprintln("pulse manifest: Blood-only violation: $group_name.$key ($rel) invokes ffmpeg compositing")
+                return .None
+            }
+        }
+        // Enforce WebGPU-only invariant on pinned capture receipts.
+        if rel.ends_with(".json") {
+            let src_text = try { std.sys.Fs.read_text(full)? } catch { _ => "" }
+            if src_text.contains("webgl_contexts") {
+                if try { std.json.Value.parse(src_text)? } is .Ok(j) {
+                    if json_u64(j, "webgl_contexts") is .Some(wc) && wc != 0 {
+                        std.sys.Stdio.eprintln("pulse manifest: WebGPU violation in $group_name.$key ($rel): webgl_contexts=$wc")
+                        return .None
+                    }
+                }
+            }
+        }
+        count += 1
+    }
+    .Some(count)
+}
+
+fn manifest_cmd(root: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if flag(args, "--help") || flag(args, "-h") || args.len() < 3 || args[1] != "verify" {
+        std.sys.Stdio.write_out(MANIFEST_HELP)?
+        return if flag(args, "--help") || flag(args, "-h") { 0 } else { 2 }
+    }
+    let pos = positionals(args)
+    if pos.len() < 2 {
+        std.sys.Stdio.eprintln("pulse manifest verify: missing PROJECT or MANIFEST.yaml")
+        return 2
+    }
+    let target = pos[1].clone()
+    let file = if target.ends_with(".yaml") || target.ends_with(".yml") || target.ends_with(".json") || target.contains("/") {
+        target.clone()
+    } else {
+        std.path.join(root, "launch/$target/MANIFEST.yaml")
+    }
+    if !std.sys.Fs.exists(file)? {
+        std.sys.Stdio.eprintln("pulse manifest: not found: $file")
+        return 1
+    }
+    let raw = std.sys.Fs.read_text(file)?
+    let doc = try { std.json.Value.parse(raw)? } catch {
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("pulse manifest: invalid JSON-compatible YAML in $file")
+            return 2
+        }
+    }
+    let .Some(project) = json_str(doc, "project") else {
+        std.sys.Stdio.eprintln("pulse manifest: missing project field in $file")
+        return 1
+    }
+    let .Some(latest) = json_str(doc, "latest") else {
+        std.sys.Stdio.eprintln("pulse manifest: missing latest field in $file")
+        return 1
+    }
+    let .Some(versions) = doc.get_view("versions") else {
+        std.sys.Stdio.eprintln("pulse manifest: missing versions section in $file")
+        return 1
+    }
+    if versions.get_view(latest).is_none() {
+        std.sys.Stdio.eprintln("pulse manifest: latest '$latest' not found in versions")
+        return 1
+    }
+    let .Some(heroes_val) = doc.get_view("heroes") else {
+        std.sys.Stdio.eprintln("pulse manifest: missing heroes list in $file")
+        return 1
+    }
+    if heroes_val.len() == 0 {
+        std.sys.Stdio.eprintln("pulse manifest: heroes list is empty")
+        return 1
+    }
+    let heroes = Vec.new<str>()
+    for i in 0..heroes_val.len() {
+        if heroes_val.at_view(i) is .Some(h) && h.as_str() is .Some(s) && !s.trim().is_empty() {
+            heroes.push(s.clone())
+        } else {
+            std.sys.Stdio.eprintln("pulse manifest: invalid hero entry at index $i")
+            return 1
+        }
+    }
+
+    let next_opt = option(args, "--next", "--next")
+    let dest = ""
+    if next_opt is .Some(next_v) {
+        let .Some(next_n) = parse_version_num(next_v) else {
+            std.sys.Stdio.eprintln("pulse manifest: --next must match vN (e.g. v10), got '$next_v'")
+            return 2
+        }
+        for old in object_keys(versions) {
+            let .Some(old_n) = parse_version_num(old) else {
+                std.sys.Stdio.eprintln("pulse manifest: invalid saved version '$old'")
+                return 1
+            }
+            if next_n <= old_n {
+                std.sys.Stdio.eprintln("pulse manifest: choose a fresh version above $old (got $next_v)")
+                return 1
+            }
+        }
+        dest = "out/$project/$next_v"
+        let full_dest = std.path.join(root, dest)
+        if std.sys.Fs.exists(full_dest)? {
+            std.sys.Stdio.eprintln("pulse manifest: destination already exists: $dest")
+            return 1
+        }
+    }
+
+    let strict = flag(args, "--strict")
+    let active_edit_key = "${latest}Edit"
+    let total: u64 = 0
+    for section_name in ["rigs", "score", "versions"] {
+        let .Some(group) = doc.get_view(section_name) else {
+            std.sys.Stdio.eprintln("pulse manifest: missing section '$section_name'")
+            return 1
+        }
+        let .Some(n) = verify_pin_group(root, group, section_name, active_edit_key, strict)? else { return 1 }
+        total += n
+    }
+    if doc.get_view("clips") is .Some(clips_group) {
+        let .Some(n) = verify_pin_group(root, clips_group, "clips", active_edit_key, strict)? else { return 1 }
+        total += n
+    }
+
+    let ref_path = if versions.get_view(latest) is .Some(lv) { json_str(lv, "path") ?? "" } else { "" }
+    std.sys.Stdio.write_out("ok=1 project=$project latest=$latest pins=$total\n")?
+    std.sys.Stdio.write_out("Reference: $ref_path\nKeep: ${std.text.join(heroes, ", ")}\n")?
+    if !dest.is_empty() {
+        std.sys.Stdio.write_out("New destination: $dest\n")?
+    }
+    0
+}
+
+struct IngestedClip {
+    key: str,
+    shot: str,
+    scene: str,
+    beat: str,
+    rel_path: str,
+    sha256: str,
+    width: u64,
+    height: u64,
+    fps: u64,
+    frames: u64,
+    seed: u64,
+}
+
+priv fn verify_receipt_entry(
+    root: str,
+    rig_dir: str,
+    prefix: str,
+    item: view std.json.Value,
+    require_seed: bool
+) -> Option<IngestedClip> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let shot = json_str(item, "shot") ?? (json_str(item, "preset") ?? "")
+    let scene = json_str(item, "scene") ?? shot.clone()
+    let beat = json_str(item, "beat") ?? ""
+    let .Some(movie) = json_str(item, "movie") else {
+        std.sys.Stdio.eprintln("pulse ingest: receipt missing movie field")
+        return .None
+    }
+    let .Some(want_sha) = json_str(item, "sha256") else {
+        std.sys.Stdio.eprintln("pulse ingest: receipt for $movie missing sha256")
+        return .None
+    }
+    if !is_hex64(want_sha) {
+        std.sys.Stdio.eprintln("pulse ingest: receipt for $movie has invalid sha256")
+        return .None
+    }
+    let webgl = json_u64(item, "webgl_contexts") ?? 999
+    if webgl != 0 {
+        std.sys.Stdio.eprintln("pulse ingest: $movie failed WebGPU invariant (webgl_contexts=$webgl)")
+        return .None
+    }
+    let seed = json_u64(item, "seed") ?? 0
+    if require_seed && item.get_view("seed").is_none() {
+        std.sys.Stdio.eprintln("pulse ingest: $movie missing deterministic seed in receipt")
+        return .None
+    }
+    let w = json_u64(item, "width") ?? 0
+    let h = json_u64(item, "height") ?? 0
+    if (w == 0 || h == 0) && item.get_view("size") is .Some(sz) && sz.len() == 2 {
+        if sz.at_view(0) is .Some(v0) { w = v0.as_u64() ?? 0 }
+        if sz.at_view(1) is .Some(v1) { h = v1.as_u64() ?? 0 }
+    }
+    let fps = json_u64(item, "fps") ?? 0
+    let frames = json_u64(item, "frames") ?? 0
+    if w == 0 || h == 0 || fps == 0 || frames == 0 {
+        std.sys.Stdio.eprintln("pulse ingest: $movie missing valid video metadata (${w}x${h}@${fps} frames=$frames)")
+        return .None
+    }
+    let full = std.path.join(rig_dir, movie)
+    if !std.sys.Fs.exists(full)? {
+        std.sys.Stdio.eprintln("pulse ingest: missing movie file $full")
+        return .None
+    }
+    let got_sha = sha256_file(full)?
+    if got_sha != want_sha {
+        std.sys.Stdio.eprintln("pulse ingest: SHA-256 mismatch for $full\n  want: $want_sha\n  got:  $got_sha")
+        return .None
+    }
+    if json_str(item, "attribution") is .Some(attr) && !attr.is_empty() {
+        for req_file in ["CREDITS.md", "LICENSE"] {
+            let p = std.path.join(rig_dir, req_file)
+            if !std.sys.Fs.exists(p)? {
+                std.sys.Stdio.eprintln("pulse ingest: $movie declares attribution but $req_file is missing in $rig_dir")
+                return .None
+            }
+        }
+    }
+    let abs_movie = std.sys.Fs.resolve(full)?
+    let abs_root = std.sys.Fs.resolve(root)?
+    let rel = std.path.relative(abs_root, abs_movie)
+    let stem = if shot.is_empty() { stem_path(movie) } else { shot.clone() }
+    let key = if prefix.is_empty() { stem.clone() } else { "${prefix}_$stem" }
+    .Some(IngestedClip {
+        key,
+        shot: stem,
+        scene,
+        beat,
+        rel_path: rel,
+        sha256: got_sha,
+        width: w,
+        height: h,
+        fps,
+        frames,
+        seed,
+    })
+}
+
+fn ingest_cmd(root: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if flag(args, "--help") || flag(args, "-h") || args.len() < 2 {
+        std.sys.Stdio.write_out(INGEST_HELP)?
+        return if flag(args, "--help") || flag(args, "-h") { 0 } else { 2 }
+    }
+    let pos = positionals(args)
+    if pos.is_empty() {
+        std.sys.Stdio.eprintln("pulse ingest: missing RIG_DIR")
+        return 2
+    }
+    let rig_dir = pos[0].clone()
+    let prefix = option(args, "--prefix", "--prefix") ?? "rig"
+    let clips_path = std.path.join(rig_dir, "clips.json")
+    let capture_path = std.path.join(rig_dir, "capture.json")
+
+    let ingested = Vec.new<IngestedClip>()
+    if std.sys.Fs.exists(clips_path)? {
+        let raw = std.sys.Fs.read_text(clips_path)?
+        let arr = try { std.json.Value.parse(raw)? } catch {
+            std.json.Bad { .. } => {
+                std.sys.Stdio.eprintln("pulse ingest: invalid JSON in $clips_path")
+                return 2
+            }
+        }
+        if arr.len() == 0 {
+            std.sys.Stdio.eprintln("pulse ingest: $clips_path has 0 clips")
+            return 1
+        }
+        for i in 0..arr.len() {
+            let .Some(item) = arr.at_view(i) else { continue }
+            let .Some(clip) = verify_receipt_entry(root, rig_dir, prefix, item, true)? else { return 1 }
+            ingested.push(clip)
+        }
+    } else if std.sys.Fs.exists(capture_path)? {
+        let raw = std.sys.Fs.read_text(capture_path)?
+        let obj = try { std.json.Value.parse(raw)? } catch {
+            std.json.Bad { .. } => {
+                std.sys.Stdio.eprintln("pulse ingest: invalid JSON in $capture_path")
+                return 2
+            }
+        }
+        let .Some(clip) = verify_receipt_entry(root, rig_dir, prefix, obj, false)? else { return 1 }
+        ingested.push(clip)
+    } else {
+        std.sys.Stdio.eprintln("pulse ingest: expected clips.json or capture.json in $rig_dir")
+        return 1
+    }
+
+    if option(args, "--manifest", "--manifest") is .Some(mpath) {
+        if flag(args, "--write") {
+            let raw = std.sys.Fs.read_text(mpath)?
+            let doc = try { std.json.Value.parse(raw)? } catch {
+                std.json.Bad { .. } => {
+                    std.sys.Stdio.eprintln("pulse ingest: invalid JSON in manifest $mpath")
+                    return 2
+                }
+            }
+            if doc.get_view("rigs").is_none() {
+                std.sys.Stdio.eprintln("pulse ingest: manifest $mpath has no rigs object")
+                return 1
+            }
+            // Insert new pins right before the closing brace of "rigs" using JSON round-trip.
+            let insert_entries = Vec.new<str>()
+            for c in ingested {
+                insert_entries.push(
+                    "    ${std.json.encode(c.key)}: {\n      \"path\": ${std.json.encode(c.rel_path)},\n      \"sha256\": ${std.json.encode(c.sha256)}\n    }"
+                )
+            }
+            // Rebuild top-level JSON cleanly by parsing and patching the rigs block in formatted text.
+            let pretty = try { std.json.format_pretty(raw)? } catch { _ => raw.clone() }
+            let marker = "\"rigs\": {"
+            let pos_rigs = try { pretty.find(marker)? } catch {
+                _ => {
+                    std.sys.Stdio.eprintln("pulse ingest: could not locate rigs block in $mpath")
+                    return 1
+                }
+            }
+            let head = pretty[0..pos_rigs + marker.len()].clone()
+            let tail = pretty[pos_rigs + marker.len()..pretty.len()].clone()
+            let sep = if tail.trim().starts_with("}") { "\n" } else { ",\n" }
+            let updated = "$head\n${std.text.join(insert_entries, ",\n")}$sep$tail"
+            // Validate resulting JSON before writing.
+            let _ = try { std.json.Value.parse(updated)? } catch {
+                std.json.Bad { .. } => {
+                    std.sys.Stdio.eprintln("pulse ingest: internal JSON formatting error for $mpath")
+                    return 1
+                }
+            }
+            let formatted = try { std.json.format_pretty(updated)? } catch { _ => updated }
+            std.sys.write_text(mpath, "$formatted\n")?
+            std.sys.Stdio.write_out("Pinned ${ingested.len()} rig clips into $mpath\n")?
+        }
+    }
+
+    if option(args, "--emit-evidence", "--emit-evidence") is .Some(ev_path) {
+        let entries = Vec.new<str>()
+        for c in ingested {
+            let id_clean = c.shot.replace("-", "_")
+            entries.push(
+                "${std.json.encode(id_clean)}:{\"frames\":${c.frames},\"fps\":${c.fps},\"width\":${c.width},\"height\":${c.height},\"seed\":${c.seed},\"webgl_contexts\":0,\"sha256\":${std.json.encode(c.sha256)},\"path\":${std.json.encode(c.rel_path)}}"
+            )
+        }
+        let ev_json = "{\"source\":${std.json.encode(rig_dir)},\"webgl_contexts\":0,\"clips\":{${std.text.join(entries, ",")}}}\n"
+        let pretty_ev = try { std.json.format_pretty(ev_json)? } catch { _ => ev_json }
+        let ev_parent = parent_of(ev_path)
+        if !ev_parent.is_empty() && ev_parent != "." && !std.sys.Fs.exists(ev_parent)? {
+            std.sys.Fs.make_dir_all(ev_parent)?
+        }
+        std.sys.write_text(ev_path, "$pretty_ev\n")?
+        std.sys.Stdio.write_out("Wrote Pulse evidence metrics to $ev_path\n")?
+    }
+
+    std.sys.Stdio.write_out("ok=1 ingested=${ingested.len()} webgl_contexts=0\n")?
+    for c in ingested {
+        std.sys.Stdio.write_out("  ${c.key}: ${c.rel_path} (${c.width}x${c.height}@${c.fps} frames=${c.frames} sha256=${c.sha256})\n")?
+    }
+    0
+}

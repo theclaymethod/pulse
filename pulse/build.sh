@@ -6,6 +6,7 @@ if [ -z "${BLOODSHOT_SDK:-}" ]; then
   BLOODSHOT_SDK="$PWD/.build/stack/$pin/sdk"
 fi
 sdk=$BLOODSHOT_SDK
+[ -d "$sdk/pkg" ] || { echo "Run $sdk/scripts/install-toolchain.sh to install Blood and the SDK package snapshot" >&2; exit 1; }
 [ -x "$sdk/scripts/bloodshot" ] || { echo 'Set BLOODSHOT_SDK to a configured Bloodshot SDK' >&2; exit 1; }
 if [ -z "${BLOOD_BIN:-}" ]; then
   version=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' stack.lock.json)
@@ -18,18 +19,14 @@ mkdir -p .build
 export BLOOD_CACHE_DIR="${PULSE_BUILD_CACHE:-$PWD/.build/cache}"
 mkdir -p "$BLOOD_CACHE_DIR"
 tmp=$(mktemp -d "$PWD/.build/sdk.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 git init -q "$tmp"
 for item in src pkg scripts tools workspace.blood; do cp -R "$sdk/$item" "$tmp/"; done
-# Blood 0.0.27/0.0.28 reject spreading a borrowed collision record back into its
-# own vector. Own that record in the disposable SDK copy, keeping the pin intact.
-if "$BLOOD_BIN" --version | grep -qE '^blood 0\.0\.(2[78]|30) '; then
-  export BLOOD_TOOLCHAIN=local
-  file="$tmp/src/verify/visual_text.blood"
-  sed 's/let h = hits\[hi\]$/let h = hits[hi].clone()/' "$file" > "$file.new"
-  mv "$file.new" "$file"
-  (cd "$tmp/src" && "$BLOOD_BIN" pkg add blas >/dev/null)
-fi
+export BLOOD_TOOLCHAIN=local
+(cd "$tmp/src" && "$BLOOD_BIN" pkg add blas >/dev/null)
 ln -s "$(cd "$sdk" && pwd)/.toolchain" "$tmp/.toolchain"
 mkdir -p "$tmp/src/examples/studies"
 # Replace any SDK copy instead of nesting our sources under an existing study.
@@ -38,12 +35,6 @@ source_dir=src
 output=film
 if [ "${1:-}" = --link ]; then
   source_dir="$2/src"
-  if [ -f "$source_dir/grade.blood" ]; then
-    sed '/^    deps: \[/a\
-        Dep { name: "color" }
-' "$tmp/src/package.blood" > "$tmp/src/package.new"
-    mv "$tmp/src/package.new" "$tmp/src/package.blood"
-  fi
   output="$2/program"
 elif [ -f src/syntax.blood ]; then
   output=.build/pulsec
@@ -69,7 +60,7 @@ if [ "${1:-}" = --link ] && [ -f "$2/packages/package.lock" ]; then
   fi
   for pair in $(awk -F'"' '/^ *name:/ { name=$2 } /^ *hash:/ { sub("blake3:","",$2); print name "=" $2 }' "$2/packages/package.lock"); do
     name=${pair%%=*}
-    [ "$name" != color ] || continue
+    case $name in color|xml) continue ;; esac
     from="$store/${pair#*=}"
     [ -f "$from/package.blood" ] || { echo "Package $name is not in $store. Run blood pkg fetch in $2/packages" >&2; exit 1; }
     cp -R "$from" "$tmp/pkg/cards.$name"
@@ -78,7 +69,6 @@ if [ "${1:-}" = --link ] && [ -f "$2/packages/package.lock" ]; then
     sed '/test_deps:/d' "$from/package.blood" > "$tmp/pkg/cards.$name/package.blood"
     members="$members        \"pkg/cards.$name\",\n"
     case $name in
-      xml) ;;
       diff) deps="$deps        Dep { name: \"diff\", allow_ffi: true }\n" ;;
       *) deps="$deps        Dep { name: \"$name\" }\n" ;;
     esac

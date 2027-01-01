@@ -7,7 +7,7 @@ pub struct Ref { id: str, kind: str, label: str }
 pub struct Block { kind: str, text: str }
 
 /// One number per simulation state. An empty id is a parameter that names no ref.
-pub struct Track { id: str, values: Vec<str>, raw: Vec<f64> }
+pub struct Track { id: str, values: Vec<str>, raw: Vec<f64>, budget: f64 = 0.0, budget_text: str = "" }
 
 pub struct Piece { id: str, text: str }
 
@@ -169,6 +169,35 @@ priv fn Ck.parameter(mut c: Ck, prop: Prop, mut beat: Beat) {
     if values.len() == beat.card.rows.len() { beat.tracks.push(Track { id, values, raw }) }
 }
 
+priv fn Ck.budget(mut c: Ck, prop: Prop, mut beat: Beat) {
+    if prop.items.len() != 2 || prop.items[0].kind != "ref" {
+        c.err("E0105", "budget needs a tracked value ref and a positive limit", prop.span, "", "try budget mirror 0.5")
+        return
+    }
+    let .Some(r) = c.use_ref(prop.items[0].text, "value", prop.items[0].span) else { return }
+    let .Some(v) = c.delta_value(prop.items[1], "budget limit") else { return }
+    if v.value <= 0.0 {
+        c.err("E0105", "budget limit must be positive", prop.items[1].span, "", "")
+        return
+    }
+    if v.prov == 1 {
+        for source in v.sources { add_unique(mut beat.evidence, source) }
+        beat.grounded = beat.claims.is_empty()
+    }
+    for i in 0..beat.tracks.len() {
+        if beat.tracks[i].id == r.id {
+            if beat.tracks[i].budget > 0.0 {
+                c.err("E0102", "duplicate budget for `${r.id}`", prop.span, "", "")
+                return
+            }
+            beat.tracks[i].budget = v.value
+            beat.tracks[i].budget_text = v.shown()
+            return
+        }
+    }
+    c.err("E0303", "`${r.id}` is not tracked in this state_sim", prop.items[0].span, "", "add a track ${r.id} (...) line first")
+}
+
 /// Reading matter for the essay and sheet. Video targets never read it.
 pub fn Ck.essay_content(mut c: Ck, stmt: Stmt, mut beat: Beat) needs { std.sys.Fs } fails { std.sys.IoError } {
     for p in stmt.props {
@@ -190,6 +219,7 @@ pub fn Ck.essay_content(mut c: Ck, stmt: Stmt, mut beat: Beat) needs { std.sys.F
     beat.card.set("widget", "state_sim")
     for p in stmt.props { if p.name == "parameter" { c.parameter(p, mut beat) } }
     for p in stmt.props { if p.name == "track" { c.track(p, mut beat) } }
+    for p in stmt.props { if p.name == "budget" { c.budget(p, mut beat) } }
 }
 
 pub fn Ck.unused_refs(mut c: Ck) {

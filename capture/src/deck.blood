@@ -184,7 +184,7 @@ pub fn first_word(n: Node) -> str { if n.words.is_empty() { "" } else { n.words[
 
 pub fn Deck.aspect(d: Deck) -> str {
     for a in ["9:16", "3:4", "4:5", "1:1", "16:9"] {
-        if d.header.contains(a.replace(":", "") ) && d.header.contains("Explainer<${a.replace(":", "")}") { return a }
+        if d.header.contains(a.replace(":", "") ) && d.header.contains("Explainer<${a.replace(":", "")}") { return a.clone() }
     }
     "1:1"
 }

@@ -172,7 +172,8 @@ pub fn keyframe(refs: Vec<Ref>, beat: Beat, step: u64) -> str {
     for k in first..beat.tracks.len() {
         let name = beat.tracks[k].id.clone()
         for r in refs { if r.id == name { name = r.label.clone() } }
-        out.push(", $name ${beat.tracks[k].values[step]}")
+        let cap = if beat.tracks[k].budget > 0.0 { " / ${beat.tracks[k].budget_text}" } else { "" }
+        out.push(", $name ${beat.tracks[k].values[step]}$cap")
     }
     out
 }

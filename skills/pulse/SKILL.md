@@ -5,6 +5,16 @@ description: Author, check, render, rescore, and verify Pulse explainer videos, 
 
 # Pulse
 
+## Rendering policy
+
+Use the Blood renderer through `bin/pulse` or Bloodshot for every film, cut, composite, overlay, transition and contact sheet. On macOS select `--backend avfoundation` for film rendering. `bin/pulse` hard-fails on `--backend ffmpeg` by default. Keep timing and layer decisions in Pulse or Blood source. Never run FFmpeg directly, generate filtergraphs, select its backend or hide a call behind a wrapper. Treat historical launch scripts as edit references only.
+
+- **Comparisons (`side-by-side`, `top-bottom`, `wipe`):** use `bin/pulse compare --before A --after B --layout wipe -o out.mp4 --qa`.
+- **Multi-clip cuts, captions & transitions:** use `bin/pulse compose spec.json -o out.mp4 --qa` (compiles directly to Bloodshot Metal/VideoToolbox + `bin/pulse verify`).
+- **Launch guardrails & deterministic rig ingestion:** use `bin/pulse manifest verify PROJECT --next vN` (enforces 64-hex SHA-256 pins, Blood-only active scripts, and `webgl_contexts == 0`) and `bin/pulse ingest RIG_DIR [--manifest MANIFEST.yaml --write] [--emit-evidence FILE.json]`.
+
+If a required operation lacks a native path, implement it in Blood/Bloodshot or report the exact gap and preserve the last verified master. Run `bin/pulse verify` on the result and inspect the picture and sound. Flag remaining internal FFmpeg use in the handoff. Pulse still has legacy capture, rig compositing, audio mixing, mux and verification dependencies. See `delivery/README.md` in the Pulse checkout for migration details.
+
 Plain-text storytelling DSL compiled to native Blood + Metal/Bloodshot video (`1080×1440` portrait default, `30 fps`, zero Python, zero WebGL; **278 tokens** vs. **2,470** for equivalent HTML — **8.9× fewer**, `tiktoken o200k_base`).
 
 ## Workflow

@@ -302,8 +302,8 @@ priv fn atomic_text(path: str, body: str) needs { std.sys.Fs } fails { Fault } {
 /// Capture an externally served WebGPU scene through the same audited browser and encoder.
 pub fn capture_scene(kind: str, url: str, frames: str, target: str, out: str)
     needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
-    if kind != "metropolis" && kind != "singularity" && kind != "vengeance" {
-        fail fault("error: choose metropolis, singularity or vengeance")
+    if kind != "slop-city" && kind != "singularity" && kind != "relic" {
+        fail fault("error: choose slop-city, singularity or relic")
     }
     if !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") {
         fail fault("error: serve the scene on http://127.0.0.1:PORT/")
@@ -342,7 +342,7 @@ priv fn external_frames(mut b: Browser, kind: str, url: str, w: u64, h: u64, vid
           const u = new URL(${quote(url)})
           if (!['localhost', '127.0.0.1'].includes(u.hostname) || u.username || u.password)
             throw Error('Expected a local scene URL')
-          if (${quote(kind)} === 'metropolis') u.searchParams.set('measure', '')
+          if (${quote(kind)} === 'slop-city') u.searchParams.set('measure', '')
           return u.href
         })()
         """)?

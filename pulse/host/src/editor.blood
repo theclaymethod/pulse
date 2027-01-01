@@ -818,6 +818,25 @@ pub fn render_parent(host: Host, scene: J, film: str, args: Vec<str>, work: str)
     let shutter: Vec<str> = ["--shutter-samples", "--shutter-deg", "--shutter-kernel"]
     for key in shutter { if a.has(key) { flags.push(key.clone()); flags.push(a.opt(key)) } }
     let at = if a.has("--at") { a.opt("--at") } else { "f0" }
+    if !still.is_empty() && is_link(still) {
+        fail Fault { message: "--still target must not be a symbolic link: $still" }
+    }
+    let still_requests = Vec.new<(str, str)>()
+    if !stills.is_empty() {
+        while stills.ends_with("/") && stills.len() > 1 { let cut: str = stills[0..stills.len()-1].clone(); stills = move cut }
+        if is_link(stills) { fail Fault { message: "--stills directory must not be a symbolic link: $stills" } }
+        if exists(stills) && !is_dir(stills) { fail Fault { message: "--stills path is not a directory: $stills" } }
+        let total_frames = scene.need("score")?.u_at("frames")
+        for item in at.split(",") {
+            let number = if item.starts_with("f") { item[1..item.len()].clone() } else { item.clone() }
+            if !all_digits(number) { fail Usage { message: "--stills takes comma-separated frames such as --at f12,f60" } }
+            let frame = std.num.parse_u64(number) catch { _ => fail Usage { message: "--stills takes comma-separated frames such as --at f12,f60" } }
+            if frame >= total_frames { fail Usage { message: "Frame f$frame is outside 0..$total_frames" } }
+            let file = "$stills/f$frame.png"
+            if is_link(file) { fail Fault { message: "--stills frame target must not be a symbolic link: $file" } }
+            still_requests.push((item.clone(), move file))
+        }
+    }
     let first = a.opt("--from")
     let end = a.opt("--to")
     let turn = a.opt("--pulse")
@@ -847,13 +866,12 @@ pub fn render_parent(host: Host, scene: J, film: str, args: Vec<str>, work: str)
         for o in options { extra.push(o.clone()) }
         result = project(host, extra)?
     } else {
+        if is_link(stills) { fail Fault { message: "--stills directory must not be a symbolic link: $stills" } }
         make_dirs(stills)?
         let results = Vec.new<J>()
-        for item in at.split(",") {
-            let number = if item.starts_with("f") { item[1..item.len()].clone() } else { item.clone() }
-            if !all_digits(number) { fail Usage { message: "--stills takes comma-separated frames such as --at f12,f60" } }
-            let file = "$stills/f${std.num.parse_u64(number) ?? 0}.png"
-            let extra: Vec<str> = ["still", path.clone(), "--at", item.clone(), "-o", move file]
+        for req in still_requests {
+            if is_link(req.1) { fail Fault { message: "--stills frame target must not be a symbolic link: ${req.1}" } }
+            let extra: Vec<str> = ["still", path.clone(), "--at", req.0.clone(), "-o", req.1.clone()]
             for o in options { extra.push(o.clone()) }
             results.push(project(host, extra)?)
         }

@@ -2,7 +2,7 @@ namespace capture
 
 const USAGE: str = """
     usage: pulsecapture demo capture SCRIPT(.json|.pulse) [-o DIR]
-       pulsecapture capture metropolis|singularity|vengeance URL FRAMES [--target landscape|portrait|square|feed|reel] -o OUT.mp4
+       pulsecapture capture slop-city|singularity|relic URL FRAMES [--target landscape|portrait|square|feed|reel] -o OUT.mp4
        pulsecapture demo inspect CAPTURE_DIR|selectors.json
        pulsecapture check FILE.pulse
        pulsecapture build FILE.pulse --target essay|stage [-o OUT.html]

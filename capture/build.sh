@@ -3,12 +3,14 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 blood=${BLOOD_BIN:-}
-if [ -z "$blood" ]; then
-    for candidate in "${BLOODSHOT_SDK:-/nonexistent}"/.toolchain/*/bin/blood "$here"/../pulse/.build/stack/*/sdk/.toolchain/*/bin/blood; do
-        if [ -x "$candidate" ]; then blood=$candidate; break; fi
-    done
+if [ -z "${blood:-}" ]; then
+    lock="$here/../pulse/stack.lock.json"
+    stack=$(jq -er '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' "$lock")
+    sdk=${BLOODSHOT_SDK:-"$(dirname "$lock")/.build/stack/$stack/sdk"}
+    compiler=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' "$lock")
+    blood="$sdk/.toolchain/blood-$compiler/bin/blood"
 fi
-[ -x "$blood" ] || { echo 'Set BLOOD_BIN or BLOODSHOT_SDK (Blood 0.0.23)' >&2; exit 2; }
+[ -x "$blood" ] || { echo "Missing $blood. Install the pinned SDK toolchain or set BLOOD_BIN." >&2; exit 2; }
 pkg="$here/.build/pkg"
 rm -rf "$pkg"
 mkdir -p "$pkg/src"

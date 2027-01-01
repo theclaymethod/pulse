@@ -6,11 +6,10 @@
   "bloodshot": {
     "repository": "https://github.com/anomalyco/bloodshot",
     "ref": "refs/heads/dev",
-    "revision": "48259814a9def00a0a72f287b1041cd8f30ebab5",
-    "blood": "0.0.23",
-    "bloodRevision": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
-    "cli": "0.0.0-dev-478",
-    "macosArm64ArchiveSha256": "33be6742f148863b7cd27af0da564cd7cc636256616481a29434eb767ed55fb2"
+    "revision": "ac83b8d8954307bd9f9a422d1a8dc7c485c01ee5",
+    "blood": "0.0.30",
+    "bloodRevision": "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",
+    "macosArm64BloodArchiveSha256": "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed"
   },
   "bloodgrip": {
     "repository": "https://github.com/IchoTolotos/bloodgrip",

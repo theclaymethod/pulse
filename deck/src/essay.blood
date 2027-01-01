@@ -24,7 +24,15 @@ priv fn ref_label(refs: Vec<Ref>, id: str) -> str {
 
 priv fn css_vars(tracks: Vec<Track>, step: u64) -> str {
     let out = ""
-    for t in tracks { if !t.id.is_empty() { out.push("--${t.id}:${t.raw[step]};") } }
+    for t in tracks {
+        if !t.id.is_empty() {
+            out.push("--${t.id}:${t.raw[step]};")
+            if t.budget > 0.0 {
+                let pct = t.raw[step] / t.budget * 100.0
+                out.push("--${t.id}-pct:${pct};")
+            }
+        }
+    }
     out
 }
 
@@ -45,7 +53,14 @@ priv fn simulator(refs: Vec<Ref>, beat: Beat) -> str {
         out.push("<dl class=\"readouts\">")
         for k in first..beat.tracks.len() {
             let t = beat.tracks[k].clone()
-            out.push("<div><dt>${ref_span(refs, t.id, esc(ref_label(refs, t.id)))}</dt><dd data-track=\"$k\">${esc(t.values[active - 1])}</dd></div>")
+            let meter = ""
+            if t.budget > 0.0 {
+                let raw_val = t.raw[active - 1]
+                let pct = std.num.clamp(raw_val / t.budget * 100.0, 0.0, 100.0)
+                let over = if raw_val > t.budget { " over" } else { "" }
+                meter = "<div class=\"budget-meter$over\" data-budget-track=\"$k\" data-budget=\"${t.budget}\"><span style=\"width:${pct}%\"></span></div><small class=\"budget-cap\">Budget ${esc(t.budget_text)}</small>"
+            }
+            out.push("<div><dt>${ref_span(refs, t.id, esc(ref_label(refs, t.id)))}</dt><dd data-track=\"$k\">${esc(t.values[active - 1])}</dd>$meter</div>")
         }
         out.push("</dl>\n")
     }
@@ -53,14 +68,19 @@ priv fn simulator(refs: Vec<Ref>, beat: Beat) -> str {
     for i in 0..card.rows.len() {
         let cls = if active == i + 1 { " class=\"active\"" } else { "" }
         let values = Vec.new<str>()
+        let raws = Vec.new<str>()
         let tracked = ""
         for k in 0..beat.tracks.len() {
             let t = beat.tracks[k].clone()
             values.push(esc(t.values[i]))
-            if k >= first { tracked.push(", ${esc(ref_label(refs, t.id))} ${esc(t.values[i])}") }
+            raws.push("${t.raw[i]}")
+            if k >= first {
+                let cap = if t.budget > 0.0 { " / ${esc(t.budget_text)}" } else { "" }
+                tracked.push(", ${esc(ref_label(refs, t.id))} ${esc(t.values[i])}$cap")
+            }
         }
         let prefix = if first == 1 { "<span class=\"param\">${esc(beat.tracks[0].values[i])}</span> " } else { "" }
-        out.push("<li$cls data-vars=\"${css_vars(beat.tracks, i)}\" data-values=\"${std.text.join(values, "|")}\">$prefix${rich(card.rows[i].label)}<span class=\"tracked\">$tracked</span></li>\n")
+        out.push("<li$cls data-vars=\"${css_vars(beat.tracks, i)}\" data-values=\"${std.text.join(values, "|")}\" data-raws=\"${std.text.join(raws, "|")}\">$prefix${rich(card.rows[i].label)}<span class=\"tracked\">$tracked</span></li>\n")
     }
     out.push("</ol>\n</div>\n")
     out
@@ -270,6 +290,10 @@ svg [data-ref].lit,svg [data-ref]:focus-visible{filter:drop-shadow(0 0 3px var(-
 @media (max-width:30rem){.slider{grid-template-columns:1fr auto;gap:.25rem .75rem}.slider input{grid-column:1/-1;grid-row:2}.slider output{grid-column:2;grid-row:1}}
 .readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.75rem;margin:.75rem 0}
 .readouts dd{margin:.15rem 0 0;font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}
+.budget-meter{height:6px;margin:.35rem 0 .2rem;border-radius:999px;background:color-mix(in srgb,var(--rule) 55%,transparent);overflow:hidden}
+.budget-meter>span{display:block;height:100%;background:var(--ok);border-radius:999px;transition:width .18s ease,background-color .18s ease}
+.budget-meter.over>span{background:var(--warn)}
+.budget-cap{display:block;font-size:.78rem;opacity:.75;font-variant-numeric:tabular-nums}
 .states{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.4rem}
 .param{font-variant-numeric:tabular-nums;opacity:.7}
 .timeline-steps button{width:100%;text-align:left;font-weight:inherit;color:inherit}
@@ -409,7 +433,7 @@ gloss.className='gloss';gloss.setAttribute('role','status');body.append(gloss);
 const stage=document.createElement('aside'), article=document.createElement('article');
 stage.className='stage';stage.setAttribute('aria-label','Figure');
 article.append(...cards);root.append(stage,article);
-if(article.querySelector('.sim,.live,.routes'))body.classList.add('staged');
+if(article.querySelector('.sim,.live,.routes,section>.visual video,section>.visual img'))body.classList.add('staged');
 
 let current, staged;
 const cardOf=el=>{
@@ -426,7 +450,7 @@ function apply(holder,i){
   });
   const sim=holder.querySelector('.sim');
   if(!sim)return;
-  const row=rows[i], values=row.dataset.values.split('|');
+  const row=rows[i], values=row.dataset.values.split('|'), raws=(row.dataset.raws||'').split('|');
   holder.dataset.step=i+1;
   for(const pair of row.dataset.vars.split(';').filter(Boolean)){
     const [name,value]=pair.split(':');
@@ -436,7 +460,13 @@ function apply(holder,i){
   range.value=i+1;
   range.setAttribute('aria-valuetext',row.textContent);
   sim.querySelector('output').textContent=sim.hasAttribute('data-param')?values[0]:i+1;
-  for(const cell of sim.querySelectorAll('[data-track]'))cell.textContent=values[Number(cell.dataset.track)]
+  for(const cell of sim.querySelectorAll('[data-track]'))cell.textContent=values[Number(cell.dataset.track)];
+  for(const meter of sim.querySelectorAll('[data-budget-track]')){
+    const k=Number(meter.dataset.budgetTrack), lim=Number(meter.dataset.budget), v=Number(raws[k]||0);
+    const pct=lim>0?Math.max(0,Math.min(100,v/lim*100)):0;
+    meter.classList.toggle('over',lim>0&&v>lim);
+    meter.firstElementChild.style.width=pct+'%'
+  }
 }
 function select(card,i){
   card.dataset.selected=i;

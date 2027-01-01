@@ -18,7 +18,7 @@ Try [the motion graphics library](GRAPHICS.md). In [the typography lesson](films
 
 Start with [the teaching decision](AUTHORING.md). In [the queue](examples/dispatch.pulse), the viewer gets two chances to predict who leaves. In [the wheel comparison](examples/two-pens.pulse), the same question pattern leads to a controlled experiment. Both films use the [same Pulse library](templates/teaching.pulse).
 
-Run from the repository root on macOS with Metal and a configured Bloodshot SDK. The build uses Blood 0.0.23 from the SDK. Set BLOODSHOT_SDK to its absolute directory if the default installation differs. The build uses a temporary SDK copy and writes only inside pulse.
+Run from the repository root on macOS with Metal and a configured Bloodshot SDK. Run `scripts/install-toolchain.sh` inside the pinned Bloodshot checkout to install Blood 0.0.30 and its package snapshot. Set BLOODSHOT_SDK to its absolute directory if the default installation differs. The build uses a temporary SDK copy and writes only inside pulse.
 
 Run `./pulse/pulse --version` after building to compare [the tested source revisions](stack.lock.json) with the local tool paths, CLI versions and SDK compiler pin. The optional Bleed editor CLI in the version report uses `BLEED_CLI`. [Design import](BLEED.md) runs the separate native compiler selected by `PULSE_BLEED_BIN`. Native exports carry a copy of the lock.
 

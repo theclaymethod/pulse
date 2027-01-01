@@ -48,21 +48,21 @@ checkout, then run the matching command from Pulse.
 
 | Scene | Server command |
 | --- | --- |
-| Hemoglobin Metropolis (`blood-vgpu`, with the v3 city pack built) | `python3 bench/metro/drive/serve.py` |
+| Slop City ([Relic](https://github.com/theclaymethod/vengeance) root, with [its materials baked](https://github.com/theclaymethod/vengeance/tree/main/examples/slop-city#set-up)) | `python3 -m http.server 17907 --bind 127.0.0.1` |
 | Singularity (`visual-cstack-singularity`) | `python3 -m http.server 8918 --bind 127.0.0.1` |
-| Vengeance (repository root) | `python3 -m http.server 17907 --bind 127.0.0.1` |
+| Relic (repository root) | `python3 -m http.server 17907 --bind 127.0.0.1` |
 
 ```sh
-bin/pulse capture metropolis 'http://127.0.0.1:8917/?road=rain' 180 -o out/metro.mp4
+bin/pulse capture slop-city 'http://127.0.0.1:17907/examples/slop-city/?road=rain' 180 -o out/slop-city.mp4
 bin/pulse capture singularity http://127.0.0.1:8918/ 180 -o out/disk.mp4
-bin/pulse capture vengeance http://127.0.0.1:17907/examples/fire/ 180 --target portrait -o out/fire.mp4
+bin/pulse capture relic http://127.0.0.1:17907/examples/fire/ 180 --target portrait -o out/fire.mp4
 ```
 
 The count is frames at 60 fps (180 gives three seconds). Default size is
 1920×1080. Capture records the visible viewport including controls, without audio.
-Pulse enables Metropolis measure mode and steps the route at 30 Hz (60 for swing).
+Pulse enables Slop City measure mode and steps the route at 30 Hz (60 for swing).
 Singularity uses the scene's initial camera and advances disk time with `freeze`.
-Vengeance accepts other animated `examples/<name>/` pages that use the main
+Relic accepts other animated `examples/<name>/` pages that use the main
 window's animation frames. Pulse steps those callbacks, `performance.now()` and
 `Date.now()` together. Network requests, timers and workers still use real time.
 

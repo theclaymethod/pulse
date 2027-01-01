@@ -18,11 +18,12 @@ if [ "$(cat $vendor/version 2>/dev/null || true)" != "$version" ]; then
     echo $version > $vendor/version
 fi
 blood=${BLOOD_BIN:-}
-if [ -z "$blood" ]; then
-    stack=$(jq -r '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' ../pulse/stack.lock.json)
-    sdk=${BLOODSHOT_SDK:-"../pulse/.build/stack/$stack/sdk"}
-    [ -d "$sdk" ] || sdk=$HOME/dev/bloodshot
-    blood=$sdk/.toolchain/blood-0.0.23-f3fc22cb0/bin/blood
+if [ -z "${blood:-}" ]; then
+    lock="../pulse/stack.lock.json"
+    stack=$(jq -er '.bloodshot.revision[:7] + "-" + .bleed.revision[:7]' "$lock")
+    sdk=${BLOODSHOT_SDK:-"$(dirname "$lock")/.build/stack/$stack/sdk"}
+    compiler=$(jq -er '.bloodshot.blood + "-" + .bloodshot.bloodRevision[:9]' "$lock")
+    blood="$sdk/.toolchain/blood-$compiler/bin/blood"
 fi
-[ -x "$blood" ] || { echo 'gpu/build.sh: set BLOOD_BIN or BLOODSHOT_SDK (Blood 0.0.23)' >&2; exit 2; }
+[ -x "$blood" ] || { echo "Missing $blood. Install the pinned SDK toolchain or set BLOOD_BIN." >&2; exit 2; }
 "$blood" build pulsegpu.main -o .build/pulsegpu >&2

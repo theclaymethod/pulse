@@ -1,0 +1,346 @@
+{
+  "project": "relic",
+  "rigs": {
+    "cut": {
+      "path": "launch/relic/cut.py",
+      "sha256": "507fe99a0429760115c2b325717b02d1f1f0714d28c97482caad96b6b749e2b6"
+    },
+    "preroll": {
+      "path": "launch/relic/preroll.py",
+      "sha256": "67f6cf682110f9b961d03e7035092ce3143c92b46f3e9daaded5791311e94e96"
+    },
+    "asphaltCapture": {
+      "path": ".scratch/relic/asphalt/open.mp4",
+      "sha256": "243626810dfa00a0a69fb666ee5d0c55ef92e8da896b8e34fa30c400e60ce590"
+    },
+    "v2Edit": {
+      "path": "launch/relic/v2.sh",
+      "sha256": "0efdf7826d5dcef2cea7d37dae6111724d7d618ed03eedc82221a3e3872199fe"
+    },
+    "labels": {
+      "path": "launch/relic/labels.swift",
+      "sha256": "7b8d99827c9b925c2ea32e12c8677cd2b6fc2b13f7342efaf7b8e3d23c3ab609"
+    },
+    "asphaltScene": {
+      "path": ".scratch/relic/asphalt/index.html",
+      "sha256": "a997654b9e7fdc7c88d7fc8ddff7634b4b806c01ae0ee9aa54a2794992d8ce09"
+    },
+    "v3Edit": {
+      "path": "launch/relic/revise.sh",
+      "sha256": "301241eaef9c3ec6f60abc49b52d39b49c0ad15b5042a7d8c53b9a02516d9036"
+    },
+    "asphaltServer": {
+      "path": "launch/relic/asphalt.py",
+      "sha256": "68109ad3a2675dcdaa965c0ca351549a7e9ac7ca35a87653b974a437305cefe1"
+    },
+    "v4Edit": {
+      "path": "launch/relic/relay.sh",
+      "sha256": "b15a8c363dac657e9ea406d434d63cca435e37fe4746415bda3c1c29fae7c45f"
+    },
+    "v4Relay": {
+      "path": "../moonshots/blood-vgpu/.scratch/relay-wasm-player/relay-wasm-proof.mp4",
+      "sha256": "9f75f9322c7f4a5d2ee4b602a7c1539f28f244458ff03fa5ffce3f3aac49e5e8"
+    },
+    "title": {
+      "path": ".scratch/relic/preroll/title.png",
+      "sha256": "e5deb76972943c66305434190a959dc251cbaf1eacf92c147e8715e7c4275281"
+    },
+    "capture": {
+      "path": "launch/relic/capture.mjs",
+      "sha256": "50a137b2be96dd98635006c179ae0d6d2ca9babd29eaf7de7dae90d484612376"
+    },
+    "relayLicense": {
+      "path": "../moonshots/vengeance/examples/the-relay/src_data/LICENSE",
+      "sha256": "5962294cbb7a9517e0383b3c6600e8b90e29a443eccf1eb6ae5a8a89e7eddfba"
+    },
+    "relayCredits": {
+      "path": "../moonshots/vengeance/examples/the-relay/src_data/CREDITS.md",
+      "sha256": "72377d24da715986b3a34651525b573b70a4384966a1c5df17f565fcd752186c"
+    },
+    "v5Edit": {
+      "path": "launch/relic/reshoot.sh",
+      "sha256": "66fed7b979f3e9c63f36b14584ce699970eb42aff1b362b6a956ecf253e9ecb8"
+    },
+    "relayServer": {
+      "path": "launch/relic/relay.mjs",
+      "sha256": "3b226ffb0a54a7ab05842c5daada9ac93e35432253b27f4b84762d3aa48016c0"
+    },
+    "v5Relay": {
+      "path": ".scratch/relic/v5/capture/relic.mp4",
+      "sha256": "f9349b382f707126ea6c59c07ef93362f7b1aa3a4730f0ba3a6c73e10e5dc239"
+    },
+    "v5Receipt": {
+      "path": "out/relic/v5/capture.json",
+      "sha256": "e30d2ba76c0a6eb90e2e1a59c7761954dfcd9e3d3e3a6550f1a5ea16fe76c811"
+    },
+    "relayApp": {
+      "path": ".scratch/relic/v5/scene/app.js",
+      "sha256": "11286be127cc038886d6d744274f69bf4654ea0fb9f94e85b3fa34094c7204f4"
+    },
+    "relayPage": {
+      "path": ".scratch/relic/v5/scene/index.html",
+      "sha256": "2eae7caadfa987acbc23bfa2b9a64c87a54959c8a7c64a727a2d14771f51699e"
+    },
+    "relayMars": {
+      "path": ".scratch/relic/v5/scene/mars.wgsl",
+      "sha256": "fe8762faea6030fadbd669908676d2681501756c4947088a3bf91db356c0a16c"
+    },
+    "relayScene": {
+      "path": ".scratch/relic/v5/scene/scene.wgsl",
+      "sha256": "affe6182c965f02bb03c92399dff36d8d52e101c887aa181298ea04b7c63fba3"
+    },
+    "relayPost": {
+      "path": ".scratch/relic/v5/scene/post.wgsl",
+      "sha256": "63459d1508f479b133e08afc67baa40673554c74bbe6139485a0a4508543a024"
+    },
+    "relayPlayer": {
+      "path": ".scratch/relic/v5/scene/relay_player.wasm",
+      "sha256": "b19cc73678cd856984c6424df27d0275bf9de904ba00b445b8d1e2f9b12dbe96"
+    },
+    "relayAnimation": {
+      "path": ".scratch/relic/v5/scene/relay_anim.bin",
+      "sha256": "f28f129ebd083589e939a6083e3a9ca8ed8c4c91860916cd23ab609fab4493e2"
+    },
+    "relayGeometry": {
+      "path": ".scratch/relic/v5/scene/relay_geo.bin",
+      "sha256": "0236046751bd916c37487dd4d9987da782838018281aac91d3d17fd007a0a0dd"
+    },
+    "relayMeta": {
+      "path": ".scratch/relic/v5/scene/relay_meta.json",
+      "sha256": "c6ac084fc68e02ef625aebb510d4bd5591911501aaef6d945826893f7a9fc038"
+    },
+    "relayWorld": {
+      "path": ".scratch/relic/v5/scene/relay_world.bin.gz",
+      "sha256": "0e43c7a717d56bb5df50e51910e603efbb9ffe4766d13040bd98990702102fcc"
+    },
+    "v2Original": {
+      "path": "out/relic/v2/launch.original.mp4",
+      "sha256": "ee7d34c4c8377a279be8e10183281ea2a6ef82067d026480da5f9594d9e8de76"
+    },
+    "v6Edit": {
+      "path": "launch/relic/polish.mjs",
+      "sha256": "147ee2e22e86940f4a004c0d16619c538bef9ef8a6d974baf39deafbc0152373"
+    },
+    "v6Project": {
+      "path": ".scratch/relic/v6/project.json",
+      "sha256": "abc23df537be7ebb835da0b7c66a9fa5033d4fbdd62b9254520b5b69eee5abfd"
+    },
+    "v2BeforeV6": {
+      "path": "out/relic/v2/launch.before-v6.mp4",
+      "sha256": "79c2f39e9ec11d1019dec519271370f58242e942e1ef76b1cde540867fb55bf3"
+    },
+    "cloudSource": {
+      "path": "../moonshots/vengeance/.scratch/cloud-lab-bake/renders/cloud-lab-compare.mp4",
+      "sha256": "97210e06e1b6d2ec7b341c0070e09e35f9f7c7f2e5b92221d5e29f6a1d906fe8"
+    },
+    "foamSource": {
+      "path": "../moonshots/vengeance/.scratch/eval-foam/foam-mode2-compare.mp4",
+      "sha256": "50df1600dce8f14f22e48f65b0759cf95f65ceb36f24d84f8b82dce083bb090f"
+    },
+    "gadgetSource": {
+      "path": "../moonshots/vengeance/.scratch/eval-typo-gadget/typo-gadget-compare.mp4",
+      "sha256": "56b1c067dcd901d79e7c909726a2bf8c649f4eb489824c8863bd07584437fa32"
+    },
+    "fissureSource": {
+      "path": "../moonshots/vengeance/.scratch/eval-fissure/fissure-compare.mp4",
+      "sha256": "3d7c486cb4ed92184c637068a99cc82f2c66e588f9363fd43dc1b7496529bc0b"
+    },
+    "forestSource": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/forest-trail-4-lights.png",
+      "sha256": "631283aced2d12b7599451c86491fc7eee0015f81600362bef730a2e9c99a036"
+    },
+    "v7Edit": {
+      "path": "launch/relic/cinema.mjs",
+      "sha256": "b91df99d795bfa6386af9f2960de037236889228e5b43772b5123e96e516a333"
+    },
+    "v7Project": {
+      "path": ".scratch/relic/v7/project.json",
+      "sha256": "1361f3433a3bd1c5c657306587c4f7cb7041847d41cfb18d525133e7bef96ad4"
+    },
+    "cinema_score": {
+      "path": ".scratch/relic/preroll/score-74.wav",
+      "sha256": "04d023967a41a18a7cae0b57705cd2b83c7623bc7b8ddc0f14c7920717d46543"
+    },
+    "cinema_prism": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/spectral-glass.mp4",
+      "sha256": "1a33cdc980bbe035195355b1dd6dbb112aeb0578802dadf80d86da7f18bf6475"
+    },
+    "cinema_trail": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/forest-trail.mp4",
+      "sha256": "81a143a74fe1dd094873a5a56519130cd921fd6087af15c314a9b233429c7c20"
+    },
+    "cinema_impact": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/destruction.mp4",
+      "sha256": "8f89fb569dd9a1f592ab50bac0f097d68c583d2c9ce9178bff4c3c7ef49313d2"
+    },
+    "cinema_silk": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/velvet-silk-ensemble-bullet-time.mp4",
+      "sha256": "51e8c292af84c59e9002505c105256e4a187dade0cc565fb3332010dc32d62cf"
+    },
+    "cinema_velvet": {
+      "path": "../moonshots/vengeance/.scratch/moonshots/velvet-silk-bullet-time.mp4",
+      "sha256": "3af5d4c2b599dd743208d9f9cd30cd3c010134bef2ebe91cb4e2b1e75ac95e18"
+    },
+    "cinema_moss": {
+      "path": "../moonshots/vengeance/.scratch/moss-garden/final/moss.png",
+      "sha256": "bc9e6b53ba4df4e615f289d9da390fb921dda2ee2d83cbd805ff6fc0ab7a771c"
+    },
+    "cinema_city": {
+      "path": "../moonshots/blood-vgpu/.scratch/metro/flight.mp4",
+      "sha256": "c47df394dd5d3ad29198f465accf18ed0e891480c9c664bf22004c7548120213"
+    },
+    "cinema_jet": {
+      "path": "../moonshots/blood-vgpu/.scratch/maverick/combat-proof/gameplay.mp4",
+      "sha256": "0719b40d3414eaa7d40878a30872d70d73e2b4c84f5d8fd31f20b173cd1fabad"
+    },
+    "cinema_race": {
+      "path": "../moonshots/neural-sdf-fzero/.scratch/sdf-singularity-race.mp4",
+      "sha256": "d16c9f13d4d5e06036be653a4ee55533ad96e6b4f34c6090214f65047f8bea63"
+    },
+    "v8Edit": {
+      "path": "launch/relic/showcase.mjs",
+      "sha256": "234555a8140083e9465d03e0325b4dee3bf74e9482539fc043d6b88b57a61b47"
+    },
+    "v8Project": {
+      "path": ".scratch/relic/v8/project.json",
+      "sha256": "f191d3bbe26a7f9a9d935a3aedd0b463231e2ea1e6fbf1274ef8054918afa88c"
+    },
+    "showcase_origami": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/origami.mp4",
+      "sha256": "ba7331c294a1ac9381e0ed1b1beb1a126510daee3bf5378112e9db42cc380195"
+    },
+    "showcase_tide": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/tide.mp4",
+      "sha256": "376cdc1ada2ec84b73255f44f45f216000f83a2d699e31cd5a0a4bbee5d9c19f"
+    },
+    "showcase_cascade": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/cascade.mp4",
+      "sha256": "d4db3c37c25f4ff110db1dac6605ad77e3e6be9533f78445d91ab562222b9e0d"
+    },
+    "showcase_swing-body": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/swing-body.mp4",
+      "sha256": "65c60caa8ba30aa3d2e0b8f1fdfdfaae31b166034864ee4e7fb9c87740a68765"
+    },
+    "showcase_slop-city": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/slop-city.mp4",
+      "sha256": "cf579548124e4db72f79528bd8f5de7a48e81992c70c22a4031d587791301f16"
+    },
+    "showcase_maverick": {
+      "path": "../moonshots/vengeance/.scratch/wave-c05e346/movies/maverick.mp4",
+      "sha256": "8b5351eb3ee1d38b06d3ad669befa4b7b94384e4a925dd5ed91a2253546a7357"
+    },
+    "showcase_arrow": {
+      "path": "../moonshots/arrow-neural-webgpu/.scratch/arrow-full-compare.mp4",
+      "sha256": "8be9af45f51d6d7123ebc5ad36c3650b36c41b9838c3ec6781fa52ad165693f3"
+    },
+    "v9Edit": {
+      "path": "launch/relic/overture.mjs",
+      "sha256": "811ef64ad5edd63738ecc0411985243498536f203812a0d7e049345c83fdfd44"
+    },
+    "v9Project": {
+      "path": ".scratch/relic/v9/project.json",
+      "sha256": "6f1f7eccc795f1ad61c721e92882eb549dcceb08fb91c9daf3775de83b791fa3"
+    },
+    "v10Edit": {
+      "path": "launch/relic/v10.mjs",
+      "sha256": "89c22119343d6d3d4b2d4419aab7b6ec3a024766ff697a027d981f8ee2099e99"
+    },
+    "v10Project": {
+      "path": ".scratch/relic/v10/project.json",
+      "sha256": "a30478b563840e78dee0ea1cc194870118620a9e9c1221fd1d32b4a04e63389b"
+    }
+  },
+  "score": {
+    "chant": {
+      "path": "launch/relic/relic_dune_chant.blood",
+      "sha256": "69153e9531953df84f99ac23e3dec3458a1b07a2d5e38c99590ae5bbb0585e8e"
+    },
+    "mix": {
+      "path": ".scratch/relic/preroll/score-74.wav",
+      "sha256": "04d023967a41a18a7cae0b57705cd2b83c7623bc7b8ddc0f14c7920717d46543"
+    }
+  },
+  "heroes": [
+    "6s title montage",
+    "Arrow sand and spray",
+    "Slop City drive and swing",
+    "Maverick Cloud Hunt",
+    "Cascade",
+    "Origami",
+    "primitives and ecosystem",
+    "benchmarks",
+    "The Relay",
+    "Velvet and Silk",
+    "relighting",
+    "Relic end title"
+  ],
+  "versions": {
+    "v1": {
+      "path": "out/relic/v1/launch.mp4",
+      "sha256": "ddec1c5d3af89d7ead0b9fa28df17546fd759a2fec9ec263909eadd3b3a0f0a8"
+    },
+    "v2": {
+      "path": "out/relic/v2/launch.mp4",
+      "sha256": "a19320b399f8662911a042275ba677c4cb7411efdfcddf3d9a479d92ac84d180"
+    },
+    "v3": {
+      "path": "out/relic/v3/launch.mp4",
+      "sha256": "79c2f39e9ec11d1019dec519271370f58242e942e1ef76b1cde540867fb55bf3"
+    },
+    "v4": {
+      "path": "out/relic/v4/launch.mp4",
+      "sha256": "6f95e273344e276494947c06fc760f841d4eb563662c6978fcf8e69ac9738f84"
+    },
+    "v5": {
+      "path": "out/relic/v5/launch.mp4",
+      "sha256": "2fc5306e80710bf5d58f8921980893278cbdf9d93c8953adae1a81f4cea87505"
+    },
+    "v6": {
+      "path": "out/relic/v6/launch.mp4",
+      "sha256": "a19320b399f8662911a042275ba677c4cb7411efdfcddf3d9a479d92ac84d180"
+    },
+    "v7": {
+      "path": "out/relic/v7/launch.mp4",
+      "sha256": "b96d2e5e602bc56c1b06e66add111d2a6c231c8c01e255b1d96f53b9e1238841"
+    },
+    "v8": {
+      "path": "out/relic/v8/launch.mp4",
+      "sha256": "02291b9f00e1a296812edb14f0bef7b8032e3d60706cd39592771f651f70fb84"
+    },
+    "v9": {
+      "path": "out/relic/v9/launch.mp4",
+      "sha256": "7c0367efc4a59f234900961d743bbfde048ccde147b049d224c95c5dd22b6a65"
+    },
+    "v10": {
+      "path": "out/relic/v10/launch.mp4",
+      "sha256": "d9cc7302f087010aa2c5db52995d8654193279da1074ba9ea4a6298391c54c94"
+    }
+  },
+  "latest": "v10",
+  "capture": {
+    "winner": {
+      "scene": "relic",
+      "target": "landscape",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "frames": 180
+    },
+    "relay": {
+      "scene": "relic",
+      "target": "landscape",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "frames": 360
+    },
+    "asphalt": {
+      "scene": "relic",
+      "target": "landscape",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "frames": 840
+    }
+  }
+}

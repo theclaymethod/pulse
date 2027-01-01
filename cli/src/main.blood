@@ -3,6 +3,9 @@ namespace pulse_cli
 const HELP: str = r#"usage: pulse COMMAND [ARGS]
 
 Delivery verify MOVIE [--frames N] [--audio] [--cues SCRIPT], deliver FILM -o DIR
+Compose  compare --before A --after B -o OUT.mp4 [--layout side-by-side|top-bottom|wipe] [--qa]
+         compose SPEC.json -o OUT.mp4 [--project OUT.json] [--qa] (Bloodshot-native cuts, captions, transitions)
+Rigs     manifest verify PROJECT|MANIFEST.yaml [--next vN], ingest RIG_DIR [--manifest FILE --write]
 Explain  update FILE [--check | --stills SHEET.png | -o FILM.mp4 [--voice edge:VOICE|gemini:VOICE|gemini-full:VOICE] [--rate +60%] [--theme DESIGN.bleed#MODE] [--focus-mode dof8|dim|flat]]
          Explainers and work updates from a short script. update --help prints the whole format.
 Audio    sound SCRIPT --in IN.mp4 -o OUT.mp4 [--voice ...] [--no-sfx] (stream-copy audio rescore)
@@ -55,6 +58,10 @@ fn dispatch(args: Vec<str>) -> u8
         std.sys.Stdio.write_out("Pulse v2.4.1\n")?
         return 0
     }
+    if (option(args, "--backend", "--backend") ?? "") == "ffmpeg" && !flag(args, "--allow-legacy-ffmpeg") {
+        std.sys.Stdio.eprintln("pulse: --backend ffmpeg is disabled by Blood-only rendering policy. Use --backend avfoundation, pulse compose, or pulse compare.")
+        return 2
+    }
     if command == "eval" && args.len() > 1 && is_review_action(args[1]) {
         return eval_action(args)?
     }
@@ -62,6 +69,10 @@ fn dispatch(args: Vec<str>) -> u8
     if command == "align" { return align(root, args)? }
     if command == "speak" { return speak(args)? }
     if command == "new" { return new_deck(root, args)? }
+    if command == "compare" { return compare_cmd(root, args)? }
+    if command == "compose" { return compose_cmd(root, args)? }
+    if command == "manifest" { return manifest_cmd(root, args)? }
+    if command == "ingest" { return ingest_cmd(root, args)? }
     let route = plan(args, root)?
     if route is .Some(route) {
         run(args, route)?

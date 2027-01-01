@@ -396,9 +396,31 @@ priv fn beat_keyframes(s: Story) -> Vec<u64> {
 }
 
 /// Tiles individual PNG stills into one labeled contact sheet and removes the temp directory.
-priv fn tile_stills(dir: str, picks: Vec<u64>, out_png: str, spans:Vec<RigSpan>, cw:u32, ch:u32, captions:bool) needs { std.sys.Process, std.sys.Fs } fails { Issue } {
+priv fn tile_stills(dir: str, picks: Vec<u64>, out_png: str, spans:Vec<RigSpan>, cw:u32, ch:u32, captions:bool) needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Issue } {
     if picks.is_empty() { fail Issue { line: 0, code: "U2", detail: "No beat stills to tile" } }
     let cols=if picks.len()<=4u64 {picks.len()} else if picks.len()<=12u64 {4u64} else {5u64}
+    let has_rig_hit = false
+    for p in picks {
+        for r in spans {
+            if p >= r.start && p <= r.end_frame { has_rig_hit = true; break }
+        }
+        if has_rig_hit { break }
+    }
+    if !has_rig_hit {
+        let files = Vec.new<str>()
+        for p in picks { files.push("$dir/f$p.png") }
+        let bs = std.sys.Env.var("BLOODSHOT_BIN") ?? "bloodshot"
+        let cmd = std.sys.command(bs)
+        cmd.args = ["sheet", "--in", std.text.join(files, ","), "--cols", "$cols", "--tile-w", "360", "--gap", "12", "--out", out_png.clone()]
+        let _ = std.sys.Process.run(cmd) catch {
+            std.sys.Nonzero { output } => fail Issue { line: 0, code: "U2", detail: "bloodshot sheet stills tile failed: ${output.stderr.trim()}" }
+            std.sys.IoError { .. } => fail Issue { line: 0, code: "U2", detail: "Cannot start bloodshot for stills tile" }
+        }
+        let rm = std.sys.command("rm")
+        rm.args = ["-rf", dir.clone()]
+        let _ = std.sys.Process.run(rm) catch { _ => return }
+        return
+    }
     let rows=(picks.len()+cols-1u64)/cols
     let args: Vec<str> = ["-v","error","-y"]
     let graph=""

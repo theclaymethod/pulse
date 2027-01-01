@@ -28,7 +28,7 @@ captions.srt, inputs.json, evidence.json, optional rights.json and delivery.json
 Use `--compiler PATH` or PULSE_COMPILER to select the native compiler.
 The renderer defaults to the same executable. For custom painters, use
 `--renderer PATH` or PULSE_RENDERER with a native linker accepting
-`render FILM --backend ffmpeg -o PATH`.
+`render FILM --backend avfoundation -o PATH`.
 This is a distribution package. Editable project export and revision
 merging belong to the editor.
 
@@ -45,3 +45,12 @@ A standalone movie has only the `cast.master` pin. With audio it requires
 `"no_dialogue": ["master"]` for public clearance. Use film delivery for
 dialogue so the tool can check its individual takes. Permissions and
 no-dialogue declarations are attestations. Nothing is published.
+
+## Remaining FFmpeg dependencies
+
+Delivery requests Bloodshot’s AVFoundation backend on macOS. That selects the video encoder only. A successful verification does not certify a fully native pipeline.
+
+- **Picture assembly.** Comparisons (`pulse compare`), multi-clip cuts/captions/transitions (`pulse compose`), and rig-free storyboard contact sheets (`pulse update --stills` via `bloodshot sheet`) now run natively through Bloodshot with zero FFmpeg filtergraphs. Remaining legacy paths: moving rig overlays, knit cuts, and LUT grading in `update/src/main.blood` and `update/src/grade.blood`, plus clip transforms and recording assembly in `capture/src/render.blood` and `capture/src/record.blood`.
+- **Encoding and mux.** Move the raw frame writers in `capture/src/render.blood` and `gpu/src/main.blood` to Bloodshot’s VideoToolbox writer. Replace the stream copy in `update/src/voice.blood` and the pinned Bloodshot SDK’s `src/host/encode/audio_copy.blood` with native sample passthrough. Check packet timestamps and audio identity before switching.
+- **Sound.** Move narration placement in `pulse/src/stage.blood` and mixing in `update/src/voice.blood` to Blood PCM processing. The pinned SDK’s `encoder.blood` can also select FFmpeg for non-WAV multi-clip mixes.
+- **Inspection.** `delivery/src/media.blood` and `delivery/src/film.blood` still depend on FFmpeg or ffprobe for decoding and timing checks. Preserve full decode, frame count, packet continuity and cue checks when migrating to AVAssetReader.

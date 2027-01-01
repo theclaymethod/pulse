@@ -22,7 +22,7 @@
   window.pulseStart = async kind => {
     if (!navigator.gpu) throw Error('WebGPU required')
     const deadline = wall() + 30000
-    while (!device || !(kind === 'metropolis' ? window.drive :
+    while (!device || !(kind === 'slop-city' ? window.drive :
                         kind === 'singularity' ? window.scene?.freeze : pending.size)) {
       if (failure) throw failure
       if (window.pulseWebGLAttempts) throw Error('WebGL requested')
@@ -32,10 +32,10 @@
     const start = window.scene?.state?.t
     window.seek = async () => {
       now = 1000 + frame * 1000 / 60
-      if (kind === 'metropolis') {
+      if (kind === 'slop-city') {
         const {state, show} = window.drive
         if (frame && (state.swing || frame % 2 === 0)) {
-          if (state.finished) throw Error('Metropolis route ended')
+          if (state.finished) throw Error('Slop City route ended')
           state.step()
         }
         show()

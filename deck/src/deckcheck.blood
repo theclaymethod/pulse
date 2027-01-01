@@ -395,7 +395,7 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
             if stmt.name == "state_sim" {
                 normalized.name = "timeline"
                 normalized.props.clear()
-                for p in stmt.props { if p.name != "parameter" && p.name != "track" { normalized.props.push(p.clone()) } }
+                for p in stmt.props { if p.name != "parameter" && p.name != "track" && p.name != "budget" { normalized.props.push(p.clone()) } }
             }
             if c.lower_beat(normalized, beats.len())? is .Some(beat) {
                 c.essay_content(stmt, mut beat)?

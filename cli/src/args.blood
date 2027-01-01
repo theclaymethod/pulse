@@ -4,7 +4,9 @@ fn takes_value(flag: str) -> bool {
     for name in ["--target", "-o", "--out", "--style", "--voice", "--profile", "--backend", "--to", "--evidence",
         "--from-e2e", "--proof", "--drop", "--shutter-samples", "--shutter-deg", "--shutter-preset", "--shutter-kernel", "--mode", "--aspect", "--deck", "--drop-url",
         "--file", "--text", "--interval", "--port", "--scores", "--note", "--pulse", "--commit", "--video",
-        "--width", "--height", "--fps", "--crf", "--font-dir", "--model", "--max-wer", "--min-numeric-recall"] {
+        "--width", "--height", "--fps", "--crf", "--font-dir", "--model", "--max-wer", "--min-numeric-recall",
+        "--before", "--after", "--layout", "--before-label", "--after-label", "--result", "--credit",
+        "--frames", "--audio", "--project", "--next", "--manifest", "--prefix", "--emit-evidence"] {
         if flag == name { return true }
     }
     false

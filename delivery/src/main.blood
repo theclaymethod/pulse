@@ -75,7 +75,7 @@ priv fn package_film(o: Options, folder: str) -> str needs { std.sys.Fs, std.sys
     write("$folder/captions.srt",p.captions)?
     write("$folder/score.json",run(o.compiler,["score",film.clone()])?)?
     write("$folder/evidence.json",run(o.compiler,["evidence",film.clone()])?)?
-    let _=run(o.renderer,["render",film.clone(),"--backend","ffmpeg","-o","$folder/cut.mp4"])?
+    let _=run(o.renderer,["render",film.clone(),"--backend","avfoundation","-o","$folder/cut.mp4"])?
     let scratch="$folder/cut.mp4.narration.wav"
     if std.sys.Fs.exists(scratch) ?? true {
         std.sys.Fs.remove(scratch) catch { _ => fail Issue { detail:"Cannot remove intermediate narration $scratch" } }

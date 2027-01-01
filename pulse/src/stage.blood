@@ -296,10 +296,26 @@ priv fn narration(cut: Cut, takes: str, out: str) -> Vec<bloodshot.AudioClip> ne
     if n == 0 { return [] }
     let length = (cut.score.frames*48000+cut.score.fps/2)/cut.score.fps
     graph.push("${mix}amix=inputs=$n:normalize=0,loudnorm=I=-16:TP=-2:LRA=7,aresample=48000,apad,atrim=end_sample=$length[out]")
-    for a in ["-filter_complex", graph, "-map", "[out]", "-ac", "2", "-c:a", "pcm_s16le", out.clone()] { cmd.args.push(a.clone()) }
+    let parent = std.path.parent(out) ?? "."
+    let dir = if parent.is_empty() { "." } else { move parent }
+    let (pid, nonce) = std.sys.Fs.temp_seed("pulse-narration")
+    let staged = std.path.join(dir, ".narration-$pid-$nonce.wav")
+    for a in ["-filter_complex", graph, "-map", "[out]", "-ac", "2", "-c:a", "pcm_s16le", staged.clone()] { cmd.args.push(a.clone()) }
     let _ = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => fail bloodshot.err(bloodshot.ErrorKind.Io, "ffmpeg could not lay the narration: ${output.stderr}")
-        std.sys.IoError { .. } => fail bloodshot.err(bloodshot.ErrorKind.Io, "ffmpeg is not on PATH")
+        std.sys.Nonzero { output } => {
+            std.sys.Fs.remove(staged) ?? ()
+            fail bloodshot.err(bloodshot.ErrorKind.Io, "ffmpeg could not lay the narration: ${output.stderr}")
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Fs.remove(staged) ?? ()
+            fail bloodshot.err(bloodshot.ErrorKind.Io, "ffmpeg is not on PATH")
+        }
+    }
+    std.sys.Fs.rename(staged, out) catch {
+        _ => {
+            std.sys.Fs.remove(staged) ?? ()
+            fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot write narration $out")
+        }
     }
     [bloodshot.AudioClip.single(out)]
 }
@@ -384,7 +400,7 @@ pub fn stage(move cut: Cut, takes: str, wav: str, plates: Vec<Option<bloodshot.V
     }
     let duration_ns = cut.score.frames * 1_000_000_000 / cut.score.fps
     seq.seek(duration_ns)
-    let audio = narration(cut, takes, wav)?
+    let audio = if wav.is_empty() { Vec.new<bloodshot.AudioClip>() } else { narration(cut, takes, wav)? }
     let spec = bloodshot.CanvasSpec {
         width_px: bloodshot.EvenPx(cut.score.width.to_u32()), height_px: bloodshot.EvenPx(cut.score.height.to_u32())
         fps: bloodshot.Fps(cut.score.fps.to_u32()), ..bloodshot.CanvasSpec.hd1080p60()
@@ -397,16 +413,67 @@ pub fn stage(move cut: Cut, takes: str, wav: str, plates: Vec<Option<bloodshot.V
     }
 }
 
+priv fn is_symlink(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.lstat(path)? } catch { _ => return false }
+    st.kind == std.sys.FileKind.Symlink
+}
+
+priv fn trim_trailing_slash(path: str) -> str {
+    let out = path.clone()
+    while out.ends_with("/") && out.len() > 1 {
+        let cut: str = out[0..out.len() - 1].clone()
+        out = move cut
+    }
+    move out
+}
+
 /// Entry point shared with exported native films. Requires only the lowered scene and media.
 pub fn play_scene(move cut: Cut, path: str, rest: Vec<str>) -> u8 needs {
     std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
 } {
     let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
-    let wav = "$path.narration.wav"
-    for i in 0..rest.len() { if rest[i] == "-o" && i + 1 < rest.len() { wav = "${rest[i + 1]}.narration.wav" } }
+    let opts = try {
+        match params.finish()? {
+            .Some(o) => move o
+            .None => return 0u8
+        }
+    } catch { e => { std.sys.Stdio.eprintln("pulse: ${e.detail}"); return 1u8 } }
     let open = Vec.new_linear<bloodshot.VideoSource>()
     let plates = Vec.new<Option<bloodshot.VideoPlate>>()
     let code = try {
+        if opts.still is .Some(raw_still) && !raw_still.is_empty() && is_symlink(raw_still) {
+            fail bloodshot.err(bloodshot.ErrorKind.Io, "--still target must not be a symbolic link: $raw_still")
+        }
+        if opts.stills is .Some(raw_dir) && !raw_dir.is_empty() {
+            let dir = trim_trailing_slash(raw_dir)
+            if is_symlink(dir) {
+                fail bloodshot.err(bloodshot.ErrorKind.Io, "--stills directory must not be a symbolic link: $dir")
+            }
+            let fps_num = if opts.fps > 0 && opts.fps <= 240 { opts.fps.to_u32() } else { cut.score.fps.to_u32() }
+            let fps = bloodshot.Fps(fps_num)
+            let duration_ns = cut.score.frames * 1_000_000_000 / cut.score.fps
+            let frames = bloodshot.pick_frames(opts.at, fps, bloodshot.total_frames_for(duration_ns, fps))?
+            for frame in frames {
+                let png = "$dir/f$frame.png"
+                if is_symlink(png) {
+                    fail bloodshot.err(bloodshot.ErrorKind.Io, "--stills frame target must not be a symbolic link: $png")
+                }
+                if opts.negative {
+                    let exr = "$dir/f$frame.exr"
+                    if is_symlink(exr) {
+                        fail bloodshot.err(bloodshot.ErrorKind.Io, "--stills frame target must not be a symbolic link: $exr")
+                    }
+                }
+            }
+        }
+        let want_audio = opts.uses_audio() && !opts.lint
+        let wav = if !want_audio {
+            ""
+        } else if opts.render is .Some(out) && !out.is_empty() {
+            "$out.narration.wav"
+        } else {
+            "$path.narration.wav"
+        }
         for t in cut.things {
             if t.kind != "recording" && t.kind != "graphic" { plates.push(.None); continue }
             let video = bloodshot.VideoSource.open(t.path)?
@@ -415,7 +482,7 @@ pub fn play_scene(move cut: Cut, path: str, rest: Vec<str>) -> u8 needs {
         }
         let takes = std.path.join(std.path.parent(path) ?? ".", "takes")
         let scene = stage(move cut, takes, wav, plates)?
-        match params.finish()? { .Some(opts) => bloodshot.run_scene_cli(scene, opts), .None => 0u8 }
+        bloodshot.run_scene_cli(scene, opts)
     } catch { e => { std.sys.Stdio.eprintln("pulse: ${e.detail}"); 1u8 } }
     for video in move open { video.close() }
     code

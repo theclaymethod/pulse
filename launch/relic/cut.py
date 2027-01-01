@@ -33,6 +33,7 @@ VELVET = V / "moonshots/velvet-silk-bullet-time.mp4"
 CASCADE = V / "moonshots/cascade.mp4"
 MOSS = V / "moss-garden/final/moss.png"
 FOREST = V / "moonshots/forest-trail-4-lights.png"
+ASPHALT = ROOT / ".scratch/relic/asphalt/open.mp4"
 
 
 def run(*args):
@@ -213,16 +214,9 @@ def mood(name, frames, path, at, crop_y, type_layer):
 
 def shots():
     """(name, frames, builder) in film order. None as a builder is pure black."""
-    opening_rain = lambda: rain("open", 840, 7)
-    yield "black_rain", 300, lambda: simple(
-        "black_rain", 300, ["-f", "lavfi", "-t", "5.2", "-i", f"color=black:s={W}x{H}:r={FPS}"], "setsar=1",
-        rain_layer=(opening_rain(), 0), rain_level=0.45, after="fade=t=in:st=0:d=4")
-    yield "puddle", 300, lambda: simple(
-        "puddle", 300, clip(CITY, 0.0, 5), f"{FIT},{push(2.25, 2.5, 300, 0.40, 0.78)},{NIGHT},eq=gamma=1.4,fade=t=in:st=0:d=0.9",
-        rain_layer=(opening_rain(), 300))
-    yield "street", 240, lambda: simple(
-        "street", 240, clip(CITY, 5.0, 4), f"{FIT},{push(1.12, 1.22, 240, 0.5, 0.55)},{NIGHT}",
-        rain_layer=(opening_rain(), 600))
+    # Wet Asphalt brings its own rain. Capture it first: see launch/relic/asphalt.py.
+    yield "wet_asphalt", 840, lambda: simple(
+        "wet_asphalt", 840, clip(ASPHALT, 0.0, 14), f"{FIT},fade=t=in:st=0:d=1.5")
     yield "silence", 36, None
     yield "breath", 24, lambda: simple(
         "breath", 24, clip(CITY, 10.6, 0.4), f"{FIT},{push(1.9, 2.0, 24, 0.86, 0.72)},{DUSK},fade=t=in:st=0:d=0.4")

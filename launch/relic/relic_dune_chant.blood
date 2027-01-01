@@ -1,0 +1,1224 @@
+/// `relic_dune_chant`: 68.000 s @ 120.0 BPM (3,264,000 stereo frames @ 48 kHz)
+/// Dune 3 / Dune: Messiah–inspired ritualistic chant score for the Relic launch trailer,
+/// built 100% procedurally in `blood-sound` (D Phrygian, D1 = 36.71 Hz / D2 = 73.42 Hz).
+///
+/// Architecture:
+///   0.000 - 14.000 s : Tactile StonePuddle night rain + close stereo puddle drops + awakening
+///                      double-tracked Sardaukar throat-singing (`throat_singer` L/R), dual
+///                      Kelly-Lochbaum Kargyraa vocal-fry priests (`vocal_tract` L/R),
+///                      monastic bass hum (`choir_bass`) & eerie breath whispers (`choir_whisper`).
+///  14.000 - 14.600 s : Bit-exact true digital silence (0x000000 PCM).
+///  14.600 - 15.000 s : Dark reverse-inhale pickup into the skyline reveal.
+///  15.000 - 26.000 s : Metropolis car/skyline/swinging swell (restrained monumental braam + tuba
+///                      + French horn + bowed cello + cathedral choir + distant city + Doppler
+///                      deep sub-pass whooshes).
+///  26.000 - 54.000 s : Relentlessly escalating 5-pillar ritual percussion + chant ostinato
+///                      hitting exact cues at 26, 29, 32, 35, 38, 40, 42, 44, 45.5, 47, 48.5,
+///                      50, 51, 52, 53, 53.5 s (Orchestral ConcertBass/Anvil/Gong/RopeSnare,
+///                      ChamberFolk FrameDrum/Darbuka, Cinematic Kick/Toms, timpani, Reese sub,
+///                      braam stabs, guttural vocal fry syllables & surging cathedral choir).
+///  54.000 - 55.500 s : 1.5 s bit-exact hard digital silence (0x000000 PCM).
+///  55.500 - 68.000 s : Monumental RELIC title horn + choir/chant impact (peak trailer dynamic)
+///                      decaying smoothly back into tactile night rain and close puddle droplets.
+namespace sounds_examples.relic_dune_chant
+
+priv const TOTAL_S: f64 = 68.0
+priv const BPM: f64 = 120.0
+
+// D Phrygian MIDI pitches (D1 = 36.71 Hz, D2 = 73.42 Hz)
+priv const D1_F: f32 = 26.0
+priv const EB1_F: f32 = 27.0
+priv const A1_F: f32 = 33.0
+
+// 16 exact accelerating cue timestamps (seconds) across 26.0..54.0 s
+priv const CUES: [f64; 16] = [
+    26.0, 29.0, 32.0, 35.0, 38.0,
+    40.0, 42.0, 44.0,
+    45.5, 47.0, 48.5, 50.0,
+    51.0, 52.0, 53.0, 53.5,
+]
+
+// Harmonic bass root per cue (D Phrygian rising tension arc)
+priv const CUE_ROOT_LO: [u8; 16] = [
+    26u8, 26u8, 27u8, 26u8, 29u8,
+    26u8, 27u8, 31u8,
+    26u8, 27u8, 29u8, 31u8,
+    33u8, 34u8, 33u8, 34u8,
+]
+
+priv fn ms(x: f64) -> u64 { sounds.ms_to_ns(x) }
+priv fn sec(x: f64) -> u64 { sounds.ms_to_ns(x * 1000.0) }
+
+// =============================================================================
+// Helper DSP & Buffer Utilities
+// =============================================================================
+
+priv fn mix_in(mut dst: sounds.AudioBuffer, src: sounds.AudioBuffer, gain: f32) {
+    let n = std.num.min(dst.samples.len(), src.samples.len())
+    for i in 0..n { dst.samples[i] += src.samples[i] * gain }
+}
+
+/// Mixes `src` into `dst` with equal-power panning (`pan in [-1, 1]`) while preserving stereo width.
+priv fn mix_in_panned(mut dst: sounds.AudioBuffer, src: sounds.AudioBuffer, gain: f32, pan: f32) {
+    let nf = std.num.min(dst.frames(), src.frames())
+    let (pl, pr) = sounds.equal_power_pan(pan)
+    for i in 0..nf {
+        let k = i * 2
+        let l = src.samples[k]
+        let r = src.samples[k + 1]
+        let mid = 0.5 * (l + r)
+        let side = 0.5 * (l - r)
+        dst.samples[k] += (mid * pl + side * 0.70) * gain
+        dst.samples[k + 1] += (mid * pr - side * 0.70) * gain
+    }
+}
+
+priv fn mix_at(mut dst: sounds.AudioBuffer, src: sounds.AudioBuffer, at_s: f64, gain: f32, rate: sounds.SampleRate) {
+    let off = rate.frames(at_s)
+    let df = dst.frames()
+    if off >= df { return }
+    let sf = src.frames()
+    let take = std.num.min(sf, df - off)
+    for i in 0..take {
+        let di = (off + i) * 2
+        let si = i * 2
+        dst.samples[di] += src.samples[si] * gain
+        dst.samples[di + 1] += src.samples[si + 1] * gain
+    }
+}
+
+priv fn mix_at_panned(mut dst: sounds.AudioBuffer, src: sounds.AudioBuffer, at_s: f64, gain: f32, pan: f32, rate: sounds.SampleRate) {
+    let off = rate.frames(at_s)
+    let df = dst.frames()
+    if off >= df { return }
+    let sf = src.frames()
+    let take = std.num.min(sf, df - off)
+    let (pl, pr) = sounds.equal_power_pan(pan)
+    for i in 0..take {
+        let di = (off + i) * 2
+        let si = i * 2
+        let mono = 0.5 * (src.samples[si] + src.samples[si + 1])
+        let side = 0.5 * (src.samples[si] - src.samples[si + 1])
+        dst.samples[di] += (mono * pl + side * 0.45) * gain
+        dst.samples[di + 1] += (mono * pr - side * 0.45) * gain
+    }
+}
+
+priv fn buf_rms_db(buf: sounds.AudioBuffer) -> f32 {
+    let nf = buf.frames()
+    if nf == 0 { return -120.0 }
+    let sq: f64 = 0.0
+    for i in 0..nf {
+        let l = buf.samples[i * 2].to_f64()
+        let r = buf.samples[i * 2 + 1].to_f64()
+        sq += 0.5 * (l * l + r * r)
+    }
+    let rms = std.f64.sqrt(sq / nf.to_f64()).to_f32()
+    if rms <= 1.0e-7 { -120.0 } else { 20.0 * std.f32.log10(rms) }
+}
+
+/// Applies a smooth cosine silence window `[start_s, end_s]` with `pre_fade_ms` ramp before
+/// `start_s` and `post_fade_ms` ramp after `end_s`. Samples strictly inside `[start_s, end_s)`
+/// are forced to exact `0.0f32`.
+priv fn enforce_silence(mut buf: sounds.AudioBuffer, rate: sounds.SampleRate, start_s: f64, end_s: f64, pre_fade_ms: f64, post_fade_ms: f64) {
+    let nf = buf.frames()
+    let f_start = std.num.min(nf, rate.frames(start_s))
+    let f_end = std.num.min(nf, rate.frames(end_s))
+    let pre_n = std.num.min(f_start, rate.frames(pre_fade_ms * 0.001))
+    if pre_n > 0 {
+        let p0 = f_start - pre_n
+        for i in 0..pre_n {
+            let u = i.to_f32() / pre_n.to_f32()
+            let g = 0.5 * (1.0 + std.f32.cos(sounds.PI_F32 * u))
+            let k = (p0 + i) * 2
+            buf.samples[k] *= g
+            buf.samples[k + 1] *= g
+        }
+    }
+    for i in f_start..f_end {
+        let k = i * 2
+        buf.samples[k] = 0.0
+        buf.samples[k + 1] = 0.0
+    }
+    let post_n = std.num.min(nf - f_end, rate.frames(post_fade_ms * 0.001))
+    if post_n > 0 {
+        for i in 0..post_n {
+            let u = i.to_f32() / post_n.to_f32()
+            let g = 0.5 * (1.0 - std.f32.cos(sounds.PI_F32 * u))
+            let k = (f_end + i) * 2
+            buf.samples[k] *= g
+            buf.samples[k + 1] *= g
+        }
+    }
+}
+
+priv fn apply_window_env(mut buf: sounds.AudioBuffer, rate: sounds.SampleRate, s0: f64, s1: f64, fi_s: f64, fo_s: f64) {
+    let nf = buf.frames()
+    let f0 = rate.frames(s0)
+    let f1 = std.num.min(nf, rate.frames(s1))
+    let fi = std.num.max(1u64, rate.frames(fi_s))
+    let fo = std.num.max(1u64, rate.frames(fo_s))
+    for i in 0..nf {
+        let g: f32 = if i < f0 || i >= f1 {
+            0.0
+        } else {
+            let gi = if i - f0 < fi {
+                let u = (i - f0).to_f32() / fi.to_f32()
+                0.5 * (1.0 - std.f32.cos(sounds.PI_F32 * u))
+            } else { 1.0 }
+            let go = if f1 - i < fo {
+                let u = (f1 - i).to_f32() / fo.to_f32()
+                0.5 * (1.0 - std.f32.cos(sounds.PI_F32 * u))
+            } else { 1.0 }
+            gi * go
+        }
+        buf.samples[i * 2] *= g
+        buf.samples[i * 2 + 1] *= g
+    }
+}
+
+/// Applies a clean 2nd-order Butterworth highpass to remove infrasonic mud (< cutoff_hz).
+priv fn apply_hp(mut buf: sounds.AudioBuffer, rate: sounds.SampleRate, cutoff_hz: f32) {
+    let hp_l = sounds.RateBiquad.highpass(rate, cutoff_hz, 0.707)
+    let hp_r = sounds.RateBiquad.highpass(rate, cutoff_hz, 0.707)
+    for i in 0..buf.frames() {
+        let k = i * 2
+        buf.samples[k] = hp_l.step(buf.samples[k])
+        buf.samples[k + 1] = hp_r.step(buf.samples[k + 1])
+    }
+}
+
+/// Applies a smooth section-level gain curve on `st_cinema` so Act I builds smoothly,
+/// Act II leaves headroom, Act III climbs relentlessly, and Act IV erupts at full power.
+priv fn shape_cinema_arc(mut buf: sounds.AudioBuffer, rate: sounds.SampleRate) {
+    let nf = buf.frames()
+    for i in 0..nf {
+        let t = i.to_f64() / rate.hz()
+        let g: f32 = if t < 6.0 {
+            0.50
+        } else if t < 14.0 {
+            // Smooth gradual awakening ramp (no abrupt jump at 6.5 s!)
+            let u = ((t - 6.0) / 8.0).to_f32()
+            0.18 + 0.56 * u * u
+        } else if t < 26.0 {
+            // Restrained Metropolis skyline swell (leaves +4 dB headroom for Act III & IV!)
+            let u = ((t - 15.0) / 11.0).to_f32()
+            0.54 + 0.14 * sounds.clamp_f32(u, 0.0, 1.0)
+        } else if t < 54.0 {
+            // Continuous escalating power across the 16 accelerating cues!
+            let u = ((t - 26.0) / 28.0).to_f32()
+            0.78 + 0.34 * u
+        } else {
+            // Peak trailer power on the monumental RELIC title impact!
+            1.14
+        }
+        buf.samples[i * 2] *= g
+        buf.samples[i * 2 + 1] *= g
+    }
+}
+
+priv fn swell_note(mut tl: sounds.Timeline, at: f64, dur: f64, key: u8, vel: f32, v0: f32, v1: f32) {
+    if dur < 0.08 { return }
+    tl.note(at, dur, key, vel)
+    tl.touch(key, .Pressure, at, 0.0, vel * 0.45)
+    tl.touch(key, .Pressure, at + 0.04, dur * 0.38, vel)
+    tl.touch(key, .Pressure, at + dur * 0.62, dur * 0.35, vel * 0.55)
+    tl.touch(key, .Place, at, 0.0, v0)
+    if (v1 - v0).abs() > 0.01 {
+        tl.touch(key, .Place, at + 0.06, dur * 0.72, v1)
+    }
+}
+
+priv fn chant_syllable(mut tl: sounds.Timeline, at: f64, dur: f64, key: u8, vel: f32, v_open: f32, v_close: f32, bright: f32) {
+    if dur < 0.07 { return }
+    tl.note(at, dur, key, vel)
+    tl.touch(key, .Pressure, at, 0.0, vel * 0.88)
+    tl.touch(key, .Pressure, at + 0.02, dur * 0.22, vel)
+    tl.touch(key, .Pressure, at + dur * 0.48, dur * 0.46, vel * 0.36)
+    tl.touch(key, .Place, at, 0.0, v_open)
+    tl.touch(key, .Place, at + dur * 0.26, dur * 0.58, v_close)
+    tl.touch(key, .Bright, at, 0.0, bright)
+}
+
+// =============================================================================
+// STEM 1A & 1B: Stereo Sardaukar Overtone Throat Singers (`throat_singer` L & R)
+// =============================================================================
+
+priv fn build_throat(is_right: bool) -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    let dt: f64 = if is_right { 0.028 } else { 0.0 }
+    let ot_off: f32 = if is_right { 0.12 } else { 0.0 }
+
+    // ACT I (1.8 - 13.9 s): Lone throat singer (L) joined at 5.2 s by second brother (R) in fifth/unison
+    if !is_right {
+        tl.note(1.8, 7.0, 38u8, 0.72)
+        tl.touch(38u8, .Pressure, 1.8, 0.0, 0.16)
+        tl.touch(38u8, .Pressure, 1.9, 2.4, 0.74)
+        tl.touch(38u8, .Pressure, 7.6, 1.1, 0.34)
+        tl.touch(38u8, .Place, 1.8, 0.0, 0.18)
+        tl.touch(38u8, .Place, 2.4, 2.8, 0.66)
+        tl.touch(38u8, .Place, 5.6, 2.6, 0.36)
+        tl.touch(38u8, .Bright, 1.8, 0.0, 0.66)
+    } else {
+        // Second throat singer enters on dark A1/D2 drone at 5.2 s
+        tl.note(5.2, 3.6, 33u8, 0.64)
+        tl.touch(33u8, .Pressure, 5.2, 0.0, 0.14)
+        tl.touch(33u8, .Pressure, 5.3, 1.8, 0.68)
+        tl.touch(33u8, .Place, 5.2, 0.0, 0.30)
+        tl.touch(33u8, .Place, 5.5, 2.8, 0.72)
+        tl.touch(33u8, .Bright, 5.2, 0.0, 0.62)
+    }
+
+    // Phrygian Eb2 -> D2 unison ritual swell into 14.0 s silence
+    tl.note(9.0 + dt, 1.6, 39u8, 0.76)
+    tl.touch(39u8, .Pressure, 9.0 + dt, 0.0, 0.44)
+    tl.touch(39u8, .Pressure, 9.1 + dt, 0.7, 0.80)
+    tl.touch(39u8, .Place, 9.0 + dt, 0.0, sounds.clamp_f32(0.42 + ot_off, 0.1, 0.94))
+    tl.touch(39u8, .Place, 9.2 + dt, 1.2, sounds.clamp_f32(0.76 + ot_off, 0.1, 0.96))
+
+    tl.note(10.65 + dt, 3.25 - dt, 38u8, 0.84)
+    tl.touch(38u8, .Pressure, 10.65 + dt, 0.0, 0.50)
+    tl.touch(38u8, .Pressure, 10.8 + dt, 2.4, 0.88)
+    tl.touch(38u8, .Place, 10.65 + dt, 0.0, sounds.clamp_f32(0.32 + ot_off, 0.1, 0.92))
+    tl.touch(38u8, .Place, 11.2 + dt, 2.5, sounds.clamp_f32(0.84 + ot_off, 0.1, 0.98))
+    tl.touch(38u8, .Bright, 10.65 + dt, 2.8, 0.86)
+
+    // ACT II (15.1 - 25.9 s): Metropolis skyline twin-drone overtone sweep (D2 + A2/D2)
+    let k_a2: u8 = if is_right { 45u8 } else { 38u8 }
+    tl.note(15.1 + dt, 5.2, k_a2, 0.78)
+    tl.touch(k_a2, .Pressure, 15.1 + dt, 0.0, 0.52)
+    tl.touch(k_a2, .Pressure, 15.4 + dt, 2.0, 0.82)
+    tl.touch(k_a2, .Pressure, 19.2 + dt, 1.0, 0.50)
+    tl.touch(k_a2, .Place, 15.1 + dt, 0.0, sounds.clamp_f32(0.24 + ot_off, 0.1, 0.94))
+    tl.touch(k_a2, .Place, 15.5 + dt, 3.8, sounds.clamp_f32(0.76 + ot_off, 0.1, 0.96))
+
+    let k_b2: u8 = if is_right { 46u8 } else { 39u8 }
+    tl.note(20.4 + dt, 5.45 - dt, k_b2, 0.84)
+    tl.touch(k_b2, .Pressure, 20.4 + dt, 0.0, 0.56)
+    tl.touch(k_b2, .Pressure, 20.6 + dt, 4.8, 0.92)
+    tl.touch(k_b2, .Place, 20.4 + dt, 0.0, sounds.clamp_f32(0.32 + ot_off, 0.1, 0.92))
+    tl.touch(k_b2, .Place, 21.0 + dt, 4.4, sounds.clamp_f32(0.86 + ot_off, 0.1, 0.98))
+    tl.touch(k_b2, .Bright, 20.4 + dt, 4.9, 0.88)
+
+    // ACT III (26.0 - 53.95 s): Ritualistic twin throat-singer chant ostinato locked to all 16 cues!
+    for i in 0..16 {
+        let t = CUES[i] + dt
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let span = next_t - CUES[i]
+        // Left singer anchors root (D2..Bb2); Right singer sings unison early, fifth above from Pillar 4!
+        let key = CUE_ROOT_LO[i] + 12u8 + (if is_right && i >= 3 { 7u8 } else { 0u8 })
+        let vel = sounds.clamp_f32(0.78 + 0.015 * i.to_f32(), 0.78, 0.99)
+        let o0 = sounds.clamp_f32(0.24 + 0.038 * i.to_f32() + ot_off, 0.24, 0.88)
+        let o1 = sounds.clamp_f32(o0 + 0.14, 0.36, 0.98)
+
+        if span >= 2.5 {
+            tl.note(t, 0.90, key, vel)
+            tl.touch(key, .Pressure, t, 0.0, vel * 0.94)
+            tl.touch(key, .Pressure, t + 0.44, 0.42, vel * 0.44)
+            tl.touch(key, .Place, t, 0.0, o0)
+            tl.touch(key, .Place, t + 0.08, 0.75, o1)
+            tl.touch(key, .Bright, t, 0.0, 0.84)
+
+            tl.note(t + 1.0, 0.84, key, vel * 0.82)
+            tl.touch(key, .Pressure, t + 1.0, 0.0, vel * 0.80)
+            tl.touch(key, .Place, t + 1.0, 0.0, o1 * 0.78)
+            tl.touch(key, .Place, t + 1.08, 0.65, o0)
+
+            let pk_key: u8 = if key % 12u8 == 2u8 { key + 1u8 } else { key }
+            tl.note(t + 2.0, 0.84, pk_key, vel * 0.86)
+            tl.touch(pk_key, .Pressure, t + 2.0, 0.0, vel * 0.76)
+            tl.touch(pk_key, .Pressure, t + 2.1, 0.62, vel * 0.92)
+            tl.touch(pk_key, .Place, t + 2.0, 0.0, o0)
+            tl.touch(pk_key, .Place, t + 2.1, 0.68, o1)
+        } else if span >= 1.4 {
+            let d1 = span * 0.50
+            let d2 = span * 0.42
+            tl.note(t, d1, key, vel)
+            tl.touch(key, .Pressure, t, 0.0, vel * 0.96)
+            tl.touch(key, .Place, t, 0.0, o0)
+            tl.touch(key, .Place, t + 0.04, d1 * 0.85, o1)
+            tl.touch(key, .Bright, t, 0.0, 0.88)
+
+            tl.note(t + span * 0.54, d2, key, vel * 0.88)
+            tl.touch(key, .Pressure, t + span * 0.54, 0.0, vel * 0.85)
+            tl.touch(key, .Place, t + span * 0.54, 0.0, o1)
+            tl.touch(key, .Place, t + span * 0.58, d2 * 0.8, o0)
+        } else {
+            let d = std.num.max(0.36, span - 0.04 - dt)
+            tl.note(t, d, key, vel)
+            tl.touch(key, .Pressure, t, 0.0, vel)
+            tl.touch(key, .Place, t, 0.0, o0)
+            tl.touch(key, .Place, t + 0.03, d * 0.85, o1)
+            tl.touch(key, .Bright, t, 0.0, 0.96)
+        }
+    }
+
+    // ACT IV (55.5 - 64.6 s): Monumental RELIC twin throat-singers (D2 left + A2 fifth right)
+    let fk: u8 = if is_right { 45u8 } else { 38u8 }
+    tl.note(55.5 + dt * 0.5, 9.0, fk, 0.96)
+    tl.touch(fk, .Pressure, 55.5 + dt * 0.5, 0.0, 0.96)
+    tl.touch(fk, .Pressure, 55.8 + dt * 0.5, 1.5, 0.98)
+    tl.touch(fk, .Pressure, 59.4, 4.9, 0.08)
+    tl.touch(fk, .Place, 55.5 + dt * 0.5, 0.0, sounds.clamp_f32(0.82 + ot_off * 0.8, 0.2, 0.96))
+    tl.touch(fk, .Place, 56.5, 7.2, 0.16)
+    tl.touch(fk, .Bright, 55.5 + dt * 0.5, 0.0, 0.88)
+    tl.touch(fk, .Bright, 60.0, 4.2, 0.30)
+
+    tl
+}
+
+// =============================================================================
+// STEM 2A & 2B: Dual Physical Kelly-Lochbaum Vocal Tracts — Sardaukar Kargyraa Fry Chant
+// =============================================================================
+
+priv fn build_vocal_tract(is_low: bool) -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    let dt: f64 = if is_low { 0.022 } else { 0.0 }
+    // `is_low` chants an octave/fifth deeper or in tight gritty unison-fry response!
+    let shift: u8 = if is_low { 0u8 } else { 12u8 } // low = D1/D2 chest rumble, hi = D2/Eb2 articulate priest
+
+    // ACT I (3.2 - 13.8 s): Four slow guttural Sardaukar priest invocations ("Haa-Rohm... Kaa-Duum...")
+    let intro_t: [f64; 4] = [3.2, 6.4, 9.4, 11.9]
+    let intro_k: [u8; 4] = [26u8, 26u8, 27u8, 26u8]
+    for i in 0..4 {
+        let t = intro_t[i] + dt
+        let k = intro_k[i] + (if is_low { 12u8 } else { 12u8 }) // both in resonant D2/Eb2 throat register
+        let dur = if i == 3 { 1.95 - dt } else { 2.25 }
+        let vel = 0.76 + 0.05 * i.to_f32()
+        tl.note(t, dur, k, vel)
+        tl.touch(k, .Speed, t, 0.0, if is_low { 0.94 } else { 0.88 }) // heavy Kargyraa subharmonic fry!
+        tl.touch(k, .Bright, t, 0.0, if is_low { 0.58 } else { 0.76 })
+        tl.touch(k, .Pressure, t, 0.0, 0.36)
+        tl.touch(k, .Pressure, t + 0.10, 0.52, vel)
+        tl.touch(k, .Pressure, t + dur * 0.62, dur * 0.35, 0.24)
+        // Articulated vowel curve: Mm (0.94) -> Oh (0.58) -> Ah (0.06) -> Oo (0.84)
+        tl.touch(k, .Place, t, 0.0, if is_low { 0.96 } else { 0.88 })
+        tl.touch(k, .Place, t + 0.08, 0.32, 0.56)
+        tl.touch(k, .Place, t + 0.52, 0.44, if is_low { 0.18 } else { 0.04 })
+        tl.touch(k, .Place, t + 1.15, 0.65, 0.86)
+        tl.bend(k, t, 0.0, 0.0)
+        tl.bend(k, t + dur * 0.65, dur * 0.30, if is_low { -2.0 } else { -1.2 })
+    }
+
+    // ACT II (16.2 - 25.9 s): Guttural priest phrases rising under the Metropolis skyline swell
+    let act2_t: [f64; 6] = [16.2, 18.8, 21.4, 23.0, 24.4, 25.25]
+    let act2_k: [u8; 6] = [38u8, 39u8, 38u8, 38u8, 39u8, 38u8]
+    for i in 0..6 {
+        let t = act2_t[i] + dt
+        let k = act2_k[i] + (if !is_low && i >= 3 { 7u8 } else { 0u8 })
+        let dur = if i < 2 { 1.9 } else if i < 4 { 1.15 } else { 0.62 }
+        let vel = 0.78 + 0.035 * i.to_f32()
+        tl.note(t, dur, k, vel)
+        tl.touch(k, .Speed, t, 0.0, 0.92)
+        tl.touch(k, .Bright, t, 0.0, 0.74 + 0.03 * i.to_f32())
+        tl.touch(k, .Pressure, t, 0.0, vel * 0.84)
+        tl.touch(k, .Pressure, t + 0.05, dur * 0.30, vel)
+        tl.touch(k, .Pressure, t + dur * 0.56, dur * 0.40, vel * 0.32)
+        tl.touch(k, .Place, t, 0.0, 0.62)
+        tl.touch(k, .Place, t + 0.06, dur * 0.40, 0.04)
+        tl.touch(k, .Place, t + dur * 0.52, dur * 0.42, 0.86)
+    }
+
+    // ACT III (26.0 - 53.95 s): Relentless Sardaukar chanted syllables locked to 120 BPM + every cue!
+    let v_starts: [f32; 4] = [0.04, 0.56, 0.20, 0.02]
+    let v_ends: [f32; 4] = [0.64, 0.88, 0.94, 0.78]
+
+    for i in 0..16 {
+        let t = CUES[i] + dt
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let span = next_t - CUES[i]
+        let k = CUE_ROOT_LO[i] + 12u8 + (if shift > 0u8 && i >= 6 { 7u8 } else { 0u8 })
+        let vel = sounds.clamp_f32(0.84 + 0.011 * i.to_f32(), 0.84, 0.99)
+        let vo = v_starts[i % 4]
+        let vc = v_ends[i % 4]
+
+        // Strong chanted downbeat syllable right on the pillar cue!
+        let d0 = std.num.min(0.45, span * 0.46)
+        tl.note(t, d0, k, vel)
+        tl.touch(k, .Speed, t, 0.0, 0.95)
+        tl.touch(k, .Bright, t, 0.0, 0.88)
+        tl.touch(k, .Pressure, t, 0.0, vel)
+        tl.touch(k, .Pressure, t + d0 * 0.5, d0 * 0.48, vel * 0.46)
+        tl.touch(k, .Place, t, 0.0, vo)
+        tl.touch(k, .Place, t + 0.04, d0 * 0.82, vc)
+
+        // Sub-beat rhythmic chant syllables filling the space between pillars (120 BPM = 0.5 s beats)
+        let off: f64 = 0.5
+        let sub_idx: u64 = 1
+        while off + 0.22 < span {
+            let st = CUES[i] + off + dt
+            let sd = std.num.min(0.36, span - off - 0.06)
+            let sk: u8 = if sub_idx % 3 == 2 { k + 1u8 } else { k }
+            let sv = vel * (if sub_idx % 2 == 0 { 0.86 } else { 0.72 })
+            let svo = v_starts[(i + sub_idx) % 4]
+            let svc = v_ends[(i + sub_idx) % 4]
+            tl.note(st, sd, sk, sv)
+            tl.touch(sk, .Speed, st, 0.0, 0.92)
+            tl.touch(sk, .Bright, st, 0.0, 0.80)
+            tl.touch(sk, .Pressure, st, 0.0, sv)
+            tl.touch(sk, .Place, st, 0.0, svo)
+            tl.touch(sk, .Place, st + 0.04, sd * 0.80, svc)
+            off += 0.5
+            sub_idx += 1
+        }
+    }
+
+    // ACT IV (55.5 - 62.0 s): Deep final guttural vocal-fry invocation on RELIC drop
+    let rk: u8 = if is_low { 38u8 } else { 45u8 }
+    tl.note(55.5 + dt * 0.5, 6.4, rk, 0.98)
+    tl.touch(rk, .Speed, 55.5 + dt * 0.5, 0.0, 0.95)
+    tl.touch(rk, .Bright, 55.5 + dt * 0.5, 0.0, 0.88)
+    tl.touch(rk, .Pressure, 55.5 + dt * 0.5, 0.0, 0.98)
+    tl.touch(rk, .Pressure, 58.2, 3.6, 0.10)
+    tl.touch(rk, .Place, 55.5 + dt * 0.5, 0.0, 0.04)
+    tl.touch(rk, .Place, 56.8, 3.8, 0.94)
+    tl.bend(rk, 55.5 + dt * 0.5, 0.0, 0.0)
+    tl.bend(rk, 59.5, 2.2, -2.0)
+
+    tl
+}
+
+// =============================================================================
+// STEM 3: Monastic Bass Choir (`choir_bass`)
+// =============================================================================
+
+priv fn build_choir_bass() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+
+    // ACT I (6.0 - 13.9 s): Deep monastic hum rising out of the rain (D1 + A1 + D2)
+    swell_note(mut tl, 6.0, 7.9, 26u8, 0.72, 0.96, 0.56)
+    swell_note(mut tl, 6.8, 7.1, 33u8, 0.60, 0.96, 0.58)
+    swell_note(mut tl, 9.4, 4.5, 38u8, 0.70, 0.80, 0.40)
+
+    // ACT II (15.1 - 25.9 s): Solemn dark bass wall under Metropolis skyline swell
+    swell_note(mut tl, 15.1, 5.4, 26u8, 0.76, 0.62, 0.08)
+    swell_note(mut tl, 15.2, 5.3, 33u8, 0.66, 0.62, 0.12)
+    swell_note(mut tl, 15.3, 5.2, 38u8, 0.72, 0.60, 0.06)
+
+    swell_note(mut tl, 20.6, 5.3, 27u8, 0.80, 0.58, 0.04)
+    swell_note(mut tl, 20.6, 5.3, 34u8, 0.68, 0.58, 0.06)
+    swell_note(mut tl, 20.7, 5.2, 39u8, 0.74, 0.58, 0.04)
+
+    // ACT III (26.0 - 53.95 s): Heavy rhythmic monastic chant hits on every cue + fifth support!
+    for i in 0..16 {
+        let t = CUES[i]
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let span = next_t - t
+        let lo = CUE_ROOT_LO[i]
+        let hi = lo + 12u8
+        let fifth = lo + 7u8
+        let vel = sounds.clamp_f32(0.78 + 0.014 * i.to_f32(), 0.78, 0.99)
+        let dur = std.num.max(0.36, span - 0.06)
+
+        if span >= 2.5 {
+            chant_syllable(mut tl, t, 1.45, lo, vel, 0.06, 0.72, 0.72)
+            chant_syllable(mut tl, t, 1.45, hi, vel * 0.90, 0.06, 0.74, 0.76)
+            chant_syllable(mut tl, t + 1.5, 1.40, lo, vel * 0.86, 0.54, 0.04, 0.78)
+            chant_syllable(mut tl, t + 1.5, 1.40, fifth, vel * 0.76, 0.56, 0.10, 0.74)
+        } else {
+            chant_syllable(mut tl, t, dur, lo, vel, 0.04, 0.62, 0.84)
+            chant_syllable(mut tl, t, dur, fifth, vel * 0.80, 0.06, 0.64, 0.82)
+            chant_syllable(mut tl, t, dur, hi, vel * 0.92, 0.04, 0.60, 0.88)
+        }
+    }
+
+    // ACT IV (55.5 - 63.8 s): Colossal RELIC monastic unison bass foundation (D1 + A1 + D2)
+    tl.note(55.5, 8.2, 26u8, 0.99)
+    tl.touch(26u8, .Pressure, 55.5, 0.0, 0.99)
+    tl.touch(26u8, .Pressure, 58.8, 4.7, 0.08)
+    tl.touch(26u8, .Place, 55.5, 0.0, 0.04)
+    tl.touch(26u8, .Place, 57.5, 5.5, 0.94)
+
+    tl.note(55.5, 8.0, 33u8, 0.88)
+    tl.touch(33u8, .Pressure, 55.5, 0.0, 0.88)
+    tl.touch(33u8, .Pressure, 58.6, 4.6, 0.08)
+    tl.touch(33u8, .Place, 55.5, 0.0, 0.06)
+    tl.touch(33u8, .Place, 57.4, 5.4, 0.94)
+
+    tl.note(55.5, 8.2, 38u8, 0.95)
+    tl.touch(38u8, .Pressure, 55.5, 0.0, 0.95)
+    tl.touch(38u8, .Pressure, 58.8, 4.7, 0.08)
+    tl.touch(38u8, .Place, 55.5, 0.0, 0.04)
+    tl.touch(38u8, .Place, 57.5, 5.5, 0.96)
+    tl.touch(38u8, .Bright, 55.5, 0.0, 0.88)
+
+    tl
+}
+
+// =============================================================================
+// STEM 4: Dark Cathedral Choir (`choir_cathedral`)
+// =============================================================================
+
+priv fn build_choir_cathedral() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+
+    // ACT II (15.3 - 25.9 s): Vast ominous Phrygian skyline clusters (D3, A3, D4, Eb4)
+    swell_note(mut tl, 15.3, 5.2, 50u8, 0.66, 0.64, 0.08)
+    swell_note(mut tl, 15.4, 5.1, 57u8, 0.62, 0.64, 0.08)
+    swell_note(mut tl, 15.6, 4.9, 62u8, 0.58, 0.64, 0.10)
+    swell_note(mut tl, 17.0, 3.5, 63u8, 0.52, 0.72, 0.52)
+
+    swell_note(mut tl, 20.6, 5.3, 51u8, 0.72, 0.60, 0.04)
+    swell_note(mut tl, 20.7, 5.2, 58u8, 0.68, 0.60, 0.04)
+    swell_note(mut tl, 20.8, 5.1, 62u8, 0.66, 0.58, 0.06)
+    swell_note(mut tl, 21.0, 4.9, 65u8, 0.62, 0.60, 0.04)
+
+    // ACT III (29.0 - 53.95 s): Cathedral choir enters early at Pillar 2 and builds to war-chant climax!
+    swell_note(mut tl, 29.0, 2.9, 50u8, 0.64, 0.64, 0.16)
+    swell_note(mut tl, 29.0, 2.9, 57u8, 0.60, 0.64, 0.16)
+    swell_note(mut tl, 32.0, 2.9, 51u8, 0.70, 0.60, 0.12)
+    swell_note(mut tl, 32.0, 2.9, 58u8, 0.66, 0.60, 0.12)
+    swell_note(mut tl, 35.0, 2.9, 50u8, 0.76, 0.56, 0.06)
+    swell_note(mut tl, 35.0, 2.9, 57u8, 0.72, 0.56, 0.06)
+    swell_note(mut tl, 38.0, 1.9, 53u8, 0.82, 0.08, 0.02)
+    swell_note(mut tl, 38.0, 1.9, 60u8, 0.78, 0.08, 0.02)
+
+    // Accelerating war-chant shouts from 40.0 s to 53.5 s (cues 5..15)
+    for i in 5..16 {
+        let t = CUES[i]
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let dur = std.num.max(0.38, next_t - t - 0.04)
+        let r = CUE_ROOT_LO[i] + 24u8
+        let vel = sounds.clamp_f32(0.78 + 0.02 * (i - 5).to_f32(), 0.78, 0.99)
+        let br = sounds.clamp_f32(0.72 + 0.024 * (i - 5).to_f32(), 0.72, 0.98)
+        chant_syllable(mut tl, t, dur, r, vel, 0.02, 0.54, br)
+        chant_syllable(mut tl, t, dur, r + 7u8, vel * 0.92, 0.02, 0.54, br)
+        if i >= 9 {
+            chant_syllable(mut tl, t, dur, r + 12u8, vel * 0.86, 0.0, 0.18, 0.96)
+            chant_syllable(mut tl, t, dur, r + 13u8, vel * 0.66, 0.0, 0.28, 0.94)
+        }
+    }
+
+    // ACT IV (55.5 - 63.8 s): Monumental RELIC Title Cathedral Choir (D3, A3, D4 + fleeting Eb4 shadow)
+    tl.note(55.5, 8.2, 50u8, 0.98)
+    tl.touch(50u8, .Pressure, 55.5, 0.0, 0.98)
+    tl.touch(50u8, .Pressure, 58.8, 4.7, 0.06)
+    tl.touch(50u8, .Place, 55.5, 0.0, 0.02)
+    tl.touch(50u8, .Place, 57.5, 5.5, 0.94)
+    tl.touch(50u8, .Bright, 55.5, 0.0, 0.90)
+
+    tl.note(55.5, 8.0, 57u8, 0.95)
+    tl.touch(57u8, .Pressure, 55.5, 0.0, 0.95)
+    tl.touch(57u8, .Pressure, 58.6, 4.6, 0.06)
+    tl.touch(57u8, .Place, 55.5, 0.0, 0.02)
+    tl.touch(57u8, .Place, 57.5, 5.3, 0.94)
+    tl.touch(57u8, .Bright, 55.5, 0.0, 0.88)
+
+    tl.note(55.5, 7.8, 62u8, 0.94)
+    tl.touch(62u8, .Pressure, 55.5, 0.0, 0.94)
+    tl.touch(62u8, .Pressure, 58.5, 4.5, 0.05)
+    tl.touch(62u8, .Place, 55.5, 0.0, 0.0)
+    tl.touch(62u8, .Place, 57.4, 5.2, 0.95)
+    tl.touch(62u8, .Bright, 55.5, 0.0, 0.92)
+
+    // Brief ominous Phrygian Eb4 rub on impact that fades out by 57.8 s leaving pure open D5 power!
+    tl.note(55.5, 2.3, 63u8, 0.68)
+    tl.touch(63u8, .Pressure, 55.5, 0.0, 0.68)
+    tl.touch(63u8, .Pressure, 56.2, 1.5, 0.05)
+    tl.touch(63u8, .Place, 55.5, 0.0, 0.12)
+    tl.touch(63u8, .Place, 56.2, 1.5, 0.82)
+
+    tl
+}
+
+// =============================================================================
+// STEM 5: Whisper Choir (`choir_whisper`)
+// =============================================================================
+
+priv fn build_whisper() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    swell_note(mut tl, 2.6, 5.6, 50u8, 0.66, 0.06, 0.56)
+    swell_note(mut tl, 9.0, 4.9, 51u8, 0.72, 0.36, 0.84)
+    swell_note(mut tl, 16.0, 4.8, 57u8, 0.66, 0.10, 0.62)
+    swell_note(mut tl, 21.5, 4.3, 63u8, 0.72, 0.25, 0.04)
+
+    let wt: [f64; 10] = [27.5, 30.5, 33.5, 36.5, 39.0, 41.0, 43.0, 46.25, 49.25, 52.5]
+    for i in 0..10 {
+        let dur = if i < 4 { 1.1 } else { 0.65 }
+        chant_syllable(mut tl, wt[i], dur, 57u8 + (i % 2).to_u8() * 6u8, 0.76, 0.04, 0.72, 0.78)
+    }
+
+    swell_note(mut tl, 58.6, 6.4, 50u8, 0.68, 0.48, 0.94)
+    tl
+}
+
+// =============================================================================
+// STEM 6: Orchestral Low Brass (`tuba` & `french_horn`) + Dark `bowed_cello` + `timpani`
+// =============================================================================
+
+priv fn build_tuba() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    swell_note(mut tl, 15.0, 5.4, 26u8, 0.78, 0.2, 0.4)
+    swell_note(mut tl, 15.0, 5.4, 38u8, 0.72, 0.2, 0.4)
+    swell_note(mut tl, 20.5, 5.4, 27u8, 0.80, 0.2, 0.5)
+    swell_note(mut tl, 20.5, 5.4, 39u8, 0.74, 0.2, 0.5)
+
+    for i in 4..16 {
+        let t = CUES[i]
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let dur = std.num.min(1.4, next_t - t - 0.05)
+        let k = CUE_ROOT_LO[i]
+        let vel = sounds.clamp_f32(0.80 + 0.017 * (i - 4).to_f32(), 0.80, 0.99)
+        tl.note(t, dur, k, vel)
+        tl.touch(k, .Pressure, t, 0.0, vel * 0.92)
+        tl.touch(k, .Pressure, t + 0.05, dur * 0.4, vel)
+        tl.touch(k, .Bright, t, 0.0, 0.78)
+    }
+
+    tl.note(55.5, 7.0, 26u8, 0.99)
+    tl.touch(26u8, .Pressure, 55.5, 0.0, 0.98)
+    tl.touch(26u8, .Pressure, 56.0, 1.5, 1.0)
+    tl.touch(26u8, .Pressure, 58.6, 3.8, 0.06)
+    tl.touch(26u8, .Bright, 55.5, 0.0, 0.88)
+
+    tl.note(55.5, 6.8, 38u8, 0.92)
+    tl.touch(38u8, .Pressure, 55.5, 0.0, 0.92)
+    tl.touch(38u8, .Pressure, 58.5, 3.7, 0.06)
+    tl.touch(38u8, .Bright, 55.5, 0.0, 0.86)
+    tl
+}
+
+priv fn build_french_horn() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    tl.note(15.1, 5.2, 50u8, 0.76)
+    tl.touch(50u8, .Pressure, 15.1, 0.0, 0.45)
+    tl.touch(50u8, .Pressure, 15.4, 2.0, 0.84)
+    tl.touch(50u8, .Pressure, 18.8, 1.4, 0.42)
+    tl.touch(50u8, .Bright, 15.1, 2.2, 0.78)
+
+    tl.note(16.6, 3.7, 57u8, 0.68)
+    tl.touch(57u8, .Pressure, 16.6, 0.0, 0.36)
+    tl.touch(57u8, .Pressure, 17.0, 1.6, 0.76)
+
+    tl.note(20.5, 5.3, 51u8, 0.80)
+    tl.touch(51u8, .Pressure, 20.5, 0.0, 0.50)
+    tl.touch(51u8, .Pressure, 21.0, 3.8, 0.90)
+    tl.touch(51u8, .Bright, 20.5, 4.5, 0.84)
+
+    tl.note(22.0, 3.8, 58u8, 0.74)
+    tl.touch(58u8, .Pressure, 22.0, 0.0, 0.44)
+    tl.touch(58u8, .Pressure, 22.4, 3.0, 0.86)
+
+    // War-horn barks on accelerating cues (38.0 - 53.5 s)
+    for i in 4..16 {
+        let t = CUES[i]
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.95 }
+        let dur = std.num.min(1.1, next_t - t - 0.04)
+        let k = CUE_ROOT_LO[i] + 24u8
+        let vel = sounds.clamp_f32(0.78 + 0.018 * (i - 4).to_f32(), 0.78, 0.99)
+        tl.note(t, dur, k, vel)
+        tl.touch(k, .Pressure, t, 0.0, vel * 0.94)
+        tl.touch(k, .Bright, t, 0.0, 0.88)
+        tl.touch(k, .Speed, t, 0.0, 0.70)
+    }
+
+    // Monumental RELIC Title French Horn unison + fifth + octave (55.5 - 62.5 s)
+    tl.note(55.5, 6.9, 50u8, 0.98)
+    tl.touch(50u8, .Pressure, 55.5, 0.0, 0.96)
+    tl.touch(50u8, .Pressure, 56.0, 1.4, 1.0)
+    tl.touch(50u8, .Pressure, 58.6, 3.7, 0.06)
+    tl.touch(50u8, .Bright, 55.5, 0.0, 0.92)
+    tl.touch(50u8, .Speed, 55.5, 0.0, 0.64)
+
+    tl.note(55.5, 6.8, 57u8, 0.92)
+    tl.touch(57u8, .Pressure, 55.5, 0.0, 0.92)
+    tl.touch(57u8, .Pressure, 58.5, 3.7, 0.06)
+    tl.touch(57u8, .Bright, 55.5, 0.0, 0.88)
+
+    tl.note(55.5, 6.5, 62u8, 0.86)
+    tl.touch(62u8, .Pressure, 55.5, 0.0, 0.84)
+    tl.touch(62u8, .Pressure, 58.2, 3.6, 0.05)
+    tl.touch(62u8, .Bright, 55.5, 0.0, 0.88)
+    tl
+}
+
+priv fn build_cello() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    swell_note(mut tl, 15.0, 5.4, 38u8, 0.76, 0.3, 0.5)
+    swell_note(mut tl, 15.2, 5.2, 45u8, 0.64, 0.3, 0.5)
+    swell_note(mut tl, 20.5, 5.4, 39u8, 0.80, 0.4, 0.6)
+    swell_note(mut tl, 20.6, 5.3, 46u8, 0.68, 0.4, 0.6)
+
+    // Driving dark bowed cello ostinato across 26.0 - 53.95 s (8th-note aggressive bow strokes!)
+    let t: f64 = 26.0
+    let idx: u64 = 0
+    while t < 53.75 {
+        let ci: u64 = 0
+        for c in 0..16 { if t >= CUES[c] - 0.001 { ci = c } }
+        let base = CUE_ROOT_LO[ci] + 12u8
+        let accent = (idx % 4 == 0) || (idx % 4 == 3)
+        let k: u8 = if idx % 8 == 6 { base + 1u8 } else { base }
+        let prog = ((t - 26.0) / 28.0).to_f32()
+        let vel = sounds.clamp_f32((if accent { 0.78 } else { 0.56 }) + 0.18 * prog, 0.54, 0.98)
+        tl.note(t, 0.21, k, vel)
+        tl.touch(k, .Pressure, t, 0.0, vel)
+        tl.touch(k, .Bright, t, 0.0, 0.66 + 0.30 * prog)
+        tl.touch(k, .Speed, t, 0.0, 0.70 + 0.24 * prog)
+        t += 0.25
+        idx += 1
+    }
+
+    tl.note(55.5, 7.4, 38u8, 0.88)
+    tl.touch(38u8, .Pressure, 55.5, 0.0, 0.90)
+    tl.touch(38u8, .Pressure, 58.6, 4.2, 0.06)
+    tl
+}
+
+priv fn build_timpani() -> sounds.Timeline {
+    let tl = sounds.Timeline.new()
+    for i in 0..16 {
+        let t = CUES[i]
+        let k = CUE_ROOT_LO[i] + 12u8
+        let vel = sounds.clamp_f32(0.80 + 0.014 * i.to_f32(), 0.80, 0.99)
+        tl.note(t, 0.85, k, vel)
+        if i >= 4 {
+            tl.note(t - 0.125, 0.25, k, vel * 0.58)
+        }
+    }
+    tl.note(55.5, 2.6, 38u8, 1.0)
+    tl.note(55.5, 2.6, 45u8, 0.80)
+    tl
+}
+
+// =============================================================================
+// STEM 7: Score Dark Cinema Engine (Braam, CinemaBoom, Reese Sub, Reverse Swells)
+// =============================================================================
+
+priv fn build_cinema_score() -> sounds.Score {
+    let g = sounds.Groove.straight(BPM).with_seed(0xD04E_3003u64)
+    let grid = g.grid
+    let sc = sounds.Score.new(g, sounds.Key.phrygian(2u8), grid.bars_ns(34u32)) // 34 bars * 2.0 s = 68.000 s
+    sc.sidechain_pump_db(-5.5)
+    sc.master_target(-14.0, -1.3)
+    sc.space(4.4, 24.0, 0.74, 1.34)
+    sc.mono_below(130.0)
+
+    let sub_rack = sounds.Rack.warm_analog_sub().tight(0.62).punch(0.55).room(0.16)
+    let rumble_tone = sounds.ReeseTone {
+        cutoff_hz: 185.0, resonance: 0.34, grit: 0.48, warm: 0.76
+        detune_cents: 14.0, reese_mix: 0.62, sub_mix: 0.82, env_amt: 0.75
+    }
+    let roar_tone = sounds.ReeseTone {
+        cutoff_hz: 320.0, resonance: 0.42, grit: 0.66, warm: 0.74
+        detune_cents: 16.0, interval_st: 1.0, pair_b_mix: 0.46, reese_mix: 0.85, sub_mix: 0.86, env_amt: 1.15
+    }
+
+    // --- ACT I (6.5 - 14.0 s): Gentle subterranean awakening + reverse breath into 14.0 s void ---
+    sc.reese_note_ns(sub_rack.tight(0.15), sec(6.5), sec(7.35), D1_F, 0.28, 0.0, rumble_tone, 0.0)
+    sc.automate_ns(.ReeseCutoff, sec(6.5), sec(13.9), 85.0, 220.0, .EaseIn)
+    sc.swell(sounds.SwellCue { end_ns: sec(13.98), len_ns: ms(1850.0), midi: 50.0, gain_db: -5.5, bright: 0.40, breath: 0.66, t60_s: 3.4 })
+
+    // --- Pickup (14.62 - 15.00 s): Dark inhale right out of the silence ---
+    sc.swell(sounds.SwellCue { end_ns: sec(15.0), len_ns: ms(370.0), midi: 38.0, gain_db: -5.0, bright: 0.42, breath: 0.68, t60_s: 3.0 })
+
+    // --- ACT II (15.0 - 26.0 s): Metropolis Car / Skyline / Swinging Swell ---
+    sc.cinema_boom_ns(sec(15.0), D1_F, 0.98, 1150.0, 0.88, 0.64, 0.70)
+    sc.braam_ns(sec(15.0), sec(4.8), D1_F, 0.86, 1150.0, 0.74, 1.0, 0.72)
+    sc.reese_note_ns(sub_rack.tight(0.20), sec(15.0), sec(5.2), D1_F, 0.44, 0.0, rumble_tone, 0.0)
+
+    sc.cinema_boom_ns(sec(20.5), EB1_F, 0.96, 1000.0, 0.86, 0.62, 0.68)
+    sc.braam_ns(sec(20.5), sec(4.9), EB1_F, 0.88, 1050.0, 0.78, 1.0, 0.74)
+    sc.reese_note_ns(sub_rack.tight(0.20), sec(20.5), sec(5.2), EB1_F, 0.50, 60.0, roar_tone, 0.0)
+    sc.automate_ns(.ReeseCutoff, sec(15.0), sec(25.9), 170.0, 360.0, .EaseIn)
+
+    sc.swell(sounds.SwellCue { end_ns: sec(26.0), len_ns: ms(1600.0), midi: 50.0, gain_db: -4.0, bright: 0.48, breath: 0.58, t60_s: 3.6 })
+
+    // --- ACT III (26.0 - 54.0 s): Accelerating 5-Pillar Ritual Impacts + Braam Stabs + Sub ---
+    sc.automate_ns(.ReeseCutoff, sec(26.0), sec(53.9), 200.0, 640.0, .Exp)
+
+    for i in 0..16 {
+        let t = CUES[i]
+        let next_t = if i + 1 < 16 { CUES[i + 1] } else { 53.96 }
+        let span = next_t - t
+        let midi = CUE_ROOT_LO[i].to_f32()
+        let prog = i.to_f32() / 15.0
+
+        let decay_ms: f32 = if span >= 2.5 { 1050.0 } else if span >= 1.8 { 800.0 } else if span >= 1.3 { 620.0 } else if span >= 0.8 { 460.0 } else { 300.0 }
+        let vel = sounds.clamp_f32(1.00 + 0.26 * prog, 1.00, 1.28)
+        let grit = sounds.clamp_f32(0.58 + 0.24 * prog, 0.58, 0.84)
+        sc.cinema_boom_ns(sec(t), midi, vel, decay_ms, 0.94, grit, 0.64)
+
+        let rd = std.num.max(0.32, span * 0.84)
+        let tone = if i >= 5 { roar_tone } else { rumble_tone }
+        sc.reese_note_ns(sub_rack, sec(t), sec(rd), midi, 0.46 + 0.28 * prog, 25.0, tone, 0.0)
+
+        if i >= 3 {
+            let bdur = std.num.min(1.5, span * 0.82)
+            let bswell: f32 = if bdur >= 1.1 { 340.0 } else { 140.0 }
+            let diss: f32 = if i % 2 == 1 { 1.0 } else { 0.0 }
+            sc.braam_ns(sec(t), sec(bdur), midi, 0.72 + 0.30 * prog, bswell, 0.72 + 0.20 * prog, diss, 0.68)
+        }
+    }
+
+    sc.swell(sounds.SwellCue { end_ns: sec(38.0), len_ns: ms(1100.0), midi: 53.0, gain_db: -4.5, bright: 0.48, breath: 0.54, t60_s: 3.4 })
+    sc.swell(sounds.SwellCue { end_ns: sec(50.0), len_ns: ms(950.0), midi: 55.0, gain_db: -3.8, bright: 0.52, breath: 0.50, t60_s: 3.4 })
+    sc.swell(sounds.SwellCue { end_ns: sec(53.98), len_ns: ms(1500.0), midi: 57.0, gain_db: -2.2, bright: 0.62, breath: 0.48, t60_s: 3.8 })
+
+    // --- ACT IV (55.5 - 68.0 s): Monumental RELIC Title Impact & Colossal Braam ---
+    sc.cinema_boom_ns(sec(55.5), D1_F, 1.30, 2100.0, 0.98, 0.78, 0.88)
+    sc.braam_ns(sec(55.5), sec(5.8), D1_F, 1.22, 500.0, 0.82, 0.0, 0.86)
+    sc.braam_ns(sec(55.95), sec(4.9), A1_F, 0.78, 680.0, 0.60, 0.0, 0.88)
+    sc.reese_note_ns(sub_rack.tight(0.15), sec(55.5), sec(6.4), D1_F, 0.70, 0.0, rumble_tone, 0.0)
+    sc.automate_ns(.ReeseCutoff, sec(55.5), sec(62.5), 280.0, 75.0, .Exp)
+
+    sc
+}
+
+// =============================================================================
+// STEM 8: Ritual & War Percussion Kits (Orchestral + ChamberFolk + Cinematic)
+// =============================================================================
+
+priv fn render_percussion(rate: sounds.SampleRate) -> sounds.AudioBuffer {
+    let orch_hits: Vec<sounds.DrumHit> = []
+    let folk_hits: Vec<sounds.DrumHit> = []
+    let cine_hits: Vec<sounds.DrumHit> = []
+
+    // ACT I (8.0 - 13.5 s): Slow muted tribal FrameDrum heartbeat emerging in the rain
+    let hb: [f64; 5] = [8.0, 10.0, 12.0, 13.0, 13.5]
+    for i in 0..5 {
+        folk_hits.push(sounds.DrumHit { at_s: hb[i], piece: .FrameDrum, vel: 0.38 + 0.10 * i.to_f32() })
+    }
+
+    folk_hits.push(sounds.DrumHit { at_s: 14.75, piece: .FrameDrum, vel: 0.64 })
+    orch_hits.push(sounds.DrumHit { at_s: 15.0, piece: .ConcertBass, vel: 0.88 })
+    orch_hits.push(sounds.DrumHit { at_s: 15.0, piece: .Gong, vel: 0.56 })
+
+    orch_hits.push(sounds.DrumHit { at_s: 20.5, piece: .ConcertBass, vel: 0.84 })
+    cine_hits.push(sounds.DrumHit { at_s: 25.0, piece: .TomLow, vel: 0.60 })
+    cine_hits.push(sounds.DrumHit { at_s: 25.5, piece: .TomLow, vel: 0.74 })
+    cine_hits.push(sounds.DrumHit { at_s: 25.75, piece: .TomMid, vel: 0.84 })
+
+    // ACT III (26.0 - 54.0 s): Accelerating 5-pillar hits + relentless ritual hand-drum ostinato!
+    for i in 0..16 {
+        let t = CUES[i]
+        let prog = i.to_f32() / 15.0
+        let v = sounds.clamp_f32(0.86 + 0.14 * prog, 0.86, 1.0)
+
+        orch_hits.push(sounds.DrumHit { at_s: t, piece: .ConcertBass, vel: v })
+        orch_hits.push(sounds.DrumHit { at_s: t, piece: .Anvil, vel: sounds.clamp_f32(0.46 + 0.50 * prog, 0.46, 0.96) })
+        cine_hits.push(sounds.DrumHit { at_s: t, piece: .Kick, vel: v })
+        cine_hits.push(sounds.DrumHit { at_s: t, piece: .TomLow, vel: v * 0.94, flam_ms: 14.0 })
+        folk_hits.push(sounds.DrumHit { at_s: t, piece: .FrameDrum, vel: v })
+
+        if i == 0 || i == 4 || i == 11 {
+            orch_hits.push(sounds.DrumHit { at_s: t, piece: .Gong, vel: 0.66 + 0.24 * prog })
+        }
+        if i >= 4 {
+            orch_hits.push(sounds.DrumHit { at_s: t, piece: .RopeSnare, vel: sounds.clamp_f32(0.66 + 0.32 * prog, 0.66, 0.98), flam_ms: 16.0 })
+        }
+    }
+
+    // Continuous 120 BPM Fremen / Sardaukar war-chant rhythmic ostinato (26.0 - 53.9 s)
+    let step_s: f64 = 0.25
+    let t: f64 = 26.0
+    let st: u64 = 0
+    while t < 53.85 {
+        let prog = ((t - 26.0) / 28.0).to_f32()
+        let m = st % 8
+        if m == 0 || m == 3 || m == 6 {
+            folk_hits.push(sounds.DrumHit { at_s: t, piece: .FrameDrum, vel: sounds.clamp_f32(0.62 + 0.32 * prog, 0.62, 0.94) })
+        }
+        if m == 2 || m == 4 || m == 7 {
+            folk_hits.push(sounds.DrumHit { at_s: t, piece: .Darbuka, vel: sounds.clamp_f32(0.52 + 0.38 * prog, 0.52, 0.92) })
+        }
+        if t >= 32.0 && (st % 2 == 0) {
+            cine_hits.push(sounds.DrumHit { at_s: t, piece: .TomLow, vel: sounds.clamp_f32(0.56 + 0.36 * prog, 0.56, 0.92) })
+        }
+        if t >= 40.0 && (m == 2 || m == 5 || m == 7) {
+            orch_hits.push(sounds.DrumHit { at_s: t, piece: .RopeSnare, vel: sounds.clamp_f32(0.48 + 0.44 * prog, 0.48, 0.92) })
+            cine_hits.push(sounds.DrumHit { at_s: t, piece: .TomMid, vel: sounds.clamp_f32(0.52 + 0.42 * prog, 0.52, 0.92) })
+        }
+        if t >= 48.5 {
+            folk_hits.push(sounds.DrumHit { at_s: t + 0.125, piece: .Darbuka, vel: sounds.clamp_f32(0.60 + 0.34 * prog, 0.60, 0.94) })
+            cine_hits.push(sounds.DrumHit { at_s: t + 0.125, piece: .TomLow, vel: sounds.clamp_f32(0.56 + 0.34 * prog, 0.56, 0.92) })
+        }
+        t += step_s
+        st += 1
+    }
+
+    // ACT IV (55.5 s): Monumental RELIC impact percussion
+    orch_hits.push(sounds.DrumHit { at_s: 55.5, piece: .ConcertBass, vel: 1.0 })
+    orch_hits.push(sounds.DrumHit { at_s: 55.5, piece: .Gong, vel: 0.98 })
+    orch_hits.push(sounds.DrumHit { at_s: 55.5, piece: .Anvil, vel: 0.95 })
+    cine_hits.push(sounds.DrumHit { at_s: 55.5, piece: .Kick, vel: 1.0 })
+    cine_hits.push(sounds.DrumHit { at_s: 55.5, piece: .KickSub, vel: 0.96 })
+    cine_hits.push(sounds.DrumHit { at_s: 55.5, piece: .TomLow, vel: 0.96, flam_ms: 18.0 })
+    folk_hits.push(sounds.DrumHit { at_s: 55.5, piece: .FrameDrum, vel: 0.98 })
+
+    let b_orch = sounds.render_drum_kit(orch_hits.view_of(), TOTAL_S, rate, sounds.DrumKitSpec { style: .Orchestral, tune_st: -2.0, room: 0.46, drive: 0.28, seed: 401 })
+    let b_folk = sounds.render_drum_kit(folk_hits.view_of(), TOTAL_S, rate, sounds.DrumKitSpec { style: .ChamberFolk, tune_st: -3.0, room: 0.38, drive: 0.26, seed: 402 })
+    let b_cine = sounds.render_drum_kit(cine_hits.view_of(), TOTAL_S, rate, sounds.DrumKitSpec { style: .Cinematic, tune_st: -2.5, room: 0.44, drive: 0.34, seed: 403 })
+
+    let out = sounds.AudioBuffer.silent(rate.hz_u32(), rate.frames(TOTAL_S))
+    mix_in_panned(mut out, b_orch, 0.92, -0.14)
+    mix_in_panned(mut out, b_folk, 0.86, 0.22)
+    mix_in(mut out, b_cine, 0.72)
+    out
+}
+
+// =============================================================================
+// STEM 9: Tactile Night Rain, Puddle Drops, Distant City & Skyline Pass-By Whooshes
+// =============================================================================
+
+priv fn render_weather_and_foley(rate: sounds.SampleRate) -> sounds.AudioBuffer {
+    let out = sounds.AudioBuffer.silent(rate.hz_u32(), rate.frames(TOTAL_S))
+
+    // 1. Tactile StonePuddle night rain for Act I (0.0 - 14.0 s) — lush wide stereo
+    let rain_intro = sounds.render_rain(rate, sounds.RainConfig {
+        intensity: 0.56, drop_gain: 1.48, wind: 0.16, stereo_width: 0.94,
+        surface: .StonePuddle, closeness: 0.86
+    }, 14.05, 9001u64)
+    apply_window_env(mut rain_intro, rate, 0.0, 14.0, 0.35, 0.015)
+    mix_at(mut out, rain_intro, 0.0, 0.96, rate)
+
+    let rain_body = sounds.render_rain(rate, sounds.RainConfig {
+        intensity: 0.36, drop_gain: 0.50, wind: 0.12, stereo_width: 0.82,
+        surface: .Roof, closeness: 0.48
+    }, 14.05, 9002u64)
+    apply_window_env(mut rain_body, rate, 0.0, 14.0, 0.50, 0.015)
+    mix_at(mut out, rain_body, 0.0, 0.34, rate)
+
+    // Close-miked tactile puddle drops across Act I (0.28 - 13.5 s)
+    let drop_times: [f64; 18] = [
+        0.28, 0.78, 1.38, 2.05, 2.76, 3.55, 4.32, 5.10, 5.95,
+        6.72, 7.54, 8.38, 9.24, 10.12, 11.05, 11.88, 12.68, 13.42
+    ]
+    let drop_pans: [f32; 18] = [
+        -0.66, 0.58, -0.34, 0.74, -0.72, 0.42, -0.52, 0.66, -0.28,
+        0.72, -0.62, 0.38, -0.46, 0.68, -0.60, 0.48, -0.36, 0.56
+    ]
+    for i in 0..18 {
+        let opt = sounds.SfxRenderOptions {
+            vel: 0.66 + 0.28 * ((i % 3).to_f32() * 0.5)
+            size: 0.34 + 0.14 * ((i % 4).to_f32())
+            dur_s: 0.50
+            pan: drop_pans[i]
+            seed: 7100u64 + i
+        }
+        if sounds.render_sfx_by_id("single_drip", opt, rate) is .Some(d) {
+            mix_at(mut out, d, drop_times[i], 0.72, rate)
+        }
+    }
+
+    // 2. Metropolis nocturnal skyline ambience & Doppler car/swinging pass-by whooshes (14.6 - 26.0 s)
+    if sounds.render_sfx_by_id("distant_city", sounds.SfxRenderOptions { dur_s: 11.2, vel: 0.78, seed: 8101u64 }, rate) is .Some(city) {
+        apply_window_env(mut city, rate, 0.0, 11.1, 0.40, 0.60)
+        mix_at(mut out, city, 14.95, 0.38, rate)
+    }
+
+    if sounds.render_sfx_by_id("reverse_whoosh", sounds.SfxRenderOptions { dur_s: 0.40, vel: 0.88, size: 0.74, seed: 8201u64 }, rate) is .Some(rw) {
+        mix_at(mut out, rw, 14.605, 0.64, rate)
+    }
+
+    let pass_t: [f64; 4] = [15.1, 18.2, 21.3, 24.4]
+    let pass_pan: [f32; 4] = [-0.62, 0.64, -0.68, 0.52]
+    for i in 0..4 {
+        if sounds.render_sfx_by_id("deep_sub_pass", sounds.SfxRenderOptions { dur_s: 1.35, vel: 0.88, size: 0.82, seed: 8300u64 + i }, rate) is .Some(wp) {
+            mix_at_panned(mut out, wp, pass_t[i], 0.62, pass_pan[i], rate)
+        }
+    }
+
+    if sounds.render_sfx_by_id("reverse_whoosh", sounds.SfxRenderOptions { dur_s: 0.78, vel: 0.98, size: 0.94, seed: 8401u64 }, rate) is .Some(rw2) {
+        mix_at(mut out, rw2, 53.21, 0.74, rate)
+    }
+
+    // 3. Returning tactile night rain & puddle drops across Act IV decay (60.4 - 68.0 s)
+    let rain_outro = sounds.render_rain(rate, sounds.RainConfig {
+        intensity: 0.54, drop_gain: 1.48, wind: 0.16, stereo_width: 0.94,
+        surface: .StonePuddle, closeness: 0.86
+    }, 7.6, 9009u64)
+    apply_window_env(mut rain_outro, rate, 0.0, 7.45, 2.0, 1.05)
+    mix_at(mut out, rain_outro, 60.4, 0.96, rate)
+
+    let end_drops: [f64; 8] = [61.8, 62.6, 63.45, 64.2, 64.95, 65.65, 66.3, 66.9]
+    let end_pans: [f32; 8] = [-0.58, 0.62, -0.44, 0.68, -0.66, 0.46, -0.34, 0.52]
+    for i in 0..8 {
+        let opt = sounds.SfxRenderOptions {
+            vel: 0.66 + 0.22 * ((i % 2).to_f32())
+            size: 0.40 + 0.12 * ((i % 3).to_f32())
+            dur_s: 0.50
+            pan: end_pans[i]
+            seed: 7900u64 + i
+        }
+        if sounds.render_sfx_by_id("single_drip", opt, rate) is .Some(d) {
+            mix_at(mut out, d, end_drops[i], 0.70, rate)
+        }
+    }
+
+    out
+}
+
+// =============================================================================
+// Full Render, Room3d Staging, Mono-Bass, Silence Gating & -14.0 LUFS Mastering
+// =============================================================================
+
+priv fn render_relic_score() -> sounds.AudioBuffer fails { sounds.SoundError } {
+    let rate = sounds.SampleRate.studio()
+    let total_frames = rate.frames(TOTAL_S)
+    let sp1 = sounds.CatalogRenderSpec { rate, seed: 2026_1231u64, bpm: BPM.to_f32(), dry: true }
+    let sp2 = sounds.CatalogRenderSpec { rate, seed: 2026_9973u64, bpm: BPM.to_f32(), dry: true }
+
+    // 1. Render physically modeled vocal circle & orchestral stems dry for unified Room3d staging
+    let st_throat_l = sounds.catalog_render("throat_singer", build_throat(false), TOTAL_S, sp1)?
+    let st_throat_r = sounds.catalog_render("throat_singer", build_throat(true),  TOTAL_S, sp2)?
+    let st_tract_l  = sounds.catalog_render("vocal_tract", build_vocal_tract(false), TOTAL_S, sp1)?
+    let st_tract_r  = sounds.catalog_render("vocal_tract", build_vocal_tract(true),  TOTAL_S, sp2)?
+    let st_bass     = sounds.catalog_render("choir_bass", build_choir_bass(), TOTAL_S, sp1)?
+    let st_cath     = sounds.catalog_render("choir_cathedral", build_choir_cathedral(), TOTAL_S, sp1)?
+    let st_whisp    = sounds.catalog_render("choir_whisper", build_whisper(), TOTAL_S, sp1)?
+    let st_tuba     = sounds.catalog_render("tuba", build_tuba(), TOTAL_S, sp1)?
+    let st_horn     = sounds.catalog_render("french_horn", build_french_horn(), TOTAL_S, sp1)?
+    let st_cello    = sounds.catalog_render("bowed_cello", build_cello(), TOTAL_S, sp1)?
+    let st_timp     = sounds.catalog_render("timpani", build_timpani(), TOTAL_S, sp1)?
+
+    // 2. Stage vocal circle & orchestral ensemble inside a widescreen stone monolith nave (`Room3d`)
+    let rspec = sounds.Room3dSpec {
+        width_m: 28.0, depth_m: 40.0, height_m: 24.0,
+        floor: sounds.SurfaceAbs { low: 0.05, mid: 0.07, high: 0.11 },
+        ceiling: sounds.SurfaceAbs { low: 0.08, mid: 0.10, high: 0.20 },
+        wall_left: sounds.SurfaceAbs { low: 0.07, mid: 0.10, high: 0.19 },
+        wall_right: sounds.SurfaceAbs { low: 0.07, mid: 0.10, high: 0.19 },
+        wall_front: sounds.SurfaceAbs { low: 0.09, mid: 0.12, high: 0.22 },
+        wall_back: sounds.SurfaceAbs { low: 0.09, mid: 0.12, high: 0.22 },
+        t60_low_s: 3.4, t60_mid_s: 3.1, t60_high_s: 1.65,
+        diffusion: 0.94, er_order: 3u32, er_gain: 0.58, late_gain: 0.64,
+        late_predelay_ms: 28.0, fdn_size: 1.40, seed: 31415u64, fdn_hp_hz: 68.0,
+    }
+    let sources: Vec<sounds.StageSource> = [
+        sounds.StageSource { name: "throat_l", pos: sounds.Vec3.new(-3.2, 3.8, 1.7), directivity: 0.44, gain_db: 3.0, late_send: 1.00 },
+        sounds.StageSource { name: "throat_r", pos: sounds.Vec3.new( 3.2, 3.8, 1.7), directivity: 0.44, gain_db: 2.6, late_send: 1.00 },
+        sounds.StageSource { name: "tract_l",  pos: sounds.Vec3.new(-2.0, 3.4, 1.7), directivity: 0.45, gain_db: 3.2, late_send: 0.95 },
+        sounds.StageSource { name: "tract_r",  pos: sounds.Vec3.new( 2.0, 3.4, 1.7), directivity: 0.45, gain_db: 3.2, late_send: 0.95 },
+        sounds.StageSource { name: "bass",     pos: sounds.Vec3.new( 3.6, 6.2, 1.8), directivity: 0.34, gain_db: 2.6, late_send: 1.10 },
+        sounds.StageSource { name: "cath",     pos: sounds.Vec3.new( 0.0, 5.8, 1.9), directivity: 0.28, gain_db: 3.2, late_send: 1.25 },
+        sounds.StageSource { name: "whisper",  pos: sounds.Vec3.new(-4.0, 3.2, 1.7), directivity: 0.36, gain_db: -1.5, late_send: 1.30 },
+        sounds.StageSource { name: "tuba",     pos: sounds.Vec3.new( 4.2, 7.0, 1.6), directivity: 0.38, gain_db: 1.5, late_send: 0.95 },
+        sounds.StageSource { name: "horn",     pos: sounds.Vec3.new(-4.4, 6.8, 1.8), directivity: 0.40, gain_db: 2.8, late_send: 1.15 },
+        sounds.StageSource { name: "cello",    pos: sounds.Vec3.new( 3.8, 4.8, 1.5), directivity: 0.36, gain_db: 1.5, late_send: 0.95 },
+        sounds.StageSource { name: "timp",     pos: sounds.Vec3.new(-1.5, 8.2, 1.6), directivity: 0.30, gain_db: 2.0, late_send: 1.00 },
+    ]
+    let mics: Vec<sounds.StageMic> = [
+        sounds.StageMic { name: "nave_l", pos: sounds.Vec3.new(-0.75, -2.4, 3.0), aim: sounds.Vec3.new(-0.34, 1.0, -0.05), model: .LargeTubeCondenser, pan: -0.92, room_pickup: 0.88, is_room: true },
+        sounds.StageMic { name: "nave_r", pos: sounds.Vec3.new( 0.75, -2.4, 3.0), aim: sounds.Vec3.new( 0.34, 1.0, -0.05), model: .LargeTubeCondenser, pan:  0.92, room_pickup: 0.88, is_room: true },
+    ]
+    let room = sounds.Room3d.new(rspec)
+    room.prepare(rate, sources.view_of(), mics.view_of())
+    let stems: Vec<sounds.AudioBuffer> = [
+        st_throat_l.clone(), st_throat_r.clone(), st_tract_l.clone(), st_tract_r.clone(),
+        st_bass.clone(), st_cath.clone(), st_whisp.clone(),
+        st_tuba.clone(), st_horn.clone(), st_cello.clone(), st_timp.clone()
+    ]
+    let room_mix = room.render_stems(stems.view_of(), 0.0)
+
+    // 3. Render cinema Score, ritual percussion, and tactile rain/foley
+    let kit = sounds.KitBank.procedural()
+    let st_cinema = build_cinema_score().bounce_raw(kit)
+    apply_hp(mut st_cinema, rate, 28.0)
+    shape_cinema_arc(mut st_cinema, rate)
+    let st_perc = render_percussion(rate)
+    let st_foley = render_weather_and_foley(rate)
+
+    // 4. Master sum into exact 68.000 s buffer (3,264,000 stereo frames)
+    // Balanced so vocal chant + throat-singing + cathedral choir + ritual drums + tactile rain
+    // sit heroically forward with massive-yet-controlled IMAX sub-bass underneath!
+    let mix = sounds.AudioBuffer.silent(rate.hz_u32(), total_frames)
+    mix_in(mut mix, room_mix, 1.15)
+
+    // Wide stereo close-mic ritual vocal circle & brass/strings presence
+    mix_in_panned(mut mix, st_throat_l, 0.78, -0.44)
+    mix_in_panned(mut mix, st_throat_r, 0.70,  0.44)
+    mix_in_panned(mut mix, st_tract_l,  0.86, -0.26)
+    mix_in_panned(mut mix, st_tract_r,  0.82,  0.26)
+    mix_in(mut mix, st_bass,   0.74)
+    mix_in(mut mix, st_cath,   0.92)
+    mix_in(mut mix, st_whisp,  0.44)
+    mix_in_panned(mut mix, st_tuba,  0.54,  0.20)
+    mix_in_panned(mut mix, st_horn,  0.72, -0.38)
+    mix_in_panned(mut mix, st_cello, 0.62,  0.36)
+    mix_in_panned(mut mix, st_timp,  0.64, -0.18)
+
+    // Controlled massive sub-cinema + punching war percussion + tactile rain/puddles/whooshes
+    mix_in(mut mix, st_cinema, 0.25)
+    mix_in(mut mix, st_perc,   0.94)
+    mix_in(mut mix, st_foley,  0.98)
+
+    // 5. Collapse stereo sub-bass below 130 Hz to mono (power-preserving LR8 crossover)
+    let xover = sounds.MonoBassCrossover.new(130.0)
+    for i in 0..total_frames {
+        let (ml, mr) = xover.step(mix.samples[i * 2], mix.samples[i * 2 + 1])
+        mix.samples[i * 2] = ml
+        mix.samples[i * 2 + 1] = mr
+    }
+
+    // 6. Pre-master silence gating & clean outro tail fade
+    enforce_silence(mut mix, rate, 14.0, 14.6, 6.0, 4.0)
+    enforce_silence(mut mix, rate, 54.0, 55.5, 5.0, 0.0)
+    let f_out0 = rate.frames(66.8)
+    let f_out1 = rate.frames(67.88)
+    let fn_out = f_out1 - f_out0
+    for i in f_out0..f_out1 {
+        let u = (i - f_out0).to_f32() / fn_out.to_f32()
+        let g = 0.5 * (1.0 + std.f32.cos(sounds.PI_F32 * u))
+        mix.samples[i * 2] *= g
+        mix.samples[i * 2 + 1] *= g
+    }
+    for i in f_out1..total_frames {
+        mix.samples[i * 2] = 0.0
+        mix.samples[i * 2 + 1] = 0.0
+    }
+
+    // 7. Master to -14.0 LUFS with <= -1.2 dBTP true-peak ceiling
+    let mastered = sounds.master_buffer_lufs(mix, -14.0, -1.25)
+
+    // 8. Post-master exact digital silence enforcement (eliminates any limiter/EQ tail bleed)
+    enforce_silence(mut mastered, rate, 14.0, 14.6, 4.0, 3.0)
+    enforce_silence(mut mastered, rate, 54.0, 55.5, 4.0, 0.0)
+    for i in f_out1..total_frames {
+        mastered.samples[i * 2] = 0.0
+        mastered.samples[i * 2 + 1] = 0.0
+    }
+
+    mastered
+}
+
+/// Zeroes 24-bit stereo WAV PCM bytes strictly inside `[start_s, end_s)` so even TPDF dither
+/// is suppressed inside true digital silence windows (bit-exact `0x000000`).
+priv fn zero_wav_silence_bytes(mut bytes: Vec<u8>, rate: sounds.SampleRate, start_s: f64, end_s: f64) {
+    let header_len: u64 = 44
+    if bytes.len() <= header_len { return }
+    let f0 = rate.frames(start_s)
+    let f1 = rate.frames(end_s)
+    let b0 = header_len + f0 * 6
+    let b1 = std.num.min(bytes.len(), header_len + f1 * 6)
+    for i in b0..b1 { bytes[i] = 0u8 }
+}
+
+/// Offline entry point for `relic_dune_chant`.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let out_path = sounds_examples.runner.resolve_out_path("/Users/clayton/dev/pulse/out/relic/Relic-Trailer-score-dune-chant.wav")
+        let t0 = std.perf.now_ns()
+        let buf = render_relic_score() catch {
+            e => { std.sys.Stdio.eprintln("relic_dune_chant: ${e.detail}"); return 1u8 }
+        }
+        let ms_el = ((std.perf.now_ns() - t0).to_f64() / 1_000_000.0).to_f32()
+        let rate = sounds.SampleRate.studio()
+        let wav_bytes = sounds.encode_wav_i24(buf)
+        zero_wav_silence_bytes(mut wav_bytes, rate, 14.0, 14.6)
+        zero_wav_silence_bytes(mut wav_bytes, rate, 54.0, 55.5)
+        zero_wav_silence_bytes(mut wav_bytes, rate, 67.88, 68.0)
+        let ok = try {
+            std.sys.Fs.write(out_path, wav_bytes)?
+            true
+        } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("relic_dune_chant write error: ${out_path}"); false }
+        }
+        if !ok { return 1u8 }
+        let qa = sounds.verify.analyze_qa(buf, -14.0, 0.45, -1.0)
+        let tail_pk = sounds_examples.runner.silent_tail_peak(buf)
+        sounds.stage.io.println(qa.to_table())
+        sounds.stage.io.println("  Render Time       : ${sounds.fmt_fixed(ms_el, 1u32)} ms | tail_pk=${sounds.fmt_fixed(tail_pk, 5u32)} (${out_path})")
+        sounds.stage.io.println(qa.to_json())
+        if qa.passed && qa.click_count == 0 { 0u8 } else { 1u8 }
+    }
+}

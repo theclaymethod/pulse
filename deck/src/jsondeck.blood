@@ -55,7 +55,7 @@ priv fn suffix_of(path: str) -> str {
     if parts.len() > 1 { ".${parts[parts.len() - 1]}" } else { "" }
 }
 
-priv fn csv_cells(line: str) -> Vec<str> {
+pub fn csv_cells(line: str) -> Vec<str> {
     let out = Vec.new<str>()
     let cell = std.bytes.Bytes.new()
     let quoted = false

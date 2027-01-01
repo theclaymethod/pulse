@@ -92,10 +92,13 @@ priv fn Ck.motion(mut c: Ck, prop: Prop, mut beat: Beat) {
             return
         }
     }
+    let layer = motion_layer(prop,beat.card)
+    if layer.is_empty() { c.err("E0701","morph_num needs a numeric stat",at,"",""); return }
+    beat.motion_layers.push(layer)
     beat.motions.push(kind)
 }
 
-priv fn resolves(beat: Beat) -> bool { beat.kind == "stamp" || beat.kind == "flag" && beat.card.has("chosen") }
+priv fn resolves(beat: Beat) -> bool { in_words("stamp takeaway_stamp spec_sheet",beat.kind) || beat.kind == "flag" && beat.card.has("chosen") }
 
 priv fn evidence_count(beats: Vec<Beat>) -> (u64, u64) {
     let shown = 0u64
@@ -146,7 +149,7 @@ priv fn Ck.narrative(mut c: Ck, title_span: Span, beats: Vec<Beat>) {
     for i in 0..beats.len() {
         let beat = beats[i].clone()
         if i == 0 {
-            if beat.kind != "hook" {
+            if beat.kind != "hook" && beat.kind != "tensor_cube" {
                 c.err("E0401", "deck opens with `${beat.kind}`, not a cold open", beat.span, "expected ColdOpen at t = 0.0s",
                     "the first beat is a hook that states the thesis")
             }
@@ -157,6 +160,7 @@ priv fn Ck.narrative(mut c: Ck, title_span: Span, beats: Vec<Beat>) {
             c.err("E0404", "a second cold open", beat.span, "ColdOpen is consumed at t = 0.0s", "use a callout, or `enter wipe` for a topic change")
         }
         if i > 0 && i + 1 == beats.len() && beat.kind == "callout" && !beats[0].card.proves.is_empty() { closed = true }
+        else if i > 0 && i+1 == beats.len() && beat.kind == "pipeline_flow" && beat.card.has("takeaway") { closed = true }
         else if i > 0 && resolves(beat) { closed = true }
     }
     if !closed {
@@ -271,7 +275,7 @@ priv fn Ck.craft(mut c: Ck, beats: Vec<Beat>, title: str, total: f64, swiss: boo
         if !distinct { c.warn("W0610", "the opening needs a distinct one-line description", anchor, "poster preview", "add description \"What the viewer will learn\" to the hook") }
     }
     for beat in beats {
-        if beat.card.proves.is_empty() && beat.seconds > 3.5 + 1e-6 {
+        if beat.card.proves.is_empty() && !beat.card.has("animated") && beat.seconds > 3.5 + 1e-6 {
             c.err("E0601", "beat `${beat.kind}` runs ${one_decimal(beat.seconds)}s, exceeding 3.5s static hold ceiling", beat.span,
                 "Pulse<Sec <= 3.5s>", "shorten the spoken line or split into two beats to avoid video-eval hold deductions")
         }
@@ -316,8 +320,8 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
     let style = style_override.clone()
     let declared = 0u64
     for stmt in node.stmts {
-        if stmt.kind == "theme" { c.refuse("the welch3d theme") }
-        if stmt.kind == "welch_stage" { c.refuse("welch_stage") }
+        if stmt.kind == "theme" { style = stmt.name.clone() }
+        if stmt.kind == "welch_stage" && style != "welch3d" { c.refuse("welch_stage without a welch3d theme") }
         if stmt.kind != "style" { continue() }
         if declared > 0 { c.err("E0102", "duplicate visual style", stmt.span, "", "") }
         if !in_words(STYLE_NAMES, stmt.name) {
@@ -325,7 +329,6 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
         } else if declared == 0 && style.is_empty() { style = stmt.name.clone() }
         declared += 1
     }
-    if style == "real_engineering" { c.refuse("the real_engineering documentary style") }
     let aspects = words_of("1:1 9:16 16:9")
     if !style.is_empty() { aspects.push("3:4"); aspects.push("4:5") }
     let aspect = if node.aspect.is_empty() { "1:1" } else { node.aspect.clone() }
@@ -386,7 +389,15 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
                 }
             }
         } else if stmt.kind == "beat" {
-            if c.lower_beat(stmt, beats.len())? is .Some(beat) {
+            if in_words(BROWSER_SCENES,stmt.name) && style != "welch3d" { c.err("E0101","3D scenes require theme welch3d",stmt.span,"","") }
+            let normalized = stmt.clone()
+            if stmt.name == "state_sim" {
+                normalized.name = "timeline"
+                normalized.props.clear()
+                for p in stmt.props { if p.name != "parameter" { normalized.props.push(p.clone()) } }
+            }
+            if c.lower_beat(normalized, beats.len())? is .Some(beat) {
+                if stmt.name == "state_sim" { c.simulation(stmt,mut beat.card) }
                 let say = Node { kind: "none", span: stmt.span }
                 for p in stmt.props { if p.name == "say" && say.kind == "none" && !p.items.is_empty() { say = p.items[0].clone() } }
                 beats.push(beat.clone())
@@ -405,14 +416,14 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
         let kind = beats[i].kind.clone()
         let limits = budget_for(kind)
         let speech = spoken_seconds(beats[i].say, pace)
-        let hard = if native { 3.4 - 0.08 } else { limits.1 + 0.4 }
+        let hard = if in_words(BROWSER_SCENES,kind) { 6.0 } else if native { 3.4 - 0.08 } else { limits.1 + 0.4 }
         if speech > hard {
             let have = count_words(beats[i].say)
             let fit = std.f64.floor(have.to_f64() * hard / speech).to_u64()
             c.err("E0202", "voice line runs about ${one_decimal(speech)}s, $kind allows ${fmt(hard)}s", lines[i].span,
                 "Pulse<Sec in ${fmt(limits.0)}..${fmt(limits.1)}>", "cut it to $fit words or fewer; it has $have")
         }
-        beats[i].seconds = if swiss { swiss_beat(kind, speech) } else { std.f64.max(limits.0, grid_seconds(speech)) }
+        beats[i].seconds = if in_words(BROWSER_SCENES,kind) { std.f64.max(3.0,grid_seconds(speech)) } else if swiss { swiss_beat(kind, speech) } else { std.f64.max(limits.0, grid_seconds(speech)) }
     }
     for i in 0..beats.len() {
         for p in sources[i].props {
@@ -488,9 +499,67 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
 }
 
 priv fn budget_for(kind: str) -> (f64, f64) {
+    if in_words("bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap",kind) { return (2.0, 4.0) }
     match kind {
         "hook" => (1.2, 1.6), "delta" => (1.6, 2.2), "proof" => (2.0, 2.8), "split" => (2.0, 2.8),
         "rank" => (1.8, 2.4), "flow" => (1.8, 2.2), "code" => (1.8, 2.6), "timeline" => (1.8, 2.4),
         "callout" => (1.4, 2.2), "matrix" => (1.8, 2.4), "flag" => (1.4, 2.0), _ => (1.5, 2.0),
+    }
+}
+
+/// Keep the author’s motion arguments and cue options in the portable project.
+priv fn motion_arg(n: Node) -> str {
+    if n.kind == "num" {
+        if n.unit == "ms" { return "${seconds_of(n)}" }
+        if n.unit.is_empty() || n.unit == "s" { return "${n.num}" }
+        return std.json.encode("${n.num}${n.unit}")
+    }
+    if n.kind == "str" || n.kind == "ref" { return std.json.encode(n.text) }
+    let args = Vec.new<str>()
+    for x in n.kids { args.push(motion_arg(x)) }
+    let key = if n.kind == "named" { "option" } else { "op" }
+    "{\"${key}\":${std.json.encode(n.text)},\"args\":[${std.text.join(args,",")}]}"
+}
+
+priv fn motion_layer(prop: Prop, card: Card) -> str {
+    let head = prop.items[0].clone()
+    let args = Vec.new<str>()
+    let opts = Vec.new<str>()
+    if head.text == "morph_num" {
+        if card.has("before") { args.push(card.get("before")); args.push(card.get("after")) }
+        else {
+            let end = card.get("stat").replace(",","").replace("*","").trim()
+            let cut = end.len()
+            while cut > 0 && (end.byte(cut-1) < '0' || end.byte(cut-1) > '9') { cut -= 1 }
+            let value = std.num.parse_f64(end[0..cut]) catch { e => return "" }
+            args.push("0"); args.push("$value")
+        }
+    } else { for x in head.kids { args.push(motion_arg(x)) } }
+    for i in 1..prop.items.len() { opts.push(motion_arg(prop.items[i])) }
+    "{\"op\":${std.json.encode(head.text)},\"args\":[${std.text.join(args,",")}],\"options\":[${std.text.join(opts,",")}]}"
+}
+
+priv fn Ck.simulation(mut c: Ck, stmt: Stmt, mut card: Card) {
+    card.set("widget", "state_sim")
+    for p in stmt.props {
+        if p.name != "parameter" { continue() }
+        if card.has("parameter") { c.err("E0102","duplicate slider parameter",p.span,"",""); continue() }
+        if p.items.len() != 2 || p.items[0].kind != "str" || p.items[0].text.trim().is_empty() || p.items[1].kind != "tup" || p.items[1].kids.len() != card.rows.len() {
+            c.err("E0105","parameter needs a name and one value per state",p.span,"","try parameter \"Errors\" (0, 1, 2)")
+            continue()
+        }
+        card.set("parameter",p.items[0].text)
+        let unit = ""
+        let last = 0.0
+        for i in 0..card.rows.len() {
+            let x = p.items[1].kids[i].clone()
+            let .Some(v) = c.number(x) else { continue() }
+            if i > 0 && (v.value <= last || v.unit != unit) {
+                c.err("E0105","slider values must increase and use one unit",x.span,"","")
+            }
+            last = v.value
+            unit = v.unit.clone()
+            card.rows[i].value = v.shown()
+        }
     }
 }

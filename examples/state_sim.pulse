@@ -1,0 +1,7 @@
+deck "Where did the render stop?" {
+  use diag = file("evidence/diagnostics.png")
+  hook "Why is the movie missing?" { for 1.5s }
+  state_sim "Ready to render" -> "Fix one error" -> "Fix both errors" { title "Render decision"; parameter "Errors" (0, 1, 2); active 2; for 2s }
+  proof diag "Read the *diagnostic*" { for 2.5s }
+  flag "Did rendering start?" { choices "Yes" "No"; chosen "No"; for 1.8s }
+}

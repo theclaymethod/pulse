@@ -55,11 +55,15 @@ fn plan(args: Vec<str>, root: str) -> Option<Route>
     if command == "check" || command == "build" {
         let path = input_file(args) ?? ""
         if path.ends_with(".pulse") {
-            for token in lex(read_source(path)?) {
+            let tokens = lex(read_source(path)?)
+            let narrated = false
+            for token in tokens { if token.word && token.starts_line && token.text == "voice" { narrated = true } }
+            for token in tokens {
                 if command=="check" && args.len()==2 && token.word && token.text=="scene" {
                     return .Some(Route {program:gpu,args:["--check",path.clone()],logged})
                 }
                 if token.word && (token.text == "demo_stage" || token.text == "welch_stage" || token.text == "tensor_cube" || token.text == "pipeline_flow") {
+                    if narrated && token.text != "demo_stage" && (command == "check" || option(args,"--target","--target") == .Some("essay")) { return .Some(Route { program: deck, args: args.clone(), logged }) }
                     return .Some(Route { program: video, args: args.clone(), logged })
                 }
             }

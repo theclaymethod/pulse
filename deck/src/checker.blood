@@ -3,9 +3,127 @@ namespace deck
 struct Kind { low: f64, high: f64 }
 
 priv const KINDS: str = "hook delta proof split rank flow code timeline callout matrix flag stamp"
-priv const UNPORTED: str = "bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap route_map map demo_stage tensor_cube exploded_stack pipeline_flow bar_risers active_evidence doc_redaction equation_morph split_before_after timeline_scrubber mechanism_explode step_pipeline myth_vs_reality quote_evidence stat_odometer code_spotlight decision_tree funnel_flow spectrum_gauge layer_stack node_network versus_matrix map_callout citation_strip takeaway_stamp exploded_layers spec_sheet"
+priv const UNPORTED: str = "demo_stage bar_risers"
+const BROWSER_SCENES: str = "tensor_cube exploded_stack pipeline_flow"
+priv const PANELS: str = "bar_compare pareto_scatter spark_trend waterfall_delta matrix_heatmap route_map map active_evidence doc_redaction equation_morph split_before_after timeline_scrubber mechanism_explode step_pipeline myth_vs_reality quote_evidence stat_odometer code_spotlight decision_tree funnel_flow spectrum_gauge layer_stack node_network versus_matrix map_callout citation_strip takeaway_stamp exploded_layers spec_sheet"
+
+priv fn fields(kind: str) -> str {
+    match kind {
+        "route_map" | "map" => "region hub route focus callout",
+        "bar_compare" => "unit bounds row winner delta",
+        "pareto_scatter" => "x_axis y_axis optimize point",
+        "spark_trend" => "unit bounds point inflect delta",
+        "waterfall_delta" => "unit base step total",
+        "matrix_heatmap" => "unit bounds cols row threshold",
+        "split_before_after" => "before after",
+        "myth_vs_reality" => "myth reality",
+        "quote_evidence" => "quote speaker date",
+        "stat_odometer" => "baseline stat goal",
+        "code_spotlight" => "row active note",
+        "decision_tree" => "yes no chosen",
+        "spectrum_gauge" => "left right row",
+        "versus_matrix" => "cols row",
+        "map_callout" => "origin destination distance bearing",
+        "takeaway_stamp" => "row verdict",
+        "exploded_layers" => "title",
+        "spec_sheet" => "item",
+        _ => "row active",
+    }
+}
+
+priv fn Ck.panel_value(mut c: Ck, x: Node, field: str, hubs: Map<str,str>) -> str {
+    if x.kind == "str" { return c.text(x, field, .{ numerals: !in_words("source date row point item", field) }) }
+    if x.kind == "arrow" { return "→" }
+    if x.kind == "named" || x.kind == "tup" {
+        if x.kind == "named" && x.text != "value" { c.err("E0103", "expected value= for route", x.span, "", "") }
+        let parts = Vec.new<str>()
+        for arg in x.kids { parts.push(c.panel_value(arg, field, hubs)) }
+        return std.text.join(parts,", ")
+    }
+    if x.kind == "ref" && !x.text.contains(".") {
+        if in_words("focus route",field) {
+            if hubs.lookup(x.text.clone()) is .Some(label) { return label }
+            c.err("E0303", "unknown hub ${x.text}", x.span, "", "declare the hub before its route")
+        }
+        if in_words("winner frontier highlight min max yes no",x.text) || field == "region" { return x.text.clone() }
+    }
+    if x.kind == "num" && in_words("row inflect",field) { return fmt(x.num) }
+    if c.delta_value(x,field) is .Some(n) {
+        let text = fmt(n.value)
+        if n.unit == "km" {
+            let at = text.len()
+            while at > 3 && !text.contains(".") { at -= 3; text = "${text[0..at]},${text[at..text.len()]}" }
+            return "$text km"
+        }
+        return n.shown()
+    }
+    ""
+}
+
+priv fn Ck.panel(mut c: Ck, node: Stmt, props: Props, mut card: Card) {
+    let hubs = Map.new<str,str>()
+    if in_words("route_map map",node.name) && !props.has("route") { c.err("E0104","a map needs a route",node.span,"","connect two declared hubs") }
+    if in_words("spark_trend pareto_scatter",node.name) && props.all("point").len() < 2 { c.err("E0206","a chart needs at least two points",node.span,"","") }
+    if in_words("bar_compare matrix_heatmap versus_matrix",node.name) && !props.has("row") { c.err("E0104","missing data rows",node.span,"","") }
+
+    if node.name == "exploded_layers" {
+        for x in node.items { if x.kind != "arrow" { card.rows.push(Item { label: c.text(x,"layer",.{}), value: "" }) } }
+    } else if c.head(node,"s","supply a title") { card.set("title",c.text(node.items[0],"title",.{})) }
+    for p in props.kept {
+        if !in_words(fields(node.name),p.name) && p.name != "source" { continue() }
+        if p.items.is_empty() { c.err("E0104","missing ${p.name} value",p.span,"",""); continue() }
+        if p.name == "active" { continue() }
+        if p.name == "hub" {
+            if p.items.len() < 3 || p.items[0].kind != "ref" || p.items[1].kind != "str" || p.items[2].kind != "tup" || p.items[2].kids.len() != 2 {
+                c.err("E0105","expected hub id, label and coordinates",p.span,"",""); continue()
+            }
+            let id = p.items[0].text.clone()
+            if hubs.lookup(id.clone()).is_some() { c.err("E0102","duplicate hub $id",p.span,"","") }
+            hubs.insert(id,p.items[1].text.clone())
+        }
+        let cells = Vec.new<str>()
+        for i in 0..p.items.len() {
+            if p.name == "hub" && i == 0 { continue() }
+            cells.push(c.panel_value(p.items[i],p.name,hubs))
+        }
+        let label = std.text.join(cells," ")
+        if p.name == "hub" {
+            let pos = cells[1].split(", ")
+            if pos.len() != 2 { c.err("E0105","invalid coordinates",p.span,"",""); continue() }
+            let lat = std.num.parse_f64(pos[0]) ?? 999.0
+            let lon = std.num.parse_f64(pos[1]) ?? 999.0
+            if std.f64.abs(lat) > 90.0 || std.f64.abs(lon) > 180.0 { c.err("E0105","invalid latitude or longitude",p.span,"",""); continue() }
+            card.set("hub_${p.items[0].text}",cells[1])
+            continue()
+        }
+        if in_words("route focus",p.name) {
+            if p.items.len() < 3 || p.items[0].kind != "ref" || p.items[1].kind != "arrow" || p.items[2].kind != "ref" || p.items[0].text == p.items[2].text {
+                c.err("E0105","expected two distinct hubs joined by ->",p.span,"",""); continue()
+            }
+            if p.name == "route" {
+                let a = card.get("hub_${p.items[0].text}")
+                let b = card.get("hub_${p.items[2].text}")
+                card.set("routes","${card.get("routes")}$a, $b;")
+            }
+        }
+        if p.name == "region" || p.name == "focus" { card.set(p.name,label); continue() }
+        if p.name == "callout" { card.set("description",label); continue() }
+        if p.name == "title" || p.name == "source" { card.set(p.name,label) }
+        else if in_words("row point item hub route step",p.name) { card.rows.push(Item { label, value: "" }) }
+        else { card.rows.push(Item { label: p.name.replace("_"," "), value: label }) }
+    }
+    if card.rows.is_empty() { c.err("E0104","empty ${node.name}",node.span,"","supply content") }
+    if c.one(props,"active",0) is .Some(a) {
+        let x = a.items[0].clone()
+        if x.kind != "num" || !x.unit.is_empty() || x.num < 1.0 || x.num > card.rows.len().to_f64() || x.num != std.f64.floor(x.num) {
+            c.err("E0105","active must select an existing row",x.span,"","")
+        } else { card.set("active",fmt(x.num)) }
+    }
+}
+
 
 priv fn budget_of(kind: str) -> Kind {
+    if in_words(PANELS,kind) { return Kind { low: 1.5, high: 4.0 } }
     let pair: (f64, f64) = match kind {
         "hook" => (1.2, 1.6), "delta" => (1.6, 2.2), "proof" => (2.0, 2.8), "split" => (2.0, 2.8),
         "rank" => (1.8, 2.4), "flow" => (1.8, 2.2), "code" => (1.8, 2.6), "timeline" => (1.8, 2.4),
@@ -615,7 +733,7 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         c.refuse("`$kind` scenes")
         return .None
     }
-    if !in_words(KINDS, kind) {
+    if !in_words(BROWSER_SCENES,kind) && !in_words(KINDS, kind) && !in_words(PANELS,kind) {
         let aliases = "intro=hook title=hook teaser=hook outro=stamp end=stamp cta=stamp chart=bar_compare bar_chart=bar_compare comparison=split stat=callout quote=quote_evidence screenshot=proof"
         let choices = words_of(KINDS)
         for k in words_of(UNPORTED) { choices.push(k.clone()) }
@@ -629,7 +747,12 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
     c.cur_paths.clear()
     c.cur_index = index
     c.onscreen.clear()
-    let allowed = words_of(own_props(kind))
+    let allowed = words_of(if in_words(PANELS,kind) { "${fields(kind)} source" } else { own_props(kind) })
+    if in_words(BROWSER_SCENES,kind) {
+        allowed = words_of("subtitle takeaway detail camera_orbit cinema_post focus_slab particle_field dust_clock")
+        if kind == "tensor_cube" { allowed.push("cube"); allowed.push("cutaway"); allowed.push("slice_plane") }
+        else { allowed.push(if kind == "pipeline_flow" { "stage" } else { "layer" }) }
+    }
     for p in words_of("say for enter transition host speaker motion motif") { allowed.push(p.clone()) }
     if in_words("proof hook callout", kind) { for p in words_of("media clip crop loupe") { add_unique(mut allowed, p) } }
     if kind == "proof" { allowed.push("cutaway") }
@@ -648,12 +771,12 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
             for m in words_of("word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw") { choices.push(m.clone()) }
             let hint = suggest(p.name, choices, "voiceover=say narration=say duration=for hold=for animation=motion image=media video=clip zoom=loupe slam=word_slam rise=mask_rise cascade=char_cascade tracking=track_expand reveal=split_reveal counter=morph_num number_morph=morph_num dolly=camera_dolly draw=path_draw")
             c.err("E0103", "`$kind` has no property `${p.name}`", p.span, "unknown property", "$hint allowed: ${std.text.join(allowed.clone(), " ")}")
-        } else if props.has(p.name) && !in_words("line row item bar motion proves", p.name) {
+        } else if props.has(p.name) && !in_words("line row item bar motion proves hub route point step cube layer stage", p.name) {
             c.err("E0102", "`${p.name}` is set twice", p.span, "second value", "")
         } else {
             let named = false
             for x in p.items { if x.kind == "named" { named = true } }
-            if named && p.name != "motion" && p.name != "motif" {
+            if named && !in_words("cube stage layer route",p.name) && p.name != "motion" && p.name != "motif" {
                 c.err("E0002", "unexpected named option in `${p.name}`", p.span, "", "this property takes positional values")
                 continue()
             }
@@ -661,7 +784,7 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         }
     }
     if props.has("motif") { c.refuse("`motif` staging") }
-    if props.has("cutaway") { c.refuse("cutaway graphics") }
+    if kind != "tensor_cube" && props.has("cutaway") { c.refuse("cutaway graphics") }
     let camera = Vec.new<str>()
     let asserted = Vec.new<Node>()
     let places = Vec.new<str>()
@@ -692,7 +815,9 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
             if props.find(name) is .Some(i) { c.err("E0104", "`$name` on `$kind` needs `media:` or `clip:`", props.kept[i].span, "", "") }
         }
     }
-    c.lower_kind(node, props, mut card, mut camera, mut asserted, mut places, plated)
+    if in_words(BROWSER_SCENES,kind) { c.browser_scene(node,props,mut card) }
+    else if in_words(PANELS,kind) { c.panel(node,props,mut card) }
+    else { c.lower_kind(node, props, mut card, mut camera, mut asserted, mut places, plated) }
     for i in 0..asserted.len() { c.asserted.push(asserted[i].clone()); c.asserted_places.push(places[i].clone()) }
 
     let wipe = false
@@ -707,7 +832,7 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         }
     }
     let host = c.one(props, "host", 0)
-    if host.is_none() { host = c.one(props, "speaker", 0) }
+    if host.is_none() && kind != "quote_evidence" { host = c.one(props, "speaker", 0) }
     if host is .Some(p) {
         let raw = p.items[0].clone()
         if raw.kind == "str" || raw.kind == "ref" && !raw.text.contains(".") {
@@ -727,6 +852,8 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         if held.is_some() { c.err("E0610", "proof covers automatically hold for three seconds", node.span, "", "") }
         beat.seconds = 3.0
         if say is .Some(p) { beat.say = c.text(p.items[0], "say", .{ numerals: false }) }
+    } else if kind == "spec_sheet" && say.is_none() && held.is_none() {
+        beat.seconds = std.f64.max(2.0,beat.card.rows.len().to_f64())
     } else if say.is_some() && held.is_some() {
         if held is .Some(h) { c.err("E0102", "`say` already sets the length of this pulse", h.span, "remove `for`", "") }
     } else if say is .Some(p) {
@@ -773,4 +900,46 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         add_unique(mut c.seen, figures[0])
     }
     .Some(move beat)
+}
+
+/// A narrated browser scene has a checkable script even when the stage is offline.
+priv fn Ck.browser_scene(mut c: Ck, node: Stmt, props: Props, mut card: Card) {
+    if c.head(node,"s","supply a scene title") { card.set("title",c.text(node.items[0],"title",.{})) }
+    if props.has("camera_orbit") || props.has("particle_field") || props.has("slice_plane") { card.set("animated","true") }
+    let part = match node.name { "tensor_cube" => "cube", "exploded_stack" => "layer", _ => "stage" }
+    let names = Vec.new<str>()
+    for p in props.all(part) {
+        if p.items.len() < 2 || p.items[0].kind != "str" {
+            c.err("E0105","$part needs a name and a value",p.span,"",""); continue()
+        }
+        let name = p.items[0].text.clone()
+        if has(names,name) { c.err("E0102","duplicate $part $name",p.span,"","") }
+        names.push(name.clone())
+        let value = ""
+        if part == "cube" {
+            if c.delta_value(p.items[1],part) is .Some(n) { value = n.shown() }
+        } else { value = c.text(p.items[1],part,.{}) }
+        card.rows.push(Item { label: name, value })
+        for i in 2..p.items.len() {
+            let opt = p.items[i].clone()
+            if opt.kind != "named" || !in_words("color subframe",opt.text) { c.err("E0103","unknown $part option",opt.span,"",""); continue() }
+            let arg = opt.kids[0].clone()
+            if opt.text == "subframe" {
+                card.set("animated","true")
+                if arg.kind != "call" || !in_words("memory_banks code_trace glyph_tiles matrix_mul",arg.text) {
+                    c.err("E0105","unknown subframe",arg.span,"",""); continue()
+                }
+                for param in arg.kids {
+                    if param.kind == "named" && in_words("banks tile",param.text) { if param.kids[0].kind == "ref" && param.kids[0].text.contains(".") { let _ = c.delta_value(param.kids[0],param.text) } else { let _ = c.number(param.kids[0]) } }
+                }
+            }
+        }
+    }
+    if names.len() < 2 || part == "cube" && names.len() != 2 { c.err("E0206","invalid $part count",node.span,"","supply two cubes or at least two layers/stages") }
+    if c.one(props,"focus_slab",0) is .Some(p) {
+        if !has(names,p.items[0].text) { c.err("E0303","focus_slab names an unknown $part",p.span,"","") }
+    }
+    for key in words_of("subtitle takeaway detail") {
+        if c.one(props,key,1) is .Some(p) { card.set(key,c.text(p.items[0],key,.{})) }
+    }
 }

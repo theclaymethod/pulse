@@ -25,7 +25,7 @@ pub fn Card.set(mut c: Card, key: str, value: str) { c.f.insert(key.clone(), val
 pub struct Beat {
     index: u64, kind: str, card: Card, say: str = "", voiced: bool = false, seconds: f64 = 0.0, start: f64 = 0.0,
     span: Span, evidence: Vec<str> = [], claims: Vec<str> = [], grounded: bool = false,
-    figures: Vec<str> = [], figure_paths: Vec<str> = [], repeats: bool = false, motions: Vec<str> = [],
+    figures: Vec<str> = [], figure_paths: Vec<str> = [], repeats: bool = false, motions: Vec<str> = [], motion_layers: Vec<str> = [],
     ops: Vec<str> = [], id: str = "",
 }
 
@@ -584,8 +584,8 @@ pub fn Ck.bind_use(mut c: Ck, name: str, source: Node, span: Span) needs { std.s
     c.env[at].sha = digest.clone()
     if source.text == "metrics" || source.text == "table" {
         if suffix == ".csv" {
-            c.refuse("CSV tables in .pulse decks")
-            return
+            let .Some(data) = table_metrics(bytes.to_str() ?? "") else { c.err("E0303","invalid numeric CSV table",target.span,"","use unique row keys and numeric columns"); return }
+            bytes = std.bytes.of_str(data)
         }
         try {
             let data = std.json.Value.parse_bytes(bytes.view_of())?
@@ -620,4 +620,36 @@ pub fn Ck.bind_let(mut c: Ck, name: str, expr: Node, span: Span) {
     c.env[at].kind = "num"
     c.env[at].num = move value
     c.env[at].declared = true
+}
+
+/// Numeric tables use their first column as the row key. Keep units with the value.
+priv fn table_metrics(text: str) -> Option<str> {
+    let lines = text.split("\n")
+    if lines.is_empty() { return .None }
+    let cols = csv_cells(lines[0])
+    if cols.len() < 2 { return .None }
+    let seen = Vec.new<str>()
+    for col in cols {
+        if col.trim().is_empty() || has(seen,col.trim()) { return .None }
+        seen.push(col.trim().clone())
+    }
+    let keys = Vec.new<str>()
+    let rows = Vec.new<str>()
+    for r in 1..lines.len() {
+        if lines[r].trim().is_empty() { continue() }
+        let cells = csv_cells(lines[r])
+        if cells.len() != cols.len() || cells[0].trim().is_empty() || has(keys,cells[0].trim()) { return .None }
+        keys.push(cells[0].trim().clone())
+        let values = Vec.new<str>()
+        for i in 1..cols.len() {
+            let raw = cells[i].trim()
+            let n = raw.len()
+            while n > 0 && (raw.byte(n-1) < '0' || raw.byte(n-1) > '9') { n -= 1 }
+            let v = std.num.parse_f64(raw[0..n]) catch { e => return .None }
+            values.push("${std.json.encode(cols[i].trim())}:{\"value\":$v,\"unit\":${std.json.encode(raw[n..raw.len()].trim())}}")
+        }
+        rows.push("${std.json.encode(cells[0].trim())}:{${std.text.join(values,",")}}")
+    }
+    if rows.is_empty() { return .None }
+    .Some("{${std.text.join(rows,",")}}")
 }

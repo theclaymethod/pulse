@@ -133,3 +133,20 @@ These commands aren't ported to Blood yet and fail with a message:
 - `review` (advisory script and movie review).
 - `record --edge` (speech synthesis). `record` and `record --import` work.
 - Imported and inline deck graphics, including `graphics` and the graphic entries in `catalog`. Set `PULSE_DECK_GRAPHICS` to an executable that accepts `--resolve JSON STYLE`, `--bake JSON`, `--collect SOURCE TARGET STYLE` and the `graphics` arguments. Films that only name a `style` for Blood painters don't need it.
+
+## Interactive essays
+
+Run `bin/pulse build examples/state_sim.pulse --target essay -o out/essay.html` from the repo root. A state simulation binds each slider position to a labeled state. In this example the second state is the default, with one error.
+
+```text
+state_sim "Ready to render" -> "Fix one error" -> "Fix both errors" {
+  title "Render decision"
+  parameter "Errors" (0, 1, 2)
+  active 2
+  for 2s
+}
+```
+
+Use three or four states. The optional parameter needs one strictly increasing value per state, all with the same unit. Without it, the slider selects a step by number. The stage and text follow each other by hover, click or keyboard. Use `--target sheet` for a PDF with the selected state marked or `--target portrait` for a silent movie with the initial selection. Browser 3D scenes require a browser video target.
+
+For a portable editing project, use `bin/pulse export examples/kinetic_type_showcase.pulse --to fframes --target portrait -o out/edit`. Choose a fresh directory. The project keeps relative media names, speech, timing and motion arguments in `scene_ir.json`.

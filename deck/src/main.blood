@@ -1,6 +1,6 @@
 namespace deck
 
-priv const USAGE: str = "usage: pulsedeck <command> [options]\n\n  check FILE [--json] [--evidence FILE] [--style NAME]\n  check-json FILE [--json] [--evidence FILE]\n  trace FILE [--style NAME]\n  build FILE [--target essay|sheet|portrait|square|reel|landscape] [-o OUT] [--style NAME]\n  watch FILE --once [-o OUT] [--style NAME]\n  publish FILE --drop-url URL [--target NAME] [--file ARTIFACT] [--text TEXT] [--build]"
+priv const USAGE: str = "usage: pulsedeck <command> [options]\n\n  check FILE [--json] [--evidence FILE] [--style NAME]\n  check-json FILE [--json] [--evidence FILE]\n  trace FILE [--style NAME]\n  build FILE [--target essay|sheet|portrait|square|reel|landscape] [-o OUT] [--style NAME]\n  export FILE --to fframes --target portrait -o DIRECTORY\n  watch FILE --once [-o OUT] [--style NAME]\n  publish FILE --drop-url URL [--target NAME] [--file ARTIFACT] [--text TEXT] [--build]"
 
 priv const TARGETS: str = "essay sheet square reel feed portrait landscape wide"
 
@@ -35,6 +35,7 @@ priv fn allowed(command: str) -> str {
     if command == "check" { "--json --evidence --style" }
     else if command == "check-json" { "--json --evidence" }
     else if command == "trace" { "--style" }
+    else if command == "export" { "--to --target -o --out --style" }
     else if command == "build" { "--target -o --out --style --backend" }
     else if command == "watch" { "--once -o --out --style" }
     else if command == "publish" { "--drop-url --target --file --text --build --style" }
@@ -159,6 +160,11 @@ priv fn load(mut run: Run, path: str, style: str) -> Loaded
         return Loaded { status: 1, deck: .None }
     }
     if !c.diags.is_empty() { err(render_diags(c.diags, source, path)) }
+    if checked.style == "welch3d" && run.command != "check" && run.command != "trace" {
+        err("error: welch3d requires a browser video target")
+        run.fail("UNSUPPORTED","welch3d requires a browser video target")
+        return Loaded { status: 1, deck: .None }
+    }
     run.scenes = checked.beats.len()
     run.primitives.clear()
     for beat in checked.beats {
@@ -303,7 +309,11 @@ priv fn render_artifact(mut run: Run, deck: Checked, target: str, out: str) -> u
         } else {
             if rig { script.push("$at layout kinetic\n"); rig = false }
             if beat.kind == "hook" { script.push("$at hook $text\n") }
-            else if beat.kind == "flag" && card.has("chosen") {
+            else if card.get("widget") == "state_sim" {
+                let step = std.num.parse_u64(card.get("active")) ?? 1
+                let param = if card.has("parameter") { "${cue_text(card.get("parameter"))} ${card.rows[step - 1].value} · " } else { "" }
+                script.push("$at stamp $text — $param${cue_text(card.rows[step - 1].label)}\n")
+            } else if beat.kind == "flag" && card.has("chosen") {
                 script.push("$at stamp $text ${cue_text(card.get("chosen"))}\n")
             } else { return unsupported(mut run, "film scene ${beat.kind} at beat ${beat.index}") }
         }
@@ -411,8 +421,8 @@ priv fn dispatch(mut run: Run, argv: Vec<str>) -> u64
     if command == "--help" || command == "-h" { say(USAGE)?; return 0 }
     if command == "--version" { say("Pulse v1.0.0")?; return 0 }
     if command == "targets" { say(TARGETS.replace(" ", "\n"))?; return 0 }
-    if !in_words("check check-json trace build watch publish", command) {
-        if in_words("render export webgpu build-json new studio critique ship asr doctor demo capture record replay dump", command) {
+    if !in_words("check check-json trace build export watch publish", command) {
+        if in_words("render webgpu build-json new studio critique ship asr doctor demo capture record replay dump", command) {
             run.command = command.clone()
             return unsupported(mut run, "the `$command` command")
         }
@@ -436,7 +446,9 @@ priv fn dispatch(mut run: Run, argv: Vec<str>) -> u64
         say(summary(deck))?
         return 0
     }
-    if command == "build" {
+    if command == "build" || command == "export" {
+        if a.backend == "fframes" { return frames_project(mut run, a)? }
+        if command == "export" { return usage(mut run, "export requires --to fframes") }
         if !a.backend.is_empty() { return unsupported(mut run, "video backends") }
         return build_file(mut run, a, a.target)?
     }
@@ -465,4 +477,66 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         }
         std.sys.Process.exit(status.to_u8())
     }
+}
+
+priv fn frames_project(mut run: Run, a: Args) -> u64
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let loaded = load(mut run, a.file, a.style)?
+    let .Some(deck) = loaded.deck else { return loaded.status }
+    let out = a.out.clone()
+    if out.is_empty() { return usage(mut run, "fframes requires -o DIRECTORY") }
+    let size = match a.target {
+        "" | "portrait" => "1080,1440", "square" => "1080,1080", "landscape" | "wide" => "1920,1080",
+        "reel" => "1080,1920", "feed" => "1080,1350", _ => return usage(mut run, "expected a video target"),
+    }
+    let dir = std.path.parent(out) ?? "."
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    let .Some(guard) = std.sys.Fs.try_lock_path(out)? else { return usage(mut run, "project export in progress") }
+    defer std.sys.Fs.Lock.release(move guard)
+    let existing = std.sys.Fs.lstat(out) catch { e => {
+        if e.kind != .NotFound { fail e }
+        return write_project(deck, out, size)?
+    } }
+    if existing.kind != .Dir || !std.sys.Fs.list(out)?.is_empty() {
+        run.fail("OUTPUT_EXISTS", "choose an empty project directory")
+        err("error: choose an empty project directory")
+        return 1
+    }
+    write_project(deck, out, size)?
+}
+
+priv fn write_project(deck: Checked, out: str, size: str) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let (pid, nonce) = std.sys.Fs.temp_seed("fframes")
+    let work = "$out.stage-$pid-$nonce"
+    std.sys.Fs.make_dir_all(work)?
+    let scenes = Vec.new<str>()
+    for beat in deck.beats {
+        let card = beat.card.clone()
+        let layers = Vec.new<str>()
+        let media = Vec.new<str>()
+        if card.has("media") { media.push(card.get("media")) }
+        if beat.kind == "split" { for row in card.rows { if !row.value.is_empty() { media.push(row.value.clone()) } } }
+        for i in 0..media.len() {
+            let path = media[i].clone()
+            let ext = file_name(path).split(".")
+            let suffix = if i == 0 { "" } else { "-$i" }
+            let name = "still-${beat.index}$suffix.${ext[ext.len()-1]}"
+            std.sys.Fs.write_atomic("$work/$name", std.sys.Fs.read(path)?.view_of())?
+            layers.push("{\"op\":\"media\",\"args\":[${std.json.encode(name)}]}")
+        }
+        layers.push("{\"op\":\"text\",\"args\":[${std.json.encode(card.heading())}]}")
+        if card.has("stat") { layers.push("{\"op\":\"text\",\"args\":[${std.json.encode(card.get("stat"))}]}") }
+        for row in card.rows {
+            if beat.kind != "split" { layers.push("{\"op\":\"text\",\"args\":[${std.json.encode(row.label)},${std.json.encode(row.value)}]}") }
+        }
+        for layer in beat.motion_layers { layers.push(layer.clone()) }
+        scenes.push("{\"duration\":${fmt(beat.seconds)},\"say\":${std.json.encode(beat.say)},\"layers\":[${std.text.join(layers, ",")}]}")
+    }
+    let dims = size.split(",")
+    let data = "{\"width\":${dims[0]},\"height\":${dims[1]},\"fps\":60,\"scenes\":[${std.text.join(scenes, ",")}]}"
+    std.sys.Fs.write_atomic("$work/scene_ir.json", std.bytes.of_str(data).view_of())?
+    std.sys.Fs.rename(work, out)?
+    say("wrote=$out/scene_ir.json")?
+    0
 }

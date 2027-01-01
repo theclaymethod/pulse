@@ -59,6 +59,7 @@ priv fn section(beat: Beat, plate: str) -> str needs { std.sys.Fs } fails { std.
     let heading = card.heading()
     if card.has("kicker") { out.push("<p class=\"kicker\">${esc(card.get("kicker"))}</p>\n") }
     if kind == "hook" { out.push("<h1>${rich(heading)}</h1>\n") } else if !heading.is_empty() { out.push("<h2>${rich(heading)}</h2>\n") }
+    if card.has("routes") { out.push("<div class=\"routes\" data-legs=\"${esc(card.get("routes"))}\"></div>") }
     if card.has("description") { out.push("<p>${esc(card.get("description"))}</p>\n") }
     if card.has("request") { out.push("<p class=\"request\">${esc(card.get("request"))}</p>\n") }
     if !card.proves.is_empty() {
@@ -105,12 +106,17 @@ priv fn section(beat: Beat, plate: str) -> str needs { std.sys.Fs } fails { std.
             out.push("<ol class=\"flow-nodes\">\n")
             for row in card.rows { out.push("<li>${rich(row.label)}</li>\n") }
             out.push("</ol>\n")
-        } else if kind == "timeline" {
+        } else if kind == "timeline" || card.has("active") {
             let active = std.num.parse_u64(card.get("active")) ?? 0
+            if card.get("widget") == "state_sim" {
+                let name = if card.has("parameter") { esc(card.get("parameter")) } else { "Step" }
+                out.push("<label hidden>$name <input type=\"range\" min=\"1\" max=\"${card.rows.len()}\" value=\"$active\"></label>")
+            }
             out.push("<ol class=\"timeline-steps\">\n")
             for i in 0..card.rows.len() {
                 let cls = if active == i + 1 { " class=\"active\"" } else { "" }
-                out.push("<li$cls>${rich(card.rows[i].label)}</li>\n")
+                let prefix = if card.has("parameter") { "${esc(card.rows[i].value)} · " } else { "" }
+                out.push("<li$cls>$prefix${rich(card.rows[i].label)}</li>\n")
             }
             out.push("</ol>\n")
         } else {
@@ -143,8 +149,8 @@ pub fn essay(deck: Checked) -> str needs { std.sys.Fs } fails { std.sys.IoError 
         }
         body.push(section(beat, plate)?)
     }
-    let css = "*{box-sizing:border-box}body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}section{margin:0 0 3rem;padding:1.25rem;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}section[data-surface=\"ink\"]{background:var(--ink);color:var(--paper)}section[data-surface=\"accent\"]{background:var(--accent);color:var(--paper)}section[data-surface=\"accent\"] mark{color:inherit;text-decoration:underline;text-underline-offset:.14em}h1{font-size:2.4rem;line-height:1.08;margin:.25rem 0 .75rem}h2{font-size:1.65rem;line-height:1.15;margin:.25rem 0 .75rem}mark{background:none;color:var(--accent)}img{display:block;width:100%;height:auto;border-radius:6px}figure{margin:0}.split-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}.stat{font-size:2.3rem;font-weight:700;margin:.4rem 0;font-variant-numeric:tabular-nums}.flow-nodes{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;list-style:none;padding:0;margin:.75rem 0}.flow-nodes li{padding:.55rem .9rem;border:1px solid var(--rule);border-radius:8px;background:var(--paper);font-weight:600}.flow-nodes li+li::before{content:\"→ \";color:var(--accent);margin-right:.25rem}.timeline-steps li.active,.chosen{color:var(--accent);font-weight:700}.matrix-table{width:100%;border-collapse:collapse;margin:.75rem 0}.matrix-table th,.matrix-table td{padding:.45rem .6rem;border-bottom:1px solid var(--rule);text-align:left}.cell-ok{color:var(--ok);font-weight:700}.cell-warn,.cell-bad{color:var(--warn);font-weight:700}pre{overflow-x:auto;padding:.75rem;border-radius:6px;background:var(--paper);border:1px solid var(--rule)}pre .hl{color:var(--accent);font-weight:700}"
-    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${esc(deck.title)}</title>\n<style>${palette(deck.style)}$css</style>\n</head>\n<body>\n<main>\n$body</main>\n</body>\n</html>\n"
+    let css = "*{box-sizing:border-box}body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}section{margin:0 0 3rem;padding:1.25rem;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}section[data-surface=\"ink\"]{background:var(--ink);color:var(--paper)}section[data-surface=\"accent\"]{background:var(--accent);color:var(--paper)}section[data-surface=\"accent\"] mark{color:inherit;text-decoration:underline;text-underline-offset:.14em}h1{font-size:2.4rem;line-height:1.08;margin:.25rem 0 .75rem}h2{font-size:1.65rem;line-height:1.15;margin:.25rem 0 .75rem}mark{background:none;color:var(--accent)}img{display:block;width:100%;height:auto;border-radius:6px}figure{margin:0}.split-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}.stat{font-size:2.3rem;font-weight:700;margin:.4rem 0;font-variant-numeric:tabular-nums}.flow-nodes{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;list-style:none;padding:0;margin:.75rem 0}.flow-nodes li{padding:.55rem .9rem;border:1px solid var(--rule);border-radius:8px;background:var(--paper);font-weight:600}.flow-nodes li+li::before{content:\"→ \";color:var(--accent);margin-right:.25rem}.flow-nodes li.active,.timeline-steps li.active,.chosen{color:var(--accent);font-weight:700}.matrix-table{width:100%;border-collapse:collapse;margin:.75rem 0}.matrix-table th,.matrix-table td{padding:.45rem .6rem;border-bottom:1px solid var(--rule);text-align:left}.cell-ok{color:var(--ok);font-weight:700}.cell-warn,.cell-bad{color:var(--warn);font-weight:700}pre{overflow-x:auto;padding:.75rem;border-radius:6px;background:var(--paper);border:1px solid var(--rule)}pre .hl{color:var(--accent);font-weight:700}"
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${esc(deck.title)}</title>\n<style>${palette(deck.style)}$css</style>\n</head>\n<body>\n<main>\n$body</main>\n$ESSAY_CONTROLS</body>\n</html>\n"
 }
 
 /// WinAnsi bytes for a PDF string. Characters outside it print as a question mark.
@@ -192,7 +198,8 @@ pub fn sheet(deck: Checked) -> Vec<u8> {
         if beat.card.has("stat") { wrap(mut lines, 18, beat.card.get("stat")) }
         if beat.card.has("before") { wrap(mut lines, 18, "${beat.card.get("before")} -> ${beat.card.get("after")} ${beat.card.get("unit")}") }
         if beat.kind == "matrix" && beat.card.has("cols") { wrap(mut lines, 11, "Columns: ${beat.card.get("cols").replace("|", " | ")}") }
-        let active = if beat.kind == "timeline" { std.num.parse_u64(beat.card.get("active")) ?? 0 } else { 0 }
+        if beat.card.has("parameter") { wrap(mut lines,11,beat.card.get("parameter")) }
+        let active = if beat.card.has("active") { std.num.parse_u64(beat.card.get("active")) ?? 0 } else { 0 }
         let chosen = if beat.kind == "flag" { beat.card.get("chosen") } else { "" }
         for i in 0..beat.card.rows.len() {
             let row = beat.card.rows[i].clone()
@@ -315,3 +322,122 @@ pub fn trace(deck: Checked) -> str {
     for card in deck.publish { out.push(trace_line(clock, "Publish.drop(card_id=${repr(card)})")) }
     out
 }
+
+priv const ESSAY_CONTROLS: str = """
+<style>
+body{max-width:70rem}
+main{max-width:42rem;margin:auto}
+button,input{font:inherit;accent-color:var(--accent)}
+button{background:var(--surface);color:inherit;border:1px solid var(--rule);border-radius:.5rem;padding:.4rem .75rem;cursor:pointer}
+body.dark{--paper:#121417;--surface:#202328;--ink:#fafafa;--accent:#8dcaff;--rule:#56595d}
+body.light{--paper:#fafafa;--surface:white;--ink:#15171c;--accent:#174cac;--rule:#ccc}
+.stage{display:none}
+section.current{border-color:var(--accent)}
+section:has(input[type=range]) .timeline-steps{list-style:none;padding-left:0}
+.routes svg{width:100%;color:var(--accent)}
+.flow-nodes li.active,.timeline-steps li.active,.stage strong{color:var(--accent)}
+.timeline-steps button{border:0;background:transparent;color:inherit}
+@media(min-width:55rem){
+  body:has(.stage) main{display:grid;grid-template-columns:1fr 1.2fr;gap:2rem;max-width:none}
+  body:has(.stage) article .routes{display:none}
+  body:has(.stage) article section:has(.routes){min-height:44vh}
+  .stage svg{max-height:65vh}
+  .stage{display:block;position:sticky;top:15vh;align-self:start;font-size:1.45rem}
+  .stage button{display:block;width:100%;text-align:left;margin:.3rem 0}
+  .stage button[aria-pressed=true]{border-color:var(--accent)}
+}
+@media print{body:has(.stage) article .routes{display:block}.stage,body>button,label{display:none}body main{display:block!important}}
+</style>
+<script>
+const root=document.querySelector('main'), cards=[...root.querySelectorAll('section')];
+// Orthographic projection. Normalized chords follow the shorter great-circle arc.
+for(const map of document.querySelectorAll('.routes')){
+  const unit=v=>v.map(x=>x/(Math.hypot(...v)||1));
+  const xyz=(a,b)=>[Math.cos(a)*Math.cos(b),Math.cos(a)*Math.sin(b),Math.sin(a)];
+  const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
+  const legs=map.dataset.legs.split(';').filter(Boolean).map(s=>{
+    const [a,b,c,d]=s.split(',').map(x=>Number(x)*Math.PI/180);
+    return [xyz(a,b),xyz(c,d)]
+  });
+  const center=unit(legs[0][0].map((x,i)=>i===2?0:x+legs.at(-1)[1][i]));
+  const east=unit([-center[1],center[0],0]);
+  const north=[-east[1]*center[2],east[0]*center[2],Math.hypot(...center.slice(0,2))];
+  const project=v=>[160+138*dot(v,east),145-138*dot(v,north)];
+  const make=(tag,attrs)=>{
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    return el
+  };
+  const svg=make('svg',{viewBox:'0 0 320 290',fill:'none',stroke:'currentColor','aria-hidden':'true'});
+  const grid=make('g',{opacity:'.22'});
+  grid.append(make('circle',{cx:160,cy:145,r:138}));
+  for(let j=-5;j<=5;j++){
+    for(const swap of [false,true]){
+      let path='';
+      for(let k=-180;k<=180;k++){
+        const p=swap?xyz(k*Math.PI/360,j*Math.PI/6):xyz(j*Math.PI/12,k*Math.PI/180);
+        if(dot(p,center)>=0)path+=(k===-180||!path.endsWith(' ')?'M':'L')+project(p).join(',')+' ';
+        else path=path.trimEnd()
+      }
+      if(path)grid.append(make('path',{d:path}))
+    }
+  }
+  svg.append(grid);
+  for(const [a,b] of legs){
+    const points=Array.from({length:65},(_,i)=>project(unit(a.map((x,j)=>x*(64-i)+b[j]*i))));
+    svg.append(make('polyline',{points:points.join(' '),'stroke-width':3}));
+    for(const [cx,cy] of [points[0],points[64]])svg.append(make('circle',{cx,cy,r:4,fill:'currentColor'}))
+  }
+  map.append(svg)
+}
+const theme=document.createElement('button');
+theme.textContent='Toggle light / dark';
+theme.onclick=()=>{
+  const dark=document.body.classList.contains('dark')||(!document.body.classList.contains('light')&&getComputedStyle(document.body).backgroundColor.match(/[0-9]+/g).slice(0,3).reduce((a,b)=>a+Number(b),0)<384);
+  document.body.classList.toggle('light',dark);document.body.classList.toggle('dark',!dark)
+};
+document.body.prepend(theme);
+const stage=document.createElement('aside'), text=document.createElement('article');
+stage.className='stage';stage.setAttribute('aria-label','Current step');text.append(...cards);root.append(stage,text);
+let current;
+function show(card){
+  if(!card||current===card)return;
+  current?.classList.remove('current');current=card;card.classList.add('current');
+  const heading=document.createElement('strong');heading.textContent=card.querySelector('h1,h2')?.textContent||document.title;
+  stage.replaceChildren(heading);
+  const list=card.querySelector('.timeline-steps,.flow-nodes');
+  if(list){
+    [...list.children].forEach((row,i)=>{
+      const b=document.createElement('button');b.textContent=row.textContent;
+      const select=()=>highlight(card,i);
+      b.onfocus=b.onmouseenter=select;b.onclick=select;stage.append(b)
+    });
+    highlight(card,Math.max(0,[...list.children].findIndex(x=>x.classList.contains('active'))))
+  }else{
+    const media=card.querySelector('img,video,.stat,pre,.say,.routes,ul,table');
+    if(media)stage.append(media.cloneNode(true))
+  }
+}
+function highlight(card,i){
+  show(card);
+  card.querySelectorAll('.timeline-steps li,.flow-nodes li').forEach((row,n)=>row.classList.toggle('active',n===i));
+  stage.querySelectorAll('button').forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
+  const range=card.querySelector('input');
+  if(range){range.value=i+1;range.setAttribute('aria-valuetext',stage.querySelectorAll('button')[i].textContent)}
+}
+for(const card of cards){
+  card.onmouseenter=card.onfocusin=()=>show(card);
+  const range=card.querySelector('input');
+  if(range){range.parentNode.hidden=false;range.oninput=()=>highlight(card,Number(range.value)-1)}
+  card.querySelectorAll('.timeline-steps li,.flow-nodes li').forEach((row,i)=>{
+    const b=document.createElement('button');b.append(...row.childNodes);row.append(b);
+    b.onfocus=b.onmouseenter=b.onclick=()=>highlight(card,i)
+  })
+}
+show(cards[0]);
+const observer=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting&&!stage.contains(document.activeElement))show(entry.target)
+},{rootMargin:'-25% 0px -45% 0px'});
+cards.forEach(c=>observer.observe(c));
+</script>
+"""

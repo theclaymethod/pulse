@@ -155,6 +155,8 @@ pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
     if !out.ends_with(".mp4") { fail fault("error: render needs an .mp4 output") }
     let stem = stem_path(out)
     make_dirs(dir_of(out))?
+    let .Some(guard) = std.sys.Fs.try_lock_path("$stem.manifest.json") catch { _ => fail fault("error: cannot lock export $out") } else { fail fault("error: export already in progress for $out") }
+    defer std.sys.Fs.Lock.release(move guard)
     check_outputs(deck, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
     let parent=dir_of(out).clone()
     let folder=absolute(parent)?
@@ -254,6 +256,8 @@ pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fa
     let deck = compile(path)?
     let record = "${stem_path(out)}.manifest.json"
     make_dirs(dir_of(out))?
+    let .Some(guard) = std.sys.Fs.try_lock_path(record) catch { _ => fail fault("error: cannot lock export $out") } else { fail fault("error: export already in progress for $out") }
+    defer std.sys.Fs.Lock.release(move guard)
     check_outputs(deck, [out.clone(), record.clone()])?
     let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>${html_escape(deck.title)}</title><style>body{font:18px/1.5 system-ui;max-width:42rem;margin:auto;padding:24px}img{max-width:100%;border-radius:12px;border:1px solid #ddd}section{margin:48px 0}</style><h1>${html_escape(deck.title)}</h1>"
     for card in deck.cards {

@@ -200,7 +200,7 @@ priv fn stem(path: str) -> str {
     let slash = path.split("/")
     let name = file_name(path)
     let parts = name.split(".")
-    let cut = if parts.len() > 1 && parts[0].len() > 0 { name.len() - parts[parts.len() - 1].len() - 1 } else { name.len() }
+    let cut = if parts.len() > 1 && (parts.len() > 2 || parts[0].len() > 0) { name.len() - parts[parts.len() - 1].len() - 1 } else { name.len() }
     path[0..path.len() - name.len() + cut].clone()
 }
 
@@ -237,6 +237,10 @@ priv fn emit(mut run: Run, deck: Checked, target: str, out: str, record: str, re
     let parent = std.path.parent(out) ?? "."
     let dir = if parent.is_empty() { "." } else { parent.clone() }
     std.sys.Fs.make_dir_all(dir)?
+    let .Some(guard) = std.sys.Fs.try_lock_path("${stem(out)}.manifest.json")? else {
+        return usage(mut run, "export already in progress for $out")
+    }
+    defer std.sys.Fs.Lock.release(move guard)
     if protects_input(deck, run.path, out) || protects_input(deck, run.path, record) || same_file(out, record) {
         return usage(mut run, "output and manifest need distinct paths away from the deck and its evidence")
     }

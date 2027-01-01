@@ -476,8 +476,6 @@ def capture_device(browser, script: CaptureScript, folder: Path) -> dict:
 def _record_device(script: CaptureScript, folder: Path) -> dict:
     from playwright.sync_api import Error
 
-    for stale in folder.glob(f"{script.device}-[0-9][0-9][0-9].png"):
-        stale.unlink()
     try:
         with chromium(webgpu=True) as browser:
             return capture_device(browser, script, folder)
@@ -617,24 +615,26 @@ def capture_all(scripts: list[CaptureScript], out: Path, *, cwd: Path | None = N
             if plates:
                 for device, track in devices.items():
                     track["plate"] = _make_plate(folder, device, track)
-            for track in devices.values() if cached or plates else ():
+            for track in devices.values():
                 assets = [(state, "image") for state in track["states"]]
                 if plate := track.get("plate"):
                     assets.append((plate, "file"))
                 for item, field in assets:
                     original = item[field]
                     item[field] = f"{item['sha256'][:16]}-{original}"
-                    (folder / original).rename(folder / item[field])
+                    os.replace(folder / original, folder / item[field])
             (folder / MANIFEST).write_text(json.dumps({
                 "schema": SCHEMA, "name": name, "cache_key": key,
                 "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "devices": devices,
             }, indent=1) + "\n")
+        for name in pending:
+            folder = stage / name
             dest = out / name
             dest.mkdir(exist_ok=True)
-            for file in folder.iterdir():
+            for file in sorted(folder.iterdir()):
                 if file.name != MANIFEST:
-                    file.replace(dest / file.name)
-            (folder / MANIFEST).replace(dest / MANIFEST)
+                    os.replace(file, dest / file.name)
+            os.replace(folder / MANIFEST, dest / MANIFEST)
     return manifests
 
 

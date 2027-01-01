@@ -307,10 +307,18 @@ def synthesize_grok_tts(
         raise RuntimeError(f"xAI TTS returned empty audio (voice={payload['voice_id']})")
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=out_path.parent, prefix=f".{out_path.stem}-", suffix=out_path.suffix, delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        tmp.write(audio)
-    tmp_path.replace(out_path)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=out_path.parent, prefix=f".{out_path.stem}-", suffix=out_path.suffix, delete=False
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(audio)
+        os.replace(tmp_path, out_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return out_path
 
 def check_voice_request(*names: str | None) -> None:

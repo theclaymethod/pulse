@@ -17,7 +17,10 @@ mkdir -p .build
 export BLOOD_CACHE_DIR="${PULSE_BUILD_CACHE:-$PWD/.build/cache}"
 mkdir -p "$BLOOD_CACHE_DIR"
 tmp=$(mktemp -d "$PWD/.build/sdk.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+trap 'cleanup; trap - EXIT INT; kill -INT $$' INT
+trap 'cleanup; trap - EXIT TERM; kill -TERM $$' TERM
 git init -q "$tmp"
 for item in src pkg scripts tools workspace.blood; do cp -R "$sdk/$item" "$tmp/"; done
 ln -s "$(cd "$sdk" && pwd)/.toolchain" "$tmp/.toolchain"

@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -420,7 +421,10 @@ class Essay(Page):
                 f"<title>{esc(deck.title)}</title><style>{CSS}{ESSAY_CSS}{self.style_css}</style><main><header><h1>{esc(deck.title)}</h1><dl>{facts}</dl></header>"
                 f"{body}<h2>Evidence ledger</h2>{self.ledger()}</main><script>{ESSAY_JS}</script></html>")
         self.out.parent.mkdir(parents=True, exist_ok=True)
-        self.out.write_text(page)
+        with tempfile.TemporaryDirectory(prefix=".pulse-page-", dir=self.out.parent.resolve()) as tmp:
+            staged_html = Path(tmp) / self.out.name
+            staged_html.write_text(page)
+            os.replace(staged_html, self.out)
         return Built(self.name, self.out, True, files={"html": self.out})
 
 
@@ -456,13 +460,20 @@ class Sheet(Page):
                 f"{deck.evidence_share:.0%} evidence</div><div class='cells'>{cells}</div><h2>Evidence ledger</h2>{self.ledger()}</html>")
         self.out.parent.mkdir(parents=True, exist_ok=True)
         source = self.out.with_suffix(".html")
-        source.write_text(page)
-        if not Path(CHROME).exists():
-            return Built(self.name, source, False, files={"html": source}, log="Google Chrome is needed to print the PDF")
-        self.out.unlink(missing_ok=True)
-        result = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                                 f"--print-to-pdf={self.out.resolve()}", source.resolve().as_uri()], capture_output=True, text=True)
-        ok = self.out.exists() and self.out.read_bytes().startswith(b"%PDF")
+        with tempfile.TemporaryDirectory(prefix=".pulse-sheet-", dir=self.out.parent.resolve()) as tmp:
+            staging = Path(tmp)
+            staged_html = staging / source.name
+            staged_pdf = staging / self.out.name
+            staged_html.write_text(page)
+            if not Path(CHROME).exists():
+                os.replace(staged_html, source)
+                return Built(self.name, source, False, files={"html": source}, log="Google Chrome is needed to print the PDF")
+            result = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                                     f"--print-to-pdf={staged_pdf.resolve()}", staged_html.resolve().as_uri()], capture_output=True, text=True)
+            ok = staged_pdf.exists() and staged_pdf.read_bytes().startswith(b"%PDF")
+            if ok:
+                os.replace(staged_html, source)
+                os.replace(staged_pdf, self.out)
         return Built(self.name, self.out, ok, files={"pdf": self.out, "html": source}, log="" if ok else result.stderr.strip()[-400:])
 
 

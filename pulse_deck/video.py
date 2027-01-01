@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -185,55 +186,87 @@ class Video(Handler):
             lowered["voice"] = {"name": pack, "tempo": 1.0}
         if self.render:
             check_voice_request(lowered["voice"]["name"], self.engine)
-        deck_json.write_text(json.dumps(lowered, indent=1))
         built = Built(self.name, self.out, True, files={"deck": deck_json})
-        if not self.render:
-            return built
-        uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in WELCH_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
-        # fast-explainer prints the stars in a flow label, so those decks need the native renderer.
-        uses_motion = any(card.get("motion") or card.get("transition") or card["type"] == "delta"
-                          or card["type"] == "flow" and any("*" in node for node in card["nodes"]) for card in lowered["cards"])
-        native = (
-            self.resolved in ("3:4", "4:5")
-            or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
-            or is_grok_voice(lowered["voice"]["name"])
-            or is_grok_voice(self.engine)
-        )
-        if self.playwright or self.engine == "voxcpm2" or not os.environ.get("PULSE_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
-            result = render_v11_video(
-                dict(lowered, title=self.deck.title),
-                self.out,
-                playwright=self.playwright,
-                aspect=self.resolved,
-                shutter_samples=self.shutter_samples,
-                engine=self.engine,
-                profile=self.profile or "v11",
-                duration_budget=self.deck.budget if self.deck.budget_declared or self.measured_pacing else None,
-                measured_pacing=self.measured_pacing,
+        with tempfile.TemporaryDirectory(prefix=".pulse-video-", dir=self.out.parent.resolve()) as tmp:
+            staging = Path(tmp)
+            staged_deck = staging / deck_json.name
+            staged_deck.write_text(json.dumps(lowered, indent=1))
+            if not self.render:
+                os.replace(staged_deck, deck_json)
+                return built
+            uses_dataviz = any(card.get("type") in SVG_KINDS or card.get("type") in WELCH_KINDS or card.get("type") in DEMO_KINDS for card in lowered["cards"])
+            # fast-explainer prints the stars in a flow label, so those decks need the native renderer.
+            uses_motion = any(card.get("motion") or card.get("transition") or card["type"] == "delta"
+                              or card["type"] == "flow" and any("*" in node for node in card["nodes"]) for card in lowered["cards"])
+            native = (
+                self.resolved in ("3:4", "4:5")
+                or (lowered["voice"]["name"] in VOICE_ROTATION and lowered["voice"]["tempo"] == 1)
+                or is_grok_voice(lowered["voice"]["name"])
+                or is_grok_voice(self.engine)
             )
-            return _native_result(built, result)
-        binary = renderer_path()
-        if not binary:
-            return Built(self.name, self.out, False, files=built.files, log="fast-explainer is not installed")
-        command = [binary, "render", str(deck_json), "-o", str(self.out), "--aspect", self.resolved, "-v"]
-        if self.engine:
-            command += ["--voice", self.engine]
-        result = subprocess.run(command, capture_output=True, text=True)
-        timing = re.findall(r"^\s*\d+\s+(\w+)\s+([\d.]+)s\s+([\d.]+)s", result.stdout, re.M)
-        built.measured = [{"kind": kind, "start": float(start), "seconds": float(length)} for kind, start, length in timing]
-        receipt = result.stdout[result.stdout.rfind("ok="):] if "ok=" in result.stdout else ""
-        built.log = (receipt + result.stderr).strip()
-        for token in receipt.split():
-            key, _, value = token.partition("=")
-            if value:
-                built.receipt[key] = value
-        built.ok = result.returncode == 0 and built.receipt.get("ok") == "1"
-        measured = int(built.receipt.get("wpm", 0))
-        if measured and not WPM_RANGE[0] <= measured <= WPM_RANGE[1]:
-            built.log += f"\nwarning: measured wpm={measured} is outside WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>; adjust `voice ... @ tempo`"
-        if built.receipt.get("contact"):
-            built.files["contact"] = Path(built.receipt["contact"])
-        return built
+            staged_out = staging / self.out.name
+            if self.playwright or self.engine == "voxcpm2" or not os.environ.get("PULSE_FAST_EXPLAINER") or native or self.style or uses_dataviz or uses_motion or self.profile is not None or any(c.get("plate") for c in self.cards):
+                result = render_v11_video(
+                    dict(lowered, title=self.deck.title),
+                    staged_out,
+                    playwright=self.playwright,
+                    aspect=self.resolved,
+                    shutter_samples=self.shutter_samples,
+                    engine=self.engine,
+                    profile=self.profile or "v11",
+                    duration_budget=self.deck.budget if self.deck.budget_declared or self.measured_pacing else None,
+                    measured_pacing=self.measured_pacing,
+                )
+                if result.get("ok"):
+                    staged_contact = result.get("contact")
+                    final_contact = self.out.with_name(Path(staged_contact).name) if staged_contact else None
+                    if staged_contact and Path(staged_contact).exists():
+                        os.replace(staged_contact, final_contact)
+                        result["contact"] = final_contact
+                    os.replace(staged_deck, deck_json)
+                    os.replace(staged_out, self.out)
+                    result["receipt"]["mp4"] = str(self.out)
+                    if final_contact is not None:
+                        result["receipt"]["contact"] = str(final_contact)
+                        result["log"] = result["log"].replace(str(staged_contact), str(final_contact))
+                    result["log"] = result["log"].replace(str(staged_out), str(self.out))
+                return _native_result(built, result)
+            binary = renderer_path()
+            if not binary:
+                return Built(self.name, self.out, False, files=built.files, log="fast-explainer is not installed")
+            command = [binary, "render", str(staged_deck), "-o", str(staged_out), "--aspect", self.resolved, "-v"]
+            if self.engine:
+                command += ["--voice", self.engine]
+            result = subprocess.run(command, capture_output=True, text=True)
+            timing = re.findall(r"^\s*\d+\s+(\w+)\s+([\d.]+)s\s+([\d.]+)s", result.stdout, re.M)
+            built.measured = [{"kind": kind, "start": float(start), "seconds": float(length)} for kind, start, length in timing]
+            receipt = result.stdout[result.stdout.rfind("ok="):] if "ok=" in result.stdout else ""
+            built.log = (receipt + result.stderr).strip()
+            for token in receipt.split():
+                key, _, value = token.partition("=")
+                if value:
+                    built.receipt[key] = value
+            built.ok = result.returncode == 0 and built.receipt.get("ok") == "1"
+            measured = int(built.receipt.get("wpm", 0))
+            if measured and not WPM_RANGE[0] <= measured <= WPM_RANGE[1]:
+                built.log += f"\nwarning: measured wpm={measured} is outside WPM<{WPM_RANGE[0]}..{WPM_RANGE[1]}>; adjust `voice ... @ tempo`"
+            if built.ok and staged_out.exists():
+                if built.receipt.get("contact"):
+                    contact_src = Path(built.receipt["contact"])
+                    if contact_src.exists() and contact_src.resolve().parent == staging.resolve():
+                        contact_dst = self.out.with_name(contact_src.name)
+                        os.replace(contact_src, contact_dst)
+                        built.receipt["contact"] = str(contact_dst)
+                        built.files["contact"] = contact_dst
+                        built.log = built.log.replace(str(contact_src), str(contact_dst))
+                    else:
+                        built.files["contact"] = contact_src
+                os.replace(staged_deck, deck_json)
+                os.replace(staged_out, self.out)
+                if built.receipt.get("mp4") == str(staged_out):
+                    built.receipt["mp4"] = str(self.out)
+                built.log = built.log.replace(str(staged_out), str(self.out))
+            return built
 
 
 @register

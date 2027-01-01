@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -203,21 +204,74 @@ def build(
     return deck, built, warnings
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{path.stem}-", dir=path.parent.resolve()) as tmp:
+        staged = Path(tmp) / path.name
+        staged.write_text(text)
+        os.replace(staged, path)
+
+
+def _rebase_staged(built, staging: Path, out: Path) -> None:
+    staging_resolved = staging.resolve()
+    prefixes = list(dict.fromkeys((f"{staging}/", f"{staging_resolved}/")))
+    dest_prefix = "" if out.parent == Path(".") else f"{out.parent}/"
+
+    def _remap_path(value: Path) -> Path:
+        try:
+            if value.resolve().parent == staging_resolved:
+                return out.with_name(value.name)
+        except OSError:
+            pass
+        return value
+
+    def _remap_str(text: str) -> str:
+        for prefix in prefixes:
+            text = text.replace(prefix, dest_prefix)
+        return text
+
+    built.path = _remap_path(built.path)
+    built.files = {k: _remap_path(Path(v)) if isinstance(v, (Path, str)) and Path(v).resolve().parent == staging_resolved else v
+                   for k, v in built.files.items()}
+    built.receipt = {k: _remap_str(v) if isinstance(v, str) else v for k, v in built.receipt.items()}
+    built.log = _remap_str(built.log)
+    if built.video_eval:
+        built.video_eval.video = _remap_path(built.video_eval.video)
+        if built.video_eval.report_path:
+            built.video_eval.report_path = _remap_path(built.video_eval.report_path)
+
+
+def _commit_staged(staging: Path, out: Path, manifest_path: Path, manifest_data: dict) -> None:
+    staged_manifest = staging / manifest_path.name
+    staged_manifest.write_text(json.dumps(manifest_data, indent=1))
+    for item in sorted(staging.iterdir()):
+        if item.name == manifest_path.name or not item.is_file():
+            continue
+        os.replace(item, out.with_name(item.name))
+    os.replace(staged_manifest, manifest_path)
+
+
 def _build_target(deck, path, target, out, engine, profile, style, run_eval, strict_eval, backend,
                   *, shutter_samples=1, measured_pacing=False, eval_mode="standard"):
+    out.parent.mkdir(parents=True, exist_ok=True)
     cls = HANDLERS[target]
-    if issubclass(cls, video.Video):
-        handler = cls(out, engine=engine, profile=profile, style=style, shutter_samples=shutter_samples,
-                      measured_pacing=measured_pacing)
-        handler.playwright = backend == "playwright"
-    else:
-        handler = cls(out, style=style)
-    built = run(deck, handler)
-    if deck.style:
-        built.receipt["style"] = deck.style
-    if run_eval and issubclass(cls, video.Video):
-        _evaluate_build(built, path, strict_eval, aspect=cls.aspect, mode=eval_mode)
-    out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built, built.video_eval), indent=1))
+    with tempfile.TemporaryDirectory(prefix=".pulse-build-", dir=out.parent.resolve()) as tmp:
+        staging = Path(tmp)
+        staged_out = staging / out.name
+        if issubclass(cls, video.Video):
+            handler = cls(staged_out, engine=engine, profile=profile, style=style, shutter_samples=shutter_samples,
+                          measured_pacing=measured_pacing)
+            handler.playwright = backend == "playwright"
+        else:
+            handler = cls(staged_out, style=style)
+        built = run(deck, handler)
+        if deck.style:
+            built.receipt["style"] = deck.style
+        if run_eval and issubclass(cls, video.Video):
+            _evaluate_build(built, path, strict_eval, aspect=cls.aspect, mode=eval_mode)
+        _rebase_staged(built, staging, out)
+        if built.ok:
+            _commit_staged(staging, out, out.with_suffix(".manifest.json"), manifest(deck, built, built.video_eval))
     return built
 
 
@@ -336,7 +390,7 @@ def publish_deck(
     handler = publish.PublishDrop(**kwargs)
     built = run(deck, handler)
     manifest_path = path.with_name(f"{path.stem}.publish.manifest.json")
-    manifest_path.write_text(json.dumps(manifest(deck, built), indent=1))
+    _atomic_write_text(manifest_path, json.dumps(manifest(deck, built), indent=1))
     return deck, built, warnings
 
 
@@ -457,15 +511,25 @@ def _ship(args, trace):
         result = package(deck, built, command, staging / "proof" / proof.name, whisper=args.asr)
         destinations = {"video": out, "proof": proof, "frame_zero": poster, "contact": contact}
         for name, destination in destinations.items():
-            result["files"][name] = str(shutil.move(result["files"][name], destination))
+            src = Path(result["files"][name])
+            try:
+                os.replace(src, destination)
+            except OSError:
+                with tempfile.TemporaryDirectory(prefix=".pulse-ship-", dir=destination.parent.resolve()) as ptmp:
+                    staged_dst = Path(ptmp) / destination.name
+                    shutil.copy2(src, staged_dst)
+                    os.replace(staged_dst, destination)
+            result["files"][name] = str(destination)
         deck_json = out.with_suffix(".deck.json")
-        built.files["deck"].replace(deck_json)
+        os.replace(built.files["deck"], deck_json)
         built.files.update(deck=deck_json, contact=contact)
         built.path = out
         built.receipt.update(mp4=str(out), contact=str(contact))
         built.log = built.log.replace(str(staging) + "/", str(out.parent) + "/")
         result["file"] = str(out)
-        out.with_suffix(".manifest.json").write_text(json.dumps(manifest(deck, built), indent=1))
+        staged_manifest = staging / out.with_suffix(".manifest.json").name
+        staged_manifest.write_text(json.dumps(manifest(deck, built), indent=1))
+        os.replace(staged_manifest, out.with_suffix(".manifest.json"))
     save_receipt(result, out.with_suffix(".ship.json"), title=deck.title, drop_url=args.drop)
     _observe_build(trace, built, True)
     print(built.log)
@@ -503,22 +567,28 @@ def _json_command(args, trace) -> int:
     outputs = (out, out.with_suffix(".eval.json"), out.with_suffix(".manifest.json"), out.with_name(out.stem + "-contact.png"))
     if args.file.resolve() in {p.resolve() for p in outputs}:
         raise ValueError("output sidecar would overwrite the source deck, choose a different -o path")
-    try:
-        built = video.render_json(
-            deck, args.file, target, out, aspect=HANDLERS[target].aspect, engine=args.voice,
-            profile=args.profile or "v11", style=args.style,
-            playwright=args.backend == "playwright", shutter_samples=args.shutter_samples,
-        )
-    except DurationBudgetError as error:
-        trace.errors.append(("E0204", str(error)))
-        print(f"error[E0204]: {args.file} budget: {error}", file=sys.stderr)
-        return 1
-    except RuntimeError as error:
-        raise ValueError(str(error)) from error
-    _evaluate_build(built, args.file, args.strict_eval, aspect=HANDLERS[target].aspect)
-    data = {"source": str(args.file), "evidence": deck.get("evidence", {}), "attachments": args.evidence,
-            "budget": deck.get("budget")}
-    out.with_suffix(".manifest.json").write_text(json.dumps(_with_receipt(data, built, built.video_eval), indent=1))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pulse-json-", dir=out.parent.resolve()) as tmp:
+        staging = Path(tmp)
+        staged_out = staging / out.name
+        try:
+            built = video.render_json(
+                deck, args.file, target, staged_out, aspect=HANDLERS[target].aspect, engine=args.voice,
+                profile=args.profile or "v11", style=args.style,
+                playwright=args.backend == "playwright", shutter_samples=args.shutter_samples,
+            )
+        except DurationBudgetError as error:
+            trace.errors.append(("E0204", str(error)))
+            print(f"error[E0204]: {args.file} budget: {error}", file=sys.stderr)
+            return 1
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        _evaluate_build(built, args.file, args.strict_eval, aspect=HANDLERS[target].aspect)
+        _rebase_staged(built, staging, out)
+        if built.ok:
+            data = {"source": str(args.file), "evidence": deck.get("evidence", {}), "attachments": args.evidence,
+                    "budget": deck.get("budget")}
+            _commit_staged(staging, out, out.with_suffix(".manifest.json"), _with_receipt(data, built, built.video_eval))
     _observe_build(trace, built, args.strict_eval)
     print(built.log)
     return int(not built.ok)

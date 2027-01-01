@@ -256,11 +256,15 @@ def synthesize_dialogue_turns(
             if raw is None:
                 continue
             trim_filter = _voice_trim_filter(tempo)
-            _run([
-                "ffmpeg", "-v", "error", "-y", "-i", raw,
-                "-af", trim_filter,
-                "-ar", str(DIALOGUE_SAMPLE_RATE), "-ac", "1", str(entry["wav"]),
-            ])
+            wav = entry["wav"]
+            with tempfile.TemporaryDirectory(dir=cache, prefix=f".{wav.stem}-") as staging:
+                pending = Path(staging) / wav.name
+                _run([
+                    "ffmpeg", "-v", "error", "-y", "-i", raw,
+                    "-af", trim_filter,
+                    "-ar", str(DIALOGUE_SAMPLE_RATE), "-ac", "1", str(pending),
+                ])
+                pending.replace(wav)
 
     for entry in prepared:
         with wave.open(str(entry["wav"])) as clip:
@@ -301,7 +305,8 @@ def render_dialogue_wav(
     """End-to-end dual-host VoxCPM2-8bit dialogue script -> mastered 48kHz mono WAV."""
     turns = parse_dialogue_turns(script, require_two_hosts=True)
     out_wav = Path(out_wav)
-    with tempfile.TemporaryDirectory(dir=out_wav.parent) as tmp:
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_wav.parent.resolve()) as tmp:
         entries = synthesize_dialogue_turns(turns, Path(tmp), tempo=tempo, cache_dir=cache_dir)
         _, starts_s, total_s = join_dialogue_turns(
             [e["wav"] for e in entries],
@@ -311,7 +316,12 @@ def render_dialogue_wav(
         )
     lufs, peak = loudness(out_wav)
     if timings_path is not None:
-        Path(timings_path).write_text(json.dumps(starts_s, indent=1))
+        tp = Path(timings_path)
+        tp.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=tp.parent.resolve(), prefix=f".{tp.stem}-") as ttmp:
+            staged_t = Path(ttmp) / tp.name
+            staged_t.write_text(json.dumps(starts_s, indent=1))
+            os.replace(staged_t, tp)
     speakers = list(dict.fromkeys(s for s, _ in turns))
     return {
         "out": str(out_wav),

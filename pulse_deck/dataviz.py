@@ -1430,47 +1430,60 @@ DEMO_CSS = Path(__file__).with_name("demo.css").read_text()
 
 class _ChromeCDP:
     def __init__(self, chrome: str, width: int, height: int, *, webgpu: bool = False, work: Path | None = None):
-        self.profile = tempfile.mkdtemp(prefix="pulse-v11-chrome-", dir=work)
-        gpu = ["--enable-gpu", "--enable-unsafe-webgpu"] if webgpu else ["--disable-gpu"]
-        self.process = subprocess.Popen(
-            [
-                chrome,
-                "--headless=new",
-                *gpu,
-                "--disable-webgl",
-                "--disable-partial-raster",
-                "--hide-scrollbars",
-                "--no-first-run",
-                "--remote-debugging-port=0",
-                f"--user-data-dir={self.profile}",
-                f"--window-size={width},{height}",
-                "about:blank",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        port_file = Path(self.profile) / "DevToolsActivePort"
-        deadline = time.time() + 20
-        while not (port_file.exists() and len(port_file.read_text().splitlines()) == 2):
-            if time.time() > deadline:
-                raise RuntimeError("Chrome did not open its DevTools port")
-            time.sleep(0.05)
-        port, path = port_file.read_text().splitlines()
-        self.sock = socket.create_connection(("127.0.0.1", int(port)))
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.sock.sendall(
-            f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
-        )
-        self.buffer = b""
-        while b"\r\n\r\n" not in self.buffer:
-            self.buffer += self.sock.recv(4096)
-        self.buffer = self.buffer.split(b"\r\n\r\n", 1)[1]
-        self.next_id = 0
-        self.session = None
-        target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
-        self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-        self.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        self.profile: str | None = None
+        self.process: subprocess.Popen | None = None
+        self.sock: socket.socket | None = None
+        try:
+            self.profile = tempfile.mkdtemp(prefix="pulse-v11-chrome-", dir=work)
+            gpu = ["--enable-gpu", "--enable-unsafe-webgpu"] if webgpu else ["--disable-gpu"]
+            self.process = subprocess.Popen(
+                [
+                    chrome,
+                    "--headless=new",
+                    *gpu,
+                    "--disable-webgl",
+                    "--disable-partial-raster",
+                    "--hide-scrollbars",
+                    "--no-first-run",
+                    "--remote-debugging-port=0",
+                    f"--user-data-dir={self.profile}",
+                    f"--window-size={width},{height}",
+                    "about:blank",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            port_file = Path(self.profile) / "DevToolsActivePort"
+            deadline = time.time() + 20
+            while not (port_file.exists() and len(port_file.read_text().splitlines()) == 2):
+                if self.process.poll() is not None:
+                    raise RuntimeError(f"Chrome exited early with status {self.process.returncode}")
+                if time.time() > deadline:
+                    raise RuntimeError("Chrome did not open its DevTools port")
+                time.sleep(0.05)
+            port, path = port_file.read_text().splitlines()
+            self.sock = socket.create_connection(("127.0.0.1", int(port)), timeout=20)
+            key = base64.b64encode(os.urandom(16)).decode()
+            self.sock.sendall(
+                f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+            )
+            self.buffer = b""
+            while b"\r\n\r\n" not in self.buffer:
+                chunk = self.sock.recv(4096)
+                if not chunk:
+                    raise RuntimeError("Chrome closed DevTools socket during handshake")
+                self.buffer += chunk
+            self.sock.settimeout(None)
+            self.buffer = self.buffer.split(b"\r\n\r\n", 1)[1]
+            self.next_id = 0
+            self.session = None
+            target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            self.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        except BaseException:
+            self.close()
+            raise
 
     def _read(self, count: int) -> bytes:
         while len(self.buffer) < count:
@@ -1546,11 +1559,36 @@ class _ChromeCDP:
 
     def close(self):
         try:
-            self.sock.close()
+            if self.sock is not None:
+                try:
+                    self.sock.close()
+                except OSError:
+                    pass
+                self.sock = None
         finally:
-            self.process.terminate()
-            self.process.wait()
-            shutil.rmtree(self.profile, ignore_errors=True)
+            try:
+                if self.process is not None:
+                    if self.process.poll() is None:
+                        try:
+                            self.process.terminate()
+                        except OSError:
+                            pass
+                        try:
+                            self.process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            try:
+                                self.process.kill()
+                            except OSError:
+                                pass
+                            try:
+                                self.process.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                pass
+                    self.process = None
+            finally:
+                if self.profile is not None:
+                    shutil.rmtree(self.profile, ignore_errors=True)
+                    self.profile = None
 
 
 def _run(cmd: list, stdin: str | None = None):
@@ -1817,6 +1855,7 @@ def render_v11_video(
         audio_output = ["-an"] if silent else ["-c:a", "aac", "-b:a", "256k", "-ar", str(SR)]
         transitions_used = [e["transition"] for e in timeline[1:] if e["transition"] != "cut"]
 
+        staged_mp4 = work / out_path.name
         if xfade_graph:
             seg_inputs = []
             for e in timeline:
@@ -1833,7 +1872,7 @@ def render_v11_video(
                 "-profile:v", "high", "-pix_fmt", "yuv420p", "-chroma_sample_location", "left",
                 "-g", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                 *audio_output,
-                "-movflags", "+faststart", out_path,
+                "-movflags", "+faststart", staged_mp4,
             ])
         else:
             listing = work / "concat.txt"
@@ -1848,14 +1887,16 @@ def render_v11_video(
                 "-f", "concat", "-safe", "0", "-i", listing,
                 *audio_input,
                 "-c:v", "copy", *audio_output,
-                "-movflags", "+faststart", out_path,
+                "-movflags", "+faststart", staged_mp4,
             ])
 
         if silent:
+            os.replace(staged_mp4, out_path)
             return {"frames": total_frames, "webgl_contexts": 0, "transitions": transitions_used}
 
         # Contact sheet
         contact = out_path.with_name(out_path.stem + "-contact.png")
+        staged_contact = work / contact.name
         picks = [e["start"] + min(e["frames"] - 1, round(e["frames"] * 0.78)) for e in timeline]
         cols = min(4, len(picks))
         rows = math.ceil(len(picks) / cols)
@@ -1863,21 +1904,23 @@ def render_v11_video(
         tile_w = 768 if w > h else 432
         tile_h = 432 if w > h else round(432 * h / w / 2) * 2
         _run([
-            "ffmpeg", "-v", "error", "-y", "-i", out_path,
+            "ffmpeg", "-v", "error", "-y", "-i", staged_mp4,
             "-vf", f"select='{select}',scale={tile_w}:{tile_h}:flags=lanczos,tile={cols}x{rows}:padding=12:margin=12:color=0xf2f0ea",
-            "-fps_mode", "vfr", "-frames:v", "1", "-update", "1", contact,
+            "-fps_mode", "vfr", "-frames:v", "1", "-update", "1", staged_contact,
         ])
 
-        poster = inspect_frame(out_path)
+        poster = inspect_frame(staged_mp4)
         if not poster["ok"]:
             raise ValueError(f"opening poster failed: {poster['error']}")
-        lufs, peak = _loudness(out_path)
+        lufs, peak = _loudness(staged_mp4)
         black_check = ""
         if not paced:  # Ship measures black frames with vforge.
-            scan = _run(["ffmpeg", "-nostdin", "-v", "info", "-xerror", "-i", out_path,
+            scan = _run(["ffmpeg", "-nostdin", "-v", "info", "-xerror", "-i", staged_mp4,
                          "-map", "0:v:0", "-vf", "blackframe=amount=98:threshold=38", "-f", "null", "-"])
             black_frames = len(re.findall(r"Parsed_blackframe[^\n]*?frame:\d+", scan.stderr))
             black_check = f" black:{black_frames}"
+        os.replace(staged_contact, contact)
+        os.replace(staged_mp4, out_path)
         measured = [{"kind": e["card"]["type"], "start": round(e["start"] / FPS, 2), "seconds": round(e["seconds"], 2),
                      **({"capture": e["capture"], "inputs": e["inputs"]} if "capture" in e else {}),
                      **({"id": e["card"]["id"], "frame": e["start"], "frames": e["frames"],

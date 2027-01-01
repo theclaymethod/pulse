@@ -51,7 +51,7 @@ pub fn below(path: str, root: str) -> Option<str> {
 
 pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
 pub fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
-    let s = std.sys.Fs.stat(path) catch { _ => return .None }
+    let s = std.sys.Fs.lstat(path) catch { _ => return .None }
     .Some(s.kind)
 }
 pub fn is_link(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.Symlink) }
@@ -104,10 +104,17 @@ pub fn make_executable(path: str) needs { std.sys.Process, std.sys.Env } fails {
 }
 /// A fresh private directory inside `folder`. The caller removes it.
 pub fn scratch(folder: str) -> str needs { std.sys.Fs } fails { Fault } {
+    make_dirs(folder)?
     let (pid, nonce) = std.sys.Fs.temp_seed("pulse")
-    let dir = join(folder, ".pulse-$pid-$nonce")
-    make_dirs(dir)?
-    absolute(dir)?
+    for k in 0u64..1024u64 {
+        let dir = join(folder, ".pulse-$pid-$nonce-$k")
+        let made = try { std.sys.Fs.create_dir_mode(dir, 448u32)?; true } catch { _ => false }
+        if made {
+            let resolved = absolute(dir) catch { fault => { remove_tree(dir); fail fault } }
+            return move resolved
+        }
+    }
+    fail Fault { message: "Cannot create scratch directory in $folder" }
 }
 /// Relative paths of the regular files below `root`, sorted.
 pub fn tree(root: str) -> Vec<str> needs { std.sys.Fs } fails { Fault } {

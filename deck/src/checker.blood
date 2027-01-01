@@ -423,7 +423,7 @@ priv fn Ck.headline(mut c: Ck, mut card: Card, node: Node, stat: Option<Node>, w
     card.set("text", text)
 }
 
-priv fn Ck.delta_value(mut c: Ck, node: Node, slot: str) -> Option<Num> {
+fn Ck.delta_value(mut c: Ck, node: Node, slot: str) -> Option<Num> {
     let value = c.number(node)
     c.ground(node, value, slot, "")
 }
@@ -753,7 +753,7 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
         if kind == "tensor_cube" { allowed.push("cube"); allowed.push("cutaway"); allowed.push("slice_plane") }
         else { allowed.push(if kind == "pipeline_flow" { "stage" } else { "layer" }) }
     }
-    for p in words_of("say for enter transition host speaker motion motif") { allowed.push(p.clone()) }
+    for p in words_of("say for enter transition host speaker motion motif prose equation listing figure cite") { allowed.push(p.clone()) }
     if in_words("proof hook callout", kind) { for p in words_of("media clip crop loupe") { add_unique(mut allowed, p) } }
     if kind == "proof" { allowed.push("cutaway") }
     let props = Props { kept: Vec.new<Prop>() }
@@ -771,7 +771,7 @@ fn Ck.lower_beat(mut c: Ck, node: Stmt, index: u64) -> Option<Beat> needs { std.
             for m in words_of("word_slam mask_rise track_expand char_cascade split_reveal morph_num camera_dolly path_draw") { choices.push(m.clone()) }
             let hint = suggest(p.name, choices, "voiceover=say narration=say duration=for hold=for animation=motion image=media video=clip zoom=loupe slam=word_slam rise=mask_rise cascade=char_cascade tracking=track_expand reveal=split_reveal counter=morph_num number_morph=morph_num dolly=camera_dolly draw=path_draw")
             c.err("E0103", "`$kind` has no property `${p.name}`", p.span, "unknown property", "$hint allowed: ${std.text.join(allowed.clone(), " ")}")
-        } else if props.has(p.name) && !in_words("line row item bar motion proves hub route point step cube layer stage", p.name) {
+        } else if props.has(p.name) && !in_words("line row item bar motion proves hub route point step cube layer stage prose equation listing cite", p.name) {
             c.err("E0102", "`${p.name}` is set twice", p.span, "second value", "")
         } else {
             let named = false

@@ -1,0 +1,7 @@
+{
+  "source": "Evaluated from the wet term of vengeance/examples/asphalt/road.wgsl at c303a89, fully wet road (wet = 1)",
+  "bare": { "h": -0.25, "puddle": 0, "water": 0.48, "mirror": 0.1 },
+  "filling": { "h": 0, "puddle": 0.29, "water": 0.63, "mirror": 0.26 },
+  "half": { "h": 0.1, "puddle": 0.5, "water": 0.74, "mirror": 0.41 },
+  "pool": { "h": 0.45, "puddle": 1, "water": 1, "mirror": 0.89 }
+}

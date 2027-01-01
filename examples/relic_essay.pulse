@@ -1,0 +1,52 @@
+deck "Why a wet road turns into a mirror" {
+  ref h input "water above the grit"
+  ref puddle value "pooled share"
+  ref water value "water weight"
+  ref mirror value "mirror weight"
+  ref grit part "grit in the asphalt"
+  ref lamp part "street lamp"
+  ref pass part "mirrored traffic render"
+  use m = metrics("evidence/asphalt.json")
+  use street = file("evidence/wet_asphalt.mp4")
+
+  hook "Why do wet roads mirror?" {
+    description "Relic's Wet Asphalt shader, one patch of road at a time"
+    prose "At night a dry road is a dim grey. Add rain and every [[lamp|street lamp]] stretches into a long bright streak. The change comes down to a few lines of shader code that compare water with [[grit|the grit in the asphalt]]."
+    for 1.5s
+  }
+
+  proof street "Every *lamp* lands twice" {
+    prose "This is a recording of Relic's Wet Asphalt scene from its WebGPU renderer. Look for puddles that hold a sharp [[lamp]] and rougher ground that only glows. The sharp copy comes from a [[pass|second, mirrored render]] of the traffic, and a [[mirror|mirror weight]] decides how much of it each pixel keeps."
+    for 2.5s
+  }
+
+  state_sim "Bare grit" -> "Filling" -> "Half covered" -> "Still pool" {
+    title "Fill the road"
+    parameter h (m.bare.h, m.filling.h, m.half.h, m.pool.h)
+    track puddle (m.bare.puddle, m.filling.puddle, m.half.puddle, m.pool.puddle)
+    track water (m.bare.water, m.filling.water, m.half.water, m.pool.water)
+    track mirror (m.bare.mirror, m.filling.mirror, m.half.mirror, m.pool.mirror)
+    figure "evidence/wet_road.svg"
+    active 1
+    prose "Drag the slider. [[h|The water level]] is measured from the tops of [[grit|the stones]], so a negative value means the stones still poke through. The shader turns that height into [[puddle|a pooled share]] with a soft step, so puddles have edges that creep instead of snapping."
+    equation "[[puddle]] = smoothstep(-0.25, 0.45, [[h]])"
+    equation "[[water]] = wet × (0.48 + 0.52 × [[puddle]])"
+    equation "[[mirror]] = [[water]] × (0.21 + 0.68 × [[puddle]])"
+    prose "On a fully wet road the [[mirror|mirror weight]] starts at {m.bare.mirror} on bare grit and reaches {m.pool.mirror} in a still pool. The pool counts twice: it raises the [[water|water weight]] and then scales the reflection again."
+    listing "let [[h]]=depth-(1.28*aggregate+.36*mid+.55*[[grit|grit]]);"
+    listing "let [[puddle]]=smoothstep(-.25,.45,[[h]]);"
+    listing "let [[water]]=wet*(.48+.52*[[puddle]]);"
+    listing "ground+=([[pass|mirror.rgb]]*.48-ground*mirror.a)"
+    listing "    *[[water]]*(.21+.68*[[puddle]]);"
+    cite "vengeance/examples/asphalt/road.wgsl at c303a89"
+    for 2.4s
+  }
+
+  flag "Is the reflection a second render?" {
+    choices "Yes" "No"
+    chosen "Yes"
+    prose "Yes for the moving traffic: the road samples a [[pass|mirrored render]] of the fleet and nudges the lookup by the surface slope, which is why streaks wobble where ripples cross them. Pooled water flattens that slope."
+    prose "The limits are worth knowing. This is a shallow-water simulation with tuned rain and drying rates, and the figure above is a teaching sketch of the weights, not a ray-traced light path."
+    for 1.8s
+  }
+}

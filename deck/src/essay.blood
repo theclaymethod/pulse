@@ -1,0 +1,528 @@
+namespace deck
+
+priv fn ref_span(refs: Vec<Ref>, id: str, inner: str) -> str {
+    for r in refs {
+        if r.id == id { return "<span class=\"ref\" data-ref=\"${r.id}\" data-type=\"${r.kind}\">$inner</span>" }
+    }
+    inner.clone()
+}
+
+/// Text with `[[id]]` marks. Code keeps `*` literal; prose reads it as emphasis.
+priv fn marked(refs: Vec<Ref>, text: str, code: bool) -> str {
+    let out = ""
+    for piece in ref_pieces(text) {
+        let inner = if code { esc(piece.text) } else { rich(piece.text) }
+        out.push(if piece.id.is_empty() { inner } else { ref_span(refs, piece.id, inner) })
+    }
+    out
+}
+
+priv fn ref_label(refs: Vec<Ref>, id: str) -> str {
+    for r in refs { if r.id == id { return r.label.clone() } }
+    id.clone()
+}
+
+priv fn css_vars(tracks: Vec<Track>, step: u64) -> str {
+    let out = ""
+    for t in tracks { if !t.id.is_empty() { out.push("--${t.id}:${t.raw[step]};") } }
+    out
+}
+
+/// Each state stays readable without script: its parameter and tracked values are in the list.
+priv fn simulator(refs: Vec<Ref>, beat: Beat) -> str {
+    let card = beat.card.clone()
+    let active = std.num.parse_u64(card.get("active")) ?? 1
+    let first = if card.has("parameter") { 1u64 } else { 0u64 }
+    let name = if card.has("parameter") { card.get("parameter") } else { "Step" }
+    let ids = Vec.new<str>()
+    for t in beat.tracks { ids.push(t.id.clone()) }
+    let param = if first == 1 { " data-param" } else { "" }
+    let out = "<div class=\"sim\" data-ids=\"${std.text.join(ids, "|")}\"$param>\n"
+    let shown = if first == 1 && !beat.tracks[0].id.is_empty() { ref_span(refs, beat.tracks[0].id, esc(name)) } else { esc(name) }
+    let value = if first == 1 { esc(beat.tracks[0].values[active - 1]) } else { "$active" }
+    out.push("<div class=\"slider\" hidden><span>$shown</span><input type=\"range\" aria-label=\"${esc(name)}\" min=\"1\" max=\"${card.rows.len()}\" value=\"$active\"><output>$value</output></div>\n")
+    if beat.tracks.len() > first {
+        out.push("<dl class=\"readouts\">")
+        for k in first..beat.tracks.len() {
+            let t = beat.tracks[k].clone()
+            out.push("<div><dt>${ref_span(refs, t.id, esc(ref_label(refs, t.id)))}</dt><dd data-track=\"$k\">${esc(t.values[active - 1])}</dd></div>")
+        }
+        out.push("</dl>\n")
+    }
+    out.push("<ol class=\"timeline-steps states\">\n")
+    for i in 0..card.rows.len() {
+        let cls = if active == i + 1 { " class=\"active\"" } else { "" }
+        let values = Vec.new<str>()
+        let tracked = ""
+        for k in 0..beat.tracks.len() {
+            let t = beat.tracks[k].clone()
+            values.push(esc(t.values[i]))
+            if k >= first { tracked.push(", ${esc(ref_label(refs, t.id))} ${esc(t.values[i])}") }
+        }
+        let prefix = if first == 1 { "<span class=\"param\">${esc(beat.tracks[0].values[i])}</span> " } else { "" }
+        out.push("<li$cls data-vars=\"${css_vars(beat.tracks, i)}\" data-values=\"${std.text.join(values, "|")}\">$prefix${rich(card.rows[i].label)}<span class=\"tracked\">$tracked</span></li>\n")
+    }
+    out.push("</ol>\n</div>\n")
+    out
+}
+
+/// The part of a beat that the sticky stage can hold: maps, clips, figures and simulators.
+priv fn visual(refs: Vec<Ref>, beat: Beat, plate: str) -> str {
+    let card = beat.card.clone()
+    let out = ""
+    if card.has("routes") { out.push("<div class=\"routes\" data-legs=\"${esc(card.get("routes"))}\"></div>") }
+    if !plate.is_empty() { out.push(plate); out.push("\n") }
+    if card.has("figure") { out.push("<figure class=\"live\">${esc(card.get("figure"))}</figure>\n") }
+    if card.get("widget") == "state_sim" { out.push(simulator(refs, beat)) }
+    out
+}
+
+/// The rest of a beat's picture, which stays with its text.
+priv fn inline_visual(beat: Beat) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let card = beat.card.clone()
+    let kind = beat.kind.clone()
+    let out = ""
+    if card.has("stat") { out.push("<p class=\"stat\">${rich(card.get("stat"))}</p>\n") }
+    if card.has("before") {
+        let unit = card.get("unit")
+        out.push("<p class=\"stat\">${esc(card.get("before"))}${esc(unit)} → ${esc(card.get("after"))}${esc(unit)}</p>\n")
+    }
+    if card.get("widget") == "state_sim" { return out }
+    if kind == "split" {
+        out.push("<div class=\"split-grid\">\n")
+        for row in card.rows {
+            out.push("<figure><figcaption>${rich(row.label)}</figcaption>")
+            if !row.value.is_empty() { out.push(image(row.value)?) }
+            out.push("</figure>\n")
+        }
+        out.push("</div>\n")
+    } else if kind == "matrix" && !card.rows.is_empty() {
+        out.push("<table class=\"matrix-table\"><thead><tr><th></th>")
+        for col in card.get("cols").split("|") { if !col.is_empty() { out.push("<th>${rich(col)}</th>") } }
+        out.push("</tr></thead><tbody>\n")
+        for row in card.rows {
+            out.push("<tr><th>${rich(row.label)}</th>")
+            for cell in row.value.split(" ") {
+                if !cell.is_empty() { out.push("<td class=\"cell-${esc(cell)}\">${esc(cell)}</td>") }
+            }
+            out.push("</tr>\n")
+        }
+        out.push("</tbody></table>\n")
+    } else if kind == "code" && !card.rows.is_empty() {
+        let hl = std.num.parse_u64(card.get("highlight")) ?? 0
+        out.push("<pre>")
+        for i in 0..card.rows.len() {
+            if hl == i + 1 { out.push("<span class=\"hl\">${esc(card.rows[i].label)}</span>\n") }
+            else { out.push("${esc(card.rows[i].label)}\n") }
+        }
+        out.push("</pre>\n")
+    } else if kind == "flow" && !card.rows.is_empty() {
+        out.push("<ol class=\"flow-nodes\">\n")
+        for row in card.rows { out.push("<li>${rich(row.label)}</li>\n") }
+        out.push("</ol>\n")
+    } else if !card.rows.is_empty() && (kind == "timeline" || card.has("active")) {
+        let active = std.num.parse_u64(card.get("active")) ?? 0
+        out.push("<ol class=\"timeline-steps\">\n")
+        for i in 0..card.rows.len() {
+            let cls = if active == i + 1 { " class=\"active\"" } else { "" }
+            out.push("<li$cls>${rich(card.rows[i].label)}</li>\n")
+        }
+        out.push("</ol>\n")
+    }
+    out
+}
+
+priv fn has_visual_rows(beat: Beat) -> bool {
+    in_words("split matrix code flow timeline", beat.kind) || beat.card.has("active")
+}
+
+priv fn reading(refs: Vec<Ref>, blocks: Vec<Block>) -> str {
+    let out = ""
+    let open = ""
+    for block in blocks {
+        if block.kind != open {
+            if open == "listing" { out.push("</code></pre>\n") }
+            else if open == "equation" { out.push("</div>\n") }
+            if block.kind == "listing" { out.push("<pre class=\"listing\"><code>") }
+            else if block.kind == "equation" { out.push("<div class=\"equation\">") }
+            open = block.kind.clone()
+        }
+        if block.kind == "prose" { out.push("<p>${marked(refs, block.text, false)}</p>\n") }
+        else if block.kind == "cite" { out.push("<p class=\"cite\"><small>${marked(refs, block.text, true)}</small></p>\n") }
+        else if block.kind == "equation" { out.push("<p>${marked(refs, block.text, true)}</p>") }
+        else { out.push("${marked(refs, block.text, true)}\n") }
+    }
+    if open == "listing" { out.push("</code></pre>\n") }
+    else if open == "equation" { out.push("</div>\n") }
+    out
+}
+
+priv fn section(refs: Vec<Ref>, beat: Beat, plate: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let card = beat.card.clone()
+    let kind = beat.kind.clone()
+    let surf = if card.has("surface") { " data-surface=\"${esc(card.get("surface"))}\"" } else { "" }
+    let state = ""
+    if card.get("widget") == "state_sim" {
+        let active = std.num.parse_u64(card.get("active")) ?? 1
+        state = " data-step=\"$active\" style=\"${css_vars(beat.tracks, active - 1)}\""
+    }
+    let out = "<section id=\"b${beat.index}\" data-group=\"${beat.index}\" class=\"$kind\"$surf$state>\n"
+    let heading = card.heading()
+    if card.has("kicker") { out.push("<p class=\"kicker\">${esc(card.get("kicker"))}</p>\n") }
+    if kind == "hook" { out.push("<h1>${rich(heading)}</h1>\n") } else if !heading.is_empty() { out.push("<h2>${rich(heading)}</h2>\n") }
+    if card.has("description") { out.push("<p>${esc(card.get("description"))}</p>\n") }
+    if card.has("request") { out.push("<p class=\"request\">${esc(card.get("request"))}</p>\n") }
+    if !card.proves.is_empty() {
+        out.push("<ol class=\"proves\">\n")
+        for claim in card.proves { out.push("<li>${rich(claim)}</li>\n") }
+        out.push("</ol>\n")
+    }
+    let stage = visual(refs, beat, plate)
+    if !stage.is_empty() { out.push("<div class=\"visual\">\n$stage</div>\n") }
+    out.push(inline_visual(beat)?)
+    if !card.rows.is_empty() && !has_visual_rows(beat) {
+        let chosen = card.get("chosen")
+        out.push("<ul>\n")
+        for row in card.rows {
+            let cls = if kind == "flag" && !chosen.is_empty() && row.label == chosen { " class=\"chosen\"" } else { "" }
+            let value = if row.value.is_empty() { "" } else { " <b>${esc(row.value)}</b>" }
+            out.push("<li$cls>${rich(row.label)}$value</li>\n")
+        }
+        out.push("</ul>\n")
+    }
+    out.push(reading(refs, beat.blocks))
+    for key in words_of("badge chip label source") { if card.has(key) { out.push("<p><small>${esc(card.get(key))}</small></p>\n") } }
+    if !beat.say.is_empty() { out.push("<p class=\"say\">${esc(beat.say)}</p>\n") }
+    out.push("</section>\n")
+    out
+}
+
+pub fn essay(deck: Checked) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let body = ""
+    // Reuse consecutive replays without retaining an archive of every encoded clip.
+    let previous = ""
+    let plate = ""
+    for beat in deck.beats {
+        let path = beat.card.get("media")
+        if path != previous {
+            plate = if path.is_empty() { "" } else { image(path)? }
+            previous = path.clone()
+        }
+        body.push(section(deck.refs, beat, plate)?)
+    }
+    let entries = Vec.new<str>()
+    for r in deck.refs { entries.push("${std.json.encode(r.id)}:{\"type\":${std.json.encode(r.kind)},\"label\":${std.json.encode(r.label)}}") }
+    let refs = "{${std.text.join(entries, ",")}}".replace("<", "\\u003c")
+    let system = if deck.style.is_empty() { "@media screen and (prefers-color-scheme:dark){:root{$DARK}}" } else { "" }
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>${esc(deck.title)}</title>\n<style>${palette(deck.style)}$system body.dark{$DARK}body.light{$LIGHT}$ESSAY_CSS</style>\n</head>\n<body>\n<main>\n$body</main>\n<script type=\"application/json\" id=\"refs\">$refs</script>\n<script>$ESSAY_JS</script>\n</body>\n</html>\n"
+}
+
+priv const DARK: str = "--paper:#121417;--surface:#1c1f24;--ink:#f3f3f0;--rule:#474c55;--accent:#8dcaff;--ok:#8fdcab;--warn:#ffb18c;color-scheme:dark"
+priv const LIGHT: str = "--paper:#f7f7f5;--surface:#ffffff;--ink:#15171c;--rule:#d0d0cc;--accent:#174cac;--ok:#25663f;--warn:#a33a10;color-scheme:light"
+
+priv const ESSAY_CSS: str = """
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:42rem;padding:3.5rem 1.25rem 30vh;background:var(--paper);color:var(--ink);font:1.05rem/1.55 -apple-system,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+section{margin:0 0 3rem;padding:1.25rem;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}
+section[data-surface="ink"]{background:var(--ink);color:var(--paper)}
+section[data-surface="accent"]{background:var(--accent);color:var(--paper)}
+section[data-surface="accent"] mark{color:inherit;text-decoration:underline;text-underline-offset:.14em}
+section.current{border-color:var(--accent)}
+h1{font-size:2.4rem;line-height:1.08;margin:.25rem 0 .75rem}
+h2{font-size:1.65rem;line-height:1.15;margin:.25rem 0 .75rem}
+mark{background:none;color:var(--accent)}
+img,video{display:block;width:100%;height:auto;border-radius:6px}
+figure{margin:0}
+.split-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}
+.stat{font-size:2.3rem;font-weight:700;margin:.4rem 0;font-variant-numeric:tabular-nums}
+.flow-nodes{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;list-style:none;padding:0;margin:.75rem 0}
+.flow-nodes li{padding:.55rem .9rem;border:1px solid var(--rule);border-radius:8px;background:var(--paper);font-weight:600}
+.flow-nodes li+li::before{content:"→ ";color:var(--accent);margin-right:.25rem}
+.flow-nodes li.active,.timeline-steps li.active,.chosen{color:var(--accent);font-weight:700}
+.matrix-table{width:100%;border-collapse:collapse;margin:.75rem 0}
+.matrix-table th,.matrix-table td{padding:.45rem .6rem;border-bottom:1px solid var(--rule);text-align:left}
+.cell-ok{color:var(--ok);font-weight:700}
+.cell-warn,.cell-bad{color:var(--warn);font-weight:700}
+pre{overflow-x:auto;padding:.75rem;border-radius:6px;background:var(--paper);color:var(--ink);border:1px solid var(--rule)}
+pre .hl{color:var(--accent);font-weight:700}
+.listing{font-size:.8rem;line-height:1.7;overflow-wrap:normal}
+.equation{margin:1rem 0;font:italic 1.15rem/1.7 "STIX Two Math","Cambria Math",Georgia,serif}
+.equation p{margin:.25rem 0}
+.cite{opacity:.7}
+button,input{font:inherit;accent-color:var(--accent)}
+button{background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:.5rem;padding:.4rem .75rem;cursor:pointer}
+.theme{position:absolute;top:.75rem;right:.75rem;z-index:2}
+[data-type=input]{--tone:var(--accent)}
+[data-type=value]{--tone:var(--ok)}
+[data-type=part]{--tone:var(--ink)}
+.ref[data-type=part]{border-bottom-style:dotted}
+.ref{border-bottom:2px solid var(--tone);border-radius:3px;cursor:pointer;transition:background-color .15s}
+.ref.lit{background:color-mix(in srgb,var(--tone) 30%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--tone) 30%,transparent)}
+.live svg{display:block;width:100%;height:auto;max-height:46vh;color:var(--ink)}
+svg [data-ref]{cursor:pointer;transition:opacity .2s}
+svg [data-ref]:focus{outline:none}
+body[data-spot] svg [data-ref]:not(.lit){opacity:.22}
+svg [data-ref].lit,svg [data-ref]:focus-visible{filter:drop-shadow(0 0 3px var(--tone)) drop-shadow(0 0 1px var(--tone))}
+.slider{display:grid;grid-template-columns:auto 1fr minmax(5ch,auto);align-items:center;gap:.75rem;margin:.75rem 0}
+.slider[hidden]{display:none}
+.slider input{width:100%;min-width:0}
+.slider output{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+@media (max-width:30rem){.slider{grid-template-columns:1fr auto;gap:.25rem .75rem}.slider input{grid-column:1/-1;grid-row:2}.slider output{grid-column:2;grid-row:1}}
+.readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.75rem;margin:.75rem 0}
+.readouts dd{margin:.15rem 0 0;font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}
+.states{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.4rem}
+.param{font-variant-numeric:tabular-nums;opacity:.7}
+.timeline-steps button{width:100%;text-align:left;font-weight:inherit;color:inherit}
+.flow-nodes button{border:0;background:none;padding:0;color:inherit;font-weight:inherit}
+button[aria-pressed=true]{border-color:var(--accent)}
+.js .tracked{display:none}
+.gloss{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:3;width:max-content;max-width:calc(100% - 2rem);margin:0;padding:.5rem .9rem;border-radius:.6rem;background:var(--ink);color:var(--paper);pointer-events:none}
+.gloss:empty{display:none}
+.routes svg{width:100%;color:var(--accent)}
+.stage{display:none}
+@media screen and (min-width:55rem){
+  .theme{position:fixed}
+  body.staged{max-width:76rem}
+  body.staged main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:2rem;align-items:start}
+  body.staged .stage{display:block;position:sticky;top:3.5rem;max-height:calc(100vh - 4rem);overflow:auto;padding:2px}
+  body.staged article .visual{display:none}
+  body.staged article section{min-height:52vh}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{
+  body{padding:0;max-width:none}
+  body main{display:block!important}
+  .stage,.theme,.gloss,.slider,.readouts{display:none!important}
+  body article .visual,.visual{display:block!important}
+  .js .tracked{display:inline}
+  section{break-inside:avoid;min-height:0!important}
+  .timeline-steps button{border:0;padding:0}
+  .states{display:block}
+}
+"""
+
+priv const ESSAY_JS: str = """
+const REFS=JSON.parse(document.getElementById('refs').textContent);
+const root=document.querySelector('main'), cards=[...root.querySelectorAll('section')];
+const body=document.body;
+body.classList.add('js');
+
+// Orthographic projection. Normalized chords follow the shorter great-circle arc.
+for(const map of document.querySelectorAll('.routes')){
+  const unit=v=>v.map(x=>x/(Math.hypot(...v)||1));
+  const xyz=(a,b)=>[Math.cos(a)*Math.cos(b),Math.cos(a)*Math.sin(b),Math.sin(a)];
+  const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
+  const legs=map.dataset.legs.split(';').filter(Boolean).map(s=>{
+    const [a,b,c,d]=s.split(',').map(x=>Number(x)*Math.PI/180);
+    return [xyz(a,b),xyz(c,d)]
+  });
+  const center=unit(legs[0][0].map((x,i)=>i===2?0:x+legs.at(-1)[1][i]));
+  const east=unit([-center[1],center[0],0]);
+  const north=[-east[1]*center[2],east[0]*center[2],Math.hypot(...center.slice(0,2))];
+  const project=v=>[160+138*dot(v,east),145-138*dot(v,north)];
+  const make=(tag,attrs)=>{
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    return el
+  };
+  const svg=make('svg',{viewBox:'0 0 320 290',fill:'none',stroke:'currentColor','aria-hidden':'true'});
+  const grid=make('g',{opacity:'.22'});
+  grid.append(make('circle',{cx:160,cy:145,r:138}));
+  for(let j=-5;j<=5;j++){
+    for(const swap of [false,true]){
+      let path='';
+      for(let k=-180;k<=180;k++){
+        const p=swap?xyz(k*Math.PI/360,j*Math.PI/6):xyz(j*Math.PI/12,k*Math.PI/180);
+        if(dot(p,center)>=0)path+=(k===-180||!path.endsWith(' ')?'M':'L')+project(p).join(',')+' ';
+        else path=path.trimEnd()
+      }
+      if(path)grid.append(make('path',{d:path}))
+    }
+  }
+  svg.append(grid);
+  for(const [a,b] of legs){
+    const points=Array.from({length:65},(_,i)=>project(unit(a.map((x,j)=>x*(64-i)+b[j]*i))));
+    svg.append(make('polyline',{points:points.join(' '),'stroke-width':3}));
+    for(const [cx,cy] of [points[0],points[64]])svg.append(make('circle',{cx,cy,r:4,fill:'currentColor'}))
+  }
+  map.append(svg)
+}
+
+// The button flips between the authored palette and its opposite.
+const isDark=()=>getComputedStyle(body).backgroundColor.match(/[0-9.]+/g).slice(0,3).reduce((a,b)=>a+Number(b),0)<384;
+const theme=document.createElement('button');
+theme.type='button';theme.className='theme';
+const label=()=>theme.textContent=isDark()?'Light':'Dark';
+const scheme=dark=>{
+  body.classList.remove('dark','light');
+  if(isDark()!==dark)body.classList.add(dark?'dark':'light');
+  label()
+};
+theme.onclick=()=>{
+  scheme(!isDark());
+  try{localStorage.setItem('pulse-scheme',isDark()?'dark':'light')}catch{}
+};
+body.prepend(theme);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',label);
+try{const saved=localStorage.getItem('pulse-scheme');if(saved)scheme(saved==='dark')}catch{}
+label();
+
+// Parse figures outside the document. Only static drawing nodes can enter the page.
+const shapes=new Set('svg g path rect circle ellipse line polygon polyline text tspan title desc defs linearGradient radialGradient stop clipPath mask marker pattern style'.split(' '));
+for(const figure of document.querySelectorAll('figure.live')){
+  const svg=new DOMParser().parseFromString(figure.textContent,'image/svg+xml').documentElement;
+  const safe=svg.localName==='svg' && [svg,...svg.querySelectorAll('*')].every(el=>
+    el.namespaceURI==='http://www.w3.org/2000/svg' && shapes.has(el.localName) &&
+    (!el.hasAttribute('data-ref') || Object.hasOwn(REFS,el.dataset.ref)) &&
+    [...el.attributes].every(a=>! /^(on|href$)/i.test(a.localName)));
+  if(safe)figure.replaceChildren(document.importNode(svg,true));
+  else figure.textContent='Unsupported SVG figure';
+}
+for(const el of document.querySelectorAll('.ref,svg [data-ref]')){
+  const ref=REFS[el.dataset.ref];
+  el.dataset.type=ref.type;
+  el.setAttribute('tabindex','0');
+  el.setAttribute('role','button');
+  el.setAttribute('aria-pressed','false');
+  if(el.ownerSVGElement)el.setAttribute('aria-label',ref.label)
+}
+for(const list of document.querySelectorAll('section .timeline-steps,section .flow-nodes')){
+  [...list.children].forEach((row,i)=>{
+    const b=document.createElement('button');
+    b.type='button';b.dataset.index=i;b.append(...row.childNodes);row.append(b)
+  })
+}
+for(const slider of document.querySelectorAll('.slider'))slider.hidden=false;
+// A first-frame poster keeps clips from printing as black boxes.
+for(const video of document.querySelectorAll('video')){
+  video.addEventListener('loadeddata',()=>{
+    const still=document.createElement('canvas');
+    still.width=video.videoWidth;still.height=video.videoHeight;
+    still.getContext('2d').drawImage(video,0,0);
+    for(const copy of document.querySelectorAll('video'))if(copy.src===video.src)copy.poster=still.toDataURL('image/jpeg',.85)
+  },{once:true});
+  video.preload='auto'
+}
+
+const gloss=document.createElement('p');
+gloss.className='gloss';gloss.setAttribute('role','status');body.append(gloss);
+const stage=document.createElement('aside'), article=document.createElement('article');
+stage.className='stage';stage.setAttribute('aria-label','Figure');
+article.append(...cards);root.append(stage,article);
+if(article.querySelector('.sim,.live,.routes'))body.classList.add('staged');
+
+let current, staged;
+const cardOf=el=>{
+  const holder=el.closest('[data-group]');
+  return holder&&document.getElementById('b'+holder.dataset.group)
+};
+const rowsOf=holder=>holder.querySelectorAll('.timeline-steps>li,.flow-nodes>li');
+function apply(holder,i){
+  const rows=rowsOf(holder);
+  if(!rows[i])return;
+  rows.forEach((row,n)=>{
+    row.classList.toggle('active',n===i);
+    row.firstElementChild.setAttribute('aria-pressed',String(n===i))
+  });
+  const sim=holder.querySelector('.sim');
+  if(!sim)return;
+  const row=rows[i], values=row.dataset.values.split('|');
+  holder.dataset.step=i+1;
+  for(const pair of row.dataset.vars.split(';').filter(Boolean)){
+    const [name,value]=pair.split(':');
+    holder.style.setProperty(name,value)
+  }
+  const range=sim.querySelector('input');
+  range.value=i+1;
+  range.setAttribute('aria-valuetext',row.textContent);
+  sim.querySelector('output').textContent=sim.hasAttribute('data-param')?values[0]:i+1;
+  for(const cell of sim.querySelectorAll('[data-track]'))cell.textContent=values[Number(cell.dataset.track)]
+}
+function select(card,i){
+  card.dataset.selected=i;
+  apply(card,i);
+  if(staged?.dataset.group===card.dataset.group)apply(staged,i);
+  spot()
+}
+const selected=card=>Number(card.dataset.selected??Math.max(0,[...rowsOf(card)].findIndex(x=>x.classList.contains('active'))));
+function fill(card){
+  const source=card.querySelector(':scope>.visual');
+  if(!source||staged?.dataset.group===card.dataset.group)return;
+  staged=source.cloneNode(true);
+  staged.dataset.group=card.dataset.group;
+  stage.replaceChildren(staged);
+  apply(staged,selected(card));
+  spot()
+}
+function show(card){
+  if(!card||current===card)return;
+  current?.classList.remove('current');current=card;card.classList.add('current');
+  fill(card)
+}
+
+let hovered=null, focused=null, pinned=null, origin=null;
+const refOf=el=>el?.closest?.('[data-ref]')||null;
+function valueOf(id){
+  const card=(origin&&cardOf(origin))||current;
+  for(const c of [card,current,...cards]){
+    const sim=c?.querySelector('.sim');
+    const k=sim?sim.dataset.ids.split('|').indexOf(id):-1;
+    if(k>=0)return rowsOf(c)[selected(c)].dataset.values.split('|')[k]
+  }
+  return ''
+}
+function spot(){
+  const id=hovered||focused||pinned;
+  body.toggleAttribute('data-spot',!!id);
+  for(const el of document.querySelectorAll('.ref,svg [data-ref]')){
+    el.classList.toggle('lit',el.dataset.ref===id);
+    el.setAttribute('aria-pressed',String(el.dataset.ref===pinned))
+  }
+  const value=id?valueOf(id):'';
+  gloss.textContent=id?REFS[id].label+(value?': '+value:''):''
+}
+document.addEventListener('pointerover',e=>{
+  const el=refOf(e.target), id=el?el.dataset.ref:null;
+  if(id===hovered)return;
+  hovered=id;origin=el||origin;spot()
+});
+document.documentElement.addEventListener('pointerleave',()=>{hovered=null;spot()});
+document.addEventListener('focusin',e=>{
+  const el=refOf(e.target), card=cardOf(e.target);
+  focused=el?el.dataset.ref:null;origin=el||origin;
+  if(card&&!stage.contains(e.target))show(card);
+  if(e.target.matches('li>button[data-index]'))select(cardOf(e.target),Number(e.target.dataset.index));
+  else spot()
+});
+document.addEventListener('focusout',()=>{focused=null;spot()});
+document.addEventListener('click',e=>{
+  const row=e.target.closest('li>button[data-index]');
+  if(row)return select(cardOf(row),Number(row.dataset.index));
+  const el=refOf(e.target);
+  pinned=el&&pinned!==el.dataset.ref?el.dataset.ref:null;
+  if(!el)hovered=focused=null;
+  origin=el||origin;spot()
+});
+document.addEventListener('input',e=>{
+  if(e.target.matches('.slider input'))select(cardOf(e.target),Number(e.target.value)-1)
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){pinned=hovered=focused=null;spot()}
+  const el=e.target.matches('[data-ref]')?e.target:null;
+  if(el&&(e.key==='Enter'||e.key===' ')){
+    e.preventDefault();
+    pinned=pinned===el.dataset.ref?null:el.dataset.ref;spot()
+  }
+});
+
+for(const card of cards){
+  card.onmouseenter=()=>show(card);
+  if(card.querySelector('.timeline-steps,.flow-nodes'))apply(card,selected(card))
+}
+show(cards[0]);
+fill(cards.find(c=>c.querySelector(':scope>.visual'))||cards[0]);
+const observer=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting&&!stage.contains(document.activeElement))show(entry.target)
+},{rootMargin:'-30% 0px -55% 0px'});
+cards.forEach(c=>observer.observe(c));
+"""

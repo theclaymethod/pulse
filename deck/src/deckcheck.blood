@@ -376,7 +376,8 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
     let lines = Vec.new<Node>()
     let sources = Vec.new<Stmt>()
     for stmt in node.stmts {
-        if stmt.kind == "use" { c.bind_use(stmt.name, stmt.items[0], stmt.span)? }
+        if stmt.kind == "ref" { c.declare_ref(stmt) }
+        else if stmt.kind == "use" { c.bind_use(stmt.name, stmt.items[0], stmt.span)? }
         else if stmt.kind == "let" { c.bind_let(stmt.name, stmt.items[0], stmt.span) }
         else if stmt.kind == "publish" { publish.push(stmt.name.clone()) }
         else if stmt.kind == "emit" {
@@ -394,10 +395,10 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
             if stmt.name == "state_sim" {
                 normalized.name = "timeline"
                 normalized.props.clear()
-                for p in stmt.props { if p.name != "parameter" { normalized.props.push(p.clone()) } }
+                for p in stmt.props { if p.name != "parameter" && p.name != "track" { normalized.props.push(p.clone()) } }
             }
             if c.lower_beat(normalized, beats.len())? is .Some(beat) {
-                if stmt.name == "state_sim" { c.simulation(stmt,mut beat.card) }
+                c.essay_content(stmt, mut beat)?
                 let say = Node { kind: "none", span: stmt.span }
                 for p in stmt.props { if p.name == "say" && say.kind == "none" && !p.items.is_empty() { say = p.items[0].clone() } }
                 beats.push(beat.clone())
@@ -460,6 +461,7 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
             c.diags.push(move d)
         }
     }
+    c.unused_refs()
     c.narrative(title_span, beats)
     let clock = 0.0
     for i in 0..beats.len() {
@@ -484,17 +486,20 @@ pub fn Ck.check_deck(mut c: Ck, node: Deck, style_override: str, source_hash_voi
             body = "$body\n${entry.0}=$value"
         }
         for row in card.rows { body = "$body\n${row.label}|${row.value}" }
+        for block in beats[i].blocks { body = "$body\n${block.kind}:${block.text}" }
+        for t in beats[i].tracks { if !t.id.is_empty() { body = "$body\n${t.id}=${std.text.join(t.values.clone(), ",")}" } }
         beats[i].id = hex(std.crypto.sha256(std.bytes.of_str(body).view_of()))[0..12].clone()
     }
     let ids = Vec.new<str>()
     for b in beats { ids.push(b.id.clone()) }
     let whole = "${node.title.text}\n$voice\n${fmt(tempo)}\n${std.text.join(ids, " ")}"
+    for r in c.refs { whole = "$whole\n${r.id} ${r.kind} ${r.label}" }
     let evidence = Vec.new<Binding>()
     for b in c.env { if b.kind == "file" || b.kind == "metrics" { evidence.push(b.clone()) } }
     Checked {
         title: node.title.text.clone(), aspect: if has(aspects, aspect) { aspect.clone() } else { "1:1" }, voice, tempo, wpm,
         beats, evidence, claims: c.claims.clone(), publish, emits, seconds: round_to(clock, 2), style,
-        hash: hex(std.crypto.sha256(std.bytes.of_str(whole).view_of()))[0..12].clone(),
+        hash: hex(std.crypto.sha256(std.bytes.of_str(whole).view_of()))[0..12].clone(), refs: c.refs.clone(),
     }
 }
 

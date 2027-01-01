@@ -1,0 +1,45 @@
+<svg viewBox="0 0 480 314" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Cross-section of a rain-covered patch of road">
+<style>.rd-move{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s}.rd text{fill:currentColor;font:14px -apple-system,Helvetica,Arial,sans-serif}.rd .halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px}</style>
+<g class="rd">
+<g data-ref="lamp">
+<path d="M46 268V62h36" fill="none" stroke="currentColor" stroke-width="3" opacity=".45"/>
+<circle cx="88" cy="62" r="22" fill="var(--warn)" opacity=".22"/>
+<circle cx="88" cy="62" r="10" fill="var(--warn)"/>
+<text x="106" y="50">lamp</text>
+</g>
+<path d="M88 62L240 208" fill="none" stroke="var(--warn)" stroke-width="2.5"/>
+<g>
+<path d="M404 78q26-20 52 0q-26 20-52 0z" fill="none" stroke="currentColor" stroke-width="2"/>
+<circle cx="430" cy="78" r="7" fill="currentColor"/>
+<text x="413" y="54">camera</text>
+</g>
+<g class="rd-move" style="opacity:calc(1 - var(--puddle, 0))" stroke="var(--warn)" stroke-width="1.5" fill="none" opacity=".8">
+<path d="M240 208L196 140M240 208L232 128M240 208L276 136M240 208L300 170M240 208L178 176"/>
+</g>
+<g data-ref="h">
+<g class="rd-move" style="transform:translateY(calc(var(--h, 0) * -52px))">
+<rect x="0" y="232" width="480" height="82" fill="var(--accent)" opacity=".28"/>
+<path d="M0 232H480" stroke="var(--accent)" stroke-width="2.5"/>
+<text class="halo" x="372" y="226">water level</text>
+</g>
+</g>
+<g data-ref="grit">
+<path d="M0 300V236l22-16 20 18 18-30 26 12 16 26 24-34 22 8 18 26 20-30 26 6 22-16 18 28 24-22 20 6 18 26 26-36 24 14 18 20 20-28 28 8 16 22 20-18 14 10V300z" fill="currentColor" opacity=".45"/>
+<text class="halo" x="16" y="288">grit</text>
+</g>
+<g data-ref="puddle">
+<g class="rd-move" style="transform:translateY(calc(var(--h, 0) * -52px))">
+<ellipse class="rd-move" cx="240" cy="232" rx="130" ry="5" fill="var(--ok)" style="transform-origin:240px 232px;transform:scaleX(var(--puddle, 0))"/>
+</g>
+</g>
+<g data-ref="mirror">
+<ellipse class="rd-move" cx="240" cy="210" rx="44" ry="7" fill="var(--warn)" style="opacity:var(--mirror, .1)"/>
+<g class="rd-move" style="opacity:var(--mirror, .1)">
+<path d="M240 208L400 82" stroke="var(--ok)" stroke-width="7" fill="none"/>
+<path d="M403 80l-19 6 10 12z" fill="var(--ok)"/>
+</g>
+<path d="M240 208L400 82" stroke="var(--ok)" stroke-width="1" stroke-dasharray="3 6" fill="none"/>
+<text class="halo" x="318" y="160">reflection</text>
+</g>
+</g>
+</svg>

@@ -310,9 +310,9 @@ priv fn render_artifact(mut run: Run, deck: Checked, target: str, out: str) -> u
             if rig { script.push("$at layout kinetic\n"); rig = false }
             if beat.kind == "hook" { script.push("$at hook $text\n") }
             else if card.get("widget") == "state_sim" {
-                let step = std.num.parse_u64(card.get("active")) ?? 1
-                let param = if card.has("parameter") { "${cue_text(card.get("parameter"))} ${card.rows[step - 1].value} · " } else { "" }
-                script.push("$at stamp $text — $param${cue_text(card.rows[step - 1].label)}\n")
+                let until = frame(beat.start + beat.seconds)
+                script.push(film_states(deck.refs, beat, at, until))
+                if beat.index + 1 < deck.beats.len() { script.push("$until move sim clear\n$until move name clear\n") }
             } else if beat.kind == "flag" && card.has("chosen") {
                 script.push("$at stamp $text ${cue_text(card.get("chosen"))}\n")
             } else { return unsupported(mut run, "film scene ${beat.kind} at beat ${beat.index}") }
@@ -531,6 +531,15 @@ priv fn write_project(deck: Checked, out: str, size: str) -> u64
             if beat.kind != "split" { layers.push("{\"op\":\"text\",\"args\":[${std.json.encode(row.label)},${std.json.encode(row.value)}]}") }
         }
         for layer in beat.motion_layers { layers.push(layer.clone()) }
+        if card.get("widget") == "state_sim" {
+            let n = card.rows.len()
+            for i in 0..n {
+                let state = "{\"op\":\"text\",\"args\":[${std.json.encode(card.heading())}]},{\"op\":\"text\",\"args\":[${std.json.encode(keyframe(deck.refs, beat, i))}]}"
+                let say = if i == 0 { beat.say.clone() } else { "" }
+                scenes.push("{\"duration\":${beat.seconds / n.to_f64()},\"say\":${std.json.encode(say)},\"layers\":[$state]}")
+            }
+            continue
+        }
         scenes.push("{\"duration\":${fmt(beat.seconds)},\"say\":${std.json.encode(beat.say)},\"layers\":[${std.text.join(layers, ",")}]}")
     }
     let dims = size.split(",")

@@ -1,0 +1,201 @@
+namespace deck
+
+/// A typed term shared by prose, listings, equations, figures and simulations.
+/// kind is input (the reader sets it), value (follows from inputs) or part (a thing in a figure).
+pub struct Ref { id: str, kind: str, label: str }
+
+pub struct Block { kind: str, text: str }
+
+/// One number per simulation state. An empty id is a parameter that names no ref.
+pub struct Track { id: str, values: Vec<str>, raw: Vec<f64> }
+
+pub struct Piece { id: str, text: str }
+
+priv fn is_id(text: str) -> bool {
+    let cps = codepoints(text)
+    if cps.is_empty() || !is_alpha(cps[0]) { return false }
+    for c in cps { if c >= 128 || !is_word_char(c) { return false } }
+    true
+}
+
+/// Split `[[id]]` and `[[id|shown text]]` out of a string. Anything else stays literal.
+pub fn ref_pieces(s: str) -> Vec<Piece> {
+    let out = Vec.new<Piece>()
+    let parts = s.split("[[")
+    let plain = parts[0].clone()
+    for i in 1..parts.len() {
+        let seg = parts[i].split("]]")
+        let inner = seg[0].split("|")
+        if seg.len() < 2 || inner.len() > 2 || !is_id(inner[0]) {
+            plain.push("[[${parts[i]}")
+            continue
+        }
+        if !plain.is_empty() { out.push(Piece { id: "", text: plain.clone() }) }
+        out.push(Piece { id: inner[0].clone(), text: inner[inner.len() - 1].clone() })
+        plain = parts[i][seg[0].len() + 2..parts[i].len()].clone()
+    }
+    if !plain.is_empty() { out.push(Piece { id: "", text: plain.clone() }) }
+    out
+}
+
+pub fn plain_text(s: str) -> str {
+    let out = ""
+    for piece in ref_pieces(s) { out.push(piece.text) }
+    out
+}
+
+pub fn Ck.declare_ref(mut c: Ck, stmt: Stmt) {
+    let id = stmt.name.clone()
+    let kind = stmt.items[0].clone()
+    let label = c.text(stmt.items[1], "ref label", .{})
+    let kinds = words_of("input value part")
+    if !has(kinds, kind.text) {
+        c.err("E0105", "a ref is input, value or part", kind.span, "unknown ref type", suggest(kind.text, kinds, ""))
+    }
+    for r in c.refs { if r.id == id { c.err("E0102", "ref `$id` is declared twice", stmt.span, "second declaration", ""); return } }
+    if !is_id(id) { c.err("E0105", "a ref id uses ASCII letters, digits and _", stmt.span, "", ""); return }
+    c.refs.push(Ref { id, kind: kind.text.clone(), label })
+    c.ref_spans.push(stmt.span)
+}
+
+/// Resolve a use of `id`, optionally requiring its type.
+priv fn Ck.use_ref(mut c: Ck, id: str, want: str, span: Span) -> Option<Ref> {
+    for r in c.refs {
+        if r.id != id { continue() }
+        if !want.is_empty() && r.kind != want {
+            c.err("E0305", "ref `$id` has type ${r.kind}, expected $want", span, "Ref<${r.kind}>, expected Ref<$want>", "change its declaration or use another ref")
+            return .None
+        }
+        add_unique(mut c.ref_uses, id)
+        return .Some(r.clone())
+    }
+    let ids = Vec.new<str>()
+    for r in c.refs { ids.push(r.id.clone()) }
+    let hint = suggest(id, ids, "")
+    c.err("E0303", "unknown ref `$id`", span, "not declared in this deck",
+        if hint.is_empty() { "declare it above the beats: ref $id value \"what it means\"" } else { hint.clone() })
+    .None
+}
+
+priv fn Ck.use_pieces(mut c: Ck, text: str, span: Span) {
+    for piece in ref_pieces(text) { if !piece.id.is_empty() { let _ = c.use_ref(piece.id, "", span) } }
+}
+
+/// Inline SVG is copied into the page, so it may not carry its own behavior.
+priv fn Ck.figure(mut c: Ck, node: Node, index: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if node.kind != "str" || !lower(node.text).ends_with(".svg") {
+        c.err("E0105", "figure takes a quoted .svg path", node.span, "", "figure \"figures/road.svg\"")
+        return ""
+    }
+    let path = if node.text.starts_with("/") { node.text.clone() } else { std.path.join(c.base, node.text) }
+    let regular = false
+    if std.sys.Fs.exists(path)? { regular = std.sys.Fs.stat(path)?.kind == .File }
+    if !regular {
+        c.err("E0302", "figure not found: ${node.text}", node.span, "", "draw it first")
+        return ""
+    }
+    let bytes = std.sys.Fs.read(path)?
+    let source = (bytes.view_of().to_str() ?? "").trim().clone()
+    let low = lower(source).replace("\n", " ").replace("\t", " ").replace("\r", " ")
+    let active = low.contains("<script") || low.contains("<foreignobject") || low.contains("javascript:")
+    for tag in low.split("<") {
+        let attrs = tag.split(">")[0].split(" ")
+        for attr in attrs { if attr.starts_with("on") && attr.contains("=") { active = true } }
+    }
+    if !source.starts_with("<svg") || active {
+        c.err("E0105", "figure must be a static SVG that starts with <svg", node.span, "no scripts, handlers or foreignObject", "")
+        return ""
+    }
+    let found = source.split("data-ref=\"")
+    for i in 1..found.len() { let _ = c.use_ref(found[i].split("\"")[0].clone(), "", node.span) }
+    c.env.push(Binding { name: "@figure$index", kind: "file", num: Num { value: 0.0 }, path, sha: hex(std.crypto.sha256(bytes.view_of())),
+        media: "figure", span: node.span, declared: true })
+    c.used.push("@figure$index")
+    source
+}
+
+priv fn Ck.track(mut c: Ck, prop: Prop, mut beat: Beat) {
+    if prop.items.len() != 2 || prop.items[0].kind != "ref" || prop.items[1].kind != "tup" || prop.items[1].kids.len() != beat.card.rows.len() {
+        c.err("E0105", "track needs a value ref and one number per state", prop.span, "", "try track mirror (m.dry.mirror, m.wet.mirror)")
+        return
+    }
+    let .Some(r) = c.use_ref(prop.items[0].text, "value", prop.items[0].span) else { return }
+    for t in beat.tracks { if t.id == r.id { c.err("E0102", "`${r.id}` is tracked twice", prop.span, "", ""); return } }
+    let values = Vec.new<str>()
+    let raw = Vec.new<f64>()
+    for x in prop.items[1].kids {
+        let .Some(v) = c.delta_value(x, "tracked value") else { continue() }
+        values.push(v.shown())
+        raw.push(v.value)
+        if v.prov == 1 {
+            for source in v.sources { add_unique(mut beat.evidence, source) }
+            beat.grounded = beat.claims.is_empty()
+        }
+    }
+    if values.len() == beat.card.rows.len() { beat.tracks.push(Track { id: r.id.clone(), values, raw }) }
+}
+
+/// A named parameter, or an input ref whose value the slider sets.
+priv fn Ck.parameter(mut c: Ck, prop: Prop, mut beat: Beat) {
+    if beat.card.has("parameter") { c.err("E0102", "duplicate slider parameter", prop.span, "", ""); return }
+    let named = prop.items.len() == 2 && (prop.items[0].kind == "str" && !prop.items[0].text.trim().is_empty() || prop.items[0].kind == "ref")
+    if !named || prop.items[1].kind != "tup" || prop.items[1].kids.len() != beat.card.rows.len() {
+        c.err("E0105", "parameter needs a name or input ref and one value per state", prop.span, "", "try parameter \"Errors\" (0, 1, 2)")
+        return
+    }
+    let head = prop.items[0].clone()
+    let id = ""
+    let name = head.text.clone()
+    if head.kind == "ref" {
+        let .Some(r) = c.use_ref(head.text, "input", head.span) else { return }
+        id = r.id.clone()
+        name = r.label.clone()
+    }
+    beat.card.set("parameter", name)
+    let values = Vec.new<str>()
+    let raw = Vec.new<f64>()
+    let unit = ""
+    let last = 0.0
+    for i in 0..beat.card.rows.len() {
+        let x = prop.items[1].kids[i].clone()
+        let .Some(v) = c.number(x) else { continue() }
+        if i > 0 && (v.value <= last || v.unit != unit) { c.err("E0105", "slider values must increase and use one unit", x.span, "", "") }
+        last = v.value
+        unit = v.unit.clone()
+        beat.card.rows[i].value = v.shown()
+        values.push(v.shown())
+        raw.push(v.value)
+    }
+    if values.len() == beat.card.rows.len() { beat.tracks.push(Track { id, values, raw }) }
+}
+
+/// Reading matter for the essay and sheet. Video targets never read it.
+pub fn Ck.essay_content(mut c: Ck, stmt: Stmt, mut beat: Beat) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for p in stmt.props {
+        if p.name == "figure" {
+            if beat.card.has("figure") || p.items.len() != 1 { c.err("E0105", "a beat takes one figure", p.span, "", ""); continue() }
+            let svg = c.figure(p.items[0], beat.index)?
+            if !svg.is_empty() { beat.card.set("figure", svg) }
+        } else if in_words("prose equation listing cite", p.name) {
+            if p.items.is_empty() { c.err("E0105", "`${p.name}` needs a string", p.span, "", "") }
+            for item in p.items {
+                if item.kind != "str" { c.err("E0105", "`${p.name}` takes strings", item.span, "", ""); continue() }
+                let text = if p.name == "prose" { c.text(item, "prose", .{}) } else { item.text.clone() }
+                if p.name != "cite" { c.use_pieces(text, item.span) }
+                beat.blocks.push(Block { kind: p.name.clone(), text })
+            }
+        }
+    }
+    if stmt.name != "state_sim" { return }
+    beat.card.set("widget", "state_sim")
+    for p in stmt.props { if p.name == "parameter" { c.parameter(p, mut beat) } }
+    for p in stmt.props { if p.name == "track" { c.track(p, mut beat) } }
+}
+
+pub fn Ck.unused_refs(mut c: Ck) {
+    for i in 0..c.refs.len() {
+        let id = c.refs[i].id.clone()
+        if has(c.ref_uses, id) { continue() }
+        c.warn("W0306", "ref `$id` is declared but never shown", c.ref_spans[i], "unused", "mark it with [[$id]] or delete it")
+    }
+}

@@ -8,7 +8,7 @@ pub struct Node { kind: str, text: str = "", num: f64 = 0.0, unit: str = "", kid
 
 pub struct Prop { name: str, items: Vec<Node>, span: Span }
 
-/// kind is use, let, voice, style, theme, emit, publish, beat or welch_stage.
+/// kind is use, let, ref, voice, style, theme, emit, publish, beat or welch_stage.
 pub struct Stmt { kind: str, name: str, items: Vec<Node> = [], props: Vec<Prop> = [], span: Span }
 
 pub struct Deck {
@@ -387,6 +387,14 @@ priv fn Parser.statement(mut p: Parser) -> Option<Stmt> fails { Stop } {
             tempo.push(p.number("a tempo such as 1.65x")?)
         }
         return .Some(Stmt { kind: "voice", name, items: tempo, span: head_span.to(name_span) })
+    }
+    if head == "ref" {
+        let name = p.take("id", "a ref id")?
+        let at = p.span()
+        let kind = p.take("id", "input, value or part")?
+        let items = one(Node { kind: "ref", text: kind, span: at })
+        items.push(p.string("a quoted label")?)
+        return .Some(Stmt { kind: "ref", name, items, span: head_span })
     }
     if head == "use" || head == "let" {
         let span = p.span()

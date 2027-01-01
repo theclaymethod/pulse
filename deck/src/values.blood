@@ -26,7 +26,7 @@ pub struct Beat {
     index: u64, kind: str, card: Card, say: str = "", voiced: bool = false, seconds: f64 = 0.0, start: f64 = 0.0,
     span: Span, evidence: Vec<str> = [], claims: Vec<str> = [], grounded: bool = false,
     figures: Vec<str> = [], figure_paths: Vec<str> = [], repeats: bool = false, motions: Vec<str> = [], motion_layers: Vec<str> = [],
-    ops: Vec<str> = [], id: str = "",
+    ops: Vec<str> = [], id: str = "", blocks: Vec<Block> = [], tracks: Vec<Track> = [],
 }
 
 pub struct Claim { name: str, value: str, caveated_by: Option<u64> = .None, span: Span }
@@ -35,14 +35,14 @@ pub struct Pending { claim: str, span: Span, slot: str }
 
 pub struct Checked {
     title: str, aspect: str, voice: str, tempo: f64, wpm: u64, beats: Vec<Beat>, evidence: Vec<Binding>,
-    claims: Vec<Claim>, publish: Vec<str>, emits: Vec<str>, seconds: f64, style: str, hash: str,
+    claims: Vec<Claim>, publish: Vec<str>, emits: Vec<str>, seconds: f64, style: str, hash: str, refs: Vec<Ref>,
 }
 
 pub struct Ck {
     base: str, diags: Vec<Diag> = [], env: Vec<Binding> = [], used: Vec<str> = [], claims: Vec<Claim> = [],
     pending: Vec<Pending> = [], caveats: Vec<str> = [], cur_claims: Vec<str> = [], cur_evidence: Vec<str> = [], cur_figures: Vec<str> = [], cur_paths: Vec<str> = [], cur_index: u64 = 0, asserted: Vec<Node> = [], asserted_places: Vec<str> = [],
     stated: Vec<Num> = [], said: Vec<Num> = [], onscreen: Vec<Num> = [], derived: Vec<Num> = [],
-    seen: Vec<str> = [], unsupported: str = "",
+    seen: Vec<str> = [], unsupported: str = "", refs: Vec<Ref> = [], ref_spans: Vec<Span> = [], ref_uses: Vec<str> = [],
 }
 
 pub fn Ck.err(mut c: Ck, code: str, message: str, span: Span, label: str, help: str) {

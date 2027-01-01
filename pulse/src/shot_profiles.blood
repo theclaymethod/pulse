@@ -1,0 +1,694 @@
+/// Cinematic shot and lens profile adapter for Bloodshot, Bloodgrip and Pulse.
+///
+/// Profiles and sensor/optical character figures are adapted from Sam Wasserman's
+/// open-source Prelight library (https://github.com/wassermanproductions/prelight,
+/// Apache-2.0) — authored character studies rather than lab measurements — and mapped
+/// onto Bloodshot's exact `Camera3D`, `LensPose`, `Handheld`, and `CinemaGrade` types.
+///
+/// Note on MetalRT / post-pass coverage:
+/// - `Camera3D` natively models vertical FoV, thin-lens `lens_radius`, polygonal `blades`,
+///   `cats_eye` barrel clipping (`0..1.5`), `anamorphic_squeeze` (`1..4`, Mac MetalRT only),
+///   and Scheimpflug `tilt_x`/`tilt_y` (`-1.4..1.4` rad, Mac MetalRT only).
+/// - `CinemaGrade` natively models `anamorphic_stretch`, pyramid bloom, halation, subpixel
+///   diffusion, CA, MTF/corner softness, Brown-Conrady `distortion_k1` (`< 0` is barrel,
+///   inverted from Prelight's positive barrel convention), vignette, veiling glare, coating,
+///   horizontal `diffraction` streaks, grain, gate weave, exposure flicker, and print curves.
+/// - Colored streak tint, radial bokeh swirl, soap-bubble ring edges, and discrete multi-element
+///   ghost reflections are not modeled by `Camera3D`/`CinemaGrade` and are intentionally omitted.
+namespace bloodshot.pulse
+
+/// Physical film gate or digital sensor dimensions (mm) and grain scaling relative to 35mm 4-perf.
+pub struct SensorGate {
+    pub id: str
+    pub name: str
+    pub width_mm: f32
+    pub height_mm: f32
+    pub grain_scale: f32 = 1.0
+    pub grain_size: f32 = 1.0
+}
+
+/// Curated camera sensor gates extracted from Prelight `CAMERAS` and `FORMATS`.
+pub fn SensorGate.super35_4perf() -> SensorGate {
+    SensorGate { id: "35mm", name: "Super 35 4-perf", width_mm: 24.89, height_mm: 18.66, grain_scale: 1.0, grain_size: 1.0 }
+}
+pub fn SensorGate.super35_3perf() -> SensorGate {
+    SensorGate { id: "35mm3", name: "Super 35 3-perf", width_mm: 24.89, height_mm: 13.87, grain_scale: 1.15, grain_size: 1.15 }
+}
+pub fn SensorGate.techniscope_2perf() -> SensorGate {
+    SensorGate { id: "2perf", name: "Techniscope 2-perf", width_mm: 22.0, height_mm: 9.47, grain_scale: 1.5, grain_size: 1.35 }
+}
+pub fn SensorGate.alexa35() -> SensorGate {
+    SensorGate { id: "alexa35", name: "ARRI ALEXA 35", width_mm: 27.99, height_mm: 19.22, grain_scale: 0.9, grain_size: 0.9 }
+}
+pub fn SensorGate.alexa_mini() -> SensorGate {
+    SensorGate { id: "alexamini", name: "ARRI ALEXA Mini", width_mm: 28.25, height_mm: 18.17, grain_scale: 0.9, grain_size: 0.9 }
+}
+pub fn SensorGate.komodo_x() -> SensorGate {
+    SensorGate { id: "komodo", name: "RED KOMODO-X", width_mm: 27.03, height_mm: 14.26, grain_scale: 1.0, grain_size: 0.95 }
+}
+pub fn SensorGate.full_frame() -> SensorGate {
+    SensorGate { id: "ff", name: "Full Frame 35mm", width_mm: 35.9, height_mm: 24.0, grain_scale: 0.8, grain_size: 0.8 }
+}
+pub fn SensorGate.alexa_mini_lf() -> SensorGate {
+    SensorGate { id: "minilf", name: "ARRI ALEXA Mini LF", width_mm: 36.7, height_mm: 25.54, grain_scale: 0.78, grain_size: 0.8 }
+}
+pub fn SensorGate.ursa_12k_lf() -> SensorGate {
+    SensorGate { id: "ursa12k", name: "Blackmagic URSA Cine 12K LF", width_mm: 35.64, height_mm: 23.32, grain_scale: 0.78, grain_size: 0.8 }
+}
+pub fn SensorGate.red_vv() -> SensorGate {
+    SensorGate { id: "raptor", name: "RED V-RAPTOR 8K VV", width_mm: 40.96, height_mm: 21.6, grain_scale: 0.72, grain_size: 0.75 }
+}
+pub fn SensorGate.panavision_65() -> SensorGate {
+    SensorGate { id: "65mm", name: "Panavision System 65", width_mm: 52.48, height_mm: 23.01, grain_scale: 0.3, grain_size: 0.5 }
+}
+pub fn SensorGate.alexa_65() -> SensorGate {
+    SensorGate { id: "alexa65", name: "ARRI ALEXA 65", width_mm: 54.12, height_mm: 25.58, grain_scale: 0.3, grain_size: 0.5 }
+}
+pub fn SensorGate.imax_1570() -> SensorGate {
+    SensorGate { id: "65mm15", name: "IMAX 15/70 (MSM 9802)", width_mm: 70.41, height_mm: 52.63, grain_scale: 0.16, grain_size: 0.35 }
+}
+pub fn SensorGate.super16() -> SensorGate {
+    SensorGate { id: "s16", name: "Super 16 (ARRIFLEX 416)", width_mm: 12.52, height_mm: 7.41, grain_scale: 1.75, grain_size: 1.9 }
+}
+pub fn SensorGate.super8() -> SensorGate {
+    SensorGate { id: "s8", name: "Super 8", width_mm: 5.79, height_mm: 4.01, grain_scale: 3.0, grain_size: 3.9 }
+}
+
+/// Normalized lens and stock character (Prelight 0..100 optical/finish traits).
+/// Positive `distortion_barrel` maps to negative `CinemaGrade.distortion_k1` (barrel with overscan).
+@derive(Copy)
+pub struct LensCharacter {
+    /// Highlight bloom (0..100).
+    pub bloom: f32 = 0.0
+    /// Veiling flare lifting blacks (0..100).
+    pub veil: f32 = 0.0
+    /// Horizontal anamorphic streak flare (0..100).
+    pub streak: f32 = 0.0
+    /// Chromatic aberration / corner fringing (0..100).
+    pub ca: f32 = 0.0
+    /// Barrel distortion (Prelight sign: + barrel, - pincushion; -100..100).
+    pub distortion_barrel: f32 = 0.0
+    /// Corner cosine-fourth vignette (0..100).
+    pub vignette: f32 = 0.0
+    /// Overall MTF softness (0..100).
+    pub softness: f32 = 0.0
+    /// Additional corner/edge softness falloff (0..100).
+    pub edge_falloff: f32 = 0.0
+    /// Subpixel diffusion filter core (Pro-Mist / Glimmerglass / net, 0..100).
+    pub diffusion: f32 = 0.0
+    /// Emulsion red halation (0..100).
+    pub halation: f32 = 0.0
+    /// Halation tail spread multiplier (0..1).
+    pub halation_spread: f32 = 0.0
+    /// Film grain amount (0..100).
+    pub grain: f32 = 0.0
+    /// Dye-cloud grain cell size in px at 1080p (0..12).
+    pub grain_size_px: f32 = 0.0
+    /// Blend between luma-correlated (0) and RGB dye-cloud grain (1).
+    pub grain_chroma: f32 = 0.0
+    /// Deterministic 24 fps gate-weave amplitude in px at 1080p (0..4, requires `grain_seed != 0`).
+    pub gate_weave_px: f32 = 0.0
+    /// Per-frame exposure jitter fraction (0..0.05, requires `grain_seed != 0`).
+    pub exposure_flicker: f32 = 0.0
+    /// Log contrast slope around 18% grey (1.0 neutral).
+    pub log_contrast: f32 = 1.0
+    /// Perceptual sRGB shadow toe lift (0..0.15).
+    pub toe_lift: f32 = 0.0
+    /// Shadow toe tint (+ warm amber, - cool teal, -1..1).
+    pub toe_warmth: f32 = 0.0
+    /// Subtractive dye density on saturated hues (0..0.6).
+    pub subtractive_sat: f32 = 0.0
+    /// Mid-to-highlight printer tint (+ warm ivory, - cool slate, -1..1).
+    pub print_warmth: f32 = 0.0
+    /// Optional coated-reflection boost on linear 3D plates (0..100).
+    pub coating: f32 = 0.0
+}
+
+/// Quintic-eased focus rack in metres along normalized clip progress `0..1`.
+@derive(Copy)
+pub struct FocusPull {
+    pub from_m: f32
+    pub to_m: f32
+    pub start_u: f32 = 0.0
+    pub end_u: f32 = 1.0
+}
+
+priv fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if !std.f32.is_finite(v) { return lo }
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn quintic01(u: f32) -> f32 {
+    let t = clamp_f32(u, 0.0, 1.0)
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Evaluate focus distance (m) at normalized progress `u` (`0..1`).
+pub fn FocusPull.at(p: FocusPull, u: f32) -> f32 {
+    let a = clamp_f32(p.from_m, 0.01, 10000.0)
+    let b = clamp_f32(p.to_m, 0.01, 10000.0)
+    if !(p.end_u > p.start_u) { return b }
+    let k = quintic01((u - p.start_u) / (p.end_u - p.start_u))
+    a + (b - a) * k
+}
+
+/// Camera rig, shutter, and Bloodgrip `Support` / `Lenses` pairing for a shot profile.
+/// `support` mirrors Bloodgrip's `Support` enum variants (`Lock`, `Head`, `Slider`, `Dolly`,
+/// `Crane`, `Shoulder`, `Stabilizer`, `ArmCar`, `Drone`, `Virtual`).
+/// `lens_set` mirrors Bloodgrip's `Lenses` enum variants (`Classic`, `Fast`, `Vintage`,
+/// `Large`, `Scope`, `Sixteen`, `Zoom`).
+pub struct RigRecipe {
+    pub support: str
+    pub lens_set: str
+    pub movement: str
+    pub shutter_deg: f32 = 180.0
+    pub fps: f32 = 24.0
+    pub handheld: bloodshot.Handheld = bloodshot.Handheld { range: bloodshot.CameraOffset {} }
+}
+
+/// Exact optical readouts matching Prelight `lensMath()` for a chosen gate and focus distance.
+@derive(Copy)
+pub struct LensMetrics {
+    pub hfov_deg: f32
+    pub vfov_deg: f32
+    pub ff_equiv_mm: f32
+    pub hyperfocal_m: f32
+    pub near_m: f32
+    pub far_m: f32
+    pub frame_width_m: f32
+    pub desqueezed_w_mm: f32
+    pub crop_h_mm: f32
+    pub lens_radius_m: f32
+}
+
+/// One complete cinematic shot & lens profile ready for Bloodshot, Bloodgrip and Pulse.
+pub struct ShotProfile {
+    pub id: str
+    pub label: str
+    pub camera_name: str
+    pub lens_name: str
+    pub gate: SensorGate
+    pub focal_mm: f32
+    /// f/T-stop; `0.0` produces a pinhole (infinite depth of field).
+    pub f_stop: f32
+    /// Horizontal entrance-pupil squeeze (`1.0` spherical, `1.25`/`1.5`/`2.0` anamorphic; clamped `1..4`).
+    pub anamorphic_squeeze: f32 = 1.0
+    /// Aperture diaphragm blades (`0` round, else polygon inscribed in pupil).
+    pub blades: u32 = 9u32
+    pub blade_angle_deg: f32 = 0.0
+    /// MetalRT barrel clipping at edge of field (`0..1.5`).
+    pub cats_eye: f32 = 0.0
+    /// MetalRT Scheimpflug focal-plane tilt in radians (`-1.4..1.4`).
+    pub tilt_x: f32 = 0.0
+    pub tilt_y: f32 = 0.0
+    pub default_focus_m: f32 = 2.5
+    pub focus_pull: FocusPull
+    pub rig: RigRecipe
+    pub optics: LensCharacter
+}
+
+/// Canonical cinematic shot situations mapped to Prelight recipes and Bloodshot optics.
+@derive(Copy, Eq, Show)
+pub enum ShotKind {
+    AnamorphicHero
+    AnamorphicNeon
+    NightDriveScope
+    TelephotoCompression
+    MacroProduct
+    WideEstablishing
+    ImaxLandscape
+    HandheldIntimate
+    HandheldPursuit
+    CandlelitPortrait
+    SoftRomance
+    DreamSwirl
+    NordicCrisp
+    TiltShiftMiniature
+    UltraPan70
+}
+
+/// Look up a curated profile by `ShotKind`.
+pub fn shot_profile(kind: ShotKind) -> ShotProfile {
+    match kind {
+        // Prelight recipe: `scope70` (Panavision Millennium XL2 + C Series 75mm 2x, 5247 + 2383).
+        .AnamorphicHero => ShotProfile {
+            id: "anamorphic_hero", label: "Anamorphic Hero (70s Scope)"
+            camera_name: "Panavision Millennium XL2", lens_name: "Panavision C Series 75mm 2x"
+            gate: SensorGate.super35_4perf()
+            focal_mm: 75.0, f_stop: 2.3, anamorphic_squeeze: 2.0, blades: 11u32, cats_eye: 0.35
+            default_focus_m: 3.2
+            focus_pull: FocusPull { from_m: 5.0, to_m: 2.8, start_u: 0.1, end_u: 0.65 }
+            rig: RigRecipe {
+                support: "Dolly", lens_set: "Scope", movement: "Slow push-in", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 22.0, veil: 7.0, streak: 62.0, ca: 14.0, distortion_barrel: 26.0, vignette: 20.0
+                softness: 6.0, edge_falloff: 28.0, halation: 14.0, halation_spread: 0.35
+                grain: 24.0, grain_size_px: 2.0, grain_chroma: 0.32, gate_weave_px: 0.22, exposure_flicker: 0.004
+                log_contrast: 1.07, toe_lift: 0.018, toe_warmth: 0.20, subtractive_sat: 0.22, print_warmth: 0.12
+                coating: 18.0
+            }
+        }
+        // Prelight recipe: `neonrain` (ARRICAM LT + LOMO Round Front Anamorphic 50mm 2x, CineStill 800T).
+        .AnamorphicNeon => ShotProfile {
+            id: "anamorphic_neon", label: "Anamorphic Neon Night"
+            camera_name: "ARRICAM LT", lens_name: "LOMO Anamorphic 50mm 2x"
+            gate: SensorGate.super35_4perf()
+            focal_mm: 50.0, f_stop: 2.4, anamorphic_squeeze: 2.0, blades: 9u32, cats_eye: 0.55
+            default_focus_m: 2.5
+            focus_pull: FocusPull { from_m: 6.0, to_m: 2.0, start_u: 0.08, end_u: 0.55 }
+            rig: RigRecipe {
+                support: "Stabilizer", lens_set: "Scope", movement: "Steadicam follow", shutter_deg: 180.0, fps: 24.0
+                handheld: bloodshot.Handheld {
+                    range: bloodshot.CameraOffset { truck: 0.012, lift: 0.015, pan_deg: 0.35, tilt_deg: 0.25, roll_deg: 0.3 }
+                    seed: 11u32, pace: 0.8
+                }
+            }
+            optics: LensCharacter {
+                bloom: 28.0, veil: 13.0, streak: 72.0, ca: 22.0, distortion_barrel: 32.0, vignette: 28.0
+                softness: 12.0, edge_falloff: 42.0, halation: 92.0, halation_spread: 0.55
+                grain: 36.0, grain_size_px: 2.1, grain_chroma: 0.38, gate_weave_px: 0.25, exposure_flicker: 0.005
+                log_contrast: 1.09, toe_lift: 0.018, toe_warmth: -0.35, subtractive_sat: 0.22, print_warmth: -0.06
+                coating: 24.0
+            }
+        }
+        // Prelight recipe: `nightcity` (Sony VENICE 2 + Cooke Anamorphic/i 50mm 2x + BPM 1/4, 5219 + 2383).
+        .NightDriveScope => ShotProfile {
+            id: "night_drive_scope", label: "City Night Drive Scope"
+            camera_name: "Sony VENICE 2", lens_name: "Cooke Anamorphic/i 50mm 2x"
+            gate: SensorGate.full_frame()
+            focal_mm: 50.0, f_stop: 2.3, anamorphic_squeeze: 2.0, blades: 11u32, cats_eye: 0.28
+            default_focus_m: 4.0
+            focus_pull: FocusPull { from_m: 12.0, to_m: 3.5, start_u: 0.05, end_u: 0.5 }
+            rig: RigRecipe {
+                support: "ArmCar", lens_set: "Scope", movement: "Tracking behind subject", shutter_deg: 180.0, fps: 24.0
+                handheld: bloodshot.Handheld {
+                    range: bloodshot.CameraOffset { lift: 0.008, dolly: 0.005, tilt_deg: 0.18, roll_deg: 0.22 }
+                    seed: 23u32, pace: 1.35
+                }
+            }
+            optics: LensCharacter {
+                bloom: 45.0, veil: 14.0, streak: 36.0, ca: 6.0, distortion_barrel: 14.0, vignette: 12.0
+                softness: 4.0, edge_falloff: 14.0, diffusion: 30.0, halation: 12.0, halation_spread: 0.28
+                grain: 20.0, grain_size_px: 1.7, grain_chroma: 0.26
+                log_contrast: 1.07, toe_lift: 0.015, toe_warmth: -0.20, subtractive_sat: 0.20, print_warmth: 0.10
+                coating: 14.0
+            }
+        }
+        // Prelight recipe: `spag` (Techniscope 2-perf + Bausch & Lomb Super Baltar 100mm).
+        .TelephotoCompression => ShotProfile {
+            id: "telephoto_compression", label: "Telephoto Compression (2-Perf)"
+            camera_name: "Techniscope (2-perf)", lens_name: "Bausch & Lomb Super Baltar 100mm"
+            gate: SensorGate.techniscope_2perf()
+            focal_mm: 100.0, f_stop: 2.3, anamorphic_squeeze: 1.0, blades: 10u32, cats_eye: 0.42
+            default_focus_m: 6.0
+            focus_pull: FocusPull { from_m: 14.0, to_m: 5.5, start_u: 0.15, end_u: 0.7 }
+            rig: RigRecipe {
+                support: "Head", lens_set: "Vintage", movement: "Locked off", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 22.0, veil: 12.0, ca: 6.0, vignette: 18.0
+                softness: 4.0, edge_falloff: 20.0, halation: 16.0, halation_spread: 0.40
+                grain: 32.0, grain_size_px: 2.2, grain_chroma: 0.34, gate_weave_px: 0.28, exposure_flicker: 0.005
+                log_contrast: 1.12, toe_lift: 0.025, toe_warmth: 0.44, subtractive_sat: 0.26, print_warmth: 0.22
+            }
+        }
+        // Prelight recipe: `commercialx` (URSA Cine 12K LF + ZEISS Supreme Prime 100mm).
+        .MacroProduct => ShotProfile {
+            id: "macro_product", label: "Macro / Product Close-Up"
+            camera_name: "Blackmagic URSA Cine 12K LF", lens_name: "ZEISS Supreme Prime 100mm"
+            gate: SensorGate.ursa_12k_lf()
+            focal_mm: 100.0, f_stop: 2.8, anamorphic_squeeze: 1.0, blades: 9u32, cats_eye: 0.0
+            default_focus_m: 0.65
+            focus_pull: FocusPull { from_m: 0.90, to_m: 0.55, start_u: 0.05, end_u: 0.48 }
+            rig: RigRecipe {
+                support: "Slider", lens_set: "Large", movement: "Lateral dolly", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 7.0, vignette: 7.0, edge_falloff: 3.0, log_contrast: 1.02
+            }
+        }
+        // Prelight recipe: `modernepic` (ARRI ALEXA 65 + Leitz THALIA 35mm + BPM 1/8, 2383).
+        .WideEstablishing => ShotProfile {
+            id: "wide_establishing", label: "Wide Establishing (65mm LF)"
+            camera_name: "ARRI ALEXA 65", lens_name: "Leitz THALIA 35mm"
+            gate: SensorGate.alexa_65()
+            focal_mm: 35.0, f_stop: 2.8, anamorphic_squeeze: 1.0, blades: 11u32, cats_eye: 0.05
+            default_focus_m: 8.0
+            focus_pull: FocusPull { from_m: 16.0, to_m: 7.5, start_u: 0.0, end_u: 0.5 }
+            rig: RigRecipe {
+                support: "Crane", lens_set: "Large", movement: "Crane up", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 26.0, veil: 7.0, vignette: 6.0, edge_falloff: 4.0, diffusion: 12.0
+                log_contrast: 1.06, toe_lift: 0.012, toe_warmth: -0.10, subtractive_sat: 0.16, print_warmth: 0.08
+            }
+        }
+        // Prelight recipe: `imaxday` (IMAX 15/70 + Hasselblad V 50mm, 5203 + 2393).
+        .ImaxLandscape => ShotProfile {
+            id: "imax_landscape", label: "IMAX 15/70 Landscape"
+            camera_name: "IMAX 15/70 (MSM 9802)", lens_name: "Hasselblad V 50mm"
+            gate: SensorGate.imax_1570()
+            focal_mm: 50.0, f_stop: 4.0, anamorphic_squeeze: 1.0, blades: 8u32, cats_eye: 0.0
+            default_focus_m: 18.0
+            focus_pull: FocusPull { from_m: 25.0, to_m: 18.0, start_u: 0.0, end_u: 0.3 }
+            rig: RigRecipe {
+                support: "Drone", lens_set: "Large", movement: "Drone fly-over", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 8.0, veil: 3.0, vignette: 8.0, edge_falloff: 5.0, halation: 7.0
+                grain: 8.0, grain_size_px: 1.1, grain_chroma: 0.16
+                log_contrast: 1.12, toe_lift: 0.008, subtractive_sat: 0.24
+            }
+        }
+        // Prelight recipe: `intimate16` (ARRIFLEX 416 + ZEISS Super Speed Mk III 25mm, 5219).
+        .HandheldIntimate => ShotProfile {
+            id: "handheld_intimate", label: "Handheld Intimate (Super 16)"
+            camera_name: "ARRIFLEX 416", lens_name: "ZEISS Super Speed Mk III 25mm"
+            gate: SensorGate.super16()
+            focal_mm: 25.0, f_stop: 1.4, anamorphic_squeeze: 1.0, blades: 7u32, cats_eye: 0.30
+            default_focus_m: 1.8
+            focus_pull: FocusPull { from_m: 2.6, to_m: 1.6, start_u: 0.15, end_u: 0.55 }
+            rig: RigRecipe {
+                support: "Shoulder", lens_set: "Sixteen", movement: "Handheld", shutter_deg: 180.0, fps: 24.0
+                handheld: bloodshot.Handheld {
+                    range: bloodshot.CameraOffset { truck: 0.022, lift: 0.028, dolly: 0.014, pan_deg: 0.85, tilt_deg: 0.65, roll_deg: 0.7 }
+                    seed: 7u32, pace: 1.05
+                }
+            }
+            optics: LensCharacter {
+                bloom: 22.0, veil: 7.0, ca: 10.0, vignette: 16.0, edge_falloff: 14.0
+                halation: 12.0, halation_spread: 0.45
+                grain: 38.0, grain_size_px: 2.8, grain_chroma: 0.40, gate_weave_px: 0.45, exposure_flicker: 0.008
+                log_contrast: 1.05, toe_lift: 0.024, toe_warmth: 0.22, subtractive_sat: 0.24, print_warmth: 0.06
+            }
+        }
+        // Prelight recipe: `warbleach` action pursuit (KOMODO-X global shutter + detuned 35mm, 45° staccato).
+        .HandheldPursuit => ShotProfile {
+            id: "handheld_pursuit", label: "Handheld Pursuit (45° Staccato)"
+            camera_name: "RED KOMODO-X", lens_name: "Detuned / Uncoated Prime 35mm"
+            gate: SensorGate.komodo_x()
+            focal_mm: 35.0, f_stop: 2.0, anamorphic_squeeze: 1.0, blades: 9u32, cats_eye: 0.38
+            default_focus_m: 3.0
+            focus_pull: FocusPull { from_m: 7.0, to_m: 2.2, start_u: 0.0, end_u: 0.6 }
+            rig: RigRecipe {
+                support: "Shoulder", lens_set: "Fast", movement: "Leading subject", shutter_deg: 45.0, fps: 24.0
+                handheld: bloodshot.Handheld {
+                    range: bloodshot.CameraOffset { truck: 0.048, lift: 0.055, dolly: 0.032, pan_deg: 1.85, tilt_deg: 1.45, roll_deg: 1.6 }
+                    seed: 41u32, pace: 2.1
+                }
+            }
+            optics: LensCharacter {
+                bloom: 34.0, veil: 26.0, ca: 20.0, vignette: 20.0, softness: 9.0, edge_falloff: 26.0
+                halation: 15.0, halation_spread: 0.38
+                grain: 46.0, grain_size_px: 2.3, grain_chroma: 0.18, gate_weave_px: 0.35, exposure_flicker: 0.007
+                log_contrast: 1.24, toe_lift: 0.014, toe_warmth: -0.18, subtractive_sat: 0.08, print_warmth: 0.0
+                coating: 32.0
+            }
+        }
+        // Prelight recipe: `candlelit` (ARRICAM LT + ZEISS Planar 50mm f/0.7, pushed 5254).
+        .CandlelitPortrait => ShotProfile {
+            id: "candlelit_portrait", label: "Candlelit Portrait (f/0.7)"
+            camera_name: "ARRICAM LT", lens_name: "ZEISS Planar 50mm f/0.7"
+            gate: SensorGate.super35_4perf()
+            focal_mm: 50.0, f_stop: 0.7, anamorphic_squeeze: 1.0, blades: 0u32, cats_eye: 0.45
+            default_focus_m: 1.6
+            focus_pull: FocusPull { from_m: 2.0, to_m: 1.5, start_u: 0.1, end_u: 0.5 }
+            rig: RigRecipe {
+                support: "Head", lens_set: "Fast", movement: "Locked off", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 32.0, veil: 9.0, ca: 9.0, vignette: 24.0, softness: 16.0, edge_falloff: 18.0
+                halation: 16.0, halation_spread: 0.42
+                grain: 38.0, grain_size_px: 2.3, grain_chroma: 0.34, gate_weave_px: 0.24, exposure_flicker: 0.006
+                log_contrast: 1.04, toe_lift: 0.030, toe_warmth: 0.52, subtractive_sat: 0.20, print_warmth: 0.28
+            }
+        }
+        // Prelight recipe: `romance` (ALEXA Mini LF + Canon K35 55mm + Glimmerglass 1, Portra 400).
+        .SoftRomance => ShotProfile {
+            id: "soft_romance", label: "Soft Romance (K35 + Glimmer)"
+            camera_name: "ARRI ALEXA Mini LF", lens_name: "Canon K35 55mm"
+            gate: SensorGate.alexa_mini_lf()
+            focal_mm: 55.0, f_stop: 1.5, anamorphic_squeeze: 1.0, blades: 15u32, cats_eye: 0.22
+            default_focus_m: 2.1
+            focus_pull: FocusPull { from_m: 3.4, to_m: 1.9, start_u: 0.12, end_u: 0.62 }
+            rig: RigRecipe {
+                support: "Stabilizer", lens_set: "Vintage", movement: "Slow push-in", shutter_deg: 180.0, fps: 24.0
+                handheld: bloodshot.Handheld {
+                    range: bloodshot.CameraOffset { truck: 0.009, lift: 0.011, pan_deg: 0.24, tilt_deg: 0.18, roll_deg: 0.2 }
+                    seed: 19u32, pace: 0.72
+                }
+            }
+            optics: LensCharacter {
+                bloom: 39.0, veil: 11.0, ca: 8.0, vignette: 13.0, softness: 9.0, edge_falloff: 12.0, diffusion: 24.0
+                halation: 8.0, grain: 18.0, grain_size_px: 1.6, grain_chroma: 0.28
+                log_contrast: 0.96, toe_lift: 0.024, toe_warmth: 0.34, subtractive_sat: 0.12, print_warmth: 0.20
+            }
+        }
+        // Prelight recipe: `dreamswirl` (ALEXA Mini LF + Helios 44-2 58mm + White Pro-Mist 1/2).
+        .DreamSwirl => ShotProfile {
+            id: "dream_swirl", label: "Dream Swirl (Helios 44-2)"
+            camera_name: "ARRI ALEXA Mini LF", lens_name: "Helios 44-2 58mm"
+            gate: SensorGate.alexa_mini_lf()
+            focal_mm: 58.0, f_stop: 2.0, anamorphic_squeeze: 1.0, blades: 8u32, cats_eye: 0.82
+            default_focus_m: 2.2
+            focus_pull: FocusPull { from_m: 3.8, to_m: 2.0, start_u: 0.0, end_u: 0.65 }
+            rig: RigRecipe {
+                support: "Stabilizer", lens_set: "Vintage", movement: "Arc around subject", shutter_deg: 270.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 62.0, veil: 33.0, ca: 12.0, vignette: 24.0, softness: 6.0, edge_falloff: 30.0, diffusion: 42.0
+                halation: 7.0, grain: 18.0, grain_size_px: 1.6, grain_chroma: 0.25
+                log_contrast: 0.94, toe_lift: 0.032, toe_warmth: 0.18, subtractive_sat: 0.10, print_warmth: 0.12
+            }
+        }
+        // Prelight recipe: `nordicnoir` (ALEXA Mini + ZEISS Master Prime 40mm).
+        .NordicCrisp => ShotProfile {
+            id: "nordic_crisp", label: "Nordic Crisp (Master Prime)"
+            camera_name: "ARRI ALEXA Mini", lens_name: "ZEISS Master Prime 40mm"
+            gate: SensorGate.alexa_mini()
+            focal_mm: 40.0, f_stop: 2.0, anamorphic_squeeze: 1.0, blades: 9u32, cats_eye: 0.0
+            default_focus_m: 3.5
+            focus_pull: FocusPull { from_m: 3.5, to_m: 3.5, start_u: 0.0, end_u: 1.0 }
+            rig: RigRecipe {
+                support: "Dolly", lens_set: "Classic", movement: "Slow pull-out", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 3.0, vignette: 4.0, log_contrast: 1.08, toe_lift: 0.014, toe_warmth: -0.42
+                subtractive_sat: 0.18, print_warmth: -0.24
+            }
+        }
+        // Prelight special lens: `tilt` (Full Frame + Tilt-Shift 45mm f/2.8, Scheimpflug plane).
+        .TiltShiftMiniature => ShotProfile {
+            id: "tilt_shift", label: "Tilt-Shift Miniature"
+            camera_name: "Full Frame 35mm", lens_name: "Tilt-Shift 45mm f/2.8"
+            gate: SensorGate.full_frame()
+            focal_mm: 45.0, f_stop: 2.8, anamorphic_squeeze: 1.0, blades: 9u32, tilt_x: 0.18
+            default_focus_m: 5.0
+            focus_pull: FocusPull { from_m: 8.0, to_m: 4.0, start_u: 0.1, end_u: 0.7 }
+            rig: RigRecipe {
+                support: "Lock", lens_set: "Vintage", movement: "Locked off", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                vignette: 6.0, edge_falloff: 18.0, log_contrast: 1.03
+            }
+        }
+        // Prelight camera `pan65` + lens `ultrapan` (Ultra Panavision 70 50mm 1.25x, 2.76:1 roadshow epic).
+        .UltraPan70 => ShotProfile {
+            id: "ultra_pan_70", label: "Ultra Panavision 70 (1.25x)"
+            camera_name: "Panavision System 65", lens_name: "Ultra Panavision 70 50mm 1.25x"
+            gate: SensorGate.panavision_65()
+            focal_mm: 50.0, f_stop: 2.8, anamorphic_squeeze: 1.25, blades: 10u32, cats_eye: 0.18
+            default_focus_m: 6.5
+            focus_pull: FocusPull { from_m: 12.0, to_m: 5.5, start_u: 0.08, end_u: 0.65 }
+            rig: RigRecipe {
+                support: "Crane", lens_set: "Large", movement: "Lateral dolly", shutter_deg: 180.0, fps: 24.0
+            }
+            optics: LensCharacter {
+                bloom: 20.0, veil: 9.0, streak: 30.0, ca: 10.0, distortion_barrel: 14.0, vignette: 16.0
+                softness: 5.0, edge_falloff: 18.0, halation: 10.0, halation_spread: 0.30
+                grain: 12.0, grain_size_px: 1.3, grain_chroma: 0.22
+                log_contrast: 1.08, toe_lift: 0.014, toe_warmth: 0.16, subtractive_sat: 0.22, print_warmth: 0.14
+                coating: 16.0
+            }
+        }
+    }
+}
+
+/// Look up a curated profile by string id (accepts both snake_case ids and Prelight recipe aliases).
+pub fn shot_profile_by_name(name: str) -> Option<ShotProfile> {
+    if name == "anamorphic_hero" || name == "scope70" { return .Some(shot_profile(.AnamorphicHero)) }
+    if name == "anamorphic_neon" || name == "neonrain" { return .Some(shot_profile(.AnamorphicNeon)) }
+    if name == "night_drive_scope" || name == "nightcity" { return .Some(shot_profile(.NightDriveScope)) }
+    if name == "telephoto_compression" || name == "spag" { return .Some(shot_profile(.TelephotoCompression)) }
+    if name == "macro_product" || name == "commercialx" { return .Some(shot_profile(.MacroProduct)) }
+    if name == "wide_establishing" || name == "modernepic" { return .Some(shot_profile(.WideEstablishing)) }
+    if name == "imax_landscape" || name == "imaxday" { return .Some(shot_profile(.ImaxLandscape)) }
+    if name == "handheld_intimate" || name == "intimate16" { return .Some(shot_profile(.HandheldIntimate)) }
+    if name == "handheld_pursuit" || name == "warbleach" { return .Some(shot_profile(.HandheldPursuit)) }
+    if name == "candlelit_portrait" || name == "candlelit" { return .Some(shot_profile(.CandlelitPortrait)) }
+    if name == "soft_romance" || name == "romance" { return .Some(shot_profile(.SoftRomance)) }
+    if name == "dream_swirl" || name == "dreamswirl" { return .Some(shot_profile(.DreamSwirl)) }
+    if name == "nordic_crisp" || name == "nordicnoir" { return .Some(shot_profile(.NordicCrisp)) }
+    if name == "tilt_shift" || name == "tilt" { return .Some(shot_profile(.TiltShiftMiniature)) }
+    if name == "ultra_pan_70" || name == "ultrapan" { return .Some(shot_profile(.UltraPan70)) }
+    .None
+}
+
+/// Physical lens math matching Prelight `lensMath()` (CoC = diagonal / 1500).
+/// Pass `delivery_aspect <= 0.0` to use the full desqueezed gate.
+pub fn ShotProfile.metrics(p: ShotProfile, dist_m: f32, delivery_aspect: f32) -> LensMetrics {
+    let sw = clamp_f32(p.gate.width_mm, 1.0, 200.0)
+    let sh = clamp_f32(p.gate.height_mm, 1.0, 200.0)
+    let sq = clamp_f32(p.anamorphic_squeeze, 1.0, 4.0)
+    let f = clamp_f32(p.focal_mm, 1.0, 2000.0)
+    let w_full = sw * sq
+    let w = w_full
+    let h = sh
+    if delivery_aspect > 0.0 && std.f32.is_finite(delivery_aspect) {
+        if w / h > delivery_aspect { w = h * delivery_aspect } else { h = w / delivery_aspect }
+    }
+    let rad_to_deg = 180.0 / std.f32.PI
+    let hfov_deg = 2.0 * std.f32.atan2(w * 0.5, f) * rad_to_deg
+    let vfov_deg = 2.0 * std.f32.atan2(h * 0.5, f) * rad_to_deg
+    let ff_equiv_mm = f * 36.0 / w
+    let d_m = clamp_f32(dist_m, 0.05, 10000.0)
+    let d_mm = d_m * 1000.0
+    let diag = std.f32.sqrt(sw * sw + sh * sh)
+    let coc = diag / 1500.0
+    let stop = p.f_stop
+    let hyper_mm = if stop > 0.0 { f * f / (stop * coc) + f } else { 1.0e9 }
+    let near_mm = if stop > 0.0 { d_mm * (hyper_mm - f) / (hyper_mm + d_mm - 2.0 * f) } else { 0.0 }
+    let far_mm = if stop > 0.0 && d_mm < hyper_mm { d_mm * (hyper_mm - f) / (hyper_mm - d_mm) } else { 1.0e9 }
+    let radius_m = if stop > 0.0 { 0.0005 * f / stop } else { 0.0 }
+    LensMetrics {
+        hfov_deg, vfov_deg, ff_equiv_mm
+        hyperfocal_m: hyper_mm * 0.001
+        near_m: near_mm * 0.001
+        far_m: far_mm * 0.001
+        frame_width_m: w / f * d_m
+        desqueezed_w_mm: w
+        crop_h_mm: h
+        lens_radius_m: radius_m
+    }
+}
+
+/// Adapt this profile to a Bloodshot `Camera3D` using the full physical sensor gate height.
+/// `unit_m` is the size of one scene unit in metres (e.g. `1.0` for metres, `0.1` for tabletop).
+pub fn ShotProfile.to_camera3d(p: ShotProfile, eye: bloodshot.V3, target: bloodshot.V3, focus_m: f32, unit_m: f32) -> bloodshot.Camera3D {
+    p.to_camera3d_cropped(eye, target, focus_m, 0.0, unit_m)
+}
+
+/// Adapt this profile to a Bloodshot `Camera3D`, optionally cropping the desqueezed gate to `delivery_aspect`.
+/// Enforces `pathtrace_frame_mac.m` domain bounds on `anamorphic_squeeze` (`1..4`), `cats_eye` (`0..1.5`),
+/// and `tilt_x`/`tilt_y` (`-1.4..1.4` rad).
+pub fn ShotProfile.to_camera3d_cropped(p: ShotProfile, eye: bloodshot.V3, target: bloodshot.V3, focus_m: f32, delivery_aspect: f32, unit_m: f32) -> bloodshot.Camera3D {
+    let um = clamp_f32(unit_m, 1.0e-4, 1000.0)
+    let k = 1.0 / um
+    let f_m = clamp_f32(p.focal_mm, 1.0, 2000.0) * 0.001 * k
+    let m = p.metrics(focus_m, delivery_aspect)
+    let h_m = m.crop_h_mm * 0.001 * k
+    let focus = clamp_f32(focus_m, 0.01, 10000.0) * k
+    let base = bloodshot.Camera3D.photograph(eye, target, focus, h_m, f_m, p.f_stop)
+    bloodshot.Camera3D {
+        blades: p.blades
+        blade_angle_deg: p.blade_angle_deg
+        cats_eye: clamp_f32(p.cats_eye, 0.0, 1.5)
+        anamorphic_squeeze: clamp_f32(p.anamorphic_squeeze, 1.0, 4.0)
+        tilt_x: clamp_f32(p.tilt_x, -1.4, 1.4)
+        tilt_y: clamp_f32(p.tilt_y, -1.4, 1.4)
+        ..base
+    }
+}
+
+/// Adapt this profile to a Bloodshot `Camera3D` with focus driven by `p.focus_pull.at(progress)`.
+pub fn ShotProfile.to_camera3d_pulled(p: ShotProfile, eye: bloodshot.V3, target: bloodshot.V3, progress: f32, unit_m: f32) -> bloodshot.Camera3D {
+    p.to_camera3d(eye, target, p.focus_pull.at(progress), unit_m)
+}
+
+/// Upgrade a Pulse `Eye` into a physical Bloodshot `Camera3D` using this profile's gate and lens.
+pub fn ShotProfile.apply_to_eye(p: ShotProfile, e: Eye, unit_m: f32) -> bloodshot.Camera3D {
+    let eye = e.aim.add(toward(e.azimuth, e.elevation).mul(e.distance.to_f32()))
+    p.to_camera3d(eye, e.aim, e.distance.to_f32() * clamp_f32(unit_m, 1.0e-4, 1000.0), unit_m)
+}
+
+/// Evaluate this profile's rig body motion at `seconds` (zero when locked / dolly / crane).
+pub fn ShotProfile.camera_offset(p: ShotProfile, seconds: f64) -> bloodshot.CameraOffset {
+    p.rig.handheld.at(seconds)
+}
+
+/// Map this profile's optical/film character to a Bloodshot `CinemaGrade`.
+/// Keeps `veiling_fraction`, `exposure_ev`, and `sensor_curve` at `0.0` so Bloodshot's additive
+/// bloom, halation, anamorphic streak pyramid, and diffraction remain active.
+/// Gate weave and exposure flicker activate only when `grain_seed != 0u32`.
+pub fn ShotProfile.to_cinema_grade(p: ShotProfile, grain_seed: u32) -> bloodshot.gpu.CinemaGrade {
+    let o = p.optics
+    let sq = clamp_f32(p.anamorphic_squeeze, 1.0, 4.0)
+    let streak01 = clamp_f32(o.streak * 0.01, 0.0, 1.0)
+    let bloom01 = clamp_f32(o.bloom * 0.01, 0.0, 1.0)
+    let hal01 = clamp_f32(o.halation * 0.01, 0.0, 1.0)
+    let veil01 = clamp_f32(o.veil * 0.01, 0.0, 1.0)
+    let ca01 = clamp_f32(o.ca * 0.01, 0.0, 1.0)
+    let coat01 = clamp_f32(o.coating * 0.01, 0.0, 1.0)
+    let stretch = if sq > 1.0 || streak01 > 0.0 {
+        clamp_f32((sq - 1.0) * 1.4 + streak01 * 2.6, 0.0, 6.0)
+    } else { 0.0 }
+    let bloom_i = clamp_f32(bloom01 * 0.14, 0.0, 4.0)
+    let hal_i = clamp_f32(hal01 * 0.12, 0.0, 4.0)
+    let diff_gain = if streak01 > 0.25 { clamp_f32((streak01 - 0.25) * 0.45, 0.0, 4.0) } else { 0.0 }
+    let use_pyramid = bloom_i > 0.0 || hal_i > 0.0 || stretch > 0.0 || veil01 > 0.0 || coat01 > 0.0
+    let active_seed = grain_seed != 0u32
+    // Prelight `+di` is barrel distortion; Bloodshot `distortion_k1 < 0` is barrel with auto-overscan.
+    let k1 = clamp_f32(-o.distortion_barrel * 0.00045, -0.25, 0.25)
+    let grain_s = clamp_f32(o.grain * 0.001, 0.0, 1.0)
+    bloodshot.gpu.CinemaGrade {
+        agx_ocio: true
+        pyramid_bloom: use_pyramid
+        anamorphic_stretch: stretch
+        bloom_threshold: 2.1
+        bloom_radius_px: 14.0 + bloom01 * 32.0
+        bloom_intensity: bloom_i
+        star_intensity: 0.0
+        halation_threshold: 2.3
+        halation_intensity: hal_i
+        halation_spread: clamp_f32(o.halation_spread, 0.0, 1.0)
+        veiling_glare: clamp_f32(veil01 * 0.22, 0.0, 1.0)
+        coating: clamp_f32(coat01 * 0.35, 0.0, 1.0)
+        diffusion: clamp_f32(o.diffusion * 0.004, 0.0, 1.0)
+        ca_px: clamp_f32(ca01 * 1.6, 0.0, 8.0)
+        vignette: clamp_f32(o.vignette * 0.007, 0.0, 0.9)
+        grain: grain_s
+        grain_seed
+        grain_size_px: clamp_f32(o.grain_size_px, 0.0, 12.0)
+        grain_chroma: clamp_f32(o.grain_chroma, 0.0, 1.0)
+        mtf_softness_px: clamp_f32(o.softness * 0.05, 0.0, 4.0)
+        corner_softness_px: clamp_f32(o.edge_falloff * 0.025, 0.0, 6.0)
+        distortion_k1: k1
+        toe_lift: clamp_f32(o.toe_lift, 0.0, 0.15)
+        toe_warmth: clamp_f32(o.toe_warmth, -1.0, 1.0)
+        subtractive_sat: clamp_f32(o.subtractive_sat, 0.0, 0.6)
+        print_warmth: clamp_f32(o.print_warmth, -1.0, 1.0)
+        gate_weave_px: if active_seed { clamp_f32(o.gate_weave_px, 0.0, 4.0) } else { 0.0 }
+        exposure_flicker: if active_seed { clamp_f32(o.exposure_flicker, 0.0, 0.05) } else { 0.0 }
+        log_contrast: clamp_f32(o.log_contrast, 0.25, 4.0)
+        diffraction: diff_gain
+        diffraction_blades: 0u32
+        diffraction_angle_deg: 0.0
+        diffraction_threshold: 4.0
+        ambient_strength: 0.0
+    }
+}
+
+/// Adapt this profile to a 2D `MacroLens` `LensPose` (normalizes `focal_mm` so 50mm ≈ 1.6, 75mm ≈ 2.4).
+pub fn ShotProfile.to_lens_pose(p: ShotProfile, focus_u: f32, focus_v: f32, bokeh_px: f32) -> bloodshot.LensPose {
+    let f_rel = clamp_f32(p.focal_mm / 31.25, 0.8, 6.0)
+    bloodshot.LensPose {
+        focus_u, focus_v
+        screen_u: focus_u, screen_v: focus_v
+        focal_len: f_rel
+        bokeh_px: clamp_f32(bokeh_px, 0.0, 96.0)
+        focus_band: if p.f_stop <= 1.4 && p.f_stop > 0.0 { 0.05 } else { 0.07 }
+        dof_slope: if p.f_stop <= 1.4 && p.f_stop > 0.0 { 3.1 } else { 2.6 }
+        vignette: clamp_f32(p.optics.vignette * 0.006, 0.0, 0.6)
+    }
+}

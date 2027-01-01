@@ -18,7 +18,7 @@ cp "$here/package.blood" "$pkg/"
 cp "$here"/src/*.blood "$pkg/src/"
 {
     echo 'namespace capture'
-    for pair in STAGE_JS:stage.js STAGE_CSS:stage.css PREVIEW_JS:preview.js; do
+    for pair in EXTERNAL_JS:external.js STAGE_JS:stage.js STAGE_CSS:stage.css PREVIEW_JS:preview.js; do
         file="$here/assets/${pair#*:}"
         if grep -q '"#' "$file"; then echo "$file must not contain a double quote followed by #" >&2; exit 1; fi
         printf '\nconst %s: str = r#"' "${pair%%:*}"

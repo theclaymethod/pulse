@@ -110,7 +110,7 @@ priv fn contact_sheet(video: str, contact: str, deck: Compiled, w: u64, h: u64) 
 
 /// Only replace regular files. Resolve existing destinations before any writer
 /// runs, including FFmpeg and the automatically named receipt and contact sheet.
-priv fn check_outputs(deck: Compiled, paths: Vec<str>) needs { std.sys.Fs } fails { Fault } {
+priv fn check_outputs(inputs: Vec<str>, paths: Vec<str>) needs { std.sys.Fs } fails { Fault } {
     let seen: Vec<str> = []
     for path in paths {
         if seen.contains(path) { fail fault("error: conflicting outputs at $path") }
@@ -121,12 +121,12 @@ priv fn check_outputs(deck: Compiled, paths: Vec<str>) needs { std.sys.Fs } fail
         } }
         if stat.kind != .File { fail fault("error: expected regular output file at $path") }
         if stat.file_id() is .Some(id) {
-            for input in deck.inputs {
+            for input in inputs {
                 let source = std.sys.Fs.stat(input) catch { _ => fail fault("error: cannot inspect input $input") }
                 if source.file_id() == .Some(id) { fail fault("error: output would replace an input: $path") }
             }
         }
-        if deck.inputs.contains(absolute(path)?) { fail fault("error: output would replace an input: $path") }
+        if inputs.contains(absolute(path)?) { fail fault("error: output would replace an input: $path") }
     }
 }
 
@@ -147,7 +147,7 @@ pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
         if !file.ends_with(".html") { fail fault("error: choose a new .html path for the stage") }
         make_dirs(dir_of(file))?
         if exists(file) { fail fault("error: choose a new .html path for the stage") }
-        check_outputs(deck, [file.clone()])?
+        check_outputs(deck.inputs, [file.clone()])?
         say(render_in("", path, deck, "stage", w, h, file, lens)?)
         return
     }
@@ -157,7 +157,7 @@ pub fn render(path: str, target_name: str, out_name: str, lens: Exposure)
     make_dirs(dir_of(out))?
     let .Some(guard) = std.sys.Fs.try_lock_path("$stem.manifest.json") catch { _ => fail fault("error: cannot lock export $out") } else { fail fault("error: export already in progress for $out") }
     defer std.sys.Fs.Lock.release(move guard)
-    check_outputs(deck, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
+    check_outputs(deck.inputs, [out.clone(), "$stem-contact.png", "$stem.deck.json", "$stem.manifest.json"])?
     let parent=dir_of(out).clone()
     let folder=absolute(parent)?
     let work = temp_dir(folder, "pulse-render")?
@@ -258,7 +258,7 @@ pub fn essay(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fa
     make_dirs(dir_of(out))?
     let .Some(guard) = std.sys.Fs.try_lock_path(record) catch { _ => fail fault("error: cannot lock export $out") } else { fail fault("error: export already in progress for $out") }
     defer std.sys.Fs.Lock.release(move guard)
-    check_outputs(deck, [out.clone(), record.clone()])?
+    check_outputs(deck.inputs, [out.clone(), record.clone()])?
     let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>${html_escape(deck.title)}</title><style>body{font:18px/1.5 system-ui;max-width:42rem;margin:auto;padding:24px}img{max-width:100%;border-radius:12px;border:1px solid #ddd}section{margin:48px 0}</style><h1>${html_escape(deck.title)}</h1>"
     for card in deck.cards {
         body.push("<section><h2>${html_escape(card.title)}</h2>")
@@ -297,4 +297,57 @@ priv fn feed(mut b:Browser,mut encoder:std.sys.IoChild,total:u64) needs {std.sys
 
 priv fn atomic_text(path: str, body: str) needs { std.sys.Fs } fails { Fault } {
     std.sys.Fs.write_atomic(path, std.bytes.of_str(body).view_of()) catch { _ => fail fault("error: cannot write $path") }
+}
+
+/// Capture an externally served WebGPU scene through the same audited browser and encoder.
+pub fn capture_scene(kind: str, url: str, frames: str, target: str, out: str)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Fault } {
+    if kind != "metropolis" && kind != "singularity" && kind != "vengeance" {
+        fail fault("error: choose metropolis, singularity or vengeance")
+    }
+    if !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") {
+        fail fault("error: serve the scene on http://127.0.0.1:PORT/")
+    }
+    let total = std.num.parse_u64(frames) catch { _ => fail fault("error: expected an integer frame count") }
+    if total == 0 { fail fault("error: expected a positive frame count") }
+    if !out.ends_with(".mp4") || file_name(out) == ".mp4" { fail fault("error: capture requires -o NAME.mp4") }
+    let (w, h) = size_of(if target.is_empty() { "landscape" } else { target.clone() })?
+    make_dirs(dir_of(out))?
+    let .Some(guard) = std.sys.Fs.try_lock_path("${stem_path(out)}.manifest.json") catch { _ => fail fault("error: cannot lock export $out") } else { fail fault("error: export already in progress for $out") }
+    defer std.sys.Fs.Lock.release(move guard)
+    check_outputs([], [out.clone()])?
+    let work = temp_dir(absolute(dir_of(out).clone())?, "pulse-scene")?
+    defer remove_tree(work)
+    let video = "$work/video.mp4"
+    let b = launch(chrome_path()?, work)?
+    let result = try external_frames(mut b, kind, url, w, h, video, total)
+    let attempts = b.webgl
+    close(move b)
+    if attempts != 0 { fail fault("error: WebGL requested $attempts time(s); WebGPU required") }
+    if result is .Err(e) { fail fault(e.text) }
+    let _ = poster_ok(video)?
+    let count = run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+        "stream=nb_read_frames", "-of", "csv=p=0", video.clone()])?.stdout.trim()
+    if count != "$total" { fail fault("error: expected $total frames, got $count") }
+    rename(video, out)?
+    say("ok=1 mp4=$out scene=$kind video=${w}x$h@$FPS frames=$total webgl_contexts=0")
+}
+
+priv fn external_frames(mut b: Browser, kind: str, url: str, w: u64, h: u64, video: str, total: u64)
+    needs { std.sys.Process } fails { Fault } {
+    b.viewport(w, h, 1.0, false)?
+    b.send("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${quote(EXTERNAL_JS)}}")?
+    let destination = b.eval_str("""
+        (() => {
+          const u = new URL(${quote(url)})
+          if (!['localhost', '127.0.0.1'].includes(u.hostname) || u.username || u.password)
+            throw Error('Expected a local scene URL')
+          if (${quote(kind)} === 'metropolis') u.searchParams.set('measure', '')
+          return u.href
+        })()
+        """)?
+    b.send("Page.navigate", "{\"url\":${quote(destination)}}")?
+    let _ = b.eval("window.pulseStart(${quote(kind)})")?
+    draw(mut b, video, total)?
+    if b.eval("window.pulseWebGLAttempts")? != "0" { fail fault("error: WebGPU required") }
 }

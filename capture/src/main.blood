@@ -2,6 +2,7 @@ namespace capture
 
 const USAGE: str = """
     usage: pulsecapture demo capture SCRIPT(.json|.pulse) [-o DIR]
+       pulsecapture capture metropolis|singularity|vengeance URL FRAMES [--target landscape|portrait|square|feed|reel] -o OUT.mp4
        pulsecapture demo inspect CAPTURE_DIR|selectors.json
        pulsecapture check FILE.pulse
        pulsecapture build FILE.pulse --target essay|stage [-o OUT.html]
@@ -24,7 +25,10 @@ priv fn dispatch(raw: Vec<str>)
             let value = args[i + 1].clone()
             if value.trim().is_empty() || value.starts_with("--") || value == "-o" { fail fault("error: $a needs a value") }
             if a == "--target" { target = value }
-            else { out = value }
+            else {
+                if !out.is_empty() { fail fault("error: specify -o only once") }
+                out = value
+            }
             i += 2
             continue
         }
@@ -36,6 +40,11 @@ priv fn dispatch(raw: Vec<str>)
     let command = positional[0]
     if !lens.flags.is_empty() && command != "render" && !(command == "build" && target == "stage") {
         fail fault("error: shutter options require render or build --target stage")
+    }
+    if command == "capture" {
+        if positional.len() != 4 { fail fault(USAGE) }
+        capture_scene(positional[1], positional[2], positional[3], target, out)?
+        return
     }
     if !target.is_empty() && command != "build" && command != "render" { fail fault("error: --target requires build or render") }
     if !out.is_empty() && (command == "check" || (command == "demo" && positional.len() > 1 && positional[1] == "inspect")) {

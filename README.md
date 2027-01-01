@@ -20,7 +20,7 @@ Install the skill locally:
 
 ## Quickstart
 
-With the [pinned SDK](pulse/stack.lock.json) installed, the build uses its bundled compiler by default. To use Blood `0.0.27`, set `export BLOOD_BIN="$(command -v blood)"` first.
+With the [pinned SDK](pulse/stack.lock.json) installed, the build uses its bundled compiler by default. To use Blood `0.0.30`, set `export BLOOD_BIN="$(command -v blood)"` first.
 
 ```sh
 # 1. Build the native Blood CLI, renderer, and verifier
@@ -39,6 +39,37 @@ bin/pulse verify out/intent-debt.mp4 --width 1080 --height 1440 --audio
 ```
 
 Supports `3:4` (`1080×1440`, default), `16:9` (`1920×1080`), `9:16` (`1080×1920`), and `1:1` (`1080×1080`) via `--aspect` or `aspect 16:9` in a script. Run `bin/pulse update --help` for the full grammar on one screen, or read [update/AUTHORING.md](update/AUTHORING.md) and [skills/pulse/SKILL.md](skills/pulse/SKILL.md).
+
+## Capture a local WebGPU scene
+
+Build with `./cli/build.sh && ./capture/build.sh`. Install Chrome (or set
+`PULSE_CHROME`), FFmpeg and ffprobe. Start the relevant server in its own
+checkout, then run the matching command from Pulse.
+
+| Scene | Server command |
+| --- | --- |
+| Hemoglobin Metropolis (`blood-vgpu`, with the v3 city pack built) | `python3 bench/metro/drive/serve.py` |
+| Singularity (`visual-cstack-singularity`) | `python3 -m http.server 8918 --bind 127.0.0.1` |
+| Vengeance (repository root) | `python3 -m http.server 17907 --bind 127.0.0.1` |
+
+```sh
+bin/pulse capture metropolis 'http://127.0.0.1:8917/?road=rain' 180 -o out/metro.mp4
+bin/pulse capture singularity http://127.0.0.1:8918/ 180 -o out/disk.mp4
+bin/pulse capture vengeance http://127.0.0.1:17907/examples/fire/ 180 --target portrait -o out/fire.mp4
+```
+
+The count is frames at 60 fps (180 gives three seconds). Default size is
+1920×1080. Capture records the visible viewport including controls, without audio.
+Pulse enables Metropolis measure mode and steps the route at 30 Hz (60 for swing).
+Singularity uses the scene's initial camera and advances disk time with `freeze`.
+Vengeance accepts other animated `examples/<name>/` pages that use the main
+window's animation frames. Pulse steps those callbacks, `performance.now()` and
+`Date.now()` together. Network requests, timers and workers still use real time.
+
+Use trusted local URLs. Pulse waits for WebGPU work before each screenshot,
+rejects WebGL requests and reports `webgl_contexts=0` on success. Supply one
+`-o NAME.mp4`. A successful capture replaces a regular file only after checking
+the opening image and decoded frame count. Failures preserve the previous movie.
 
 ## Dialogue, Acting, and Geometry
 

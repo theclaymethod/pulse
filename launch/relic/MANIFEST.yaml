@@ -248,6 +248,18 @@
     "v10Project": {
       "path": ".scratch/relic/v10/project.json",
       "sha256": "a30478b563840e78dee0ea1cc194870118620a9e9c1221fd1d32b4a04e63389b"
+    },
+    "v11Edit": {
+      "path": "launch/relic/dune.mjs",
+      "sha256": "2c6287e80883f73b59fbcdef2096256faf8cd4b36cf82c03a2e830f363b5e000"
+    },
+    "v11Project": {
+      "path": ".scratch/relic/v11/project.json",
+      "sha256": "4adf4f42fed6163d6974f1a16f1250656539524f8985926f8dfcc7d194093b2b"
+    },
+    "duneScore": {
+      "path": "out/relic/Relic-Trailer-score-dune-chant.wav",
+      "sha256": "67347fc7522e4507af8f026cc1dda584a811b4eb3c5b506cb27bcf1d4bda894a"
     }
   },
   "score": {
@@ -314,9 +326,13 @@
     "v10": {
       "path": "out/relic/v10/launch.mp4",
       "sha256": "d9cc7302f087010aa2c5db52995d8654193279da1074ba9ea4a6298391c54c94"
+    },
+    "v11": {
+      "path": "out/relic/v11/launch.mp4",
+      "sha256": "6b5f0e5d4134d2535d4c4948aa17c20b15126696ccf6ba16ca9c1d15b367d643"
     }
   },
-  "latest": "v10",
+  "latest": "v11",
   "capture": {
     "winner": {
       "scene": "relic",

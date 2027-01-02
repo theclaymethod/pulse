@@ -1,0 +1,268 @@
+namespace mix_master
+
+const SR: u64 = 48000
+const TOTAL_FRAMES: u64 = 3264000 // 68.000 s @ 48 kHz
+const PI_F32: f32 = 3.14159265
+const PI_F64: f64 = 3.141592653589793
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 4 {
+            std.sys.Stdio.eprintln("usage: mix_master STEM1.wav STEM2.wav STEM3.wav OUT.wav")
+            return 2
+        }
+        try {
+            run(args[0].clone(), args[1].clone(), args[2].clone(), args[3].clone())?
+            0
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("mix_master: $path: $kind")
+                1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("mix_master: invalid input")
+                1
+            }
+        }
+    }
+}
+
+fn find_data_offset(raw: [u8]) -> u64 {
+    if raw.len() < 44 { return 44 }
+    let pos: u64 = 12
+    while pos + 8 <= raw.len() {
+        let c0 = raw[pos]
+        let c1 = raw[pos + 1]
+        let c2 = raw[pos + 2]
+        let c3 = raw[pos + 3]
+        let csz = std.bytes.load_u32_le(raw, pos + 4).to_u64()
+        if c0 == 100u8 && c1 == 97u8 && c2 == 116u8 && c3 == 97u8 { // "data"
+            return pos + 8
+        }
+        pos += 8 + csz + (csz & 1u64)
+    }
+    44
+}
+
+fn add_float32_wav(mut mix_l: Vec<f32>, mut mix_r: Vec<f32>, path: str, gain: f32)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    let off = find_data_offset(raw.view_of())
+    let avail = if raw.len() > off { (raw.len() - off) / 8 } else { 0 }
+    let nf = std.num.min(TOTAL_FRAMES, avail)
+    let view = raw.view_of()
+    for i in 0..nf {
+        let base = off + i * 8
+        let l = std.f32.from_bits(std.bytes.load_u32_le(view, base))
+        let r = std.f32.from_bits(std.bytes.load_u32_le(view, base + 4))
+        mix_l[i] += l * gain
+        mix_r[i] += r * gain
+    }
+    std.sys.Stdio.eprintln("  + $path ($nf frames, gain=$gain)")
+}
+
+fn apply_highpass_24hz(mut buf: Vec<f32>) {
+    // 2nd-order Butterworth highpass at 24 Hz, fs = 48000 Hz
+    let w0: f64 = 2.0 * PI_F64 * 24.0 / 48000.0
+    let cos_w0 = std.f64.cos(w0)
+    let sin_w0 = std.f64.sin(w0)
+    let alpha = sin_w0 / (2.0 * 0.70710678)
+    let a0 = 1.0 + alpha
+    let b0 = ((1.0 + cos_w0) * 0.5) / a0
+    let b1 = (-(1.0 + cos_w0)) / a0
+    let b2 = ((1.0 + cos_w0) * 0.5) / a0
+    let a1 = (-2.0 * cos_w0) / a0
+    let a2 = (1.0 - alpha) / a0
+
+    let x1: f64 = 0.0
+    let x2: f64 = 0.0
+    let y1: f64 = 0.0
+    let y2: f64 = 0.0
+    let n = buf.len()
+    for i in 0..n {
+        let x0 = buf[i].to_f64()
+        let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2 = x1
+        x1 = x0
+        y2 = y1
+        y1 = y0
+        buf[i] = y0.to_f32()
+    }
+}
+
+fn enforce_silence(mut l: Vec<f32>, mut r: Vec<f32>, start_s: f64, end_s: f64, pre_ms: f64, post_ms: f64) {
+    let nf = l.len()
+    let f_start = std.num.min(nf, (start_s * 48000.0).to_u64())
+    let f_end = std.num.min(nf, (end_s * 48000.0).to_u64())
+    let pre_n = std.num.min(f_start, (pre_ms * 48.0).to_u64())
+    if pre_n > 0 {
+        let p0 = f_start - pre_n
+        for i in 0..pre_n {
+            let u = i.to_f32() / pre_n.to_f32()
+            let g = 0.5 * (1.0 + std.f32.cos(PI_F32 * u))
+            l[p0 + i] *= g
+            r[p0 + i] *= g
+        }
+    }
+    for i in f_start..f_end {
+        l[i] = 0.0
+        r[i] = 0.0
+    }
+    let post_n = std.num.min(nf - f_end, (post_ms * 48.0).to_u64())
+    if post_n > 0 {
+        for i in 0..post_n {
+            let u = i.to_f32() / post_n.to_f32()
+            let g = 0.5 * (1.0 - std.f32.cos(PI_F32 * u))
+            l[f_end + i] *= g
+            r[f_end + i] *= g
+        }
+    }
+}
+
+fn soft_limit(x: f32, ceil: f32) -> f32 {
+    let knee = ceil * 0.80
+    let ax = x.abs()
+    if ax <= knee {
+        x
+    } else {
+        let head = ceil - knee
+        let excess = (ax - knee) / head
+        let shaped = knee + head * std.f32.tanh(excess)
+        if x < 0.0 { -shaped } else { shaped }
+    }
+}
+
+fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 0xFFu16).to_u8())
+    out.push(((v >> 8) & 0xFFu16).to_u8())
+}
+
+fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFFu32).to_u8())
+    out.push(((v >> 8) & 0xFFu32).to_u8())
+    out.push(((v >> 16) & 0xFFu32).to_u8())
+    out.push(((v >> 24) & 0xFFu32).to_u8())
+}
+
+fn run(s1: str, s2: str, s3: str, out_path: str)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let mix_l: Vec<f32> = Vec.with_capacity(TOTAL_FRAMES)
+    let mix_r: Vec<f32> = Vec.with_capacity(TOTAL_FRAMES)
+    for _ in 0..TOTAL_FRAMES {
+        mix_l.push(0.0)
+        mix_r.push(0.0)
+    }
+
+    std.sys.Stdio.eprintln("Mixing Bloodsynth stems natively in Blood 0.0.30...")
+    add_float32_wav(mut mix_l, mut mix_r, s1, 1.15)?
+    add_float32_wav(mut mix_l, mut mix_r, s2, 1.00)?
+    add_float32_wav(mut mix_l, mut mix_r, s3, 1.12)?
+
+    // Clean 24 Hz highpass
+    apply_highpass_24hz(mut mix_l)
+    apply_highpass_24hz(mut mix_r)
+
+    // Section dynamic arc so Act I breathes, Act II has headroom, Act III builds, Act IV erupts
+    for i in 0..TOTAL_FRAMES {
+        let t = i.to_f64() / 48000.0
+        let g: f32 = if t < 14.0 {
+            0.92
+        } else if t < 15.0 {
+            1.05
+        } else if t < 26.0 {
+            0.88
+        } else if t < 54.0 {
+            let u = ((t - 26.0) / 28.0).to_f32()
+            0.92 + 0.20 * u
+        } else {
+            1.18
+        }
+        mix_l[i] *= g
+        mix_r[i] *= g
+    }
+
+    // Bit-exact silence windows: 14.000-14.600 s and 54.000-55.500 s
+    enforce_silence(mut mix_l, mut mix_r, 14.0, 14.6, 15.0, 8.0)
+    enforce_silence(mut mix_l, mut mix_r, 54.0, 55.5, 18.0, 5.0)
+
+    // Smooth SOF (50 ms) and EOF (900 ms) fades to prevent edge hard-chop QA warnings
+    let sof_n: u64 = 2400
+    for i in 0..sof_n {
+        let u = i.to_f32() / sof_n.to_f32()
+        let g = 0.5 * (1.0 - std.f32.cos(PI_F32 * u))
+        mix_l[i] *= g
+        mix_r[i] *= g
+    }
+    let eof_n: u64 = 43200
+    let eof_0 = TOTAL_FRAMES - eof_n
+    for i in 0..eof_n {
+        let u = i.to_f32() / eof_n.to_f32()
+        let g = 0.5 * (1.0 + std.f32.cos(PI_F32 * u))
+        mix_l[eof_0 + i] *= g
+        mix_r[eof_0 + i] *= g
+    }
+
+    // Compute active RMS (excluding silence windows) and normalize to -14.5 dBFS RMS
+    let sq: f64 = 0.0
+    let active: u64 = 0
+    for i in 0..TOTAL_FRAMES {
+        let a = mix_l[i].to_f64()
+        let b = mix_r[i].to_f64()
+        let e = 0.5 * (a * a + b * b)
+        if e > 1.0e-7 {
+            sq += e
+            active += 1
+        }
+    }
+    let rms = if active > 0 { std.f64.sqrt(sq / active.to_f64()) } else { 0.1 }
+    let target_rms: f64 = 0.170 // ~ -15.4 dBFS active RMS (~ -14.0 LUFS)
+    let norm_gain = std.num.min(6.0, std.num.max(0.15, target_rms / std.num.max(1.0e-6, rms))).to_f32()
+
+    // Apply gain + soft-knee brickwall true-peak ceiling at -1.3 dBTP (0.855)
+    let ceil: f32 = 0.850
+    let peak: f32 = 0.0
+    for i in 0..TOTAL_FRAMES {
+        let vl = soft_limit(mix_l[i] * norm_gain, ceil)
+        let vr = soft_limit(mix_r[i] * norm_gain, ceil)
+        mix_l[i] = vl
+        mix_r[i] = vr
+        let p = std.num.max(vl.abs(), vr.abs())
+        if p > peak { peak = p }
+    }
+
+    // Re-zero exact silence interiors after limiter (already 0.0, guarantee bit-exact)
+    enforce_silence(mut mix_l, mut mix_r, 14.0, 14.6, 0.0, 0.0)
+    enforce_silence(mut mix_l, mut mix_r, 54.0, 55.5, 0.0, 0.0)
+
+    // Encode 48 kHz 16-bit stereo PCM WAV
+    let data_bytes: u32 = (TOTAL_FRAMES * 4).to_u32()
+    let out: Vec<u8> = Vec.with_capacity(44 + data_bytes.to_u64())
+    // "RIFF"
+    out.push(82u8); out.push(73u8); out.push(70u8); out.push(70u8)
+    push_u32_le(mut out, 36u32 + data_bytes)
+    // "WAVE"
+    out.push(87u8); out.push(65u8); out.push(86u8); out.push(69u8)
+    // "fmt "
+    out.push(102u8); out.push(109u8); out.push(116u8); out.push(32u8)
+    push_u32_le(mut out, 16u32) // PCM fmt chunk size
+    push_u16_le(mut out, 1u16)  // PCM format
+    push_u16_le(mut out, 2u16)  // stereo
+    push_u32_le(mut out, 48000u32)
+    push_u32_le(mut out, 192000u32) // byte rate
+    push_u16_le(mut out, 4u16)  // block align
+    push_u16_le(mut out, 16u16) // bits per sample
+    // "data"
+    out.push(100u8); out.push(97u8); out.push(116u8); out.push(97u8)
+    push_u32_le(mut out, data_bytes)
+
+    for i in 0..TOTAL_FRAMES {
+        let sl = (std.num.min(1.0, std.num.max(-1.0, mix_l[i])) * 32767.0).to_i32()
+        let sr = (std.num.min(1.0, std.num.max(-1.0, mix_r[i])) * 32767.0).to_i32()
+        push_u16_le(mut out, (sl & 0xFFFFi32).to_u16())
+        push_u16_le(mut out, (sr & 0xFFFFi32).to_u16())
+    }
+
+    std.sys.Fs.write_atomic(out_path, out.view_of())?
+    std.sys.Stdio.eprintln("Wrote $out_path ($TOTAL_FRAMES frames @ 48kHz, norm_gain=$norm_gain, peak=$peak)")
+}

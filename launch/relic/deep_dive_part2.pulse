@@ -1,0 +1,82 @@
+explain Relic Deep-Dive Part 2
+
+hook Beyond *Mode 1*
+say Part one copied live shaders. Part two unlocks five deeper tricks across every simulation class.
+
+versus Cheap screen pass | Heavy offline teacher
+say Mode one crushes heavy raymarches, up to fifty times faster. Cheap screen passes need a stronger teacher.
+
+pipeline Offline Metal | 840 B residual | Live 60 fps
+say Mode two runs heavy offline physics and path tracers, then ships a tiny eight-bit residual.
+
+backdrop ../../../moonshots/vengeance/.scratch/eval-foam/foam-mode2-compare.mp4
+overlay title bottom "Mode 2 offline fluid teacher"
+say Offline path-traced foam distilled into kilobytes, running live at sixty-five frames a second.
+
+stat 77.6x | Apple Silicon branch cliff
+say Switching between expert networks stalls thirty-two GPU lanes at once, hitting a seventy-seven-times cliff.
+
+bars Switch branch 202 ms | Indexed bank* 2.6 ms
+say Data-indexed weight banks eliminate divergence. Overhead drops from two hundred milliseconds to point-six percent.
+
+mermaid "flowchart LR; A[Input]-->B[Regime ID]:::active; B-->C[Weight Bank]:::done; C-->D[840 B Expert]:::done" Explicit regime bank
+say Four tiny experts beat one big net by 1.4 decibels, nine times faster.
+
+stat 1.97 ms | Five live brain regimes
+say That branch-free bank unlocks five live regimes on the homepage brain in under two milliseconds.
+
+stat 9.63x | Free texture interpolation
+say Eight-bit texture micro-grids get free hardware interpolation, nine point six times faster.
+
+bars Packed int8 2.0x slower | Pre-decoded f16* 2.18x faster
+say Pre-decoding weights to sixteen-bit floats runs two point two times faster with zero quality loss.
+
+tex "f(z) = \sin((|z| + 1)z)" FINER: +4.39 dB, zero extra bytes
+say Swapping in the FINER sine activation adds four point four decibels for zero extra bytes.
+
+tex "W_k = W + \textcolor{accent}{U_k V_k^T}" Folded low-rank delta
+say Folded low-rank deltas cut forty-three percent of bytes, add one point eight decibels, zero runtime cost.
+
+hook Never one *generic* MLP
+say Generic networks break physics. Each simulation class gets a built-in conservation law.
+
+tex "\mathbf{u} = \nabla \times \textcolor{accent}{\Psi_\theta}" Fluids: 108x lower divergence
+say For breaking surf, predicting a curl potential guarantees zero divergence, one hundred eight times cleaner.
+
+backdrop ../../../moonshots/vengeance/.scratch/wave-c05e346/movies/tide.mp4
+overlay title bottom "Curl-free fluid wakes"
+say Water stays incompressible automatically without fighting the solver.
+
+matrix Trick, Gain | Cloth: SE(3), 12.2x* | Sand: Flux, 0%* | FEM: Energy, 374x* | Swing: FiLM, 6880x*
+say Four simulation classes, four built-in guarantees across cloth, sand, elastic, and swing.
+
+backdrop ../../../moonshots/vengeance/.scratch/moonshots/velvet-silk-ensemble-bullet-time.mp4
+overlay title bottom "SE(3) local-frame cloth sheen"
+say Local frames cut rotation error twelve times across moving silk and fur.
+
+backdrop ../../../moonshots/vengeance/.scratch/moonshots/forest-trail.mp4
+overlay title bottom "Zero-drift granular flux"
+say Conservative antisymmetric flux keeps mud and dune mass exact to zero percent drift.
+
+backdrop ../../../moonshots/vengeance/.scratch/collapse-proof/collapse.mp4
+overlay title bottom "Hybrid rigid + neural stress"
+say For collapsing towers, rigid impulses block penetration while tiny eight-bit networks drive stress and dust.
+
+backdrop ../../../moonshots/vengeance/.scratch/wave-c05e346/movies/swing-body.mp4
+overlay title bottom "Cyclic-FiLM wrap seam"
+say Sine-cosine phase conditioning makes articulated web-swing loops six thousand eight hundred times cleaner.
+
+stack 0.05 m grain | 10 m ripples | 1 km ridges | 50 km dunes*
+say Multi-scale worlds stack octave residuals with smooth normal filtering instead of cross-fades.
+
+stat +5.60 dB | 1.14 um across 120 km
+say Additive octaves gain five point six decibels and hold micron detail across 120 kilometers.
+
+backdrop ../../../moonshots/vengeance/.scratch/multiscale-ab/dune-zoom-sweep-10s.mp4
+overlay title bottom "0.05 m to 50 km live"
+say Watch a continuous zoom from individual sand grains all the way out to desert ridges.
+
+stamp Physics, hardware, kilobytes
+say Offline teachers, branch-free experts, hardware math, and exact physics. That is Relic.
+
+outro Relic Deep-Dive Part 2
